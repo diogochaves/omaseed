@@ -875,6 +875,114 @@ QString doPlan(const QJsonObject &answer, const TextStyle &style)
     return out;
 }
 
+namespace {
+
+/// One group's line in space (C52): its key, bytes in N torrents, then each health with bytes.
+QString spaceGroupLine(const QJsonObject &group, const QString &indent, const TextStyle &style)
+{
+    const QJsonObject health = group.value(QLatin1String("health")).toObject();
+    QStringList parts{QStringLiteral("%1 in %2")
+                          .arg(Format::size(group.value(QLatin1String("bytes")).toInteger()),
+                               torrents(group.value(QLatin1String("count")).toInteger()))};
+    const std::pair<const char *, const char *> words[] = {{"wellSeeded", "well seeded"},
+                                                           {"thin", "thin"},
+                                                           {"alone", "alone"},
+                                                           {"unknown", "seeders unknown"},
+                                                           {"incomplete", "incomplete"}};
+    for (const auto &[key, said] : words) {
+        const qint64 bytes =
+            health.value(QLatin1String(key)).toObject().value(QLatin1String("bytes")).toInteger();
+        if (bytes > 0)
+            parts << QStringLiteral("%1 %2").arg(QLatin1String(said), Format::size(bytes));
+    }
+    const QString key = group.value(QLatin1String("key")).toString();
+    return wrap(paint(key, Colour::Bold, style) + QLatin1Char(' ') +
+                    parts.join(QStringLiteral(" · ")),
+                style.width,
+                indent,
+                indent + QStringLiteral("    "));
+}
+
+} // namespace
+
+QString space(const QJsonObject &answer, const TextStyle &style)
+{
+    const QJsonObject server = answer.value(QLatin1String("server")).toObject();
+    const QString name = server.value(QLatin1String("name")).toString();
+    const QJsonObject total = answer.value(QLatin1String("total")).toObject();
+    const int seeders = answer.value(QLatin1String("seeders")).toInt();
+    QString out =
+        QStringList{paint(name.isEmpty() ? QStringLiteral("no server") : name, Colour::Bold, style),
+                    QStringLiteral("%1 in %2")
+                        .arg(Format::size(total.value(QLatin1String("bytes")).toInteger()),
+                             torrents(total.value(QLatin1String("count")).toInteger())),
+                    QStringLiteral("well seeded: %1 or more seeders").arg(seeders)}
+            .join(QStringLiteral(" · ")) +
+        QLatin1Char('\n');
+
+    const QJsonArray drives = answer.value(QLatin1String("drives")).toArray();
+    if (!drives.isEmpty())
+        out += QLatin1Char('\n');
+    for (const QJsonValue &value : drives) {
+        const QJsonObject drive = value.toObject();
+        const QString fileSystem = drive.value(QLatin1String("fileSystem")).toString();
+        out +=
+            wrap(paint(drive.value(QLatin1String("root")).toString(), Colour::Bold, style) +
+                     (fileSystem.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(fileSystem)) +
+                     QStringLiteral(" %1 used of %2, %3 free · torrents %4 · not torrents %5")
+                         .arg(Format::size(drive.value(QLatin1String("used")).toInteger()),
+                              Format::size(drive.value(QLatin1String("bytes")).toInteger()),
+                              Format::size(drive.value(QLatin1String("free")).toInteger()),
+                              Format::size(drive.value(QLatin1String("torrentBytes")).toInteger()),
+                              Format::size(drive.value(QLatin1String("notTorrents")).toInteger())),
+                 style.width,
+                 QString(),
+                 QStringLiteral("    "));
+    }
+
+    const QString by = answer.value(QLatin1String("by")).toString();
+    const QString then = answer.value(QLatin1String("then")).toString();
+    out += QLatin1Char('\n') + (then == QLatin1String("none")
+                                    ? QStringLiteral("by %1:\n").arg(by)
+                                    : QStringLiteral("by %1, then %2:\n").arg(by, then));
+    for (const QJsonValue &value : answer.value(QLatin1String("groups")).toArray()) {
+        const QJsonObject group = value.toObject();
+        out += spaceGroupLine(group, QString(), style);
+        for (const QJsonValue &inner : group.value(QLatin1String("then")).toArray())
+            out += spaceGroupLine(inner.toObject(), QStringLiteral("  "), style);
+    }
+
+    const QJsonObject group = answer.value(QLatin1String("group")).toObject();
+    if (!group.isEmpty()) {
+        const QString key = group.value(QLatin1String("key")).toString();
+        out += QLatin1Char('\n');
+        if (!group.value(QLatin1String("found")).toBool()) {
+            out += QStringLiteral("No group %1 by %2.\n").arg(key, by);
+            return out;
+        }
+        out += QStringLiteral("%1, the biggest first:\n").arg(paint(key, Colour::Bold, style));
+        for (const QJsonValue &value : group.value(QLatin1String("torrents")).toArray()) {
+            const QJsonObject torrent = value.toObject();
+            const int seeders = torrent.value(QLatin1String("seeders")).toInt();
+            out += wrap(
+                QStringLiteral("%1 %2 · %3 · %4")
+                    .arg(torrent.value(QLatin1String("name")).toString(),
+                         Format::size(torrent.value(QLatin1String("size")).toInteger()),
+                         seeders < 0
+                             ? QStringLiteral("seeders unknown")
+                             : count(seeders, QStringLiteral("seeder"), QStringLiteral("seeders")),
+                         torrent.value(QLatin1String("hash")).toString().left(8)),
+                style.width,
+                QStringLiteral("  "),
+                QStringLiteral("      "));
+        }
+        const qint64 more = group.value(QLatin1String("more")).toInteger();
+        if (more > 0)
+            out += QStringLiteral("  … %1 more (--top)\n").arg(more);
+    }
+    return out;
+}
+
 QString lines(const QJsonObject &answer, const TextStyle &style)
 {
     const QString command = answer.value(QLatin1String("command")).toString();
@@ -886,6 +994,8 @@ QString lines(const QJsonObject &answer, const TextStyle &style)
         return log(answer, style);
     if (command == QLatin1String("moves"))
         return moves(answer, style);
+    if (command == QLatin1String("space"))
+        return space(answer, style);
     if (command == QLatin1String("do")) {
         if (answer.value(QLatin1String("list")).toBool())
             return doList(answer, style);

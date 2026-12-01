@@ -514,14 +514,17 @@ void TestAgentGuide::printedMapHasNoRef()
     }
     // Only the ref lines and the one sentence differ from the map.
     QCOMPARE(printed.count(QLatin1Char('\n')), Guide::map().count(QLatin1Char('\n')));
-    QCOMPARE(Guide::pagesLine(), QStringLiteral("Pages: omaseed skill library, skins, files."));
+    QCOMPARE(Guide::pagesLine(),
+             QStringLiteral("Pages: omaseed skill library, space, skins, files."));
 }
 
 void TestAgentGuide::everyPageReads()
 {
-    QCOMPARE(
-        Guide::pages(),
-        (QStringList{QStringLiteral("library"), QStringLiteral("skins"), QStringLiteral("files")}));
+    QCOMPARE(Guide::pages(),
+             (QStringList{QStringLiteral("library"),
+                          QStringLiteral("space"),
+                          QStringLiteral("skins"),
+                          QStringLiteral("files")}));
     for (const QString &name : Guide::pages()) {
         const QString text = Guide::page(name);
         QVERIFY2(!text.isEmpty(), qPrintable(name));
@@ -586,7 +589,8 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
     for (const QString &word : {QStringLiteral("status"),
                                 QStringLiteral("errors"),
                                 QStringLiteral("log"),
-                                QStringLiteral("moves")}) {
+                                QStringLiteral("moves"),
+                                QStringLiteral("space")}) {
         QVERIFY2(!Words::method(word).isEmpty(), qPrintable(word));
         QVERIFY2(text.contains(QStringLiteral("  omaseed %1 --json ").arg(word)), qPrintable(word));
     }
@@ -599,6 +603,7 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
                                 QStringLiteral("errors"),
                                 QStringLiteral("log"),
                                 QStringLiteral("moves"),
+                                QStringLiteral("space"),
                                 QStringLiteral("check"),
                                 QStringLiteral("skin")}) {
         QVERIFY2(Words::isWord(word) && !Words::isReserved(word), qPrintable(word));

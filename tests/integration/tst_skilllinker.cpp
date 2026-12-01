@@ -357,7 +357,7 @@ void TestSkillLinker::thePrintedGuideSaysLinkOnlyWhenUnlinked()
     QVERIFY(SkillLinker::link(installed()).code.isEmpty());
     QVERIFY(SkillLinker::anyLinked());
     QVERIFY(SkillLinker::printedGuide().endsWith(
-        QLatin1String("\nPages: omaseed skill library, skins, files.\n")));
+        QLatin1String("\nPages: omaseed skill library, space, skins, files.\n")));
     // AGENTS.md never carries the line.
     QVERIFY(!readFile(home(QStringLiteral(".config/omaseed/AGENTS.md")))
                  .contains(SkillLinker::notLinkedLine().toUtf8()));

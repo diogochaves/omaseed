@@ -37,6 +37,14 @@ inline constexpr int kDefaultLines = 50;
 inline constexpr int kMaxLines = 2000;
 inline constexpr int kDefaultLanded = 5;
 inline constexpr int kMaxLanded = 20;
+/// space (DECISIONS C52, #315): a swarm of this many seeders or more is well seeded; a group's
+/// torrents, the biggest first, up to `--top`.
+inline constexpr int kDefaultSeeders = 10;
+inline constexpr int kMaxSeeders = 100000;
+inline constexpr int kDefaultTop = 50;
+inline constexpr int kMaxTop = 5000;
+/// What `--by` and `--then` group by; `--then` also takes "none".
+QStringList spaceGroupings();
 inline constexpr int kReplyTimeoutMs = 30000;
 /// `do` waits for the person's answer (2 minutes, C45 V17) and then the server's: 2 min + 30 s
 /// (assumed, PLAN S3).

@@ -9,6 +9,7 @@
 // store, a cookie. Every free text goes out through AgentAnswers, which masks it.
 
 #include "core/AgentAnswers.hpp"
+#include "core/AgentSpace.hpp"
 #include "integration/AgentBus.hpp"
 
 #include <QObject>
@@ -36,6 +37,10 @@ public:
     /// C45 V11: the server omaseed is on, or any saved one by `--server` (its history and
     /// journal as kept, no move back).
     void moves(const QString &options, Reply reply) override;
+    /// C52: the server omaseed is on only (another is not-current), once it has synced.
+    void space(const QString &options, Reply reply) override;
+    /// space's input as the app is now; `options` already parsed.
+    core::AgentAnswers::SpaceInput spaceInput(const core::AgentAnswers::Options &options) const;
     /// C37 U6: a built-in or a listed user skin that reads is drawn (App::setSkinChoice,
     /// which saves it); a bad name, an unknown skin or one that doesn't read changes nothing.
     void useSkin(const QString &options, Reply reply) override;

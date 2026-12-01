@@ -5,6 +5,7 @@
 #include "core/AltPresets.hpp"
 #include "core/AnnounceMask.hpp"
 #include "core/FilterCounts.hpp"
+#include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
 #include "core/LocateCheck.hpp"
 #include "core/MoveJob.hpp"
@@ -17,6 +18,7 @@
 #include "core/TorrentFilterModel.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/TorrentProblem.hpp"
+#include "core/TrackerModel.hpp"
 #include "core/Version.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/LogEntry.hpp"
@@ -377,6 +379,118 @@ void AgentService::moves(const QString &options, Reply reply)
         input.kept = int(history.records().size());
     }
     reply(QString::fromUtf8(Answers::moves(input)));
+}
+
+void AgentService::space(const QString &options, Reply reply)
+{
+    const QString command = QStringLiteral("space");
+    if (const QString off = readsOff(command); !off.isEmpty()) {
+        reply(off);
+        return;
+    }
+    const Answers::ParsedOptions parsed = Answers::parseOptions(command, options);
+    if (!parsed.usage.isEmpty()) {
+        reply(failure(command, QStringLiteral("usage"), parsed.usage));
+        return;
+    }
+    const Answers::Server current = currentServer();
+    if (!parsed.options.server.isEmpty()) {
+        QString id;
+        const QString refused = serverFailure(command, parsed.options.server, &id);
+        if (!refused.isEmpty()) {
+            reply(refused);
+            return;
+        }
+        if (id != current.id) {
+            // C52, as C45 V6: the library read is the one omaseed holds, its current server's.
+            reply(notCurrent(command, current.name, id));
+            return;
+        }
+    }
+    if (firstSync(current)) {
+        reply(firstSyncFailure(command, current.name));
+        return;
+    }
+    reply(QString::fromUtf8(Answers::space(spaceInput(parsed.options))));
+}
+
+Answers::SpaceInput AgentService::spaceInput(const Answers::Options &options) const
+{
+    Answers::SpaceInput input;
+    input.at = QDateTime::currentDateTimeUtc();
+    input.omaseed = core::version();
+    input.server = currentServer();
+    input.options = options;
+
+    // C52: a torrent without a current tracker goes under a host it announces to, the first
+    // real one (not DHT, PeX or LSD) in the rail's order; else trackerless.
+    const core::SyncEngine *engine = m_app->engine();
+    QHash<QString, QString> hostOf;
+    if (const core::TrackerModel *trackers = engine->trackers()) {
+        for (const QString &host : trackers->hosts()) {
+            if (host == QLatin1String("DHT") || host == QLatin1String("PeX") ||
+                host == QLatin1String("LSD") || host == core::trackerlessKey())
+                continue;
+            for (const QString &hash : trackers->hashesFor(host)) {
+                if (!hostOf.contains(hash))
+                    hostOf.insert(hash, host);
+            }
+        }
+    }
+
+    // Each folder read once: the drive under it, only when the folder itself is here (a
+    // container's /downloads with no path map would read as the root drive otherwise).
+    QHash<QString, QString> driveOf;
+    QHash<QString, Answers::SpaceDrive> drives;
+    QStringList driveOrder;
+    const auto driveFor = [&](const QString &folder) -> QString {
+        const auto known = driveOf.constFind(folder);
+        if (known != driveOf.constEnd())
+            return *known;
+        const core::StorageReading reading =
+            core::FreeSpaceProbe::readLocal(m_app->mapContentPathToLocal(folder));
+        QString root = QString::fromLatin1(Answers::kElsewhere);
+        if (reading.valid && reading.exists && !reading.rootPath.isEmpty()) {
+            root = reading.rootPath;
+            if (!drives.contains(root)) {
+                drives.insert(root,
+                              Answers::SpaceDrive{
+                                  root, reading.fileSystem, reading.bytesTotal, reading.bytesFree});
+                driveOrder << root;
+            }
+        }
+        driveOf.insert(folder, root);
+        return root;
+    };
+
+    const core::TorrentModel *torrents = engine->torrents();
+    input.torrents.reserve(torrents->count());
+    for (int row = 0; row < torrents->count(); ++row) {
+        const core::Torrent &torrent = torrents->torrentAt(row);
+        Answers::SpaceTorrent out;
+        out.hash = torrent.hash;
+        out.name = torrent.name;
+        out.folder = torrent.savePath;
+        while (out.folder.size() > 1 && out.folder.endsWith(QLatin1Char('/')))
+            out.folder.chop(1);
+        out.contentPath = torrent.contentPath;
+        out.tracker = !torrent.tracker.trimmed().isEmpty()
+                          ? torrent.trackerHostKey()
+                          : hostOf.value(torrent.hash, core::trackerlessKey());
+        out.drive = driveFor(out.folder);
+        out.size = torrent.size;
+        out.completed = torrent.completed;
+        out.progress = torrent.progress;
+        out.seeders = torrent.numComplete;
+        out.isPrivate = torrent.isPrivate;
+        out.seedingTime = torrent.seedingTime;
+        out.ratio = torrent.ratio;
+        input.torrents.append(out);
+    }
+    std::sort(driveOrder.begin(), driveOrder.end());
+    for (const QString &root : driveOrder)
+        input.drives.append(drives.value(root));
+    return input;
 }
 
 Answers::Server AgentService::currentServer() const

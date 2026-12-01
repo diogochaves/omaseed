@@ -107,9 +107,11 @@ QString map()
 QStringList pages()
 {
     // DECISIONS C48: the pages are the files in ref/, so a page is a file and nothing else.
-    // The three the map names come first, in its order; any other after them, by name.
-    static const QStringList order{
-        QStringLiteral("library"), QStringLiteral("skins"), QStringLiteral("files")};
+    // The four the map names come first, in its order; any other after them, by name.
+    static const QStringList order{QStringLiteral("library"),
+                                   QStringLiteral("space"),
+                                   QStringLiteral("skins"),
+                                   QStringLiteral("files")};
     QStringList found;
     const QStringList files = QDir(skillFile(QStringLiteral("ref")))
                                   .entryList({QStringLiteral("*.md")}, QDir::Files, QDir::Name);

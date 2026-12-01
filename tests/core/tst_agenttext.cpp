@@ -623,7 +623,7 @@ void TestAgentText::doListSaysTheLines()
              QStringLiteral(
                  "Settings › General › Agents\n"
                  "  Reads    on    agents read the library\n"
-                 "                 status · errors · log · moves · do\n"
+                 "                 status · errors · log · moves · space · do\n"
                  "  Fixes    allow run at once\n"
                  "                 retry · start-here · recheck · reannounce · pause · resume ·\n"
                  "                 dismiss · locate --to FOLDER\n"

@@ -60,6 +60,12 @@ public:
         reply(QStringLiteral(R"({"v":1,"command":"moves"})"));
     }
 
+    void space(const QString &options, Reply reply) override
+    {
+        calls << QStringLiteral("space ") + options;
+        reply(QStringLiteral(R"({"v":1,"command":"space"})"));
+    }
+
     void useSkin(const QString &options, Reply reply) override
     {
         calls << QStringLiteral("useSkin ") + options;
@@ -218,13 +224,13 @@ void TestAgentBus::agentBesideStatusAndApplication()
         xml.contains(QStringLiteral("interface name=\"io.github.diogochaves.omaseed.Status\"")));
     const QString agent = block(xml, AgentBus::interfaceName());
     QVERIFY2(!agent.isEmpty(), qPrintable(xml));
-    // Status, Errors, Log, Moves, UseSkin and Do, each (s) → s (C45 V3, V15, C37 U6).
-    QCOMPARE(agent.count(QStringLiteral("<method ")), 6);
-    for (const char *method : {"Status", "Errors", "Log", "Moves", "UseSkin", "Do"})
+    // Status, Errors, Log, Moves, Space, UseSkin and Do, each (s) → s (C45 V3, V15, C37 U6, C52).
+    QCOMPARE(agent.count(QStringLiteral("<method ")), 7);
+    for (const char *method : {"Status", "Errors", "Log", "Moves", "Space", "UseSkin", "Do"})
         QVERIFY(agent.contains(QStringLiteral("method name=\"%1\"").arg(QLatin1String(method))));
-    QCOMPARE(agent.count(QStringLiteral("direction=\"in\"")), 6);
-    QCOMPARE(agent.count(QStringLiteral("direction=\"out\"")), 6);
-    QCOMPARE(agent.count(QStringLiteral("type=\"s\"")), 12);
+    QCOMPARE(agent.count(QStringLiteral("direction=\"in\"")), 7);
+    QCOMPARE(agent.count(QStringLiteral("direction=\"out\"")), 7);
+    QCOMPARE(agent.count(QStringLiteral("type=\"s\"")), 14);
     QVERIFY(!agent.contains(QStringLiteral("<property")));
     QVERIFY(!agent.contains(QStringLiteral("<signal")));
 }
@@ -269,6 +275,10 @@ void TestAgentBus::delayedReplyArrives()
     QCOMPARE(call(QStringLiteral("Moves"), {QStringLiteral("{}")}).arguments().value(0).toString(),
              QStringLiteral(R"({"v":1,"command":"moves"})"));
     QCOMPARE(m_agent.calls.last(), QStringLiteral("moves {}"));
+    // And Space to its own (C52).
+    QCOMPARE(call(QStringLiteral("Space"), {QStringLiteral("{}")}).arguments().value(0).toString(),
+             QStringLiteral(R"({"v":1,"command":"space"})"));
+    QCOMPARE(m_agent.calls.last(), QStringLiteral("space {}"));
 
     // Do answers later too, and knows the caller's pid (C45 V15, V17): here, this process.
     timer.restart();

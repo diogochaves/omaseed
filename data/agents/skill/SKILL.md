@@ -1,7 +1,7 @@
 ---
 name: omaseed
-description: "omaseed is the person's torrent client. Ask the running omaseed, never the torrent server. Use when they ask about their torrents or downloads (why one didn't finish, is stuck, slow, missing or in error, where a move went, what is seeding) or want omaseed to look different (its skin: warmer, cooler, rounder, sharper, denser, another font). Triggers: omaseed, torrent, download, magnet, seeding, qBittorrent, Transmission, Deluge, didn't finish, stuck, slow, omaseed's skin, omaseed's look, warmer, rounder."
-allowed-tools: "Bash(omaseed status *) Bash(omaseed errors *) Bash(omaseed log *) Bash(omaseed moves *) Bash(omaseed check *) Bash(omaseed skin list *)"
+description: "omaseed is the person's torrent client. Ask the running omaseed, never the torrent server. Use when they ask about their torrents or downloads (why one didn't finish, is stuck, slow, missing or in error, where a move went, what is seeding, how much room a drive or a tracker takes and what could be freed or downloaded again) or want omaseed to look different (its skin: warmer, cooler, rounder, sharper, denser, another font). Triggers: omaseed, torrent, download, magnet, seeding, qBittorrent, Transmission, Deluge, didn't finish, stuck, slow, disk space, drive full, which tracker, free up, reformat, omaseed's skin, omaseed's look, warmer, rounder."
+allowed-tools: "Bash(omaseed status *) Bash(omaseed errors *) Bash(omaseed log *) Bash(omaseed moves *) Bash(omaseed space *) Bash(omaseed check *) Bash(omaseed skin list *)"
 ---
 
 # omaseed: ask the running app
@@ -28,6 +28,14 @@ model's provider: read what the question needs.
   omaseed log --json        qBittorrent's warnings, the last 50
 Didn't finish, stuck, slow or missing: errors first, then moves.
 status's questions.needsYou above 0: errors has the answer.
+
+## Their space
+  omaseed space --json      each drive (size, free, what no torrent owns), then
+                            its torrents' bytes by tracker, split by seeders
+  omaseed space --json --by tracker --seeders 20   per tracker, then drive
+  omaseed space --json --group KEY   that group's torrents, the biggest first
+How much, which drive or tracker, what to free or fetch again: space.
+Sums only; --group names torrents. Fields, and before a delete: ref: space.md
 
 ## Acting, when they ask you to
   omaseed do --list --json              what they let agents do now

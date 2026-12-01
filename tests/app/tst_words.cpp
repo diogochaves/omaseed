@@ -1019,7 +1019,7 @@ void TestWords::skillPrintsTheMap()
     QVERIFY(m_out.contains(QLatin1String(": omaseed skill library\n")));
     QVERIFY(!m_out.contains(QLatin1String("ref: ")));
     // Nothing is linked in this home, so the last line says how.
-    QVERIFY(m_out.endsWith(QLatin1String("\n\nPages: omaseed skill library, skins, files.\n"
+    QVERIFY(m_out.endsWith(QLatin1String("\n\nPages: omaseed skill library, space, skins, files.\n"
                                          "Coding agents load this by themselves once it is "
                                          "linked: omaseed skill link.\n")));
     QVERIFY(!QFileInfo::exists(m_home->filePath(QStringLiteral("config/omaseed"))));
@@ -1042,9 +1042,10 @@ void TestWords::skillPagePrintsIt()
     QVERIFY(run({QStringLiteral("skill"), QStringLiteral("layoutz")}, QString()));
     QCOMPARE(m_exitCode, 2);
     QVERIFY(m_out.isEmpty());
-    QVERIFY2(m_err.contains(QLatin1String("skill takes a page (library, skins, files), link, "
-                                          "unlink or status")),
-             qPrintable(m_err));
+    QVERIFY2(
+        m_err.contains(QLatin1String("skill takes a page (library, space, skins, files), link, "
+                                     "unlink or status")),
+        qPrintable(m_err));
     // A page links nothing.
     QVERIFY(!QFileInfo::exists(m_home->filePath(QStringLiteral(".claude"))));
     QVERIFY(!QFileInfo::exists(m_home->filePath(QStringLiteral(".agents"))));
@@ -1065,7 +1066,7 @@ void TestWords::skillJson()
     QVERIFY(m_out.startsWith(QLatin1String("{\"v\":1,\"command\":\"skill\",\"at\":\"")));
     QCOMPARE(map.value(QLatin1String("page")).toString(), QStringLiteral("map"));
     const QString text = map.value(QLatin1String("text")).toString();
-    QVERIFY(text.endsWith(QLatin1String("\n\nPages: omaseed skill library, skins, files.\n"
+    QVERIFY(text.endsWith(QLatin1String("\n\nPages: omaseed skill library, space, skins, files.\n"
                                         "Coding agents load this by themselves once it is "
                                         "linked: omaseed skill link.\n")));
     QVERIFY(run({QStringLiteral("skill")}, QString()));
@@ -1241,7 +1242,8 @@ void TestWords::theMapSaysLinkOnlyWhenUnlinked()
         QVERIFY(run({QString::fromLatin1(spelling)}, QString()));
         QVERIFY2(m_exitCode == 0, qPrintable(m_err));
         QVERIFY(!m_out.contains(line));
-        QVERIFY(m_out.endsWith(QLatin1String("\n\nPages: omaseed skill library, skins, files.\n")));
+        QVERIFY(m_out.endsWith(
+            QLatin1String("\n\nPages: omaseed skill library, space, skins, files.\n")));
     }
     // AGENTS.md never carries it.
     QFile agents(m_home->filePath(QStringLiteral("config/omaseed/AGENTS.md")));

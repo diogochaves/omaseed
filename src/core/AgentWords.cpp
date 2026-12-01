@@ -20,6 +20,7 @@ const QStringList &builtWords()
                                    QStringLiteral("errors"),
                                    QStringLiteral("log"),
                                    QStringLiteral("moves"),
+                                   QStringLiteral("space"),
                                    QStringLiteral("check"),
                                    QStringLiteral("skin"),
                                    QStringLiteral("skill"),
@@ -118,6 +119,26 @@ bool accept(const QString &name, const QString &value, QJsonObject *options)
     }
     if (name == QLatin1String("landed")) {
         if (!number(value, 1, kMaxLanded, &n))
+            return false;
+        options->insert(name, static_cast<int>(n));
+        return true;
+    }
+    if (name == QLatin1String("by") || name == QLatin1String("then")) {
+        // C52: --then also takes none, a flat list of the first level.
+        if (!spaceGroupings().contains(value) &&
+            !(name == QLatin1String("then") && value == QLatin1String("none")))
+            return false;
+        options->insert(name, value);
+        return true;
+    }
+    if (name == QLatin1String("seeders")) {
+        if (!number(value, 1, kMaxSeeders, &n))
+            return false;
+        options->insert(name, static_cast<int>(n));
+        return true;
+    }
+    if (name == QLatin1String("top")) {
+        if (!number(value, 1, kMaxTop, &n))
             return false;
         options->insert(name, static_cast<int>(n));
         return true;
@@ -361,6 +382,11 @@ QStringList levels()
             QStringLiteral("normal")};
 }
 
+QStringList spaceGroupings()
+{
+    return {QStringLiteral("drive"), QStringLiteral("folder"), QStringLiteral("tracker")};
+}
+
 QStringList optionsOf(const QString &word)
 {
     if (word == QLatin1String("errors"))
@@ -373,6 +399,13 @@ QStringList optionsOf(const QString &word)
                 QStringLiteral("server")};
     if (word == QLatin1String("moves"))
         return {QStringLiteral("landed"), QStringLiteral("server")};
+    if (word == QLatin1String("space"))
+        return {QStringLiteral("by"),
+                QStringLiteral("then"),
+                QStringLiteral("seeders"),
+                QStringLiteral("group"),
+                QStringLiteral("top"),
+                QStringLiteral("server")};
     if (word == QLatin1String("check"))
         return {QStringLiteral("theme")};
     return {};
@@ -531,6 +564,8 @@ QString method(const QString &word)
         return QStringLiteral("Log");
     if (word == QLatin1String("moves"))
         return QStringLiteral("Moves");
+    if (word == QLatin1String("space"))
+        return QStringLiteral("Space");
     if (word == QLatin1String("do"))
         return QStringLiteral("Do");
     return QString();
@@ -556,6 +591,7 @@ QString helpPage(const QString &qtHelp)
          << QStringLiteral("  errors     every torrent that needs you, why, and its fix")
          << QStringLiteral("  log        qBittorrent's log: warnings and worse, the last 50 lines")
          << QStringLiteral("  moves      moves running now, and the last ones that landed")
+         << QStringLiteral("  space      what each drive holds, by tracker, and how well seeded")
          << QStringLiteral("  do         a fix the window offers, if you let agents act")
          << QStringLiteral("             (Settings › General › Agents; moves always ask you)")
          << QString() << QStringLiteral("Your skins, in ~/.config/omaseed/skins/:")
@@ -654,6 +690,32 @@ QString wordPage(const QString &word)
                QStringLiteral("Exit: 0 answered · 2 usage · 3 omaseed isn't running · 4 that "
                               "server can't\n"
                               "      answer now\n");
+    if (word == QLatin1String("space"))
+        return QStringLiteral(
+                   "Usage: omaseed space [--by drive|folder|tracker] [--then "
+                   "drive|folder|tracker|none]\n"
+                   "                     [--seeders N] [--group KEY [--top N]] [--server NAME] "
+                   "[--json]\n"
+                   "Where the library's bytes are: each drive this machine sees (its size, "
+                   "free\n"
+                   "room, and what no torrent owns), then the torrents' bytes by drive, folder "
+                   "or\n"
+                   "tracker, each split by how well its swarm is seeded. Sums only: no "
+                   "torrent's\n"
+                   "name unless --group asks. The running omaseed answers, for the server it "
+                   "is on.\n"
+                   "  --by WHAT       drive, folder or tracker (drive)\n"
+                   "  --then WHAT     a second level under each, or none (tracker; drive "
+                   "under\n"
+                   "                  --by tracker)\n"
+                   "  --seeders N     well seeded: N or more seeders in the swarm (10)\n"
+                   "  --group KEY     that first-level group's torrents too, the biggest "
+                   "first\n"
+                   "  --top N         with --group, the first N, up to 5000 (50)\n") +
+               onlyCurrent + json +
+               QStringLiteral("Exit: 0 answered (whatever it found) · 2 usage · 3 omaseed isn't "
+                              "running ·\n"
+                              "      4 that server can't answer now\n");
     if (word == QLatin1String("do"))
         return QStringLiteral(
                    "Usage: omaseed do <action> <hash...> [--to FOLDER] [--dry-run] [--server "
