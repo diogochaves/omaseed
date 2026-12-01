@@ -163,7 +163,7 @@ void TestPrintOnly::skillPrintsWithNoDisplay()
     QVERIFY2(!m_out.contains(QLatin1String("ref:")), qPrintable(m_out));
     QVERIFY(!m_out.contains(QLatin1String("beside this file")));
     // Nothing is linked in this run's HOME, so the last line says how (DECISIONS C48).
-    QVERIFY2(m_out.endsWith(QLatin1String("\n\nPages: omaseed skill library, skins, files.\n"
+    QVERIFY2(m_out.endsWith(QLatin1String("\n\nPages: omaseed skill library, space, skins, files.\n"
                                           "Coding agents load this by themselves once it is "
                                           "linked: omaseed skill link.\n")),
              qPrintable(m_out));

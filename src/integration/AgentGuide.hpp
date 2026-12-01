@@ -2,7 +2,7 @@
 
 // AgentGuide — the guide for coding agents, generated from omaseed's skill (DECISIONS C48,
 // amending C37 U4 and C45 V19). The skill is data/agents/skill/: SKILL.md, the map (the reads,
-// the never list, the skin loop), and the pages in ref/ (library, skins, files), compiled in
+// the never list, the skin loop), and the pages in ref/ (library, space, skins, files), compiled in
 // here and installed as is. `omaseed --skill` prints the map with each `ref: X.md` written as
 // `omaseed skill X`; every primary start writes that same map into omaseed's config folder as
 // AGENTS.md, with a CLAUDE.md that points at it and skin.schema.json, which holds every token.
@@ -20,8 +20,8 @@ QString header();
 QMap<QString, QString> frontmatter();
 /// SKILL.md's body: everything after the frontmatter, leading blank lines cut.
 QString map();
-/// The pages in the skill's ref/ folder, by name (library, skins, files; C48). A new page is a
-/// file there and nothing else (C49's layouts).
+/// The pages in the skill's ref/ folder, by name (library, space, skins, files; C48, C52). A new
+/// page is a file there and nothing else (C49's layouts).
 QStringList pages();
 /// The page `name` (ref/`name`.md), or empty for a name that isn't one of pages().
 QString page(const QString &name);

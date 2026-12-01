@@ -6,6 +6,8 @@ qt_add_library(omaseed-core STATIC
     ActionOutcome.hpp
     AgentAnswers.cpp
     AgentAnswers.hpp
+    AgentSpace.cpp
+    AgentSpace.hpp
     AgentGate.cpp
     AgentDeny.cpp
     AgentDeny.hpp

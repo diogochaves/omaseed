@@ -49,8 +49,19 @@ ParsedOptions parseOptions(const QString &command, const QString &json)
     options.level = QString::fromLatin1(AgentWords::kDefaultLevel);
     options.lines = AgentWords::kDefaultLines;
     options.landed = AgentWords::kDefaultLanded;
-    if (json.trimmed().isEmpty())
+    options.by = QStringLiteral("drive");
+    options.seeders = AgentWords::kDefaultSeeders;
+    options.top = AgentWords::kDefaultTop;
+    // C52: --then's default follows --by, so it is filled in once the keys are read.
+    const auto fillThen = [&options]() {
+        if (options.then.isEmpty())
+            options.then = options.by == QLatin1String("tracker") ? QStringLiteral("drive")
+                                                                  : QStringLiteral("tracker");
+    };
+    if (json.trimmed().isEmpty()) {
+        fillThen();
         return parsed;
+    }
 
     QJsonParseError error;
     const QJsonDocument document = QJsonDocument::fromJson(json.toUtf8(), &error);
@@ -91,6 +102,32 @@ ParsedOptions parseOptions(const QString &command, const QString &json)
                 return parsed;
             }
             options.landed = static_cast<int>(n);
+        } else if (key == QLatin1String("by") || key == QLatin1String("then")) {
+            const QString what = value.toString();
+            const bool none = key == QLatin1String("then") && what == QLatin1String("none");
+            if (!value.isString() || (!AgentWords::spaceGroupings().contains(what) && !none)) {
+                refuse();
+                return parsed;
+            }
+            (key == QLatin1String("by") ? options.by : options.then) = what;
+        } else if (key == QLatin1String("seeders")) {
+            if (!wholeIn(value, 1, AgentWords::kMaxSeeders, &n)) {
+                refuse();
+                return parsed;
+            }
+            options.seeders = static_cast<int>(n);
+        } else if (key == QLatin1String("top")) {
+            if (!wholeIn(value, 1, AgentWords::kMaxTop, &n)) {
+                refuse();
+                return parsed;
+            }
+            options.top = static_cast<int>(n);
+        } else if (key == QLatin1String("group")) {
+            if (!value.isString() || value.toString().isEmpty()) {
+                refuse();
+                return parsed;
+            }
+            options.group = value.toString();
         } else if (key == QLatin1String("since")) {
             if (!wholeIn(value, 0, qint64(1) << 53, &n)) {
                 refuse();
@@ -108,6 +145,7 @@ ParsedOptions parseOptions(const QString &command, const QString &json)
                 options.torrent = value.toString().toLower();
         }
     }
+    fillThen();
     return parsed;
 }
 

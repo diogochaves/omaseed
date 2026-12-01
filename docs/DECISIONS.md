@@ -3304,3 +3304,36 @@ theme's. The trial agents took it for a limit of skins.
 - **W2.** A torrent's state keeps its colour (downloading blue, seeding green, `Ink.state*`):
   it says what the torrent is doing, not what is selected, so the accent never reaches it. The
   guide (`ref/skins.md`) and `skin.schema.json`'s `roles.accent` say both.
+
+## C52 — Where the space is: `omaseed space` (#315, ruled 2026-12-01)
+
+The person asked their agent how much of a 16 TB NTFS drive each tracker holds, and how much of
+it is well seeded, to plan a reformat: park what can't be fetched again, delete the rest and
+download it again during a freeleech. No read answered it (status counts, errors, moves and log
+carry no sizes), and Space groups by folder only. Diogo asked for the agent's part first; the
+window's Space by tracker waits for a board (#315's part 2).
+
+- **S1.** `omaseed space` is a read like errors (C45 V6, V9): the server omaseed is on, once it
+  has synced, from the library it holds; `--server` another one is not-current. Reads off in
+  the Agents row (C50 GT8) answers not-allowed, as every read does.
+- **S2.** `drives[]`: each drive this machine sees under a torrent's save path (after the
+  server's path map), read only when the folder itself exists here, so a container's
+  `/downloads` with no map is the drive `elsewhere` and never the root drive. Each says its
+  size, free and used bytes, and `notTorrents`: used less the torrents' completed bytes on it,
+  each content path once (a cross-seed shares its files), never below 0. That is about what no
+  torrent can download again.
+- **S3.** `groups[]` by `--by` (drive, folder or tracker; drive), then `--then` (tracker; drive
+  under `--by tracker`; `none` or the same as `--by` gives none). The biggest first. A torrent
+  goes under its current tracker's host, else the first real host it announces to in the rail's
+  order (not DHT, PeX or LSD), else trackerless.
+- **S4.** Every group splits its bytes and counts by swarm health against `--seeders` (10):
+  incomplete until whole, then unknown (no count), alone (1 or none: only them), thin (under
+  N), wellSeeded. num_complete is the count: seeders in the swarm, the person included.
+- **S5.** Sums carry no torrent's name or hash. `--group KEY` (a first-level key) adds that
+  group's torrents, the biggest first, up to `--top` (50, at most 5000), each with its seeders,
+  seeding time, ratio (null when infinite) and private flag; an unknown key answers
+  `found: false`, not a failure.
+- **S6.** The guide names it in the map's "Their space" block and its own page,
+  `ref/space.md` (the library page was at its budget, C48 AS11): the fields, and what to check
+  before suggesting a delete (tracker rules on seeding time, alone and thin may not come back,
+  `notTorrents` is theirs). `omaseed space *` joins the skill's allowed tools: it only reads.

@@ -55,6 +55,12 @@ public Q_SLOTS:
         return QString();
     }
 
+    QString Space(const QString &options, const QDBusMessage &message)
+    {
+        m_handler->space(options, delayedReply(message));
+        return QString();
+    }
+
     QString UseSkin(const QString &options, const QDBusMessage &message)
     {
         m_handler->useSkin(options, delayedReply(message));

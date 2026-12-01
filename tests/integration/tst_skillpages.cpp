@@ -103,7 +103,7 @@ class TestSkillPages : public QObject
 private slots:
     void theFolderIsThere();
     void frontmatterHasNameDescriptionTools();
-    void allowedToolsAreTheSixReads();
+    void allowedToolsAreTheSevenReads();
     void descriptionCarriesTheTriggers();
     void budget();
     void everyRefIsAPage();
@@ -118,7 +118,8 @@ void TestSkillPages::theFolderIsThere()
     QCOMPARE(pageNames(),
              QStringList({QStringLiteral("files.md"),
                           QStringLiteral("library.md"),
-                          QStringLiteral("skins.md")}));
+                          QStringLiteral("skins.md"),
+                          QStringLiteral("space.md")}));
 }
 
 void TestSkillPages::frontmatterHasNameDescriptionTools()
@@ -136,7 +137,7 @@ void TestSkillPages::frontmatterHasNameDescriptionTools()
     QVERIFY(!fields.value(QStringLiteral("description")).isEmpty());
 }
 
-void TestSkillPages::allowedToolsAreTheSixReads()
+void TestSkillPages::allowedToolsAreTheSevenReads()
 {
     // AS4 a: the words that only read. clone and use change the person's files and window,
     // skill link their agents' folders, and do has its own gate (C45 V16): never here.
@@ -160,6 +161,7 @@ void TestSkillPages::allowedToolsAreTheSixReads()
                           QStringLiteral("omaseed log"),
                           QStringLiteral("omaseed moves"),
                           QStringLiteral("omaseed skin list"),
+                          QStringLiteral("omaseed space"),
                           QStringLiteral("omaseed status")}));
     for (const QString &never : {QStringLiteral("clone"),
                                  QStringLiteral("skin use"),

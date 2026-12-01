@@ -35,6 +35,11 @@ struct Options
     qint64 since = -1; ///< log: from this id on; -1 not given
     QString torrent;   ///< log: a hash or a prefix, lower case
     int landed = 0;    ///< moves: the last N that landed
+    QString by;        ///< space: drive, folder or tracker (C52)
+    QString then;      ///< space: the second level, or "none"
+    int seeders = 0;   ///< space: well seeded from this many seeders on
+    QString group;     ///< space: the first-level group whose torrents are listed; "" none
+    int top = 0;       ///< space: that group's first N torrents
 };
 
 /// The options JSON a method was called with, read for `command`, or the usage words.

@@ -41,6 +41,9 @@ QString log(const QJsonObject &answer, const TextStyle &style);
 /// words, each landed one with what a move back would do, and how many more are kept.
 QString moves(const QJsonObject &answer, const TextStyle &style);
 
+/// space's lines (DECISIONS C52): the drives, then each group and its health.
+QString space(const QJsonObject &answer, const TextStyle &style);
+
 /// do's answer (C45 V15, docs/62 §5's mock): "Allowed." when it asked, the outcome strip's
 /// words, and a line per torrent the server refused (red).
 QString doAnswer(const QJsonObject &answer, const TextStyle &style);

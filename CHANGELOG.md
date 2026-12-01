@@ -5,6 +5,17 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **`omaseed space`: where the space is, for agents.** Each drive the library lives on (size,
+  free, and about how much of it no torrent owns), then the torrents' bytes by drive, folder or
+  tracker, each split by how well seeded they are (`--seeders N`, 10 by default). Sums only,
+  until `--group` asks for one group's torrents. The agent guide gains a page for it, so an
+  agent can answer "how much of this drive is on that tracker, and what could I download again?"
+  in one call. (#315)
+
 ## v0.17.4 — 2026-11-26
 
 ### Fixed

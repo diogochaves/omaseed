@@ -878,6 +878,12 @@ omaseed_add_test(tst_agentanswers
     LIBRARIES omaseed::core
 )
 
+# DECISIONS C52 (#315): space, where the library's bytes are, and its lines.
+omaseed_add_test(tst_agentspace
+    SOURCES tst_agentspace.cpp
+    LIBRARIES omaseed::core
+)
+
 # DECISIONS C45 V8, V12 (#163): the reads' JSON as a terminal shows it.
 omaseed_add_test(tst_agenttext
     SOURCES tst_agenttext.cpp
