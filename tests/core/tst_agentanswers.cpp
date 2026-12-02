@@ -830,6 +830,30 @@ void TestAgentAnswers::logTorrentFilter()
         Answers::matchTorrent(input.library, QStringLiteral("deadbeef"), QStringLiteral("attic"));
     QCOMPARE(none.code, QStringLiteral("unknown-torrent"));
     QCOMPARE(none.message, QStringLiteral("No torrent deadbeef on attic."));
+
+    // #323: the index a plan looks its torrents up in answers as the walk does, word for word.
+    const Answers::TorrentIndex index(twins);
+    for (const QString &query : {QStringLiteral("8BE2D417"),
+                                 QStringLiteral("8be2"),
+                                 QStringLiteral("8be2d417"),
+                                 QStringLiteral("8be2d4179"),
+                                 QStringLiteral(" 8be2d41799999999999999999999999999999999 "),
+                                 kLantern,
+                                 kLantern.toUpper(),
+                                 kLantern.left(8),
+                                 kLantern.left(7),
+                                 QStringLiteral("deadbeef"),
+                                 QStringLiteral("zz"),
+                                 QString(),
+                                 QStringLiteral("  ")}) {
+        const Answers::TorrentMatch walked =
+            Answers::matchTorrent(twins, query, QStringLiteral("attic"));
+        const Answers::TorrentMatch looked = index.match(query, QStringLiteral("attic"));
+        QCOMPARE(looked.code, walked.code);
+        QCOMPARE(looked.message, walked.message);
+        QCOMPARE(looked.torrent.hash, walked.torrent.hash);
+        QCOMPARE(looked.torrent.name, walked.torrent.name);
+    }
 }
 
 void TestAgentAnswers::logNextAfterNewest()

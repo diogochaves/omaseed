@@ -30,6 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QSet>
 #include <QTime>
 #include <QTimer>
 
@@ -458,17 +459,20 @@ void AgentDo::proceed(const QString &json,
     }
 
     // Every torrent named, before anything runs (V15).
-    const QList<Answers::LogTorrent> library = m_service->logLibrary();
+    // Looked up, not walked: a plan's line may name thousands (#323).
+    const Answers::TorrentIndex library(m_service->logLibrary());
     QList<Answers::LogTorrent> torrents;
     QStringList hashes;
+    QSet<QString> named;
     for (const QString &query : options.torrents) {
-        const Answers::TorrentMatch match = Answers::matchTorrent(library, query, current.name);
+        const Answers::TorrentMatch match = library.match(query, current.name);
         if (!match.code.isEmpty()) {
             fail(match.code, match.message);
             return;
         }
-        if (hashes.contains(match.torrent.hash))
+        if (named.contains(match.torrent.hash))
             continue;
+        named.insert(match.torrent.hash);
         hashes << match.torrent.hash;
         torrents << match.torrent;
     }
@@ -685,8 +689,10 @@ void AgentDo::proceed(const QString &json,
         }
         QJsonArray done;
         QJsonArray failed;
+        const QSet<QString> failedHashes(outcome.failedHashes.cbegin(),
+                                         outcome.failedHashes.cend());
         for (const Answers::LogTorrent &torrent : torrents) {
-            if (!outcome.failedHashes.contains(torrent.hash)) {
+            if (!failedHashes.contains(torrent.hash)) {
                 done.append(QJsonObject{{QStringLiteral("hash"), torrent.hash},
                                         {QStringLiteral("name"), torrent.name}});
                 continue;
