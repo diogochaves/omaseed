@@ -214,6 +214,17 @@ QtObject {
             "read": () => App.agentDelete,
             "write": value => App.agentDelete = value
         },
+        {
+            "id": "general.agents.queueing",
+            "pane": "general",
+            "title": qsTr("Agents · Queueing"),
+            "control": "choice",
+            "options": root.agentLevels,
+            "offered": value => value !== "allow",
+            "enabled": () => App.agentReads !== "off",
+            "read": () => App.agentQueueing,
+            "write": value => App.agentQueueing = value
+        },
         root._notification("completed", qsTr("Torrent completed")),
         root._notification("added", qsTr("Torrent added")),
         root._notification("errored", qsTr("Torrent errored")),

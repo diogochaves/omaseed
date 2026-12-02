@@ -1904,6 +1904,8 @@ public:
     Q_PROPERTY(QString agentRemove READ agentRemove WRITE setAgentRemove NOTIFY agentsChanged)
     /// C53 DF2: delete, a torrent with its files. "off" (default) · "ask"; "allow" is ask.
     Q_PROPERTY(QString agentDelete READ agentDelete WRITE setAgentDelete NOTIFY agentsChanged)
+    /// C54 QD3: queueing, the one named setting. "off" (default) · "ask"; "allow" is ask.
+    Q_PROPERTY(QString agentQueueing READ agentQueueing WRITE setAgentQueueing NOTIFY agentsChanged)
     /// The row's last line (C45 V18): {text ("last: … · today 15:20"), what (as saved), at};
     /// empty until something was done through `do`.
     Q_PROPERTY(QVariantMap agentLast READ agentLast NOTIFY agentsChanged)
@@ -1916,6 +1918,7 @@ public:
     QString agentMoves() const;
     QString agentRemove() const;
     QString agentDelete() const;
+    QString agentQueueing() const;
     QVariantMap agentLast() const;
     QVariantList removedKept() const;
     /// Reads the removed folder again (a keep, an add back, a prune, a remove refused).
@@ -1925,6 +1928,7 @@ public:
     void setAgentMoves(const QString &level);
     void setAgentRemove(const QString &level);
     void setAgentDelete(const QString &level);
+    void setAgentQueueing(const QString &level);
     /// What the last act through `do` was (C45 V18), saved with the gate.
     void setAgentLast(const QString &text, const QDateTime &at);
     const omaseed::core::AgentGate &agentGate() const;
@@ -1987,6 +1991,11 @@ public:
     bool removeForAgent(const QStringList &hashes, const AgentAct &act);
     /// C53: the torrents and their files, for good (the checks are AgentDo's).
     bool deleteForAgent(const QStringList &hashes, const AgentAct &act);
+    /// C54 QD3: `do queueing`, `changes` (app/preferences' keys) written through the window's
+    /// own ServerPreferences::apply, answered once the server has and the values are read back.
+    /// `said` is the outcome ("Queueing on, 15 downloads at a time, on home"): the strip, the
+    /// journal and the row's last line. False when nothing was sent.
+    bool queueingForAgent(const QVariantMap &changes, const QString &said, const AgentAct &act);
     /// What this machine sees of the server's disks (`localPathFor`), for `do locate`'s find.
     const omaseed::core::FreeSpaceProbe &freeSpaceProbe() const { return m_freeSpace; }
     /// dismissFailure for each of `hashes`; answered at once (nothing goes to the server).

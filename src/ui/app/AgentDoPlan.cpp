@@ -85,9 +85,11 @@ QJsonArray resolved(const QJsonObject &check)
     return check.value(QStringLiteral("torrents")).toArray();
 }
 
+/// A line about the whole server, no torrents: pause, resume, and queueing (C54 QD3).
 bool serverWide(const QString &action)
 {
-    return action == QLatin1String("pause") || action == QLatin1String("resume");
+    return action == QLatin1String("pause") || action == QLatin1String("resume") ||
+           action == QLatin1String("queueing");
 }
 
 /// A line counts its torrents; one with none (pause, resume, a move back) counts as one.
@@ -110,6 +112,8 @@ std::pair<QString, QString> unitsOf(const QString &action)
         return {QStringLiteral("move back"), QStringLiteral("moves back")};
     if (action == QLatin1String("start-here"))
         return {QStringLiteral("start-here"), QStringLiteral("start-heres")};
+    if (action == QLatin1String("queueing"))
+        return {QStringLiteral("queueing change"), QStringLiteral("queueing changes")};
     return {action, action + QLatin1Char('s')};
 }
 
@@ -488,6 +492,8 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
                 QStringList said;
                 for (const QJsonValue &torrent : torrents)
                     said << torrent.toObject().value(QStringLiteral("name")).toString();
+                // C54 QD3: a queueing line's box says each value now → after.
+                const QString changes = request.value(QStringLiteral("changes")).toString();
                 rows.append(
                     QVariantMap{{QStringLiteral("key"), QString::number(i)},
                                 {QStringLiteral("name"),
@@ -496,7 +502,8 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
                                 {QStringLiteral("line"),
                                  line.action == QLatin1String("move-back")
                                      ? QStringLiteral("back, each to where it was")
-                                     : serverName}});
+                                 : !changes.isEmpty() ? changes
+                                                      : serverName}});
                 names << rows.constLast().toMap().value(QStringLiteral("name")).toString();
                 continue;
             }
@@ -520,7 +527,9 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
         }
 
         QString head;
-        if (serverWide(group.action))
+        if (group.action == QLatin1String("queueing"))
+            head = QStringLiteral("Queueing on %1").arg(serverName);
+        else if (serverWide(group.action))
             head = QStringLiteral("%1 everything on %2").arg(title, serverName);
         else if (group.action == QLatin1String("move-back"))
             head = count == 1 ? title : QStringLiteral("%1 %2 moves").arg(title).arg(count);

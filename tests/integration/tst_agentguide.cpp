@@ -655,7 +655,8 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
     for (const auto kind : {omaseed::core::AgentGate::Kind::Fixes,
                             omaseed::core::AgentGate::Kind::Moves,
                             omaseed::core::AgentGate::Kind::Remove,
-                            omaseed::core::AgentGate::Kind::Delete})
+                            omaseed::core::AgentGate::Kind::Delete,
+                            omaseed::core::AgentGate::Kind::Queueing})
         for (const QString &action : omaseed::core::AgentGate::actionsOf(kind))
             QVERIFY2(library.contains(action), qPrintable(action));
     for (const QString &line : {QStringLiteral("omaseed help agents"),

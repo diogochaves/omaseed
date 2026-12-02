@@ -120,6 +120,17 @@ struct MoveNow
     int of = 0;
 };
 
+/// The current server's queueing (C54 QD4); a value its engine lacks or didn't send is empty
+/// (null in the JSON).
+struct QueueingNow
+{
+    bool on = false;
+    std::optional<int> downloads; ///< -1: no limit
+    std::optional<int> uploads;
+    std::optional<int> torrents;
+    std::optional<bool> ignoreSlow;
+};
+
 /// Everything status says (C45 V8, design 11).
 struct StatusInput
 {
@@ -139,7 +150,8 @@ struct StatusInput
     int movesRunning = 0;
     int movesQueued = 0;
     std::optional<MoveNow> moveNow;
-    int paused = 0; ///< the torrents a Pause Torrents holds (C36 M10)
+    int paused = 0;                      ///< the torrents a Pause Torrents holds (C36 M10)
+    std::optional<QueueingNow> queueing; ///< empty while the server is out of reach (null)
     QList<ListedServer> servers;
 };
 

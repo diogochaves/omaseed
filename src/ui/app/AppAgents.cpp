@@ -2,6 +2,13 @@
 // held in state.json's "agents" section. The declarations sit after #286's in App.hpp.
 #include "ui/app/App.hpp"
 
+#include "core/ActionOutcome.hpp"
+#include "core/engines/qbt/ServerPreferences.hpp"
+
+#include <QTimer>
+
+#include <memory>
+
 namespace omaseed::app {
 
 using core::AgentGate;
@@ -39,6 +46,11 @@ QString App::agentRemove() const
 QString App::agentDelete() const
 {
     return agentGate().level(AgentGate::Kind::Delete);
+}
+
+QString App::agentQueueing() const
+{
+    return agentGate().level(AgentGate::Kind::Queueing);
 }
 
 QVariantMap App::agentLast() const
@@ -79,6 +91,11 @@ void App::setAgentRemove(const QString &level)
 void App::setAgentDelete(const QString &level)
 {
     setAgentLevel(AgentGate::Kind::Delete, level);
+}
+
+void App::setAgentQueueing(const QString &level)
+{
+    setAgentLevel(AgentGate::Kind::Queueing, level);
 }
 
 void App::setAgentLevel(AgentGate::Kind kind, const QString &level)
@@ -153,6 +170,89 @@ void App::noteAgentRefusal(const QString &word,
 {
     qInfo().noquote() << AgentGate::journalLine(word, subject, how, origin);
     setAgentLast(AgentGate::lastLine(word, subject, how), QDateTime::currentDateTimeUtc());
+}
+
+bool App::queueingForAgent(const QVariantMap &changes, const QString &said, const AgentAct &act)
+{
+    if (changes.isEmpty() || m_demoMode || !m_hasServer || qbtEngine() == nullptr ||
+        m_prefs->isSession())
+        return false;
+    // C54 QD3: the window's own write (Settings › qBittorrent › Queue), answered on its
+    // read-back.
+    struct Wait
+    {
+        QList<QMetaObject::Connection> connections;
+        bool over = false;
+    };
+    auto wait = std::make_shared<Wait>();
+    const QString serverName = m_server.name;
+    const auto finish = [this, wait, act, said, serverName](const QString &error) {
+        if (wait->over)
+            return;
+        wait->over = true;
+        for (const QMetaObject::Connection &connection : std::as_const(wait->connections))
+            disconnect(connection);
+        core::ActionOutcome outcome;
+        outcome.action = QStringLiteral("queueing");
+        outcome.target = said;
+        outcome.cause = error;
+        outcome.byAgent = true;
+        if (act.plan != 0) {
+            noteAgentAct(act, serverName, outcome); // #304: the plan says it once
+        } else {
+            const bool failed = !error.isEmpty();
+            m_outcomes->reportWords({
+                {QStringLiteral("kind"),
+                 failed ? QStringLiteral("failed") : QStringLiteral("done")},
+                {QStringLiteral("mark"), failed ? QStringLiteral("✕") : QStringLiteral("✓")},
+                {QStringLiteral("headline"),
+                 failed ? tr("Queueing not changed on %1").arg(serverName) : said},
+                {QStringLiteral("line"), error},
+                {QStringLiteral("agent"), core::ActionOutcome::byAnAgent()},
+            });
+            // C45 V18: the journal and the row's last line say the values, not only the word.
+            QString how = act.origin.asked ? QStringLiteral("allowed in the window")
+                                           : QStringLiteral("allowed in Settings");
+            if (failed)
+                how += QStringLiteral(", didn't: %1").arg(error);
+            const QString lower = said.left(1).toLower() + said.mid(1);
+            qInfo().noquote() << AgentGate::journalLine(lower, QString(), how, act.origin);
+            setAgentLast(failed ? AgentGate::lastLine(QStringLiteral("queueing"),
+                                                      serverName,
+                                                      QStringLiteral("didn't"))
+                                : said,
+                         QDateTime::currentDateTimeUtc());
+        }
+        if (act.answered)
+            act.answered(outcome);
+    };
+    const QStringList keys = changes.keys();
+    wait->connections << connect(
+        m_prefs,
+        &core::ServerPreferences::applied,
+        this,
+        [keys, finish](const QStringList &landed, const QStringList &kept) {
+            for (const QString &key : keys)
+                if (!landed.contains(key))
+                    return;
+            finish(kept.isEmpty()
+                       ? QString()
+                       : tr("qBittorrent kept %1 as it was").arg(kept.join(QStringLiteral(", "))));
+        });
+    wait->connections << connect(m_prefs,
+                                 &core::ServerPreferences::applyFailed,
+                                 this,
+                                 [keys, finish](const QStringList &failed, const QString &error) {
+                                     for (const QString &key : keys)
+                                         if (!failed.contains(key))
+                                             return;
+                                     finish(error);
+                                 });
+    // A server switch drops the answer (ServerPreferences::reset): say so rather than wait.
+    QTimer::singleShot(
+        60000, this, [finish]() { finish(tr("no answer from the server in a minute")); });
+    m_prefs->apply(changes);
+    return true;
 }
 
 void App::saveAgentGate()
