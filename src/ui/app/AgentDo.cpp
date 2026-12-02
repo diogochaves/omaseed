@@ -541,15 +541,15 @@ void AgentDo::proceed(const QString &json,
         auto polls = std::make_shared<int>(0);
         auto done = std::make_shared<bool>(false);
         auto connection = std::make_shared<QMetaObject::Connection>();
-        const auto go = [self, done, connection, json, caller, reply, asked, dryRun, asks, action,
-                         hashes]() {
-            if (*done)
-                return;
-            *done = true;
-            QObject::disconnect(*connection);
-            if (!self.isNull())
-                self->proceedQueue(json, caller, reply, asked, dryRun, asks, action, hashes);
-        };
+        const auto go =
+            [self, done, connection, json, caller, reply, asked, dryRun, asks, action, hashes]() {
+                if (*done)
+                    return;
+                *done = true;
+                QObject::disconnect(*connection);
+                if (!self.isNull())
+                    self->proceedQueue(json, caller, reply, asked, dryRun, asks, action, hashes);
+            };
         *connection = connect(sync, &core::SyncEngine::synced, this, [polls, go](bool) {
             if (++*polls >= 2)
                 go();
