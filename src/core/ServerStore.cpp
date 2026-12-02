@@ -19,7 +19,7 @@ namespace omaseed::core {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcServers, "omaseed.servers")
+Q_LOGGING_CATEGORY(lcServers, "omaseed.servers", QtInfoMsg)
 
 /// The version a file this build starts is written with: 2 since #84, the engine of each
 /// server (Server::engine). 1 had none: all qBittorrent.

@@ -8,7 +8,7 @@
 
 #include <algorithm>
 
-Q_LOGGING_CATEGORY(lcSkins, "omaseed.skins")
+Q_LOGGING_CATEGORY(lcSkins, "omaseed.skins", QtInfoMsg)
 
 namespace omaseed::integration {
 

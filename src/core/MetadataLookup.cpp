@@ -10,7 +10,7 @@
 namespace omaseed::core {
 namespace {
 
-Q_LOGGING_CATEGORY(lcLookup, "omaseed.lookup")
+Q_LOGGING_CATEGORY(lcLookup, "omaseed.lookup", QtInfoMsg)
 
 // docs/29 §3 and D2/D3.
 constexpr qint64 kQuietUntil = 500;

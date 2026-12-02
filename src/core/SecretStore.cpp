@@ -22,7 +22,7 @@ namespace omaseed::core {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcSecrets, "omaseed.secrets")
+Q_LOGGING_CATEGORY(lcSecrets, "omaseed.secrets", QtInfoMsg)
 
 constexpr int kSecretFileVersion = 1;
 constexpr auto kProbeKey = "__omaseed_probe__";

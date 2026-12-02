@@ -12,7 +12,7 @@
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcAgentGuide, "omaseed.agentguide")
+Q_LOGGING_CATEGORY(lcAgentGuide, "omaseed.agentguide", QtInfoMsg)
 
 const QByteArray kClaudeMd = QByteArrayLiteral("@AGENTS.md\n");
 

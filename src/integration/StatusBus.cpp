@@ -9,7 +9,7 @@ namespace omaseed::integration {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcStatusBus, "omaseed.statusbus")
+Q_LOGGING_CATEGORY(lcStatusBus, "omaseed.statusbus", QtInfoMsg)
 
 } // namespace
 

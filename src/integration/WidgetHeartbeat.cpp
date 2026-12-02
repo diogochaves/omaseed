@@ -11,7 +11,7 @@ namespace omaseed::integration {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcHeartbeat, "omaseed.widget")
+Q_LOGGING_CATEGORY(lcHeartbeat, "omaseed.widget", QtInfoMsg)
 
 const char *kFileName = "widget.alive";
 

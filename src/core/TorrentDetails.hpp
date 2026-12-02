@@ -18,7 +18,10 @@
 //     does; the list changes only when someone edits it (or a magnet's metadata arrives),
 //     so 20 s is soon enough to notice from another tab.
 //
-// setVisible(false) stops everything (the window went away); setHash({}) means "no torrent",
+// setVisible(false) stops everything (the window went away), and so does
+// setServerReachable(false) (#322: the sync engine lost the server, or its loop stopped): the
+// pane keeps the numbers it has, as the list does, and polls once as soon as the server is
+// back, so it catches up at once. setHash({}) means "no torrent",
 // clears the models and stops the timers. Errors are values: a failed poll is logged once
 // per selection, left in `lastError`, and retried on the next tick — the pane keeps showing
 // the numbers it already has rather than blanking. A 404 is the exception: the torrent is
@@ -137,6 +140,10 @@ public:
     Q_INVOKABLE QList<int> pieceBuckets(int buckets) const;
     /// The window (or the pane) went away: everything stops until it comes back.
     void setVisible(bool visible);
+    /// #322: false while the sync engine has lost the server (or isn't running): nothing is
+    /// asked, the models keep what they have. Back to true polls once straight away.
+    void setServerReachable(bool reachable);
+    bool serverReachable() const { return m_serverReachable; }
     /// Polls now instead of on the next tick.
     void refreshNow();
 
@@ -201,6 +208,7 @@ private:
     QByteArray m_pieceStates; ///< one PieceStates::State per piece
 
     bool m_visible = true;
+    bool m_serverReachable = true;
     bool m_peersActive = false;
     bool m_generalActive = true;
     bool m_webSeedsActive = false;
