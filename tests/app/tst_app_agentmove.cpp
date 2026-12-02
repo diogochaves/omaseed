@@ -4,9 +4,12 @@
 // the window (where to, how much, the room) and allowed, answering at its start with the job's
 // id; the job's record, the story and the strip saying "by an agent"; a plan that can't move
 // refused with the sheet's words before anything is asked; move-back of an unknown id refused,
-// of a landed one asked; a dry run asking nothing.
+// of a landed one asked; a dry run asking nothing. #324: a torrent whose folder is already at
+// the destination is named with why, in the answer, a refusal and a plan. #325: the room at the
+// destination counts an incomplete torrent at its full size, per drive and across a plan's lines.
 
 #include "core/ActionOutcome.hpp"
+#include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
 #include "core/MoveHistory.hpp"
 #include "core/SyncEngine.hpp"
@@ -52,6 +55,10 @@ struct Qbt
 {
     QString lib;
     QHash<QString, QString> savePath;
+    /// #325: a torrent's size when it is incomplete (only kFileSize of it on disk).
+    QHash<QString, qint64> fullSize;
+    /// The server's free_space_on_disk; -1 reads the temporary folder's drive.
+    qint64 freeOnDisk = -1;
 
     QByteArray answer(const Recorded &request)
     {
@@ -67,26 +74,30 @@ struct Qbt
             QJsonObject torrents;
             for (const auto &[hash, name] :
                  {std::pair{kLantern, QStringLiteral("Lantern Festival")},
-                  std::pair{kHarbour, QStringLiteral("Harbour Bells")}})
+                  std::pair{kHarbour, QStringLiteral("Harbour Bells")}}) {
+                const qint64 size = fullSize.value(hash, kFileSize);
                 torrents.insert(hash,
                                 QJsonObject{{QStringLiteral("name"), name},
-                                            {QStringLiteral("state"), QStringLiteral("stoppedUP")},
-                                            {QStringLiteral("progress"), 1.0},
-                                            {QStringLiteral("size"), kFileSize},
+                                            {QStringLiteral("state"),
+                                             size > kFileSize ? QStringLiteral("stoppedDL")
+                                                              : QStringLiteral("stoppedUP")},
+                                            {QStringLiteral("progress"), double(kFileSize) / size},
+                                            {QStringLiteral("size"), size},
                                             {QStringLiteral("completed"), kFileSize},
                                             {QStringLiteral("downloaded"), kFileSize},
-                                            {QStringLiteral("total_size"), kFileSize},
+                                            {QStringLiteral("total_size"), size},
                                             {QStringLiteral("save_path"), savePath.value(hash)},
                                             {QStringLiteral("content_path"),
                                              savePath.value(hash) + QLatin1Char('/') + name},
                                             {QStringLiteral("added_on"), 1700000000}});
+            }
             const QJsonObject body{
                 {QStringLiteral("rid"), 1},
                 {QStringLiteral("full_update"), true},
                 {QStringLiteral("server_state"),
-                 QJsonObject{
-                     {QStringLiteral("connection_status"), QStringLiteral("connected")},
-                     {QStringLiteral("free_space_on_disk"), QStorageInfo(lib).bytesAvailable()}}},
+                 QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
+                             {QStringLiteral("free_space_on_disk"),
+                              freeOnDisk >= 0 ? freeOnDisk : QStorageInfo(lib).bytesAvailable()}}},
                 {QStringLiteral("torrents"), torrents}};
             return httpResponse(200, "OK", QJsonDocument(body).toJson(QJsonDocument::Compact));
         }
@@ -171,6 +182,31 @@ QString messageOf(const QJsonObject &object)
         .toString();
 }
 
+QString compact(const QJsonObject &object)
+{
+    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+}
+
+QJsonObject moveLine(const QStringList &hashes, const QString &to)
+{
+    return {{QStringLiteral("action"), QStringLiteral("move")},
+            {QStringLiteral("torrents"), QJsonArray::fromStringList(hashes)},
+            {QStringLiteral("to"), to}};
+}
+
+QString dryRunOf(QJsonObject options)
+{
+    options.insert(QStringLiteral("dryRun"), true);
+    return compact(options);
+}
+
+QString planOf(const QJsonArray &lines)
+{
+    return compact(QJsonObject{
+        {QStringLiteral("plan"), compact(QJsonObject{{QStringLiteral("lines"), lines}})},
+        {QStringLiteral("dryRun"), true}});
+}
+
 QString moveJson(const QString &to)
 {
     return QString::fromUtf8(
@@ -198,9 +234,15 @@ private slots:
     void moveBack();
     void dryRunAsksNothing();
     void busUsage();
+    void aFolderInTheWayIsNamed();
+    void noRoomAtFullSize();
+    void noRoomAcrossAPlan();
 
 private:
-    void start();
+    void start(const omaseed::core::StorageReader &reader = {});
+    /// #325: the temporary folder's drive for the library, `music` a drive of its own with
+    /// `musicFree` bytes free; the server's figure agrees, so this machine sees its disks.
+    void startOnTwoDrives(qint64 musicFree);
     int sent(const QByteArray &path) const;
 
     std::unique_ptr<QTemporaryDir> m_home;
@@ -252,10 +294,12 @@ void TestAppAgentMove::cleanup()
     m_home.reset();
 }
 
-void TestAppAgentMove::start()
+void TestAppAgentMove::start(const omaseed::core::StorageReader &reader)
 {
     using namespace std::chrono_literals;
     m_app = std::make_unique<App>();
+    if (reader)
+        m_app->setStorageReaderForTests(reader);
     m_service = std::make_unique<AgentService>(m_app.get());
     m_app->engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
     m_proc = std::make_unique<QTemporaryDir>();
@@ -270,6 +314,31 @@ void TestAppAgentMove::start()
     QTRY_COMPARE_WITH_TIMEOUT(m_app->freeSpaceFor(music).value(QStringLiteral("source")).toString(),
                               QStringLiteral("local"),
                               5000);
+}
+
+void TestAppAgentMove::startOnTwoDrives(qint64 musicFree)
+{
+    constexpr qint64 kHomeFree = 1500LL * 1024 * 1024 * 1024;
+    m_qbt.freeOnDisk = kHomeFree;
+    const QString home = m_home->path();
+    const QString music = home + QStringLiteral("/music");
+    start([home, music, musicFree](const QString &path) {
+        omaseed::core::StorageReading reading;
+        const auto drive = [&](const QString &root, qint64 free, quint64 device) {
+            reading.valid = true;
+            reading.exists = true;
+            reading.rootPath = root;
+            reading.bytesFree = free;
+            reading.bytesTotal = free * 2;
+            reading.device = device;
+            reading.fileSystem = QStringLiteral("ext4");
+        };
+        if (path.startsWith(music))
+            drive(music, musicFree, 2);
+        else if (path.startsWith(home))
+            drive(home, kHomeFree, 1);
+        return reading;
+    });
 }
 
 int TestAppAgentMove::sent(const QByteArray &path) const
@@ -466,6 +535,157 @@ void TestAppAgentMove::busUsage()
         const QJsonObject object = run(*m_service, QString::fromUtf8(options));
         QCOMPARE(codeOf(object), QStringLiteral("usage"));
     }
+}
+
+// #324: a torrent whose folder is already at the destination (with files of its own) is left
+// out by name and why: in the dry run's skipped[] and outcome, in a refusal, in a plan's line.
+void TestAppAgentMove::aFolderInTheWayIsNamed()
+{
+    const QString music = m_home->path() + QStringLiteral("/music");
+    QVERIFY(QDir().mkpath(music + QStringLiteral("/Lantern Festival")));
+    {
+        QFile shot(music + QStringLiteral("/Lantern Festival/shot.png"));
+        QVERIFY(shot.open(QIODevice::WriteOnly));
+        shot.write(QByteArray(100, 'p'));
+    }
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+
+    QJsonObject object = run(*m_service, dryRunOf(moveLine({kLantern, kHarbour}, music)));
+    QCOMPARE(object.value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+    const QJsonArray torrents = object.value(QLatin1String("torrents")).toArray();
+    QCOMPARE(torrents.size(), 1);
+    QCOMPARE(torrents.first().toObject().value(QLatin1String("hash")).toString(), kHarbour);
+    const QJsonArray skipped = object.value(QLatin1String("skipped")).toArray();
+    QCOMPARE(skipped.size(), 1);
+    const QJsonObject left = skipped.first().toObject();
+    QCOMPARE(left.value(QLatin1String("hash")).toString(), kLantern);
+    QCOMPARE(left.value(QLatin1String("name")).toString(), QStringLiteral("Lantern Festival"));
+    QCOMPARE(left.value(QLatin1String("why")).toString(), QStringLiteral("exists-at-destination"));
+    QVERIFY2(
+        left.value(QLatin1String("message"))
+            .toString()
+            .startsWith(QStringLiteral("its folder Lantern Festival is already in %1 (a folder "
+                                       "of ")
+                            .arg(music)),
+        qPrintable(left.value(QLatin1String("message")).toString()));
+    QVERIFY(left.value(QLatin1String("message"))
+                .toString()
+                .endsWith(QStringLiteral("move it aside, move, then merge it back")));
+    QCOMPARE(object.value(QLatin1String("outcome")).toString(),
+             QStringLiteral("move would ask in omaseed's window · 1 of 2 torrents to %1 · 1 left "
+                            "out: their folder is already there")
+                 .arg(music));
+
+    // Alone, it is refused, and the refusal says why for it.
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move")));
+    object = run(*m_service, compact(moveLine({kLantern}, music)));
+    QCOMPARE(codeOf(object), QStringLiteral("refused"));
+    QVERIFY2(
+        messageOf(object).contains(
+            QStringLiteral("left out. Its folder Lantern Festival is already in %1").arg(music)),
+        qPrintable(messageOf(object)));
+    const QJsonArray failed = object.value(QLatin1String("failed")).toArray();
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().toObject().value(QLatin1String("code")).toString(),
+             QStringLiteral("exists-at-destination"));
+
+    // A plan's line carries it, and the plan's last line says it.
+    object = run(*m_service, planOf({moveLine({kLantern, kHarbour}, music)}));
+    const QJsonObject line = object.value(QLatin1String("lines")).toArray().first().toObject();
+    QCOMPARE(line.value(QLatin1String("skipped")).toArray().size(), 1);
+    QCOMPARE(line.value(QLatin1String("torrents")).toArray().size(), 1);
+    QCOMPARE(object.value(QLatin1String("outcome")).toString(),
+             QStringLiteral("Would ask once, for 1 move. 1 torrent left out: each line's skipped "
+                            "says why."));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
+// #325: an incomplete torrent counts at its full size where it lands: 4 KB on disk fits the
+// drive, its 50 GiB doesn't, so the dry run and the real run refuse it (no-room) with the drive's
+// numbers, before anything is asked.
+void TestAppAgentMove::noRoomAtFullSize()
+{
+    constexpr qint64 kGiB = 1024LL * 1024 * 1024;
+    m_qbt.fullSize.insert(kLantern, 50 * kGiB);
+    startOnTwoDrives(10 * kGiB);
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString music = m_home->path() + QStringLiteral("/music");
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kLantern).size, 50 * kGiB, 5000);
+
+    QJsonObject object = run(*m_service, dryRunOf(moveLine({kLantern, kHarbour}, music)));
+    QCOMPARE(codeOf(object), QStringLiteral("no-room"));
+    QVERIFY2(messageOf(object).startsWith(
+                 QStringLiteral("Not moved: no room on %1: what lands there needs 50.0 GB (1 "
+                                "incomplete torrent counted at full size")
+                     .arg(music)),
+             qPrintable(messageOf(object)));
+    QVERIFY2(messageOf(object).contains(QStringLiteral("it has 10.0 GB free and you keep 2.00 GB "
+                                                       "free")),
+             qPrintable(messageOf(object)));
+    const QJsonArray room = object.value(QLatin1String("room")).toArray();
+    QCOMPARE(room.size(), 1);
+    QCOMPARE(room.first().toObject().value(QLatin1String("needs")).toInteger(),
+             50 * kGiB + kFileSize);
+    QCOMPARE(room.first().toObject().value(QLatin1String("free")).toInteger(), 10 * kGiB);
+    QCOMPARE(room.first().toObject().value(QLatin1String("keep")).toInteger(), 2 * kGiB);
+    QCOMPARE(object.value(QLatin1String("failed")).toArray().size(), 2);
+
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move")));
+    object = run(*m_service, compact(moveLine({kLantern}, music)));
+    QCOMPARE(codeOf(object), QStringLiteral("no-room"));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+
+    // The complete one alone fits, and its room says so.
+    object = run(*m_service, dryRunOf(moveLine({kHarbour}, music)));
+    QCOMPARE(object.value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+    QCOMPARE(object.value(QLatin1String("room"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("needs"))
+                 .toInteger(),
+             kFileSize);
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
+// #325: two lines each fit the drive alone; together they don't, so the plan refuses both.
+void TestAppAgentMove::noRoomAcrossAPlan()
+{
+    constexpr qint64 kGiB = 1024LL * 1024 * 1024;
+    m_qbt.fullSize.insert(kLantern, 2 * kGiB);
+    m_qbt.fullSize.insert(kHarbour, 2 * kGiB);
+    startOnTwoDrives(5 * kGiB);
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString music = m_home->path() + QStringLiteral("/music");
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kHarbour).size, 2 * kGiB, 5000);
+
+    QJsonObject object = run(*m_service, planOf({moveLine({kLantern}, music)}));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+
+    object = run(*m_service, planOf({moveLine({kLantern}, music), moveLine({kHarbour}, music)}));
+    QCOMPARE(codeOf(object), QStringLiteral("no-room"));
+    const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
+    QCOMPARE(lines.size(), 2);
+    for (const QJsonValue &value : lines) {
+        const QJsonObject line = value.toObject();
+        QCOMPARE(line.value(QLatin1String("would")).toString(), QStringLiteral("refused"));
+        QCOMPARE(
+            line.value(QLatin1String("error")).toObject().value(QLatin1String("code")).toString(),
+            QStringLiteral("no-room"));
+        const QJsonArray torrents = line.value(QLatin1String("torrents")).toArray();
+        QCOMPARE(torrents.size(), 1);
+        QVERIFY2(
+            torrents.first()
+                .toObject()
+                .value(QLatin1String("message"))
+                .toString()
+                .contains(QStringLiteral("(lines 1, 2 of the plan together)")),
+            qPrintable(torrents.first().toObject().value(QLatin1String("message")).toString()));
+    }
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentMove)

@@ -658,6 +658,20 @@ void TestAgentText::doDryRunSaysWhatWould()
     QCOMPARE(doLines(answer, true, 60),
              QStringLiteral("\x1b[33mDry run, nothing done: recheck would ask in omaseed's "
                             "window\n  · Lantern Festival\x1b[0m\n"));
+
+    // #324: a move's left-out torrents, each with why, under its line.
+    answer = doJson(
+        R"({"v":1,"command":"do","action":"move","dryRun":true,"would":"ask",
+            "torrents":[{"hash":"b1","name":"Harbour Bells"}],
+            "skipped":[{"hash":"3f9a1c0eaa","name":"Lantern Festival",
+                        "why":"exists-at-destination",
+                        "message":"its folder Lantern Festival is already in /music"}],
+            "outcome":"move would ask in omaseed's window · 1 of 2 torrents to /music · 1 left out: their folder is already there"})");
+    QCOMPARE(doLines(answer, false, 200),
+             QStringLiteral("Dry run, nothing done: move would ask in omaseed's window · 1 of 2 "
+                            "torrents to /music · 1 left out: their folder is already there\n"
+                            "  3f9a1c0e Lantern Festival: its folder Lantern Festival is already "
+                            "in /music\n"));
 }
 
 // C50 GT4, GT5 (board 67 §6): a plan's head, a line each, its last line.

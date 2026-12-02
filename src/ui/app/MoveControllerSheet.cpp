@@ -58,6 +58,85 @@ QString perDrive(const MovePlan &plan)
     return parts.join(QStringLiteral("; "));
 }
 
+/// #324: every torrent of a selection the plan doesn't move, each with why as a code and in
+/// words: [{hash, name, why, message}]. A requested hash the plan has no item for (no save path,
+/// no target of its own) is said too, so nothing is dropped silently.
+QVariantList leftOutWords(const MovePlan &plan, const QStringList &requested)
+{
+    QVariantList out;
+    QSet<QString> seen;
+    for (const MovePlan::Item &item : plan.items()) {
+        seen.insert(item.hash);
+        QString why;
+        QString message;
+        switch (item.kind) {
+        case MovePlan::Item::Kind::Move:
+        case MovePlan::Item::Kind::PulledIn:
+            continue;
+        case MovePlan::Item::Kind::LeftOut: {
+            why = QStringLiteral("exists-at-destination");
+            const QString what = core::ErrorWords::whatIsThere(
+                item.thereBytes, item.thereIsFolder, item.thereOwnerKnown, item.thereOwner);
+            message = (item.thereIsFolder ? MoveController::tr("its folder %1 is already in %2")
+                                          : MoveController::tr("a file %1 is already in %2"))
+                          .arg(FolderTree::baseName(item.why), FolderTree::parentOf(item.why));
+            if (!what.isEmpty())
+                message += QStringLiteral(" (%1)").arg(what);
+            message += MoveController::tr(": move it aside, move, then merge it back");
+            break;
+        }
+        case MovePlan::Item::Kind::AlreadyThere:
+            why = QStringLiteral("already-there");
+            message = MoveController::tr("already at %1").arg(item.from);
+            break;
+        case MovePlan::Item::Kind::Spans:
+            why = QStringLiteral("spans");
+            message = MoveController::tr("its files span %1: it stays").arg(item.why);
+            break;
+        case MovePlan::Item::Kind::MovedSince:
+            why = QStringLiteral("moved-since");
+            message =
+                MoveController::tr("moved since by something else: it stays at %1").arg(item.why);
+            break;
+        case MovePlan::Item::Kind::IntoItself:
+            why = QStringLiteral("into-itself");
+            message = MoveController::tr("it would go inside its own folder %1").arg(item.why);
+            break;
+        }
+        out << QVariantMap{{QStringLiteral("hash"), item.hash},
+                           {QStringLiteral("name"), item.name},
+                           {QStringLiteral("why"), why},
+                           {QStringLiteral("message"), message}};
+    }
+    for (const QString &hash : requested) {
+        if (seen.contains(hash))
+            continue;
+        seen.insert(hash);
+        out << QVariantMap{{QStringLiteral("hash"), hash},
+                           {QStringLiteral("name"), QString()},
+                           {QStringLiteral("why"), QStringLiteral("no-place")},
+                           {QStringLiteral("message"),
+                            MoveController::tr("omaseed knows no place to move it to")}};
+    }
+    return out;
+}
+
+/// #325: each destination drive with what lands there at full size and what it has:
+/// [{drive, bytes, fullBytes, growing, free, keep, hashes}], free -1 unknown.
+QVariantList landingWords(const MovePlan &plan)
+{
+    QVariantList out;
+    for (const MovePlan::Landing &landing : plan.landings())
+        out << QVariantMap{{QStringLiteral("drive"), landing.drive},
+                           {QStringLiteral("bytes"), landing.bytes},
+                           {QStringLiteral("fullBytes"), landing.fullBytes},
+                           {QStringLiteral("growing"), landing.growing},
+                           {QStringLiteral("free"), landing.bytesFree},
+                           {QStringLiteral("keep"), plan.lowDiskThreshold()},
+                           {QStringLiteral("hashes"), landing.hashes}};
+    return out;
+}
+
 /// Where the room's figure comes from, under its line: this machine, the server for that
 /// folder (C25 K23, "by Transmission's count"), or the server's default drive.
 QString roomSource(const MovePlan &plan, const QString &server, const QString &engine)
@@ -1746,6 +1825,9 @@ QVariantMap MoveController::selectionWords(const MovePlan &plan, const QJsonObje
     const int moveCount = int(plan.toMove().size());
     out.insert(QStringLiteral("moveCount"), moveCount);
     out.insert(QStringLiteral("moveHashes"), plan.toMove());
+    out.insert(QStringLiteral("leftOut"), leftOutWords(plan, back ? QStringList() : hashes));
+    out.insert(QStringLiteral("landing"), landingWords(plan));
+    out.insert(QStringLiteral("noRoom"), plan.blocker() == MovePlan::Blocker::NoRoom);
     out.insert(QStringLiteral("canMove"),
                plan.canMove() && plan.namesCheck() != MovePlan::NamesCheck::Pending);
     out.insert(QStringLiteral("queuedBehind"), behind ? m_job->title() : QString());
