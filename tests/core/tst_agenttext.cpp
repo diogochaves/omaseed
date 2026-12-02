@@ -607,7 +607,7 @@ void TestAgentText::doAnswerSaysLocatesFind()
              qPrintable(doLines(two)));
 }
 
-// C50 GT3: the four lines as they stand, the never line last.
+// C50 GT3, C53 DF2: the five lines as they stand, the never line last.
 void TestAgentText::doListSaysTheLines()
 {
     omaseed::core::AgentGate gate;
@@ -631,8 +631,10 @@ void TestAgentText::doListSaysTheLines()
                  "                 move --to FOLDER · move-back MOVE\n"
                  "  Remove   off   not allowed\n"
                  "                 remove\n"
-                 "Never through omaseed do: delete, rename, categories and tags, adds, settings,\n"
-                 "servers, quit.\n"));
+                 "  Delete   off   not allowed\n"
+                 "                 delete\n"
+                 "Never through omaseed do: rename, categories and tags, adds, settings, servers,\n"
+                 "quit.\n"));
     const QString coloured = doLines(answer, true);
     QVERIFY(coloured.contains(QStringLiteral("\x1b[32mallow \x1b[0m")));
     QVERIFY(coloured.contains(QStringLiteral("\x1b[33mask   \x1b[0m")));

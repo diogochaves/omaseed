@@ -36,6 +36,11 @@
 // not-removable. It always asks. Allowed, each torrent is kept first (App::keepRemoved, 30
 // days to add back); a keep that fails refuses the remove.
 //
+// Delete (C53): `delete <hash…>`, a torrent and its files, for good. Refused (`shares-files`,
+// with the other torrents named) while a torrent outside the delete uses the same files, as
+// the window's delete confirm finds them (docs/26, App::sharedData). It always asks; nothing
+// is kept to add back.
+//
 // A plan (#296, C50 GT4, GT5): `{plan: TEXT}`, the file's text as the CLI read it; see
 // AgentDoPlan.cpp. Its lines run through proceed with two keys only the app itself sets
 // (`probe`: answer the ask's map instead of opening it, or `runs` where Settings allows the line
@@ -124,6 +129,15 @@ private:
                      const QHash<QString, QList<core::ContentFile>> &files);
     /// A remove (#295, C50 GT1): the engine's word that the files are gone, then every
     /// torrent's file list read from the server, then removeChecked.
+    /// C53: a torrent with its files; board 26's shared-data guard first (`tries`: how many
+    /// times it waited for the file lists that guard needs).
+    void proceedDelete(const QString &json,
+                       const core::ProcParent::Caller &caller,
+                       const Reply &reply,
+                       bool asked,
+                       bool dryRun,
+                       const QStringList &hashes,
+                       int tries);
     void proceedRemove(const QString &json,
                        const core::ProcParent::Caller &caller,
                        const Reply &reply,

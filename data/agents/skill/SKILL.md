@@ -43,7 +43,7 @@ Sums only; --group names torrents. Fields, and before a delete: ref: space.md
   omaseed do ACTION HASH... --json      it may ask them in omaseed's window
   omaseed do --plan FILE --json         many torrents, one ask
 Missing files: errors, find the files yourself, a plan, --dry-run, then
-the plan: one ask. do never deletes files, renames, adds or sets anything.
+the plan: one ask. delete takes the files too, for good; it always asks.
 Every field, action, exit code and the plan: ref: library.md
 
 ## Their skin

@@ -1780,7 +1780,7 @@ TestCase {
         const modal = createTemporaryObject(modalComponent, testCase);
         modal.open();
         compare(modal.paneIndex, 0);
-        compare(modal.paneRowCount, 10);
+        compare(modal.paneRowCount, 11);
 
         const row = testCase.childNamed(modal, "deleteFilesRow");
         verify(row, "the General pane has no delete-files row");
@@ -1903,15 +1903,15 @@ TestCase {
         const reveal = cursor => {
             modal.area = "pane";
             modal.paneCursor = cursor;
-            const target = ["agentReads", "agentFixes", "agentMoves", "agentRemove"][cursor - 6];
+            const target = ["agentReads", "agentFixes", "agentMoves", "agentRemove", "agentDelete"][cursor - 6];
             verify(line(target).hasCursor, target);
             tryVerify(() => {
                           const top = line(target).mapToItem(scroller, 0, 0).y;
                           return top >= -1 && top + line(target).height <= scroller.height + 1;
                       }, 1000, target + " is out of the pane's sight");
         };
-        compare(["agentReads", "agentFixes", "agentMoves", "agentRemove"].map(name => line(name).title),
-                ["Reads", "Fixes", "Moves", "Remove"]);
+        compare(["agentReads", "agentFixes", "agentMoves", "agentRemove", "agentDelete"].map(name => line(name).title),
+                ["Reads", "Fixes", "Moves", "Remove", "Delete"]);
         compare(line("agentFixes").subtitle, "retry, start-here, recheck, reannounce, pause, resume, dismiss, locate");
         // Under the Skill line.
         verify(line("agentReads").mapToItem(row, 0, 0).y > testCase.childNamed(modal, "agentSkillLine").mapToItem(row, 0, 0).y);
@@ -1922,10 +1922,10 @@ TestCase {
         mouseClick(chip("agentFixes", "allow"));
         compare(App.agentFixes, "allow");
         verify(chip("agentFixes", "allow").selected);
-        compare(row.description, "Agents can read your library and do what the lines below allow. Deleting files, renaming and settings stay yours.");
+        compare(row.description, "Agents can read your library and do what the lines below allow. Renaming and settings stay yours.");
 
         // allow is struck on moves and remove, and is never taken.
-        for (const [name, cursor] of [["agentMoves", 8], ["agentRemove", 9]]) {
+        for (const [name, cursor] of [["agentMoves", 8], ["agentRemove", 9], ["agentDelete", 10]]) {
             reveal(cursor);
             const never = chip(name, "allow");
             verify(never.struck, name);
@@ -1933,7 +1933,7 @@ TestCase {
             compare(never.Accessible.name, "allow, never offered");
             mouseClick(never);
         }
-        compare([App.agentMoves, App.agentRemove], ["off", "off"]);
+        compare([App.agentMoves, App.agentRemove, App.agentDelete], ["off", "off", "off"]);
         reveal(8);
         mouseClick(chip("agentMoves", "ask"));
         compare(App.agentMoves, "ask");

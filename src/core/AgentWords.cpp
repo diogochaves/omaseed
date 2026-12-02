@@ -167,8 +167,8 @@ QString jsonString(const QJsonValue &value)
 /// `never`, so the words are the board's (docs/62 §5; assumed, PLAN Q4).
 const QStringList &neverWords()
 {
-    static const QStringList words{QStringLiteral("delete"),
-                                   QStringLiteral("rename"),
+    // C53: delete left this list; it is an act of its own (off · ask).
+    static const QStringList words{QStringLiteral("rename"),
                                    QStringLiteral("category"),
                                    QStringLiteral("categories"),
                                    QStringLiteral("tag"),
@@ -230,13 +230,14 @@ QString doTakes()
 Request parseDo(const QStringList &rest, bool json)
 {
     const QString word = QStringLiteral("do");
-    // C50 GT1: no wording of a request turns a remove into a delete.
-    if (rest.contains(QLatin1String("--delete-files")))
-        return usage(word, json, deleteFilesWords());
+    // C53 DF1: `remove --delete-files` is `delete`; on any other action it is usage.
+    const bool deleteFiles = rest.contains(QLatin1String("--delete-files"));
     QJsonObject options;
     QStringList positionals;
     for (qsizetype i = 0; i < rest.size(); ++i) {
         const QString argument = rest.at(i);
+        if (argument == QLatin1String("--delete-files"))
+            continue;
         if (argument == QLatin1String("--json"))
             continue;
         if (!argument.isEmpty() && !argument.startsWith(QLatin1Char('-'))) {
@@ -297,6 +298,9 @@ Request parseDo(const QStringList &rest, bool json)
         request.options = options;
         return request;
     }
+    if (deleteFiles && (options.contains(QStringLiteral("planFile")) || positionals.isEmpty() ||
+                        positionals.first() != QLatin1String("remove")))
+        return usage(word, json, deleteFilesWords());
     if (options.contains(QStringLiteral("planFile"))) {
         // A plan names its actions, torrents and folders itself (C50 GT4).
         if (!positionals.isEmpty())
@@ -308,7 +312,9 @@ Request parseDo(const QStringList &rest, bool json)
     }
     if (positionals.isEmpty())
         return usage(word, json, doTakes());
-    const QString action = positionals.takeFirst();
+    const QString action = deleteFiles ? QStringLiteral("delete") : positionals.takeFirst();
+    if (deleteFiles)
+        positionals.removeFirst();
     // Torrents are hashes or prefixes of 8 or more, as given; the app matches them (V15).
     QStringList torrents;
     for (const QString &hash : std::as_const(positionals))
@@ -330,7 +336,7 @@ Request parseDo(const QStringList &rest, bool json)
     static const QStringList withFolder{QStringLiteral("move"), QStringLiteral("locate")};
     const bool known = fixes.contains(action) || serverWide.contains(action) ||
                        withFolder.contains(action) || action == QLatin1String("move-back") ||
-                       action == QLatin1String("remove");
+                       action == QLatin1String("remove") || action == QLatin1String("delete");
     if (!known)
         return usage(word, json, doesNotTake(word, action));
     // --to is a move's and locate's, and theirs it must be (C45 V15, C50 GT2).
@@ -733,6 +739,9 @@ QString wordPage(const QString &word)
                    "  moves           move <hash...> --to FOLDER, move-back <move>: always ask\n"
                    "  remove          remove <hash...>: only a torrent whose files are gone,\n"
                    "                  never its files; kept 30 days to add back: always asks\n"
+                   "  delete          delete <hash...> (or remove --delete-files): a torrent and\n"
+                   "                  its files, for good; refused while another torrent uses\n"
+                   "                  them; nothing kept to add back: always asks\n"
                    "  <hash>          a torrent's hash, or 8 or more of its first characters\n"
                    "  <move>          a landed move's id (omaseed moves), or 8 or more of its\n"
                    "                  first characters\n"
@@ -742,14 +751,14 @@ QString wordPage(const QString &word)
                    "  --list          what the person lets agents do now\n"
                    "  --server NAME   only the server omaseed is on can act\n") +
                json +
-               QStringLiteral("Never through do: delete, rename, categories and tags, adds, "
-                              "settings,\n"
-                              "servers, quit. No flag deletes files.\n"
+               QStringLiteral("Never through do: rename, categories and tags, adds, settings,\n"
+                              "servers, quit.\n"
                               "Exit: 0 done · 2 usage · 3 omaseed isn't running · 4 that server "
                               "can't act\n"
                               "      now · 5 not done: not allowed, never, refused, not "
                               "answered, not\n"
-                              "      removable or not found · 6 the server refused it\n"
+                              "      removable, shares files or not found · 6 the server\n"
+                              "      refused it\n"
                               "Your agent's own settings are the wall: omaseed help agents.\n");
     if (word == QLatin1String("check"))
         return QStringLiteral(
@@ -817,9 +826,9 @@ QString noSuchWord(const QString &argument)
 
 QString deleteFilesWords()
 {
-    // C50 GT1, board 67's mock.
-    return QStringLiteral("omaseed do never deletes files: remove takes the torrent off the list "
-                          "and nothing else.");
+    // C53 DF1.
+    return QStringLiteral("omaseed: --delete-files goes with remove only: omaseed do remove "
+                          "--delete-files 3f9a1c0e (the same as omaseed do delete 3f9a1c0e).");
 }
 
 bool isNeverWord(const QString &action)
@@ -856,7 +865,9 @@ int exitFor(const QString &code)
                                      QStringLiteral("no-answer"),
                                      // C50 GT1, GT2: remove and locate's refusals.
                                      QStringLiteral("not-removable"),
-                                     QStringLiteral("not-found")};
+                                     QStringLiteral("not-found"),
+                                     // C53 DF3: a delete whose files another torrent uses.
+                                     QStringLiteral("shares-files")};
     // C37 U3, U5, U6: the skins' words.
     static const QStringList skinUsage{QStringLiteral("unknown-skin"),
                                        QStringLiteral("bad-name"),

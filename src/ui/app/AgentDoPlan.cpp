@@ -526,6 +526,12 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
             head = count == 1 ? title : QStringLiteral("%1 %2 moves").arg(title).arg(count);
         else if (group.action == QLatin1String("remove"))
             head = QStringLiteral("%1 %2 from %3").arg(title).arg(count).arg(serverName);
+        else if (group.action == QLatin1String("delete"))
+            // C53 DF4: what goes for good says so in the group's head.
+            head = QStringLiteral("%1 %2 and their files from %3, for good")
+                       .arg(title)
+                       .arg(count)
+                       .arg(serverName);
         else if (group.asks && !group.to.isEmpty())
             head = QStringLiteral("%1 %2 → %3").arg(title).arg(count).arg(group.to);
         else

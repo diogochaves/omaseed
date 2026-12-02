@@ -280,13 +280,13 @@ void TestAppAgentDo::neverWhateverTheGate()
 {
     start();
     m_app->setAgentFixes(QStringLiteral("allow"));
-    for (const char *action : {"delete", "rename", "tags", "quit"}) {
+    for (const char *action : {"rename", "tags", "quit"}) {
         const QJsonObject object = run(*m_service,
                                        QStringLiteral(R"({"action":"%1","torrents":["3f9a1c0ea"]})")
                                            .arg(QLatin1String(action)));
         QCOMPARE(codeOf(object), QStringLiteral("never"));
         QCOMPARE(messageOf(object),
-                 QStringLiteral("omaseed do doesn't delete, rename or change settings: those "
+                 QStringLiteral("omaseed do doesn't rename or change settings: those "
                                 "stay with the person, in the window."));
     }
 }
@@ -304,7 +304,7 @@ void TestAppAgentDo::listSaysTheLines()
     QVERIFY(raw.startsWith(QStringLiteral(R"({"v":1,"command":"do","at":")")));
     QVERIFY(object.value(QLatin1String("list")).toBool());
     const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
-    QCOMPARE(lines.size(), 4);
+    QCOMPARE(lines.size(), 5);
     QCOMPARE(lines.at(0).toObject().value(QLatin1String("level")).toString(),
              QStringLiteral("off"));
     QCOMPARE(lines.at(1).toObject().value(QLatin1String("kind")).toString(),

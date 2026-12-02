@@ -1902,6 +1902,8 @@ public:
     Q_PROPERTY(QString agentMoves READ agentMoves WRITE setAgentMoves NOTIFY agentsChanged)
     /// "off" (default) · "ask"; an "allow" is taken as ask (GT1, GT3).
     Q_PROPERTY(QString agentRemove READ agentRemove WRITE setAgentRemove NOTIFY agentsChanged)
+    /// C53 DF2: delete, a torrent with its files. "off" (default) · "ask"; "allow" is ask.
+    Q_PROPERTY(QString agentDelete READ agentDelete WRITE setAgentDelete NOTIFY agentsChanged)
     /// The row's last line (C45 V18): {text ("last: … · today 15:20"), what (as saved), at};
     /// empty until something was done through `do`.
     Q_PROPERTY(QVariantMap agentLast READ agentLast NOTIFY agentsChanged)
@@ -1913,6 +1915,7 @@ public:
     QString agentFixes() const;
     QString agentMoves() const;
     QString agentRemove() const;
+    QString agentDelete() const;
     QVariantMap agentLast() const;
     QVariantList removedKept() const;
     /// Reads the removed folder again (a keep, an add back, a prune, a remove refused).
@@ -1921,6 +1924,7 @@ public:
     void setAgentFixes(const QString &level);
     void setAgentMoves(const QString &level);
     void setAgentRemove(const QString &level);
+    void setAgentDelete(const QString &level);
     /// What the last act through `do` was (C45 V18), saved with the gate.
     void setAgentLast(const QString &text, const QDateTime &at);
     const omaseed::core::AgentGate &agentGate() const;
@@ -1981,6 +1985,8 @@ public:
     /// #295 (C50 GT1): `do remove`: the torrents only, never their files (no deleteFiles here
     /// at all), each already kept (`act.kept`). False when nothing was sent.
     bool removeForAgent(const QStringList &hashes, const AgentAct &act);
+    /// C53: the torrents and their files, for good (the checks are AgentDo's).
+    bool deleteForAgent(const QStringList &hashes, const AgentAct &act);
     /// What this machine sees of the server's disks (`localPathFor`), for `do locate`'s find.
     const omaseed::core::FreeSpaceProbe &freeSpaceProbe() const { return m_freeSpace; }
     /// dismissFailure for each of `hashes`; answered at once (nothing goes to the server).

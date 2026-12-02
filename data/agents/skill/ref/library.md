@@ -12,13 +12,13 @@ Times are UTC (ISO 8601), sizes and speeds plain integers.
   3  not-running, too-old, no-bus, no-reply: omaseed can't be asked now
   4  not-current, unreachable, no-log, unknown-torrent, first-sync
   5  not done (do): not-allowed (their setting), never, refused,
-     no-answer (the window, 2 minutes), not-removable, not-found
+     no-answer (the window, 2 minutes), not-removable, not-found,
+     shares-files
      not-written: a file omaseed would write can't be, or would replace
      one that doesn't parse; nothing was written
   6  failed: the server refused some of a do; done[] holds the rest
 
 Exit 3: omaseed isn't running. Say so; don't start it unless asked.
-Exit 4: that server can't answer now (the JSON says why).
 A failure is {"error": {"code", "message"}}; the message is for the person.
 
 ## What the answers hold
@@ -32,11 +32,10 @@ A failure is {"error": {"code", "message"}}; the message is for the person.
   errors and log read only the server omaseed is on; --server another
   one is exit 4.
 - log: qBittorrent only (no-log on the others). lines[] oldest first, each
-  {id, at, level, message, torrent}; ask again with --since <next> for what
-  came after (restarted: qBittorrent started again, these are from its
-  first line). fromStart is true when qBittorrent's memory reaches back to its
-  start, false when it doesn't, null for a warnings-or-worse read, which
-  can't tell; oldest is when the first line that read kept was logged.
+  {id, at, level, message, torrent}; --since <next> for what came after
+  (restarted: qBittorrent started again). fromStart: its memory reaches
+  back to its start (null: a warnings-or-worse read can't tell); oldest:
+  when the read's first line was logged.
 - moves: running[] (state, pausedFor, headline, line, torrents {of, there,
   failed, leftOut}, bytes) and landed[], each with back: what a move back
   would do (goBack, movedAgain, movedOutside, gone), null for a server
@@ -51,10 +50,10 @@ do --list --json: lines[] {kind, level, actions}.
           pause, resume (the whole server, no hashes)   off, ask, allow
   moves   move HASH... --to FOLDER, move-back MOVE      off, ask
   remove  remove HASH...                                off, ask
-ask: omaseed's window asks the person, for up to 2 minutes.
+  delete  delete HASH... (remove --delete-files)        off, ask
 HASH: errors' hash, or 8+ of its first characters. MOVE: moves' id.
-Never through do: delete, rename, categories, tags, adds, settings,
-servers, quit. No flag deletes a file (--delete-files is usage).
+Never through do: rename, categories, tags, adds, settings, servers,
+quit.
 
 - locate HASH... --to FOLDER: for missing files. FOLDER holds the
   torrent's own folder or file (its name); nothing moves, then a
@@ -63,6 +62,9 @@ servers, quit. No flag deletes a file (--delete-files is usage).
 - remove HASH...: the torrent off the list, never its files; only when
   the server says its files are gone and none is on disk, else
   not-removable. Kept 30 days; the person adds it back in the window.
+- delete HASH...: torrents and their files, for good, nothing kept.
+  Another torrent on the same files: shares-files, refused[] {hash,
+  name, with[]}: delete those too in the same call, or neither.
 - --dry-run: every check, nothing asked or done; would: run or ask,
   and the real run's exit.
 
@@ -76,8 +78,8 @@ move adds job, locate found and files, remove kept (the day it goes).
   {"lines": [{"action": "locate", "torrents": ["71ad02bc"], "to": "/x"},
              {"action": "remove", "torrents": ["9c40e7a2"]}]}
 Every line is checked first: one off or refused line runs nothing
-(lines[].would; its torrents[], each with why). Else one window asks for the lot,
-each torrent ticked; the person may untick some. The answer: lines[]
+(lines[].would; torrents[] with why). Else one window asks for the lot;
+the person may untick some. The answer: lines[]
 {action, done, failed, unticked, outcome}.
 
 ## Missing files, sorted out

@@ -51,13 +51,15 @@ void TestAgentGate::kindsOfActions()
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move")), Kind::Moves);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move-back")), Kind::Moves);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("remove")), Kind::Remove);
-    for (const char *never : {"delete", "rename", "category", "tags", "add", "quit", "", "Recheck"})
+    QCOMPARE(AgentGate::kindOf(QStringLiteral("delete")), Kind::Delete); // C53 DF1
+    for (const char *never : {"rename", "category", "tags", "add", "quit", "", "Recheck"})
         QCOMPARE(AgentGate::kindOf(QString::fromLatin1(never)), Kind::None);
     QCOMPARE(AgentGate::levelsOf(Kind::Fixes),
              (QStringList{QStringLiteral("off"), QStringLiteral("ask"), QStringLiteral("allow")}));
     QCOMPARE(AgentGate::levelsOf(Kind::Moves),
              (QStringList{QStringLiteral("off"), QStringLiteral("ask")}));
     QCOMPARE(AgentGate::levelsOf(Kind::Remove), AgentGate::levelsOf(Kind::Moves));
+    QCOMPARE(AgentGate::levelsOf(Kind::Delete), AgentGate::levelsOf(Kind::Moves)); // C53 DF2
 }
 
 void TestAgentGate::decidePerLevel_data()
@@ -73,7 +75,9 @@ void TestAgentGate::decidePerLevel_data()
     QTest::newRow("moves ask") << "moves" << "ask" << "move-back" << int(Decision::Ask);
     QTest::newRow("remove off") << "remove" << "off" << "remove" << int(Decision::Off);
     QTest::newRow("remove ask") << "remove" << "ask" << "remove" << int(Decision::Ask);
-    QTest::newRow("delete, fixes allow") << "fixes" << "allow" << "delete" << int(Decision::Never);
+    QTest::newRow("delete, fixes allow") << "fixes" << "allow" << "delete" << int(Decision::Off);
+    QTest::newRow("delete ask") << "delete" << "ask" << "delete" << int(Decision::Ask);
+    QTest::newRow("delete allow is ask") << "delete" << "allow" << "delete" << int(Decision::Ask);
     QTest::newRow("rename, moves ask") << "moves" << "ask" << "rename" << int(Decision::Never);
 }
 
@@ -116,7 +120,7 @@ void TestAgentGate::readsOffTurnsEveryActionOff()
         QCOMPARE(gate.decide(QString::fromLatin1(action)), Decision::Off);
     // C50 GT8: the acting lines keep their level, greyed, for when reads are back on.
     QCOMPARE(gate.level(Kind::Fixes), QStringLiteral("allow"));
-    QCOMPARE(gate.decide(QStringLiteral("delete")), Decision::Never);
+    QCOMPARE(gate.decide(QStringLiteral("rename")), Decision::Never);
     QVERIFY(gate.setReads(true));
     QCOMPARE(gate.decide(QStringLiteral("recheck")), Decision::Allow);
 }
@@ -165,23 +169,26 @@ void TestAgentGate::listLinesAsTheyStand()
     gate.setLevel(Kind::Fixes, QStringLiteral("allow"));
     gate.setLevel(Kind::Moves, QStringLiteral("ask"));
     const QJsonArray lines = gate.listLines();
-    QCOMPARE(lines.size(), 4);
+    QCOMPARE(lines.size(), 5);
     const QStringList kinds{QStringLiteral("reads"),
                             QStringLiteral("fixes"),
                             QStringLiteral("moves"),
-                            QStringLiteral("remove")};
+                            QStringLiteral("remove"),
+                            QStringLiteral("delete")};
     const QStringList levels{QStringLiteral("on"),
                              QStringLiteral("allow"),
                              QStringLiteral("ask"),
+                             QStringLiteral("off"),
                              QStringLiteral("off")};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         const QJsonObject line = lines.at(i).toObject();
         QCOMPARE(line.value(QStringLiteral("kind")).toString(), kinds.at(i));
         QCOMPARE(line.value(QStringLiteral("level")).toString(), levels.at(i));
     }
     QCOMPARE(lines.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 8);
     QCOMPARE(lines.at(2).toObject().value(QStringLiteral("levels")).toArray().size(), 2);
-    QVERIFY(AgentGate::neverActions().contains(QStringLiteral("delete")));
+    QVERIFY(!AgentGate::neverActions().contains(QStringLiteral("delete"))); // C53
+    QVERIFY(AgentGate::neverActions().contains(QStringLiteral("rename")));
 }
 
 // C45 V18 (board 62 §5): the journal's line and the row's last line.

@@ -36,6 +36,11 @@ QString App::agentRemove() const
     return agentGate().level(AgentGate::Kind::Remove);
 }
 
+QString App::agentDelete() const
+{
+    return agentGate().level(AgentGate::Kind::Delete);
+}
+
 QVariantMap App::agentLast() const
 {
     const AgentGate &gate = agentGate();
@@ -69,6 +74,11 @@ void App::setAgentMoves(const QString &level)
 void App::setAgentRemove(const QString &level)
 {
     setAgentLevel(AgentGate::Kind::Remove, level);
+}
+
+void App::setAgentDelete(const QString &level)
+{
+    setAgentLevel(AgentGate::Kind::Delete, level);
 }
 
 void App::setAgentLevel(AgentGate::Kind kind, const QString &level)

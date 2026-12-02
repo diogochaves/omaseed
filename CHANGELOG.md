@@ -5,6 +5,16 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **Agents may delete torrents with their files, if you let them.** Settings › General › Agents
+  has a new line, Delete (off by default, or ask). `omaseed do delete <hash…>` (or `remove
+  --delete-files`) asks in omaseed's window, saying how much goes for good, and is refused when
+  another torrent outside the delete uses the same files, naming it, just as the window's own
+  delete warns you. (DECISIONS C53)
+
 ## v0.18.0 — 2026-12-01
 
 ### Added

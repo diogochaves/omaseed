@@ -20,7 +20,8 @@ const QStringList &torrentActions()
                                      QStringLiteral("dismiss"),
                                      QStringLiteral("locate"),
                                      QStringLiteral("move"),
-                                     QStringLiteral("remove")};
+                                     QStringLiteral("remove"),
+                                     QStringLiteral("delete")};
     return actions;
 }
 
