@@ -319,6 +319,7 @@ MovePlan MovePlan::make(const Input &input)
             item.name = torrent.name;
             item.from = save;
             item.bytes = std::max<qint64>(0, torrent.completed);
+            item.fullBytes = std::max(item.bytes, torrent.size);
             item.autoTmm = torrent.autoTmm;
             item.category = torrent.category;
             item.whenDone = !torrent.downloadPath.isEmpty() &&
@@ -370,6 +371,7 @@ MovePlan MovePlan::make(const Input &input)
         item.name = torrent.name;
         item.from = save;
         item.bytes = std::max<qint64>(0, torrent.completed);
+        item.fullBytes = std::max(item.bytes, torrent.size);
         item.autoTmm = torrent.autoTmm;
         item.category = torrent.category;
         item.whenDone =
@@ -579,9 +581,12 @@ MovePlan MovePlan::make(const Input &input)
                               });
         plan.m_blocker = allThere ? Blocker::AllThere : Blocker::NothingToMove;
     }
+    plan.m_lowDiskThreshold = input.lowDiskThreshold;
     if (plan.m_selection) {
-        if (!to.isEmpty() || eachOwn)
+        if (!to.isEmpty() || eachOwn) {
             plan.roomForEach(input);
+            plan.landingsFor(input);
+        }
         return plan;
     }
     if (to.isEmpty())
@@ -613,6 +618,7 @@ MovePlan MovePlan::make(const Input &input)
     } else {
         plan.m_room = Check::Ok;
     }
+    plan.landingsFor(input);
 
     // M6: writable, as the owner of the folder's files. The local check can be wrong both
     // ways (a container's user), so No is a warning: the first torrent goes alone and answers.
@@ -636,6 +642,41 @@ MovePlan MovePlan::make(const Input &input)
         }
     }
     return plan;
+}
+
+void MovePlan::landingsFor(const Input &input)
+{
+    // #325: what lands on each drive at full size. M5's room counts bytes on disk, what the
+    // move itself writes; an incomplete torrent then grows there to its size (pre-allocated at
+    // once when the engine allocates), so an agent's plan is checked on that.
+    m_landings.clear();
+    const FreeSpaceProbe *probe = input.probe;
+    QMap<QString, Landing> by;
+    for (const Item &item : std::as_const(m_items)) {
+        if ((item.kind != Item::Kind::Move && item.kind != Item::Kind::PulledIn) ||
+            item.to.isEmpty())
+            continue;
+        FreeSpaceProbe::Answer there;
+        if (probe != nullptr) {
+            there = probe->answer(item.to);
+            if (m_seesDisks && FreeSpaceProbe::sameDrive(probe->answer(item.from), there))
+                continue; // a rename: it grows where it already is
+        }
+        const bool known = there.source != FreeSpaceProbe::Source::Unknown;
+        const QString key = known && !there.where.isEmpty() ? there.where : item.to;
+        Landing &landing = by[key];
+        landing.drive = key;
+        landing.bytes += item.bytes;
+        landing.fullBytes += std::max(item.bytes, item.fullBytes);
+        landing.growing += item.fullBytes > item.bytes ? 1 : 0;
+        landing.hashes << item.hash;
+        if (known)
+            landing.bytesFree = landing.bytesFree < 0
+                                    ? there.bytesFree
+                                    : std::min(landing.bytesFree, there.bytesFree);
+    }
+    for (const Landing &landing : std::as_const(by))
+        m_landings << landing;
 }
 
 void MovePlan::roomForEach(const Input &input)
