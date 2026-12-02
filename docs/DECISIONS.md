@@ -3369,3 +3369,41 @@ answer it.
   the journal and the row's last line say "by an agent", as every act through `do`.
 - **DF6.** The guide: library.md's `do` lines and a delete bullet (the page trimmed to stay in
   its budget, C48 AS11), the map's acting line, and space.md's last check points at it.
+
+## C54 — Stop, start, the queue's order and queueing, for agents (#326, #329, #331; assumed 2026-12-02)
+
+Assumed from the three issues, to confirm. After a reformat, 600+ torrents had to download again
+onto one hard drive while others rechecked. The right steps were to stop only the downloads, turn
+qBittorrent's queueing on at about 15 active downloads, put a chosen set at the top in a chosen
+order, and start them. None of that went through omaseed, so the person was sent to qBittorrent's
+WebUI. Amends C45 V14 and C50 GT3.
+
+- **QD1.** `do stop <hash…>` and `do start <hash…>` are fixes (C50 GT3's fixes line: off · ask ·
+  allow), the window's own stop and start. Start goes through the queue, not past it (not a
+  force start). Stop leaves alone a torrent that is checking or that omaseed is moving, and lists
+  it in `skipped[]` with why (`checking`, `moving`), so a recheck is never cut short. A torrent
+  already stopped, or already running, is `skipped[]` too (`already`), not an error.
+  `do pause` and `do resume` stay the whole server's (C36 M10). Plans take stop and start lines.
+- **QD2.** `do top|bottom|up|down <hash…>` are fixes. `top` puts the torrents at the head of the
+  queue in the order given, the first hash first, and `bottom` puts them at the end in the order
+  given. `up` and `down` move each one place. While the server's queueing is off the call is
+  refused, `queueing-off` (exit 5), and the dry run says so. A torrent with no place in the
+  queue (finished, or started past it) is `skipped[]` (`not-queued`). A plan's top line keeps
+  its own order, so "these first, in this order" is one line.
+- **QD3.** `do queueing on|off [--downloads N] [--uploads N] [--torrents N]
+  [--ignore-slow|--count-slow]` is one named setting, not a way into settings: settings in general
+  stay never (C45 V14). It has its own line in Settings › General › Agents, Queueing: off
+  (default) · ask. It is never allowed outright, so it always asks, and a hand-edited allow reads
+  as ask, as moves do. The ask shows each value now and after. `N` is 0 or more, or `none` for no
+  limit, and a value not given stays as it is. qBittorrent: `app/setPreferences`
+  (`queueing_enabled`, `max_active_downloads|uploads|torrents`, `dont_count_slow_torrents`).
+  Transmission and Deluge answer `not-offered` (exit 5) for now, and their words say what that
+  engine has instead (Transmission: a download queue and a seed queue, each with a size, no total
+  and no slow rule; Deluge: always queued, active downloading, seeding and total limits). A plan
+  takes a queueing line.
+- **QD4.** `status --json` gains `queueing` {on, downloads, uploads, torrents, ignoreSlow} for
+  the server omaseed is on. Plain status gives it one line when it is on.
+- **QD5.** The window's Settings › qBittorrent › Queue says what queueing does to a drive ("15 at
+  a time keeps a hard drive writing in long runs").
+- **QD6.** The guide: library.md's `do` lines, and how to give a set of torrents priority:
+  queueing on, `top` in order, then `start`.
