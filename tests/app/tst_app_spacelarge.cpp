@@ -11,6 +11,7 @@
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPointer>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickView>
@@ -113,6 +114,18 @@ QJsonObject poll(const QJsonObject &full, int rid, int tick)
                        {QStringLiteral("torrents"), torrents}};
 }
 
+/// The blocks the map has made, in its `spaceMap`.
+QList<QQuickItem *> blocksOf(const QQuickItem *space)
+{
+    QList<QQuickItem *> blocks;
+    const auto *map = space->findChild<QQuickItem *>(QStringLiteral("spaceMap"));
+    for (QQuickItem *item : map != nullptr ? map->childItems() : QList<QQuickItem *>()) {
+        if (item->objectName().startsWith(QLatin1String("spaceTile_")))
+            blocks.append(item);
+    }
+    return blocks;
+}
+
 } // namespace
 
 class TestAppSpaceLarge : public QObject
@@ -143,7 +156,9 @@ void TestAppSpaceLarge::spaceNeverHoldsTheWindow()
     QVERIFY(QTest::qWaitForWindowExposed(&view));
 
     Heartbeat heartbeat;
-    const qint64 open = heartbeat.measure([&app] { app.setDisplay(QStringLiteral("space")); });
+    // Long enough for every block to be made: a batch a turn (#314).
+    const qint64 open =
+        heartbeat.measure([&app] { app.setDisplay(QStringLiteral("space")); }, 1500);
     QCOMPARE(app.filtered()->groupBy(), omaseed::core::TorrentFilterModel::BySpace);
     auto *space = view.rootObject()->property("librarySpace").value<QQuickItem *>();
     QVERIFY(space != nullptr);
@@ -153,6 +168,10 @@ void TestAppSpaceLarge::spaceNeverHoldsTheWindow()
     QVERIFY(!layout.value(QStringLiteral("tiles")).toList().isEmpty());
     QVERIFY(!layout.value(QStringLiteral("chips")).toList().isEmpty());
     QCOMPARE(layout.value(QStringLiteral("count")).toInt(), kTorrents);
+    const int tiles = int(layout.value(QStringLiteral("tiles")).toList().size());
+    QTRY_COMPARE(blocksOf(space).size(), tiles);
+    const QPointer<QQuickItem> block = blocksOf(space).first();
+    QVERIFY(block != nullptr);
 
     qint64 worstPoll = 0;
     for (int tick = 0; tick < 5; ++tick) {
@@ -160,6 +179,9 @@ void TestAppSpaceLarge::spaceNeverHoldsTheWindow()
         const qint64 held = heartbeat.measure([&app, &diff] { app.applyDemoData(diff); }, 200);
         worstPoll = std::max(worstPoll, held);
     }
+    // No size moved: the blocks were kept, not made again.
+    QVERIFY(!block.isNull());
+    QCOMPARE(blocksOf(space).size(), tiles);
     const qint64 close = heartbeat.measure([&app] { app.setDisplay(QStringLiteral("table")); });
 
     qInfo("space on %d torrents in %d folders: open held the loop %lld ms, a poll %lld ms, "
