@@ -19,6 +19,7 @@ const QStringList &healths()
     static const QStringList words{QStringLiteral("wellSeeded"),
                                    QStringLiteral("thin"),
                                    QStringLiteral("alone"),
+                                   QStringLiteral("notCounted"),
                                    QStringLiteral("unknown"),
                                    QStringLiteral("incomplete")};
     return words;
@@ -102,13 +103,24 @@ QJsonValue ratioJson(double ratio)
 
 } // namespace
 
+QString hintOf(const SpaceTorrent &torrent, const QString &health)
+{
+    if (health != QLatin1String("notCounted"))
+        return {};
+    return torrent.isPrivate ? QStringLiteral("replaced?") : QStringLiteral("no count");
+}
+
 QString healthOf(const SpaceTorrent &torrent, int seeders)
 {
     if (torrent.progress < 1.0)
         return QStringLiteral("incomplete");
     if (torrent.seeders < 0)
         return QStringLiteral("unknown");
-    if (torrent.seeders <= 1)
+    // #317: 0 on a whole torrent means the tracker isn't counting them, who have it all: a
+    // private tracker that dropped it, or a public one that gives no count. 1 is only them.
+    if (torrent.seeders == 0)
+        return QStringLiteral("notCounted");
+    if (torrent.seeders == 1)
         return QStringLiteral("alone");
     if (torrent.seeders < seeders)
         return QStringLiteral("thin");
@@ -192,13 +204,17 @@ QByteArray space(const SpaceInput &input)
         QJsonArray torrents;
         for (qsizetype i = 0; i < listed.size() && i < top; ++i) {
             const SpaceTorrent &torrent = *listed.at(i);
+            const QString health = healthOf(torrent, seeders);
+            const QString hint = hintOf(torrent, health);
             torrents.append(QJsonObject{
                 {QStringLiteral("hash"), torrent.hash},
                 {QStringLiteral("name"), torrent.name},
                 {QStringLiteral("size"), torrent.size},
                 {QStringLiteral("onDisk"), torrent.completed},
                 {QStringLiteral("seeders"), torrent.seeders},
-                {QStringLiteral("health"), healthOf(torrent, seeders)},
+                {QStringLiteral("health"), health},
+                {QStringLiteral("hint"),
+                 hint.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(hint)},
                 {QStringLiteral("private"), torrent.isPrivate},
                 {QStringLiteral("seedingTime"), torrent.seedingTime},
                 {QStringLiteral("ratio"), ratioJson(torrent.ratio)},

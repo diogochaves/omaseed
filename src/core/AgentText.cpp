@@ -908,6 +908,7 @@ QString spaceGroupLine(const QJsonObject &group, const QString &indent, const Te
     const std::pair<const char *, const char *> words[] = {{"wellSeeded", "well seeded"},
                                                            {"thin", "thin"},
                                                            {"alone", "alone"},
+                                                           {"notCounted", "not counted"},
                                                            {"unknown", "seeders unknown"},
                                                            {"incomplete", "incomplete"}};
     for (const auto &[key, said] : words) {
@@ -985,17 +986,21 @@ QString space(const QJsonObject &answer, const TextStyle &style)
         for (const QJsonValue &value : group.value(QLatin1String("torrents")).toArray()) {
             const QJsonObject torrent = value.toObject();
             const int seeders = torrent.value(QLatin1String("seeders")).toInt();
-            out += wrap(
-                QStringLiteral("%1 %2 · %3 · %4")
-                    .arg(torrent.value(QLatin1String("name")).toString(),
-                         Format::size(torrent.value(QLatin1String("size")).toInteger()),
-                         seeders < 0
-                             ? QStringLiteral("seeders unknown")
-                             : count(seeders, QStringLiteral("seeder"), QStringLiteral("seeders")),
-                         torrent.value(QLatin1String("hash")).toString().left(8)),
-                style.width,
-                QStringLiteral("  "),
-                QStringLiteral("      "));
+            QString swarm =
+                seeders < 0 ? QStringLiteral("seeders unknown")
+                            : count(seeders, QStringLiteral("seeder"), QStringLiteral("seeders"));
+            // #317: 0 seeders on a whole torrent, and the guess why.
+            const QString hint = torrent.value(QLatin1String("hint")).toString();
+            if (!hint.isEmpty())
+                swarm += QStringLiteral(" (%1)").arg(hint);
+            out += wrap(QStringLiteral("%1 %2 · %3 · %4")
+                            .arg(torrent.value(QLatin1String("name")).toString(),
+                                 Format::size(torrent.value(QLatin1String("size")).toInteger()),
+                                 swarm,
+                                 torrent.value(QLatin1String("hash")).toString().left(8)),
+                        style.width,
+                        QStringLiteral("  "),
+                        QStringLiteral("      "));
         }
         const qint64 more = group.value(QLatin1String("more")).toInteger();
         if (more > 0)

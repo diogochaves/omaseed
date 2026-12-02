@@ -111,6 +111,7 @@ private Q_SLOTS:
     void thenNoneAndSameAsBy();
     void noNamesWithoutGroup();
     void groupListsItsTorrents();
+    void zeroSeedersIsNotCountedWithAHint();
     void unknownGroupIsFoundFalse();
     void infiniteRatioIsNull();
     void textLines();
@@ -205,8 +206,9 @@ void TestAgentSpace::healthLadder()
     t.progress = 1.0;
     t.seeders = -1;
     QCOMPARE(Answers::healthOf(t, 10), QStringLiteral("unknown"));
+    // #317: they have it all, so a tracker that counts 0 isn't counting them.
     t.seeders = 0;
-    QCOMPARE(Answers::healthOf(t, 10), QStringLiteral("alone"));
+    QCOMPARE(Answers::healthOf(t, 10), QStringLiteral("notCounted"));
     t.seeders = 1;
     QCOMPARE(Answers::healthOf(t, 10), QStringLiteral("alone"));
     t.seeders = 9;
@@ -283,8 +285,9 @@ void TestAgentSpace::groupsBiggestFirstWithTheirSplit()
     QCOMPARE(healthBytes(big, "alone"), 100 * kGiB);
     QCOMPARE(healthBytes(big, "unknown"), 0);
     QCOMPARE(healthBytes(big, "incomplete"), 0);
+    QCOMPARE(healthBytes(big, "notCounted"), 0);
     // Every health is there, even at 0.
-    QCOMPARE(big.value(QStringLiteral("health")).toObject().size(), 5);
+    QCOMPARE(big.value(QStringLiteral("health")).toObject().size(), 6);
 
     const QJsonArray then = big.value(QStringLiteral("then")).toArray();
     QCOMPARE(then.size(), 2);
@@ -361,6 +364,45 @@ void TestAgentSpace::groupListsItsTorrents()
     QCOMPARE(first.value(QStringLiteral("folder")).toString(), QStringLiteral("/mnt/big/films"));
     QCOMPARE(first.value(QStringLiteral("drive")).toString(), QStringLiteral("/mnt/big"));
     QCOMPARE(torrents.at(1).toObject().value("hash").toString(), QStringLiteral("bbbb2222"));
+}
+
+void TestAgentSpace::zeroSeedersIsNotCountedWithAHint()
+{
+    // #317: two whole torrents their tracker counts 0 for, one private (most likely dropped by
+    // it), one public (no count given); and one only they seed.
+    Answers::SpaceInput input = library();
+    input.torrents.append(
+        torrent("gggg7777", "tracker.two", "/mnt/big", "/mnt/big/music", 50 * kGiB, 0));
+    input.torrents.last().isPrivate = true;
+    input.torrents.append(
+        torrent("hhhh8888", "tracker.one", "/mnt/big", "/mnt/big/music", 20 * kGiB, 0));
+    input.options.group = QStringLiteral("/mnt/big");
+    const QJsonObject answer = answerOf(input);
+    const QJsonObject big =
+        groupNamed(answer.value(QStringLiteral("groups")).toArray(), QStringLiteral("/mnt/big"));
+    QCOMPARE(healthBytes(big, "notCounted"), 70 * kGiB);
+    QCOMPARE(healthBytes(big, "alone"), 100 * kGiB);
+
+    QHash<QString, QJsonObject> rows;
+    for (const QJsonValue &value :
+         answer.value(QStringLiteral("group")).toObject().value("torrents").toArray())
+        rows.insert(value.toObject().value("hash").toString(), value.toObject());
+    QCOMPARE(rows.value("gggg7777").value("health").toString(), QStringLiteral("notCounted"));
+    QCOMPARE(rows.value("gggg7777").value("hint").toString(), QStringLiteral("replaced?"));
+    QCOMPARE(rows.value("hhhh8888").value("health").toString(), QStringLiteral("notCounted"));
+    QCOMPARE(rows.value("hhhh8888").value("hint").toString(), QStringLiteral("no count"));
+    QCOMPARE(rows.value("cccc3333").value("health").toString(), QStringLiteral("alone"));
+    QVERIFY(rows.value("cccc3333").value("hint").isNull());
+    QVERIFY(rows.value("aaaa1111").value("hint").isNull());
+
+    Text::TextStyle style;
+    style.width = 200;
+    const QString text = Text::lines(answer, style);
+    QVERIFY2(text.contains(QStringLiteral("not counted 70.0 GB")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("  name-gggg7777 50.0 GB · 0 seeders (replaced?) · ")),
+             qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("  name-hhhh8888 20.0 GB · 0 seeders (no count) · ")),
+             qPrintable(text));
 }
 
 void TestAgentSpace::unknownGroupIsFoundFalse()
