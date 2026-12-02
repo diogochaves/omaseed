@@ -244,9 +244,20 @@ void TorrentDetails::setVisible(bool visible)
         refreshNow();
 }
 
+void TorrentDetails::setServerReachable(bool reachable)
+{
+    if (reachable == m_serverReachable)
+        return;
+    m_serverReachable = reachable;
+    updateTimers();
+    if (reachable && m_visible && !m_hash.isEmpty() && !m_demo)
+        refreshNow();
+}
+
 void TorrentDetails::updateTimers()
 {
-    const bool canPoll = !m_demo && !m_client.isNull() && !m_hash.isEmpty() && m_visible && !m_gone;
+    const bool canPoll = !m_demo && !m_client.isNull() && !m_hash.isEmpty() && m_visible &&
+                         m_serverReachable && !m_gone;
     if (canPoll && !m_timer->isActive())
         m_timer->start();
     else if (!canPoll && m_timer->isActive())
@@ -309,7 +320,7 @@ bool TorrentDetails::torrentExists() const
 
 void TorrentDetails::poll()
 {
-    if (m_demo || m_client.isNull() || m_hash.isEmpty() || !torrentExists())
+    if (m_demo || !m_serverReachable || m_client.isNull() || m_hash.isEmpty() || !torrentExists())
         return;
 
     const QString hash = m_hash;
@@ -364,7 +375,8 @@ void TorrentDetails::poll()
 
 void TorrentDetails::pollWebSeeds()
 {
-    if (m_demo || !m_webSeedsReported || m_client.isNull() || m_hash.isEmpty() || !torrentExists())
+    if (m_demo || !m_serverReachable || !m_webSeedsReported || m_client.isNull() ||
+        m_hash.isEmpty() || !torrentExists())
         return;
 
     const QString hash = m_hash;
@@ -384,7 +396,8 @@ void TorrentDetails::pollWebSeeds()
 
 void TorrentDetails::pollPieceStates()
 {
-    if (m_demo || m_client.isNull() || m_hash.isEmpty() || !m_generalActive || !torrentExists())
+    if (m_demo || !m_serverReachable || m_client.isNull() || m_hash.isEmpty() || !m_generalActive ||
+        !torrentExists())
         return;
 
     const QString hash = m_hash;
@@ -404,7 +417,8 @@ void TorrentDetails::pollPieceStates()
 
 void TorrentDetails::pollPeers()
 {
-    if (m_demo || m_client.isNull() || m_hash.isEmpty() || !m_peersActive || !torrentExists())
+    if (m_demo || !m_serverReachable || m_client.isNull() || m_hash.isEmpty() || !m_peersActive ||
+        !torrentExists())
         return;
 
     const QString hash = m_hash;

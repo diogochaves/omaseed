@@ -306,6 +306,17 @@ App::App(QObject *parent)
         m_serverLost = false;
         updateTray();
     });
+    // #322: the details pane asks nothing of a server the engine has lost (or no longer
+    // polls), and catches up on the first good sync. Its last numbers stay on screen.
+    const auto detailsOff = [this]() { m_details->setServerReachable(false); };
+    connect(m_engine, &SyncEngine::serverLost, this, detailsOff);
+    connect(m_engine, &SyncEngine::authRequired, this, detailsOff);
+    connect(m_engine, &SyncEngine::versionRefused, this, detailsOff);
+    connect(m_engine, &SyncEngine::runningChanged, this, [this, detailsOff]() {
+        if (!m_engine->isRunning())
+            detailsOff();
+    });
+    connect(m_engine, &SyncEngine::synced, this, [this]() { m_details->setServerReachable(true); });
 
     // docs/32 (#55): what qBittorrent's log says beyond errors. The footer hears about a
     // failure omaseed asked for; the HTTP sources tab gets the lines about the torrent it

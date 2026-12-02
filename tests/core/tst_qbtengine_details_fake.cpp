@@ -18,6 +18,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -185,6 +186,7 @@ private Q_SLOTS:
     void webSeedsSendsTheHashAndParsesTheList();
     void webSeedsAreAskedOnSelectionThenOneTickInTen();
     void aServerThatStopsAnsweringIsNotSentARoundEachTick();
+    void aLostServerIsNotAskedUntilItIsBack();
 };
 
 void TestQbtEngineDetailsFake::syncTorrentPeersSendsHashAndRid()
@@ -343,6 +345,48 @@ void TestQbtEngineDetailsFake::aServerThatStopsAnsweringIsNotSentARoundEachTick(
 QTEST_MAIN(TestQbtEngineDetailsFake)
 // Review RUN-10: after `D` the pane kept asking about the deleted torrent (four 404s a tick)
 // and put the 404 up as its error line.
+// #322: while the sync engine has lost the server, the pane sends nothing for many ticks
+// (peers included), keeps what it has, and asks again at once when the server is back.
+void TestQbtEngineDetailsFake::aLostServerIsNotAskedUntilItIsBack()
+{
+    FakeServer server;
+    server.setHandler([](const QByteArray &target) {
+        if (target.contains("torrents/properties"))
+            return jsonResponse(R"({"name":"Fixture","total_size":4226})");
+        return jsonResponse("[]");
+    });
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+
+    TorrentDetails details;
+    details.setPollInterval(20);
+    details.setClient(&client);
+    details.setPeersActive(true);
+    details.setHash(QStringLiteral("abc123"));
+    QTRY_VERIFY(!details.properties().value(QStringLiteral("name")).toString().isEmpty());
+
+    details.setServerReachable(false);
+    QTest::qWait(100); // answers to what was already out
+    const qsizetype before = server.targets.size();
+    QTest::qWait(300); // ~15 ticks
+    QCOMPARE(server.targets.size(), before);
+    details.refreshNow(); // an action's refresh is not sent either
+    details.refreshWebSeeds();
+    QTest::qWait(50);
+    QCOMPARE(server.targets.size(), before);
+    QCOMPARE(details.properties().value(QStringLiteral("name")).toString(),
+             QStringLiteral("Fixture"));
+
+    // Back: one round straight away (not waiting for a tick), properties among it.
+    details.setPollInterval(3600 * 1000);
+    details.setServerReachable(true);
+    QTRY_VERIFY(server.targets.size() > before);
+    const QList<QByteArray> sinceBack = server.targets.mid(before);
+    QVERIFY(std::any_of(sinceBack.cbegin(), sinceBack.cend(), [](const QByteArray &target) {
+        return target.contains("torrents/properties");
+    }));
+}
+
 void TestQbtEngineDetailsFake::aDeletedTorrentStopsThePollQuietly()
 {
     FakeServer server;
