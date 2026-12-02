@@ -196,6 +196,11 @@ public:
     /// The queue (EngineFeatures::queue): one place up or down.
     virtual Reply<Done> *queueUp(const QStringList &hashes) = 0;
     virtual Reply<Done> *queueDown(const QStringList &hashes) = 0;
+    /// The queue's head or end (C54 QD2). The order among several hashes in one call is the
+    /// engine's own: a caller that needs an order sends one hash at a time. An engine that
+    /// can't is refused (the default).
+    virtual Reply<Done> *queueTop(const QStringList &hashes);
+    virtual Reply<Done> *queueBottom(const QStringList &hashes);
     /// Each flips the torrents it is given: the caller sends only those to change.
     virtual Reply<Done> *toggleSequentialDownload(const QStringList &hashes) = 0;
     virtual Reply<Done> *toggleFirstLastPiece(const QStringList &hashes) = 0;

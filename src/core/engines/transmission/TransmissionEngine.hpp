@@ -104,6 +104,8 @@ public:
     setFilePriority(const QString &hash, const QList<int> &fileIds, FilePriority priority) override;
     Reply<Done> *queueUp(const QStringList &hashes) override;
     Reply<Done> *queueDown(const QStringList &hashes) override;
+    Reply<Done> *queueTop(const QStringList &hashes) override;
+    Reply<Done> *queueBottom(const QStringList &hashes) override;
     Reply<Done> *toggleSequentialDownload(const QStringList &hashes) override;
     Reply<Done> *toggleFirstLastPiece(const QStringList &hashes) override;
     Reply<Done> *setSuperSeeding(const QStringList &hashes, bool on) override;

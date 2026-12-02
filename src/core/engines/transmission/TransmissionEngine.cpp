@@ -726,6 +726,16 @@ Reply<Done> *TransmissionEngine::queueDown(const QStringList &hashes)
     return forTorrents(QStringLiteral("queue_move_down"), hashes);
 }
 
+Reply<Done> *TransmissionEngine::queueTop(const QStringList &hashes)
+{
+    return forTorrents(QStringLiteral("queue_move_top"), hashes);
+}
+
+Reply<Done> *TransmissionEngine::queueBottom(const QStringList &hashes)
+{
+    return forTorrents(QStringLiteral("queue_move_bottom"), hashes);
+}
+
 Reply<Done> *TransmissionEngine::toggleSequentialDownload(const QStringList &hashes)
 {
     if (hashes.isEmpty())

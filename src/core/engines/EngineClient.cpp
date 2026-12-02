@@ -14,6 +14,16 @@ Reply<Done> *EngineClient::pointAt(const QStringList &, const QString &)
     return unsupported<Done>(QStringLiteral("re-pointing a torrent without moving its files"));
 }
 
+Reply<Done> *EngineClient::queueTop(const QStringList &)
+{
+    return unsupported<Done>(QStringLiteral("the queue's head"));
+}
+
+Reply<Done> *EngineClient::queueBottom(const QStringList &)
+{
+    return unsupported<Done>(QStringLiteral("the queue's end"));
+}
+
 Reply<FetchedMetadata> *EngineClient::fetchMetadata(const QString &, const QString &)
 {
     return unsupported<FetchedMetadata>(QStringLiteral("files before the add"));

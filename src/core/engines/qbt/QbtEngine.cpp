@@ -501,6 +501,16 @@ Reply<Done> *QbtEngine::queueDown(const QStringList &hashes)
     return done(m_client->torrentsDecreasePrio(hashes));
 }
 
+Reply<Done> *QbtEngine::queueTop(const QStringList &hashes)
+{
+    return done(m_client->torrentsTopPrio(hashes));
+}
+
+Reply<Done> *QbtEngine::queueBottom(const QStringList &hashes)
+{
+    return done(m_client->torrentsBottomPrio(hashes));
+}
+
 Reply<Done> *QbtEngine::toggleSequentialDownload(const QStringList &hashes)
 {
     return done(m_client->torrentsToggleSequentialDownload(hashes));
