@@ -329,25 +329,40 @@ Item {
         return -1;
     }
 
+    /// One `revision` for everything a turn of the event loop changed (#314): a poll's changes
+    /// arrive as one dataChanged per run of rows, hundreds of them on a large library, and a
+    /// pass over the map for each held the window for seconds.
+    function noteChange(): void {
+        bump.restart();
+    }
+
+    Timer {
+        id: bump
+
+        interval: 0
+
+        onTriggered: root.revision += 1
+    }
+
     Connections {
         function onDataChanged(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onLayoutChanged(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onModelReset(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onRowsInserted(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onRowsRemoved(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         enabled: root.visible

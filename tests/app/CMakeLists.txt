@@ -380,3 +380,11 @@ omaseed_add_test(tst_movecontroller
     SOURCES tst_movecontroller.cpp
     LIBRARIES omaseed::app omaseed::core
 )
+
+# #314: Space on a 10,000-torrent library never holds the window: the whole MainView,
+# offscreen, timed by a heartbeat.
+omaseed_add_test(tst_app_spacelarge
+    SOURCES tst_app_spacelarge.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration omaseed::i18n Qt6::Quick
+              omaseed-kitplugin omaseed-viewsplugin omaseed-qmlplugin
+)
