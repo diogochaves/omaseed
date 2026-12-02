@@ -18,7 +18,7 @@ using omaseed::core::ServerListModel;
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcMenu, "omaseed.omarchymenu")
+Q_LOGGING_CATEGORY(lcMenu, "omaseed.omarchymenu", QtInfoMsg)
 
 QString stateName(OmarchyMenuFile::State state)
 {

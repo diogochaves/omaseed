@@ -25,7 +25,7 @@
 namespace omaseed::core {
 namespace {
 
-Q_LOGGING_CATEGORY(lcQbt, "omaseed.qbt")
+Q_LOGGING_CATEGORY(lcQbt, "omaseed.qbt", QtInfoMsg)
 
 constexpr auto kApiPrefix = "/api/v2/";
 constexpr int kMaxRetriesCap = 10;

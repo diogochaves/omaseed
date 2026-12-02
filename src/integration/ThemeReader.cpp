@@ -21,7 +21,7 @@ namespace omaseed::integration {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcTheme, "omaseed.theme")
+Q_LOGGING_CATEGORY(lcTheme, "omaseed.theme", QtInfoMsg)
 
 constexpr int kDebounceMs = 750;
 

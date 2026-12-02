@@ -6,6 +6,7 @@
 
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -165,6 +166,7 @@ class TestQbtClientFake : public QObject
 
 private slots:
     void refusedConnectionIsNetwork();
+    void aFailedRequestWritesNoDebugLineByDefault();
     void silentServerTimesOut();
     void retriesGetWithBackoff();
     void doesNotRetryPost();
@@ -205,6 +207,60 @@ void TestQbtClientFake::refusedConnectionIsNetwork()
     QVERIFY(result.isError());
     QCOMPARE(result.error().kind(), ApiError::Kind::Network);
     QVERIFY(result.error().message().contains(QStringLiteral("app/version")));
+}
+
+namespace {
+
+/// What reached Qt's message handler from omaseed's own categories while it was installed.
+QStringList g_omaseedLines;
+QtMessageHandler g_previousHandler = nullptr;
+
+void collectOmaseedLines(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (context.category != nullptr && qstrncmp(context.category, "omaseed.", 8) == 0)
+        g_omaseedLines.append(QStringLiteral("%1 %2: %3")
+                                  .arg(int(type))
+                                  .arg(QString::fromLatin1(context.category), message));
+    else if (g_previousHandler != nullptr)
+        g_previousHandler(type, context, message);
+}
+
+} // namespace
+
+// #321: a release build sent every failed request to the journal (~9 100 lines an hour while
+// a server was down). omaseed's categories start at info: debug needs QT_LOGGING_RULES.
+void TestQbtClientFake::aFailedRequestWritesNoDebugLineByDefault()
+{
+    quint16 port = 0;
+    {
+        QTcpServer probe;
+        QVERIFY(probe.listen(QHostAddress::LocalHost));
+        port = probe.serverPort();
+    }
+
+    QbtClient client;
+    client.setBaseUrl(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(port)));
+    client.setMaxRetries(0);
+
+    QLoggingCategory::setFilterRules(QString());
+    g_omaseedLines.clear();
+    g_previousHandler = qInstallMessageHandler(collectOmaseedLines);
+    bool allFailed = true;
+    for (int i = 0; i < 3; ++i)
+        allFailed = await(this, client.appVersion()).isError() && allFailed;
+    const QStringList quiet = g_omaseedLines;
+
+    // The same failure with the rule on is written: the handler does see the category.
+    QLoggingCategory::setFilterRules(QStringLiteral("omaseed.qbt.debug=true"));
+    allFailed = await(this, client.appVersion()).isError() && allFailed;
+    const QStringList loud = g_omaseedLines;
+    qInstallMessageHandler(g_previousHandler);
+    QLoggingCategory::setFilterRules(QString());
+
+    QVERIFY(allFailed);
+    QVERIFY2(quiet.isEmpty(), qPrintable(quiet.join(QLatin1Char('\n'))));
+    QCOMPARE(loud.size(), 1);
+    QVERIFY(loud.constFirst().contains(QStringLiteral("failed:")));
 }
 
 void TestQbtClientFake::silentServerTimesOut()

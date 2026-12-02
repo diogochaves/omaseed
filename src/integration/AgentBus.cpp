@@ -12,7 +12,7 @@ namespace omaseed::integration {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcAgentBus, "omaseed.agentbus")
+Q_LOGGING_CATEGORY(lcAgentBus, "omaseed.agentbus", QtInfoMsg)
 
 } // namespace
 

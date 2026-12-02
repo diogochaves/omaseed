@@ -19,7 +19,7 @@
 
 namespace omaseed::core {
 
-Q_LOGGING_CATEGORY(lcDeluge, "omaseed.deluge")
+Q_LOGGING_CATEGORY(lcDeluge, "omaseed.deluge", QtInfoMsg)
 
 namespace {
 

@@ -36,7 +36,7 @@ namespace {
 
 const char *kApplicationInterface = "org.freedesktop.Application";
 
-Q_LOGGING_CATEGORY(lcInstance, "omaseed.instance")
+Q_LOGGING_CATEGORY(lcInstance, "omaseed.instance", QtInfoMsg)
 
 /// How long a secondary waits for the primary's answer to Open/Activate.
 constexpr int kForwardTimeoutMs = 5000;

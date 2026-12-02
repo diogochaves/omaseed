@@ -17,7 +17,7 @@
 
 namespace omaseed::core {
 
-Q_LOGGING_CATEGORY(lcTransmission, "omaseed.transmission")
+Q_LOGGING_CATEGORY(lcTransmission, "omaseed.transmission", QtInfoMsg)
 
 namespace {
 

@@ -12,7 +12,7 @@ namespace omaseed::integration {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcDesktopSkin, "omaseed.skin.desktop")
+Q_LOGGING_CATEGORY(lcDesktopSkin, "omaseed.skin.desktop", QtInfoMsg)
 
 /// A burst of renames (a theme switch writes several files) becomes one read.
 constexpr int kDebounceMs = 100;
