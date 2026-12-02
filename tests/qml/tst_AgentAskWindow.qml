@@ -54,6 +54,34 @@ TestCase {
         }
     }
 
+    // The longest the loop went without turning while it watches (#323).
+    Timer {
+        id: stallWatch
+
+        property double last: 0
+        property double longest: 0
+
+        function watch() {
+            stallWatch.longest = 0;
+            stallWatch.last = Date.now();
+            stallWatch.start();
+        }
+
+        function watched() {
+            stallWatch.stop();
+            return Math.max(stallWatch.longest, Date.now() - stallWatch.last);
+        }
+
+        interval: 5
+        repeat: true
+
+        onTriggered: {
+            const now = Date.now();
+            stallWatch.longest = Math.max(stallWatch.longest, now - stallWatch.last);
+            stallWatch.last = now;
+        }
+    }
+
     function recheckRequest(count) {
         const torrents = [];
         for (let i = 0; i < Math.min(count, 4); ++i)
@@ -399,6 +427,69 @@ TestCase {
             window.toggle("2:remove" + i);
         verify(sheet.note.startsWith("17 locates ticked\n"), sheet.note);
         window.refuse();
+    }
+
+    // #323: a plan of 1,370 rechecks in three lines, as the issue's, opens, ticks and closes
+    // without holding the window.
+    function test_a_big_plan_opens_and_closes_quickly() {
+        const request = testCase.planRequest();
+        const group = (line, n) => {
+            const rows = [];
+            for (let i = 0; i < n; ++i)
+                rows.push({
+                              "key": line + ":" + (1e6 + line * 1e4 + i).toString(16),
+                              "name": "Lantern Festival " + line + "." + i,
+                              "line": "/data/music · 1.2 GB · stopped"
+                          });
+            return {
+                "action": "recheck",
+                "asks": true,
+                "head": "Recheck " + n,
+                "count": n,
+                "unit": "recheck",
+                "units": "rechecks",
+                "more": "",
+                "checks": [],
+                "rows": rows
+            };
+        };
+        request.groups = [group(0, 264), group(1, 338), group(2, 768)];
+        let clock = Date.now();
+        const opened = testCase.makeOpen(request);
+        const openMs = Date.now() - clock;
+        const window = opened.window;
+        // The rest of the boxes made over the next turns, each in its group's order.
+        const last = "askTick-2:" + (1e6 + 2e4 + 767).toString(16);
+        verify(findChild(window.sheet, last) === null, "every box made at once");
+        stallWatch.watch();
+        tryVerify(() => findChild(window.sheet, last) !== null, 10000);
+        const fillStall = stallWatch.watched();
+        compare(findChild(window.sheet, "askTick-1:" + (1e6 + 1e4 + 337).toString(16)).modelData.name,
+                "Lantern Festival 1.337");
+        clock = Date.now();
+        window.toggle("1:" + (1e6 + 1e4 + 5).toString(16));
+        const toggleMs = Date.now() - clock;
+        verify(window.sheet.note.startsWith("1369 rechecks ticked\n"), window.sheet.note);
+        clock = Date.now();
+        keyClick(Qt.Key_Tab);
+        keyClick(Qt.Key_Tab);
+        const tabMs = (Date.now() - clock) / 2;
+        compare(window.sheet.focusables()[window.sheet.focusedIndex()].objectName,
+                "askTick-0:" + (1e6 + 1).toString(16));
+        clock = Date.now();
+        window.allow();
+        wait(0);
+        const closeMs = Date.now() - clock;
+        console.log(("#323: open %1 ms, the rest of the boxes at most %2 ms a turn, a tick %3 ms, "
+                     + "a tab %4 ms, allow and close %5 ms").arg(openMs).arg(fillStall).arg(
+                        toggleMs).arg(tabMs).arg(closeMs));
+        compare(opened.ask.ticks.length, 1369);
+        // Generous, for a Debug build on a CI runner.
+        verify(openMs < 400, openMs);
+        verify(toggleMs < 200, toggleMs);
+        verify(tabMs < 200, tabMs);
+        verify(fillStall < 200, fillStall);
+        verify(closeMs < 400, closeMs);
     }
 
     function test_the_window_goes_before_the_answer_runs() {

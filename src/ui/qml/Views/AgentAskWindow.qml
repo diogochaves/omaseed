@@ -53,6 +53,8 @@ Window {
     readonly property bool planMode: root.request.plan === true
     /// The boxes the person unticked, by key ("LINE:HASH"); every box starts ticked.
     property var _unticked: ({})
+    /// How many of a group's boxes are made per turn of the loop (#323).
+    property int rowsPerTurn: 30
 
     /// #305: the foot's count, live as boxes are unticked: "27 ticked: 18 locates, 9 removes",
     /// one action alone "9 removes ticked"; the lines Settings allows counted apart.
@@ -450,6 +452,24 @@ Window {
 
                             required property var modelData
                             readonly property bool asks: group.modelData.asks === true
+                            /// Its boxes' rows, each {key, name, line}.
+                            readonly property var rows: group.asks ? (group.modelData.rows ?? [])
+                                                                   : []
+
+                            /// The next slice of boxes (#323): a plan of 1,370 made every box
+                            /// at once, and the window held still while it did. A slice now,
+                            /// the next on the loop's next turn; what is ticked and what
+                            /// "allow these" answers read `rows`, never the boxes made.
+                            function makeMore(): void {
+                                const end = Math.min(group.rows.length, madeRows.count
+                                                     + root.rowsPerTurn);
+                                for (let r = madeRows.count; r < end; ++r)
+                                    madeRows.append({
+                                                        "row": r
+                                                    });
+                                if (madeRows.count < group.rows.length)
+                                    makeLater.restart();
+                            }
                             readonly property string sideText: group.asks ? qsTr("%1 ticked").arg(
                                                                                 group.tickedCount) :
                                                                             qsTr("allowed in Settings")
@@ -464,6 +484,21 @@ Window {
                             Layout.fillWidth: true
                             implicitHeight: groupColumn.implicitHeight + 2 * Theme.space(8)
                             objectName: group.asks ? "askGroup" : "askGroupAllowed"
+
+                            // The first slice with the group, the window's first frame.
+                            Component.onCompleted: group.makeMore()
+
+                            ListModel {
+                                id: madeRows
+                            }
+
+                            Timer {
+                                id: makeLater
+
+                                interval: 0
+
+                                onTriggered: group.makeMore()
+                            }
 
                             Plate {
                                 anchors.fill: parent
@@ -513,12 +548,13 @@ Window {
                                 }
 
                                 Repeater {
-                                    model: group.asks ? (group.modelData.rows ?? []) : []
+                                    model: madeRows
 
                                     Item {
                                         id: tickRow
 
-                                        required property var modelData
+                                        required property int row
+                                        readonly property var modelData: group.rows[tickRow.row]
                                         readonly property bool ticked: root.isTicked(
                                                                            tickRow.modelData.key)
 
