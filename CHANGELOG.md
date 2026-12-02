@@ -5,7 +5,7 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
-## Unreleased
+## v0.20.0 — 2026-12-02
 
 ### Added
 
@@ -16,6 +16,8 @@ before it will tag a release.
   "these first, in this order" is one call; while the server's queueing is off the queue's
   words are refused (`queueing-off`). What a call leaves alone is listed with why. (DECISIONS
   C54)
+  To give a set of torrents priority: `do queueing on`, `do top` in the order you want, then
+  `do start`.
 - **Agents may turn qBittorrent's queueing on or off and set how many run at once, if you let
   them.** Settings › General › Agents has a new line, Queueing (off by default, or ask).
   `omaseed do queueing on --downloads 15` always asks in omaseed's window, showing each value
