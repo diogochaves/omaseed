@@ -245,6 +245,25 @@ QString status(const QJsonObject &answer, const TextStyle &style)
     if (paused > 0)
         out += QStringLiteral("  %1 paused by Pause Torrents: Resume Torrents starts them again\n")
                    .arg(paused);
+    // C54 QD4: one line while the server queues.
+    const QJsonObject queueing = answer.value(QLatin1String("queueing")).toObject();
+    if (queueing.value(QLatin1String("on")).toBool()) {
+        QStringList limits;
+        for (const char *name : {"downloads", "uploads", "torrents"}) {
+            const QJsonValue value = queueing.value(QLatin1String(name));
+            if (!value.isDouble())
+                continue;
+            limits << (value.toInt() < 0
+                           ? QStringLiteral("no limit on %1").arg(QLatin1String(name))
+                           : QStringLiteral("%1 %2").arg(value.toInt()).arg(QLatin1String(name)));
+        }
+        QString line = QStringLiteral("  queueing on");
+        if (!limits.isEmpty())
+            line += QStringLiteral(": %1 at a time").arg(limits.join(QStringLiteral(", ")));
+        if (queueing.value(QLatin1String("ignoreSlow")).toBool())
+            line += QStringLiteral(", slow ones not counted");
+        out += line + QLatin1Char('\n');
+    }
     for (const QJsonValue &value : servers)
         if (!value.toObject().value(QLatin1String("current")).toBool())
             out += otherServerLine(value.toObject(), style);
@@ -670,6 +689,8 @@ QString doList(const QJsonObject &answer, const TextStyle &style)
             return QStringLiteral("move-back MOVE");
         if (action == QLatin1String("locate"))
             return QStringLiteral("locate --to FOLDER");
+        if (action == QLatin1String("queueing"))
+            return QStringLiteral("queueing on|off"); // C54 QD3
         return action;
     };
     QString out = paint(QStringLiteral("Settings › General › Agents"), Colour::Bold, style) +

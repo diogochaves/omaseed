@@ -247,6 +247,22 @@ QByteArray status(const StatusInput &input)
             {QStringLiteral("of"), input.moveNow->of},
         };
     }
+    // C54 QD4: {on, downloads, uploads, torrents, ignoreSlow}, null where the engine has none.
+    QJsonValue queueing = QJsonValue::Null;
+    if (input.queueing) {
+        const auto number = [](const std::optional<int> &n) {
+            return n ? QJsonValue(*n) : QJsonValue(QJsonValue::Null);
+        };
+        const QueueingNow &q = *input.queueing;
+        queueing = QJsonObject{
+            {QStringLiteral("on"), q.on},
+            {QStringLiteral("downloads"), number(q.downloads)},
+            {QStringLiteral("uploads"), number(q.uploads)},
+            {QStringLiteral("torrents"), number(q.torrents)},
+            {QStringLiteral("ignoreSlow"),
+             q.ignoreSlow ? QJsonValue(*q.ignoreSlow) : QJsonValue(QJsonValue::Null)},
+        };
+    }
     QList<std::pair<QString, QJsonValue>> fields =
         envelope(QStringLiteral("status"), input.at, input.omaseed);
     fields.append({
@@ -272,6 +288,7 @@ QByteArray status(const StatusInput &input)
              {QStringLiteral("now"), now},
          }},
         {QStringLiteral("paused"), input.paused},
+        {QStringLiteral("queueing"), queueing},
         {QStringLiteral("servers"), serversJson(input.servers)},
     });
     return AgentWords::orderedJson(fields);

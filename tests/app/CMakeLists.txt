@@ -308,6 +308,14 @@ omaseed_add_test(tst_app_agentqueue
     LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
 )
 
+# C54 QD3, QD4: `do queueing` against a stand-in qBittorrent's preferences: off, always asks
+# (now → after), only the keys given written, already, dry run, a plan's line, not-offered on
+# Transmission, status --json's queueing.
+omaseed_add_test(tst_app_agentqueueing
+    SOURCES tst_app_agentqueueing.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+)
+
 # #296 (DECISIONS C50 GT4, GT5): `do --plan` against tst_app_agentremove's stand-in: one off or
 # refused line runs none, one ask for the lot, unticked lines, a line refused as it runs, dry run.
 omaseed_add_test(tst_app_agentplan

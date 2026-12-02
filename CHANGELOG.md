@@ -16,6 +16,17 @@ before it will tag a release.
   "these first, in this order" is one call; while the server's queueing is off the queue's
   words are refused (`queueing-off`). What a call leaves alone is listed with why. (DECISIONS
   C54)
+- **Agents may turn qBittorrent's queueing on or off and set how many run at once, if you let
+  them.** Settings › General › Agents has a new line, Queueing (off by default, or ask).
+  `omaseed do queueing on --downloads 15` always asks in omaseed's window, showing each value
+  now and after, and changes nothing else in qBittorrent's settings. `omaseed status` says the
+  queue's limits while it is on. On Transmission and Deluge it says what their own queues
+  offer instead. (DECISIONS C54 QD3, QD4)
+
+### Changed
+
+- Settings › qBittorrent › Queue says what queueing does to a drive: a few at a time keep a hard
+  drive writing in long runs. (DECISIONS C54 QD5)
 
 ## v0.19.0 — 2026-12-01
 

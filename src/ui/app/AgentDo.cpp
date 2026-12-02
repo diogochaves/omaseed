@@ -18,6 +18,7 @@
 #include "core/TorrentModel.hpp"
 #include "core/TorrentProblem.hpp"
 #include "core/Version.hpp"
+#include "core/engines/qbt/ServerPreferences.hpp"
 #include "ui/app/AgentAsk.hpp"
 #include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
@@ -58,7 +59,9 @@ struct DoOptions
     bool probe = false;  ///< the app's own: answer the ask's map, open nothing (a plan's)
     bool inPlan = false; ///< the app's own: a plan's line, never asked on its own
     int planId = 0;      ///< the app's own: the plan it is a line of (#304, App::AgentAct::plan)
-    QString usage;       ///< "" when the options are good
+    /// C54 QD3: queueing's {on, downloads, uploads, torrents, ignoreSlow}; empty otherwise.
+    QJsonObject queueing;
+    QString usage; ///< "" when the options are good
 };
 
 DoOptions parseOptions(const QString &json)
@@ -105,6 +108,9 @@ DoOptions parseOptions(const QString &json)
                 options.move = text;
             else
                 options.server = text;
+        } else if (key == QLatin1String("queueing")) {
+            good = value.isObject() && !value.toObject().isEmpty();
+            options.queueing = value.toObject();
         } else if (key == QLatin1String("plan")) {
             // C50 GT4: the plan's text, as the CLI read it (PLAN Q13).
             good = value.isString() && !value.toString().trimmed().isEmpty();
@@ -204,6 +210,47 @@ bool probeRuns(bool probe, const std::function<void(const QString &)> &reply)
         return false;
     reply(QStringLiteral(R"({"runs":true})"));
     return true;
+}
+
+/// C54 QD3: on a bool, each limit a whole number of -1 or more, ignoreSlow a bool, nothing else.
+bool queueingGood(const QJsonObject &queueing)
+{
+    if (!queueing.value(QLatin1String("on")).isBool())
+        return false;
+    for (auto it = queueing.constBegin(); it != queueing.constEnd(); ++it) {
+        const QString key = it.key();
+        const QJsonValue value = it.value();
+        if (key == QLatin1String("on") || key == QLatin1String("ignoreSlow")) {
+            if (!value.isBool())
+                return false;
+        } else if (key == QLatin1String("downloads") || key == QLatin1String("uploads") ||
+                   key == QLatin1String("torrents")) {
+            if (!value.isDouble() || value.toDouble() != double(value.toInt()) ||
+                value.toInt() < -1)
+                return false;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// C54 QD3's words for an engine omaseed can't set queueing on: what that engine has.
+QString queueingNotOffered(const Answers::Server &server)
+{
+    if (server.engine == QLatin1String("transmission"))
+        return QStringLiteral("omaseed do queueing is qBittorrent's for now. %1 is a Transmission: "
+                              "it has a download queue and a seed queue, each with its own size, "
+                              "no total and no rule for slow torrents; set them in Transmission's "
+                              "own settings.")
+            .arg(server.name);
+    if (server.engine == QLatin1String("deluge"))
+        return QStringLiteral("omaseed do queueing is qBittorrent's for now. %1 is a Deluge: it "
+                              "always queues, with limits on active downloading, seeding and the "
+                              "total; set them in Deluge's own preferences.")
+            .arg(server.name);
+    return QStringLiteral("omaseed do queueing is qBittorrent's for now, and %1 isn't one.")
+        .arg(server.name);
 }
 
 } // namespace
@@ -318,7 +365,8 @@ void AgentDo::proceed(const QString &json,
                                    QStringLiteral("top"),
                                    QStringLiteral("bottom"),
                                    QStringLiteral("up"),
-                                   QStringLiteral("down")};
+                                   QStringLiteral("down"),
+                                   QStringLiteral("queueing")};
     if (!built.contains(action)) {
         fail(QStringLiteral("usage"), AgentWords::notYet(QStringLiteral("do ") + action));
         return;
@@ -327,6 +375,18 @@ void AgentDo::proceed(const QString &json,
     const bool isMove = action == QLatin1String("move");
     const bool isBack = action == QLatin1String("move-back");
     const bool isLocate = action == QLatin1String("locate");
+    const bool isQueueing = action == QLatin1String("queueing");
+    if (isQueueing != !options.queueing.isEmpty() ||
+        (isQueueing && (!options.torrents.isEmpty() || !options.to.isEmpty() ||
+                        !options.move.isEmpty() || !queueingGood(options.queueing)))) {
+        // The CLI never sends these (AgentWords::parse); busctl might.
+        fail(QStringLiteral("usage"),
+             isQueueing ? QStringLiteral("omaseed: do queueing takes on or off and the limits to "
+                                         "set, no torrents: omaseed do queueing on --downloads "
+                                         "15.")
+                        : AgentWords::doesNotTake(kCommand, QStringLiteral("queueing")));
+        return;
+    }
     if (isLocate &&
         (options.to.trimmed().isEmpty() || !options.move.isEmpty() || options.torrents.isEmpty())) {
         fail(QStringLiteral("usage"),
@@ -349,7 +409,7 @@ void AgentDo::proceed(const QString &json,
                             "gives them."));
         return;
     }
-    if (!isMove && !isBack && !isLocate &&
+    if (!isMove && !isBack && !isLocate && !isQueueing &&
         (!options.to.isEmpty() || !options.move.isEmpty() ||
          serverWide != options.torrents.isEmpty())) {
         // The CLI never sends these (AgentWords::parse); busctl might.
@@ -376,6 +436,12 @@ void AgentDo::proceed(const QString &json,
             reply(m_service->notCurrent(kCommand, current.name, id));
             return;
         }
+    }
+    if (isQueueing && current.engine != QLatin1String("qbittorrent")) {
+        // C54 QD3: only qBittorrent's for now; the words say what the other engine has.
+        noteRefused(QStringLiteral("not offered on %1").arg(current.name));
+        fail(QStringLiteral("not-offered"), queueingNotOffered(current));
+        return;
     }
     if (m_service->firstSync(current)) {
         reply(m_service->firstSyncFailure(kCommand, current.name));
@@ -405,6 +471,12 @@ void AgentDo::proceed(const QString &json,
             continue;
         hashes << match.torrent.hash;
         torrents << match.torrent;
+    }
+
+    // Queueing reads qBittorrent's preferences first (C54 QD3).
+    if (isQueueing) {
+        proceedQueueing(json, caller, reply, asked, options.dryRun, options.queueing);
+        return;
     }
 
     // Moves plan first, as the window's sheet does (#293).
@@ -782,8 +854,10 @@ void AgentDo::askFirst(const QString &json,
                                                                  : QStringLiteral("moves");
         m_service->sayAsking(
             caller.wordPid,
-            always ? QStringLiteral("Asking in omaseed's window… %1 always ask.").arg(kind)
-                   : QStringLiteral("Asking in omaseed's window…"));
+            action == QLatin1String("queueing") // C54 QD3
+                ? QStringLiteral("Asking in omaseed's window… queueing always asks.")
+                : always ? QStringLiteral("Asking in omaseed's window… %1 always ask.").arg(kind)
+                         : QStringLiteral("Asking in omaseed's window…"));
     } else {
         // PLAN Q5: one ask at a time, no queue.
         m_app->noteAgentRefusal(
@@ -2403,6 +2477,274 @@ void AgentDo::proceedQueue(const QString &json,
     if (!sent)
         fail(QStringLiteral("failed"),
              QStringLiteral("omaseed couldn't send %1 to %2.").arg(action, serverName));
+}
+
+// ---- queueing (C54 QD3) ----------------------------------------------------------------------
+
+namespace {
+
+/// do queueing's names and qBittorrent's app/preferences keys, in the order the ask lists them.
+struct QueueingKey
+{
+    const char *name;
+    const char *key;
+    const char *title;
+};
+constexpr QueueingKey kQueueingKeys[] = {
+    {"on", "queueing_enabled", "Queueing"},
+    {"downloads", "max_active_downloads", "Downloads at a time"},
+    {"uploads", "max_active_uploads", "Uploads at a time"},
+    {"torrents", "max_active_torrents", "Torrents at a time"},
+    {"ignoreSlow", "dont_count_slow_torrents", "Slow torrents"},
+};
+
+bool isQueueingFlag(const QString &name)
+{
+    return name == QLatin1String("on") || name == QLatin1String("ignoreSlow");
+}
+
+/// One value as the ask says it: on/off, a limit or "no limit", counted or not.
+QString queueingValueText(const QString &name, const QJsonValue &value)
+{
+    if (value.isNull() || value.isUndefined())
+        return QStringLiteral("unknown");
+    if (name == QLatin1String("on"))
+        return value.toBool() ? QStringLiteral("on") : QStringLiteral("off");
+    if (name == QLatin1String("ignoreSlow"))
+        return value.toBool() ? QStringLiteral("not counted") : QStringLiteral("counted");
+    return value.toInt() < 0 ? QStringLiteral("no limit") : QString::number(value.toInt());
+}
+
+/// The preferences as do queueing names them: {on, downloads, uploads, torrents, ignoreSlow},
+/// null for a key this qBittorrent didn't send.
+QJsonObject queueingNow(const QVariantMap &values)
+{
+    QJsonObject now;
+    for (const QueueingKey &entry : kQueueingKeys) {
+        const QString key = QLatin1String(entry.key);
+        const QString name = QLatin1String(entry.name);
+        if (!values.contains(key))
+            now.insert(name, QJsonValue::Null);
+        else if (isQueueingFlag(name))
+            now.insert(name, values.value(key).toBool());
+        else
+            now.insert(name, values.value(key).toInt());
+    }
+    return now;
+}
+
+/// "Queueing on, 15 downloads at a time, on home": the values given, after.
+QString queueingSaid(const QJsonObject &wanted, const QString &serverName, bool already)
+{
+    QStringList parts{QStringLiteral("Queueing %1%2")
+                          .arg(already ? QStringLiteral("already ") : QString(),
+                               wanted.value(QLatin1String("on")).toBool() ? QStringLiteral("on")
+                                                                          : QStringLiteral("off"))};
+    for (const char *name : {"downloads", "uploads", "torrents"}) {
+        const QJsonValue value = wanted.value(QLatin1String(name));
+        if (!value.isDouble())
+            continue;
+        const int n = value.toInt();
+        const QString plural = QLatin1String(name);
+        if (n < 0)
+            parts << QStringLiteral("no limit on %1").arg(plural);
+        else
+            parts << QStringLiteral("%1 %2 at a time")
+                         .arg(n)
+                         .arg(n == 1 ? plural.chopped(1) : plural);
+    }
+    if (wanted.value(QLatin1String("ignoreSlow")).isBool())
+        parts << (wanted.value(QLatin1String("ignoreSlow")).toBool()
+                      ? QStringLiteral("slow torrents not counted")
+                      : QStringLiteral("slow torrents counted"));
+    return QStringLiteral("%1, on %2").arg(parts.join(QStringLiteral(", ")), serverName);
+}
+
+} // namespace
+
+void AgentDo::proceedQueueing(const QString &json,
+                              const core::ProcParent::Caller &caller,
+                              const Reply &reply,
+                              bool asked,
+                              bool dryRun,
+                              const QJsonObject &wanted)
+{
+    // The values as qBittorrent has them now, read again: a change made in its Web UI since
+    // omaseed last read them counts (the ask's "now" is the server's).
+    core::ServerPreferences *prefs = m_app->serverPrefs();
+    if (m_app->qbtEngine() == nullptr || prefs->isSession()) {
+        reply(AgentService::failure(kCommand,
+                                    QStringLiteral("not-offered"),
+                                    queueingNotOffered(m_service->currentServer())));
+        return;
+    }
+    prefs->reload();
+    if (!prefs->isLoading()) {
+        queueingRead(json, caller, reply, asked, dryRun, wanted, prefs->loadError());
+        return;
+    }
+    struct Wait
+    {
+        QMetaObject::Connection changed;
+        bool over = false;
+    };
+    auto wait = std::make_shared<Wait>();
+    QPointer<AgentDo> self(this);
+    QPointer<core::ServerPreferences> watched(prefs);
+    const auto finish =
+        [self, watched, wait, json, caller, reply, asked, dryRun, wanted](bool timedOut) {
+            if (wait->over || (!timedOut && !watched.isNull() && watched->isLoading()))
+                return;
+            wait->over = true;
+            QObject::disconnect(wait->changed);
+            if (self.isNull())
+                return;
+            const QString error = watched.isNull() ? QStringLiteral("omaseed lost the server")
+                                  : timedOut       ? QStringLiteral("no answer in 20 s")
+                                                   : watched->loadError();
+            self->queueingRead(json, caller, reply, asked, dryRun, wanted, error);
+        };
+    wait->changed =
+        connect(prefs, &core::ServerPreferences::stateChanged, this, [finish]() { finish(false); });
+    QTimer::singleShot(kPlanWaitMs, this, [finish]() { finish(true); });
+}
+
+void AgentDo::queueingRead(const QString &json,
+                           const core::ProcParent::Caller &caller,
+                           const Reply &reply,
+                           bool asked,
+                           bool dryRun,
+                           const QJsonObject &wanted,
+                           const QString &error)
+{
+    const Answers::Server current = m_service->currentServer();
+    const core::ServerPreferences *prefs = m_app->serverPrefs();
+    if (!error.isEmpty() || !prefs->isLoaded() || !prefs->has(QStringLiteral("queueing_enabled"))) {
+        reply(AgentService::failure(
+            kCommand,
+            QStringLiteral("failed"),
+            core::AnnounceMask::maskText(
+                QStringLiteral("omaseed couldn't read %1's queueing settings%2: nothing changed.")
+                    .arg(current.name,
+                         error.isEmpty() ? QString() : QStringLiteral(": ") + error))));
+        return;
+    }
+    const QJsonObject now = queueingNow(prefs->values());
+    // What is written: the values given and queueing_enabled, and only those (QD3: a value not
+    // given stays as it is). What changes: the ones whose value is not the server's.
+    QVariantMap changes;
+    QJsonObject after = now;
+    QVariantList rows;
+    QJsonArray changed;
+    for (const QueueingKey &entry : kQueueingKeys) {
+        const QString name = QLatin1String(entry.name);
+        if (!wanted.contains(name))
+            continue;
+        const QJsonValue value = wanted.value(name);
+        after.insert(name, value);
+        changes.insert(QLatin1String(entry.key), value.toVariant());
+        if (now.value(name) == value)
+            continue;
+        changed.append(QJsonObject{{QStringLiteral("name"), name},
+                                   {QStringLiteral("now"), now.value(name)},
+                                   {QStringLiteral("after"), value}});
+        rows.append(
+            QVariantMap{{QStringLiteral("name"), QLatin1String(entry.title)},
+                        {QStringLiteral("line"),
+                         QStringLiteral("%1 → %2").arg(queueingValueText(name, now.value(name)),
+                                                       queueingValueText(name, value))}});
+    }
+    const bool already = changed.isEmpty();
+    const QString said = queueingSaid(wanted, current.name, already);
+    const auto answer = [&](bool dry, const QString &would) {
+        auto fields = envelope(QStringLiteral("queueing"));
+        if (dry) {
+            fields.append({QStringLiteral("dryRun"), true});
+            fields.append({QStringLiteral("would"), would});
+        } else {
+            fields.append({QStringLiteral("asked"), asked});
+            fields.append({QStringLiteral("answer"),
+                           asked ? QStringLiteral("allowed") : QStringLiteral("not-asked")});
+            fields.append({QStringLiteral("already"), already});
+            fields.append({QStringLiteral("done"), QJsonArray()});
+            fields.append({QStringLiteral("failed"), QJsonArray()});
+        }
+        fields.append({QStringLiteral("now"), now});
+        fields.append({QStringLiteral("after"), after});
+        fields.append({QStringLiteral("changes"), changed});
+        return fields;
+    };
+
+    if (already) {
+        // Nothing to change: done, nothing asked or written (C54 QD3).
+        auto fields = answer(dryRun, QStringLiteral("already"));
+        fields.append({QStringLiteral("outcome"), said});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+        return;
+    }
+    if (dryRun) {
+        QStringList lines;
+        for (const QVariant &row : std::as_const(rows))
+            lines << QStringLiteral("%1 %2").arg(
+                row.toMap().value(QStringLiteral("name")).toString(),
+                row.toMap().value(QStringLiteral("line")).toString());
+        auto fields = answer(true, QStringLiteral("ask"));
+        fields.append({QStringLiteral("outcome"),
+                       QStringLiteral("queueing would ask in omaseed's window · on %1: %2")
+                           .arg(current.name, lines.join(QStringLiteral(", ")))});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+        return;
+    }
+    if (!asked) {
+        // QD3: always asks, each value that changes now → after.
+        QVariantMap request;
+        request.insert(QStringLiteral("action"), QStringLiteral("queueing"));
+        request.insert(QStringLiteral("head"),
+                       QStringLiteral("An agent asks to change queueing on %1").arg(current.name));
+        request.insert(QStringLiteral("torrents"), rows);
+        QStringList lines;
+        for (const QVariant &row : std::as_const(rows))
+            lines << QStringLiteral("%1 %2").arg(
+                row.toMap().value(QStringLiteral("name")).toString(),
+                row.toMap().value(QStringLiteral("line")).toString());
+        // A plan's box for this line says them in one line (AgentDoPlan.cpp).
+        request.insert(QStringLiteral("changes"), lines.join(QStringLiteral(" · ")));
+        request.insert(QStringLiteral("note"),
+                       QStringLiteral("qBittorrent runs that many at once and queues the rest, "
+                                      "starting them in the queue's order. Nothing else in its "
+                                      "settings changes."));
+        addCaller(&request, caller);
+        request.insert(QStringLiteral("allowText"), QStringLiteral("change it"));
+        askFirst(json, caller, reply, QStringLiteral("queueing"), current.name, request);
+        return;
+    }
+
+    App::AgentAct act;
+    act.word = QStringLiteral("queueing");
+    act.origin = originOf(caller, asked);
+    act.plan = parseOptions(json).planId;
+    QPointer<AgentDo> self(this);
+    const auto fields = answer(false, QString());
+    act.answered = [self, reply, fields, said, current](const core::ActionOutcome &outcome) {
+        if (self.isNull())
+            return;
+        if (!outcome.cause.isEmpty()) {
+            reply(AgentService::failure(
+                kCommand,
+                QStringLiteral("failed"),
+                core::AnnounceMask::maskText(QStringLiteral("%1 didn't change queueing: %2")
+                                                 .arg(current.name, outcome.cause))));
+            return;
+        }
+        auto out = fields;
+        out.append({QStringLiteral("outcome"), said});
+        reply(QString::fromUtf8(AgentWords::orderedJson(out)));
+    };
+    if (!m_app->queueingForAgent(changes, said, act))
+        reply(AgentService::failure(
+            kCommand,
+            QStringLiteral("failed"),
+            QStringLiteral("omaseed couldn't send queueing to %1.").arg(current.name)));
 }
 
 } // namespace omaseed::app

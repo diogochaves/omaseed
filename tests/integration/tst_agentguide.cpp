@@ -638,6 +638,7 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
                                 QStringLiteral("not-removable"),
                                 QStringLiteral("not-found"),
                                 QStringLiteral("queueing-off"), // C54 QD2
+                                QStringLiteral("not-offered"),  // C54 QD3
                                 QStringLiteral("failed")}) {
         const int exit = Words::exitFor(code);
         const qsizetype row = library.indexOf(QStringLiteral("\n  %1  ").arg(exit));
@@ -656,7 +657,8 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
     for (const auto kind : {omaseed::core::AgentGate::Kind::Fixes,
                             omaseed::core::AgentGate::Kind::Moves,
                             omaseed::core::AgentGate::Kind::Remove,
-                            omaseed::core::AgentGate::Kind::Delete})
+                            omaseed::core::AgentGate::Kind::Delete,
+                            omaseed::core::AgentGate::Kind::Queueing})
         for (const QString &action : omaseed::core::AgentGate::actionsOf(kind))
             QVERIFY2(library.contains(action), qPrintable(action));
     for (const QString &line : {QStringLiteral("omaseed help agents"),

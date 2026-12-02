@@ -949,13 +949,15 @@ Item {
         ["fixes", qsTr("retry, start-here, recheck, reannounce, pause, resume, dismiss, locate"), "agentFixes"],
         ["moves", qsTr("move to a folder, move back. Never without asking."), "agentMoves"],
         ["remove", qsTr("a torrent whose files are gone; never its files. Never without asking."), "agentRemove"],
-        ["delete", qsTr("a torrent and its files, for good; refused while another torrent uses them. Never without asking."), "agentDelete"]]
+        ["delete", qsTr("a torrent and its files, for good; refused while another torrent uses them. Never without asking."), "agentDelete"],
+        ["queueing", qsTr("qBittorrent's queueing on or off and how many at a time; no other setting. Never without asking."), "agentQueueing"]]
     readonly property var agentGateTitles: ({
                                                 "reads": qsTr("Reads"),
                                                 "fixes": qsTr("Fixes"),
                                                 "moves": qsTr("Moves"),
                                                 "remove": qsTr("Remove"),
-                                                "delete": qsTr("Delete")
+                                                "delete": qsTr("Delete"),
+                                                "queueing": qsTr("Queueing")
                                             })
     /// C32 D2 a: where ↓ and ↑ are drawn, as [place, chip text].
     readonly property var speedsPlaces: root.settings.allOptions("appearance.speedsPlace")
@@ -2340,7 +2342,8 @@ Item {
                                 description: App.agentReads === "off" ? qsTr(
                                                                             "Agents get nothing from omaseed's commands. That's omaseed's side only: your agent's own settings are the wall (omaseed help agents).")
                                                                       : App.agentFixes === "off" && App.agentMoves === "off"
-                                                                        && App.agentRemove === "off" && App.agentDelete === "off" ? qsTr(
+                                                                        && App.agentRemove === "off" && App.agentDelete === "off"
+                                                                        && App.agentQueueing === "off" ? qsTr(
                                                                                                            "Agents can read your library through omaseed's commands. They can't change anything.")
                                                                                                      : qsTr("Agents can read your library and do what the lines below allow. Renaming and settings stay yours.")
                                 glyph: Glyphs.agents

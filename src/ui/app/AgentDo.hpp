@@ -46,6 +46,12 @@
 // recheck is never cut short. `top`, `bottom`, `up`, `down` need the server's queueing on; top
 // and bottom keep the order given. What each leaves alone is skipped[], not an error.
 //
+// Queueing (C54 QD3): `queueing on|off` with any of the limits, qBittorrent's one named
+// setting. It reads the preferences again, always asks with each value now → after, and writes
+// only the keys that change (queueing_enabled with them) through app/setPreferences, as
+// Settings › qBittorrent › Queue does. Nothing to change answers done, already. Transmission
+// and Deluge: not-offered, with what that engine has.
+//
 // A plan (#296, C50 GT4, GT5): `{plan: TEXT}`, the file's text as the CLI read it; see
 // AgentDoPlan.cpp. Its lines run through proceed with two keys only the app itself sets
 // (`probe`: answer the ask's map instead of opening it, or `runs` where Settings allows the line
@@ -155,6 +161,22 @@ private:
                       bool asks,
                       const QString &action,
                       const QStringList &hashes);
+    /// C54 QD3: qBittorrent's preferences read again, then the dry run's answer, the ask
+    /// (always: each value now → after), or the values written through app/setPreferences.
+    void proceedQueueing(const QString &json,
+                         const core::ProcParent::Caller &caller,
+                         const Reply &reply,
+                         bool asked,
+                         bool dryRun,
+                         const QJsonObject &wanted);
+    /// The same once the preferences are read (`error` "" when they were).
+    void queueingRead(const QString &json,
+                      const core::ProcParent::Caller &caller,
+                      const Reply &reply,
+                      bool asked,
+                      bool dryRun,
+                      const QJsonObject &wanted,
+                      const QString &error);
     void proceedRemove(const QString &json,
                        const core::ProcParent::Caller &caller,
                        const Reply &reply,
