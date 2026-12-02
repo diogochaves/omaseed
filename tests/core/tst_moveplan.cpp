@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -728,6 +729,54 @@ private slots:
         // One drive: drive() says it all.
         in.targets = {{a.hash, m_archive + "/games"}, {b.hash, m_archive + "/films"}};
         QVERIFY(MovePlan::make(in).drives().isEmpty());
+    }
+
+    void landingsCountIncompleteTorrentsAtFullSize()
+    {
+        // #325: what lands on each drive at full size, one drive or several; a rename is not
+        // a landing. M5's room still counts what is on disk.
+        QDir().mkpath(m_tmp.filePath(QStringLiteral("usb")));
+        const QString usb = m_tmp.filePath(QStringLiteral("usb"));
+        m_probe = FreeSpaceProbe([this, usb](const QString &path) {
+            StorageReading reading;
+            reading.valid = true;
+            reading.exists = QFileInfo::exists(path);
+            reading.rootPath = path.startsWith(m_fast) ? m_fast
+                               : path.startsWith(usb)  ? usb
+                                                       : m_archive;
+            reading.device = path.startsWith(m_fast) ? 1 : path.startsWith(usb) ? 2 : 3;
+            reading.bytesFree = path.startsWith(m_fast) ? 10 * kGiB : 500 * kGiB;
+            reading.bytesTotal = 1000 * kGiB;
+            return reading;
+        });
+        m_probe.setServer(m_archive, 500 * kGiB, PathMap(), false);
+        const Torrent partial =
+            torrent(QStringLiteral("Half"), usb + "/films", 1 * kGiB, QString(), 8 * kGiB);
+        const Torrent whole = torrent(QStringLiteral("Whole"), usb + "/films", 2 * kGiB);
+        const Torrent near = torrent(QStringLiteral("Near"), m_fast + "/old", 3 * kGiB);
+        MovePlan::Input in = selection({partial, whole, near},
+                                       {partial.hash, whole.hash, near.hash},
+                                       m_fast + "/films",
+                                       MovePlan::Rule::OneFolder);
+        in.lowDiskThreshold = 2 * kGiB;
+        const MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.room(), MovePlan::Check::Ok); // 3 GiB on disk, 10 GiB free
+        QCOMPARE(plan.lowDiskThreshold(), 2 * kGiB);
+        QCOMPARE(plan.landings().size(), 1);
+        const MovePlan::Landing landing = plan.landings().constFirst();
+        QCOMPARE(landing.drive, m_fast);
+        QCOMPARE(landing.bytes, 3 * kGiB);
+        QCOMPARE(landing.fullBytes, 10 * kGiB);
+        QCOMPARE(landing.growing, 1);
+        QCOMPARE(landing.bytesFree, 10 * kGiB);
+        QCOMPARE(QSet<QString>(landing.hashes.cbegin(), landing.hashes.cend()),
+                 (QSet<QString>{partial.hash, whole.hash}));
+
+        // Each to its own: two drives, two landings.
+        in = selection(
+            {partial, whole}, {partial.hash, whole.hash}, QString(), MovePlan::Rule::EachOwn);
+        in.targets = {{partial.hash, m_archive + "/films"}, {whole.hash, m_fast + "/films"}};
+        QCOMPARE(MovePlan::make(in).landings().size(), 2);
     }
 
     void aSelectionLeavesItsOutsideSharersToTheGuard()

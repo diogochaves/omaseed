@@ -639,6 +639,7 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
                                 QStringLiteral("not-found"),
                                 QStringLiteral("queueing-off"), // C54 QD2
                                 QStringLiteral("not-offered"),  // C54 QD3
+                                QStringLiteral("no-room"),      // #325
                                 QStringLiteral("failed")}) {
         const int exit = Words::exitFor(code);
         const qsizetype row = library.indexOf(QStringLiteral("\n  %1  ").arg(exit));

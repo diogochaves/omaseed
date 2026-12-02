@@ -62,6 +62,8 @@
 #include "core/engines/DetailsData.hpp"
 
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QList>
 
 #include <QObject>
@@ -91,6 +93,16 @@ public:
 
     /// The folder standing for /proc, where the caller's parent is read (V17); a test's own.
     void setProcRoot(const QString &root) { m_procRoot = root; }
+
+    /// #325: a move's room per destination drive, from its plan's `landing`: [{drive, needs
+    /// (at full size), onDisk, growing, free, keep, hashes}], free -1 unknown.
+    static QJsonArray roomOf(const QVariantList &landing);
+    /// #325: whether what lands on `drive` overfills it (needs more than free less keep).
+    static bool overfills(const QJsonObject &drive);
+    /// #325: "no room on D: needs X at full size (…), has Y free and keeps Z free".
+    static QString noRoomWords(const QJsonObject &drive);
+    /// #324: "3 left out: their folder is already there", from a move's `skipped`.
+    static QString leftOutWords(const QJsonArray &skipped);
 
 private:
     /// The checks and the act; `asked` once the person allowed it in the window.

@@ -617,6 +617,33 @@ QString moves(const QJsonObject &answer, const TextStyle &style)
     return out;
 }
 
+namespace {
+
+/// #324: a move's left-out torrents, each with why, under its line (yellow: it still moves
+/// the rest). A queue word's `skipped` has no message and stays in its outcome.
+QString leftOutLines(const QJsonArray &skipped, const QString &indent, const TextStyle &style)
+{
+    QString out;
+    for (const QJsonValue &value : skipped) {
+        const QJsonObject torrent = value.toObject();
+        const QString message = torrent.value(QLatin1String("message")).toString();
+        if (message.isEmpty())
+            continue;
+        const QString name = torrent.value(QLatin1String("name")).toString();
+        const QString line = wrap(QStringLiteral("%1 %2: %3")
+                                      .arg(torrent.value(QLatin1String("hash")).toString().left(8),
+                                           name.isEmpty() ? QStringLiteral("?") : name,
+                                           message),
+                                  style.width,
+                                  indent,
+                                  indent + QStringLiteral("         "));
+        out += paint(line.chopped(1), Colour::Yellow, style) + QLatin1Char('\n');
+    }
+    return out;
+}
+
+} // namespace
+
 QString doAnswer(const QJsonObject &answer, const TextStyle &style)
 {
     QString out;
@@ -666,6 +693,8 @@ QString doAnswer(const QJsonObject &answer, const TextStyle &style)
                  QStringLiteral("    "));
         out += paint(line.chopped(1), Colour::Red, style) + QLatin1Char('\n');
     }
+    out +=
+        leftOutLines(answer.value(QLatin1String("skipped")).toArray(), QStringLiteral("  "), style);
     return out;
 }
 
@@ -734,7 +763,10 @@ QString doDryRun(const QJsonObject &answer, const TextStyle &style)
                               style.width,
                               QString(),
                               QStringLiteral("  "));
-    return paint(line.chopped(1), asks ? Colour::Yellow : Colour::Green, style) + QLatin1Char('\n');
+    return paint(line.chopped(1), asks ? Colour::Yellow : Colour::Green, style) +
+           QLatin1Char('\n') +
+           leftOutLines(
+               answer.value(QLatin1String("skipped")).toArray(), QStringLiteral("  "), style);
 }
 
 QString doPlan(const QJsonObject &answer, const TextStyle &style)
@@ -816,6 +848,7 @@ QString doPlan(const QJsonObject &answer, const TextStyle &style)
                                                      : paint(would, Colour::Red, style));
             out +=
                 head + QStringLiteral("  ") + said.join(QStringLiteral(" · ")) + QLatin1Char('\n');
+            out += leftOutLines(line.value(QLatin1String("skipped")).toArray(), indent, style);
             if (!error.isEmpty() && !listed.isEmpty()) {
                 // #303: each torrent refused, its hash and why; a why's further lines once.
                 QStringList tails;

@@ -839,7 +839,7 @@ QString wordPage(const QString &word)
                               "      now · 5 not done: not allowed, never, refused, not "
                               "answered, not\n"
                               "      removable, shares files, not found, queueing off or not\n"
-                              "      offered · 6 the server refused it\n"
+                              "      offered, no room · 6 the server refused it\n"
                               "Your agent's own settings are the wall: omaseed help agents.\n");
     if (word == QLatin1String("check"))
         return QStringLiteral(
@@ -952,7 +952,9 @@ int exitFor(const QString &code)
                                      // C54 QD2: the queue's order while queueing is off.
                                      QStringLiteral("queueing-off"),
                                      // C54 QD3: queueing on an engine omaseed can't set it on.
-                                     QStringLiteral("not-offered")};
+                                     QStringLiteral("not-offered"),
+                                     // #325: a move a destination drive has no room for.
+                                     QStringLiteral("no-room")};
     // C37 U3, U5, U6: the skins' words.
     static const QStringList skinUsage{QStringLiteral("unknown-skin"),
                                        QStringLiteral("bad-name"),

@@ -895,6 +895,85 @@ void AgentDo::askFirst(const QString &json,
 
 // ---- moves (#293, C45 V14, V15, V17) ---------------------------------------------------------
 
+QJsonArray AgentDo::roomOf(const QVariantList &landing)
+{
+    QJsonArray out;
+    for (const QVariant &value : landing) {
+        const QVariantMap drive = value.toMap();
+        out.append(QJsonObject{
+            {QStringLiteral("drive"), drive.value(QStringLiteral("drive")).toString()},
+            {QStringLiteral("needs"), drive.value(QStringLiteral("fullBytes")).toLongLong()},
+            {QStringLiteral("onDisk"), drive.value(QStringLiteral("bytes")).toLongLong()},
+            {QStringLiteral("growing"), drive.value(QStringLiteral("growing")).toInt()},
+            {QStringLiteral("free"), drive.value(QStringLiteral("free")).toLongLong()},
+            {QStringLiteral("keep"), drive.value(QStringLiteral("keep")).toLongLong()},
+            {QStringLiteral("hashes"),
+             QJsonArray::fromStringList(drive.value(QStringLiteral("hashes")).toStringList())}});
+    }
+    return out;
+}
+
+bool AgentDo::overfills(const QJsonObject &drive)
+{
+    // #325: unknown room (-1) is never "full": the move's own pause still guards it.
+    const qint64 free = drive.value(QStringLiteral("free")).toInteger(-1);
+    return free >= 0 && drive.value(QStringLiteral("needs")).toInteger() >
+                            free - drive.value(QStringLiteral("keep")).toInteger();
+}
+
+QString AgentDo::noRoomWords(const QJsonObject &drive)
+{
+    const int growing = drive.value(QStringLiteral("growing")).toInt();
+    QString needs = core::Format::size(drive.value(QStringLiteral("needs")).toInteger());
+    if (growing > 0)
+        needs += QStringLiteral(" (%1 counted at full size, %2 on disk now)")
+                     .arg(countOf(growing,
+                                  QStringLiteral("incomplete torrent"),
+                                  QStringLiteral("incomplete torrents")),
+                          core::Format::size(drive.value(QStringLiteral("onDisk")).toInteger()));
+    return QStringLiteral("no room on %1: what lands there needs %2, it has %3 free and you keep "
+                          "%4 free")
+        .arg(drive.value(QStringLiteral("drive")).toString(),
+             needs,
+             core::Format::size(drive.value(QStringLiteral("free")).toInteger()),
+             core::Format::size(drive.value(QStringLiteral("keep")).toInteger()));
+}
+
+QString AgentDo::leftOutWords(const QJsonArray &skipped)
+{
+    if (skipped.isEmpty())
+        return {};
+    const auto phrase = [](const QString &why) {
+        if (why == QLatin1String("exists-at-destination"))
+            return QStringLiteral("their folder is already there");
+        if (why == QLatin1String("already-there"))
+            return QStringLiteral("already there");
+        if (why == QLatin1String("spans"))
+            return QStringLiteral("they span the folder");
+        if (why == QLatin1String("moved-since"))
+            return QStringLiteral("moved since");
+        if (why == QLatin1String("into-itself"))
+            return QStringLiteral("inside their own folder");
+        return QStringLiteral("no place to go");
+    };
+    QStringList order;
+    QHash<QString, int> counts;
+    for (const QJsonValue &value : skipped) {
+        const QString why = value.toObject().value(QStringLiteral("why")).toString();
+        if (!counts.contains(why))
+            order << why;
+        ++counts[why];
+    }
+    QStringList parts;
+    for (const QString &why : std::as_const(order))
+        parts << (order.size() == 1
+                      ? phrase(why)
+                      : QStringLiteral("%1 %2").arg(counts.value(why)).arg(phrase(why)));
+    return QStringLiteral("%1 left out: %2")
+        .arg(skipped.size())
+        .arg(parts.join(QStringLiteral(", ")));
+}
+
 void AgentDo::whenPlanned(const std::function<QVariantMap()> &make,
                           const std::function<void(const QVariantMap &)> &done)
 {
@@ -1024,12 +1103,98 @@ void AgentDo::proceedMove(const QString &json,
                                                   QStringLiteral("refused: %1").arg(why),
                                                   originOf(caller, asked),
                                                   words.value(QStringLiteral("title")).toString());
-                fail(QStringLiteral("refused"),
-                     core::AnnounceMask::maskText((back ? QStringLiteral("Not moved back: %1")
-                                                        : QStringLiteral("Not moved: %1"))
-                                                      .arg(why)));
+                // #324: each torrent left out, with why, so a refusal names them all.
+                QJsonArray failed;
+                for (const QVariant &value : words.value(QStringLiteral("leftOut")).toList()) {
+                    const QVariantMap torrent = value.toMap();
+                    failed.append(QJsonObject{
+                        {QStringLiteral("hash"), torrent.value(QStringLiteral("hash")).toString()},
+                        {QStringLiteral("name"), torrent.value(QStringLiteral("name")).toString()},
+                        {QStringLiteral("code"), torrent.value(QStringLiteral("why")).toString()},
+                        {QStringLiteral("message"),
+                         core::AnnounceMask::maskText(
+                             torrent.value(QStringLiteral("message")).toString())}});
+                }
+                // One left out says why in the message too ("already at" already says it).
+                if (failed.size() == 1 && failed.first().toObject().value(QStringLiteral("code")) !=
+                                              QLatin1String("already-there")) {
+                    const QString one =
+                        failed.first().toObject().value(QStringLiteral("message")).toString();
+                    why += QLatin1Char(' ') + one.left(1).toUpper() + one.mid(1) + QLatin1Char('.');
+                }
+                auto fields = envelope(action);
+                if (!back)
+                    fields.append({QStringLiteral("to"), to});
+                fields.append({QStringLiteral("done"), QJsonArray()});
+                fields.append({QStringLiteral("failed"), failed});
+                fields.append({QStringLiteral("error"),
+                               QJsonObject{{QStringLiteral("code"),
+                                            words.value(QStringLiteral("noRoom")).toBool()
+                                                ? QStringLiteral("no-room")
+                                                : QStringLiteral("refused")},
+                                           {QStringLiteral("message"),
+                                            core::AnnounceMask::maskText(
+                                                (back ? QStringLiteral("Not moved back: %1")
+                                                      : QStringLiteral("Not moved: %1"))
+                                                    .arg(why))}}});
+                reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
                 return;
             }
+
+            // #325: the room on each destination drive, an incomplete torrent at its full size
+            // (it grows there; pre-allocated at once where the engine allocates). One drive it
+            // overfills refuses the move before anything is asked.
+            const QJsonArray room = roomOf(words.value(QStringLiteral("landing")).toList());
+            for (const QJsonValue &value : room) {
+                const QJsonObject drive = value.toObject();
+                if (!overfills(drive))
+                    continue;
+                const QString message = noRoomWords(drive);
+                if (!dryRun)
+                    self->m_app->noteAgentRefusal(action,
+                                                  QStringLiteral("refused: %1").arg(message),
+                                                  originOf(caller, asked),
+                                                  words.value(QStringLiteral("title")).toString());
+                const core::TorrentModel *library = self->m_app->engine()->torrents();
+                QJsonArray failed;
+                for (const QJsonValue &hash : drive.value(QStringLiteral("hashes")).toArray()) {
+                    const int row = library->indexOfHash(hash.toString());
+                    failed.append(QJsonObject{
+                        {QStringLiteral("hash"), hash.toString()},
+                        {QStringLiteral("name"),
+                         row >= 0 ? library->torrentAt(row).name : QString()},
+                        {QStringLiteral("code"), QStringLiteral("no-room")},
+                        {QStringLiteral("message"), core::AnnounceMask::maskText(message)}});
+                }
+                auto fields = envelope(action);
+                if (!back)
+                    fields.append({QStringLiteral("to"), to});
+                fields.append({QStringLiteral("room"), room});
+                fields.append({QStringLiteral("done"), QJsonArray()});
+                fields.append({QStringLiteral("failed"), failed});
+                fields.append({QStringLiteral("error"),
+                               QJsonObject{{QStringLiteral("code"), QStringLiteral("no-room")},
+                                           {QStringLiteral("message"),
+                                            core::AnnounceMask::maskText(
+                                                (back ? QStringLiteral("Not moved back: %1.")
+                                                      : QStringLiteral("Not moved: %1."))
+                                                    .arg(message))}}});
+                reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+                return;
+            }
+            // #324: what the plan leaves out, each with why: never dropped silently.
+            QJsonArray skipped;
+            for (const QVariant &value : words.value(QStringLiteral("leftOut")).toList()) {
+                const QVariantMap torrent = value.toMap();
+                skipped.append(QJsonObject{
+                    {QStringLiteral("hash"), torrent.value(QStringLiteral("hash")).toString()},
+                    {QStringLiteral("name"), torrent.value(QStringLiteral("name")).toString()},
+                    {QStringLiteral("why"), torrent.value(QStringLiteral("why")).toString()},
+                    {QStringLiteral("message"),
+                     core::AnnounceMask::maskText(
+                         torrent.value(QStringLiteral("message")).toString())}});
+            }
+            const QString leftOut = leftOutWords(skipped);
 
             // What it moves: the plan's torrents (some may be left out, the ask shows why).
             const QStringList moving = words.value(QStringLiteral("moveHashes")).toStringList();
@@ -1044,8 +1209,18 @@ void AgentDo::proceedMove(const QString &json,
                     QJsonObject{{QStringLiteral("hash"), hash}, {QStringLiteral("name"), name}});
             }
             const QString many =
-                countOf(moving.size(), QStringLiteral("torrent"), QStringLiteral("torrents"));
-            const QString subject = moving.size() == 1 ? names.constFirst() : many;
+                skipped.isEmpty() || back
+                    ? countOf(moving.size(), QStringLiteral("torrent"), QStringLiteral("torrents"))
+                    : QStringLiteral("%1 of %2 torrents")
+                          .arg(moving.size())
+                          .arg(moving.size() + skipped.size());
+            const QString subject =
+                moving.size() == 1
+                    ? names.constFirst()
+                    : countOf(moving.size(), QStringLiteral("torrent"), QStringLiteral("torrents"));
+            const auto withLeftOut = [&leftOut](const QString &said) {
+                return leftOut.isEmpty() ? said : said + QStringLiteral(" · ") + leftOut;
+            };
             const QString where = back ? QStringLiteral("back, each to where it was")
                                        : QStringLiteral("to %1").arg(to);
 
@@ -1057,10 +1232,12 @@ void AgentDo::proceedMove(const QString &json,
                 if (!back)
                     fields.append({QStringLiteral("to"), to});
                 fields.append({QStringLiteral("torrents"), done});
+                fields.append({QStringLiteral("skipped"), skipped});
+                fields.append({QStringLiteral("room"), room});
                 fields.append({QStringLiteral("outcome"),
-                               core::AnnounceMask::maskText(
+                               core::AnnounceMask::maskText(withLeftOut(
                                    QStringLiteral("%1 would ask in omaseed's window · %2 %3")
-                                       .arg(action, many, where))});
+                                       .arg(action, many, where)))});
                 reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
                 return;
             }
@@ -1118,13 +1295,15 @@ void AgentDo::proceedMove(const QString &json,
                 fields.append({QStringLiteral("queued"), int(queued)});
             fields.append({QStringLiteral("done"), done});
             fields.append({QStringLiteral("failed"), QJsonArray()});
+            fields.append({QStringLiteral("skipped"), skipped});
             const QString said =
                 queued > queuedBefore
                     ? QStringLiteral(
                           "Queued behind the move of %1: %2 %3, omaseed moves follows it")
                           .arg(job->title(), many, where)
                     : QStringLiteral("Moving %1 %2: omaseed moves follows it").arg(many, where);
-            fields.append({QStringLiteral("outcome"), core::AnnounceMask::maskText(said)});
+            fields.append(
+                {QStringLiteral("outcome"), core::AnnounceMask::maskText(withLeftOut(said))});
             reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
         });
 }

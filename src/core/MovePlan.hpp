@@ -122,6 +122,9 @@ public:
         QString from; ///< its save path now
         QString to;   ///< its target, empty when it doesn't move
         qint64 bytes = 0;
+        /// #325: what it takes once it lands and finishes there: its size when that is more
+        /// than what it has on disk (an incomplete torrent grows where it goes).
+        qint64 fullBytes = 0;
         Kind kind = Kind::Move;
         QString why; ///< for LeftOut and Spans: the path that decided it
         /// LeftOut (#161 a): what is at `why`. Its size, -1 unknown (the disks unseen).
@@ -230,6 +233,21 @@ public:
         qint64 bytesFree = -1;
     };
     QList<DriveRoom> drives() const { return m_drives; }
+    /// #325: every destination drive (a rename's left out), with what lands there counted at
+    /// full size: an incomplete torrent will grow to its size there. `drive` is the mount
+    /// point, or the target folder when the drive isn't known by one; `bytesFree` -1 unknown.
+    struct Landing
+    {
+        QString drive;
+        qint64 bytes = 0;     ///< on disk now
+        qint64 fullBytes = 0; ///< at full size
+        qint64 bytesFree = -1;
+        int growing = 0; ///< incomplete torrents among them
+        QStringList hashes;
+    };
+    QList<Landing> landings() const { return m_landings; }
+    /// What the person keeps free on every drive (Q16), as the plan was given it.
+    qint64 lowDiskThreshold() const { return m_lowDiskThreshold; }
     bool freeReadHere() const { return m_freeReadHere; }
     /// The free space was read on the server for that folder (C25 K23), not its default
     /// drive's figure.
@@ -271,6 +289,7 @@ public:
 private:
     QStringList hashesOf(Item::Kind kind) const;
     void roomForEach(const Input &input);
+    void landingsFor(const Input &input);
 
     QString m_root;
     QString m_newPath;
@@ -294,6 +313,8 @@ private:
     bool m_sameDrive = false;
     QString m_drive;
     QList<DriveRoom> m_drives;
+    QList<Landing> m_landings;
+    qint64 m_lowDiskThreshold = 0;
     bool m_freeReadHere = false;
     bool m_freeReadOnServer = false;
     Check m_writable = Check::Unknown;
