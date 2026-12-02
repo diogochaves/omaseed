@@ -236,6 +236,22 @@ struct TorrentMatch
 TorrentMatch
 matchTorrent(const QList<LogTorrent> &library, const QString &query, const QString &serverName);
 
+/// matchTorrent's answers for many queries against one library (#323): the hashes sorted once,
+/// so each query is a binary search instead of a walk over the library. A plan of 1,370 against
+/// 3,473 torrents walked it once per torrent, at its check and again as it ran.
+class TorrentIndex
+{
+public:
+    explicit TorrentIndex(QList<LogTorrent> library);
+
+    /// matchTorrent(library, query, serverName), the same answer.
+    TorrentMatch match(const QString &query, const QString &serverName) const;
+
+private:
+    QList<LogTorrent> m_library;
+    QList<std::pair<QString, qsizetype>> m_sorted; ///< each hash in lower case, its row
+};
+
 /// qBittorrent's level for its word (normal 1, info 2, warning 4, critical 8); 0 unknown.
 int levelOf(const QString &name);
 

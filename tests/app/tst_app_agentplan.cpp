@@ -19,7 +19,9 @@
 
 #include "FakeHttp.hpp"
 
+#include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -57,6 +59,7 @@ struct Item
 {
     QString name;
     QString state = QStringLiteral("missingFiles");
+    double progress = 1.0;
     QString savePath;
     QString fixture; ///< its .torrent in tests/fixtures; "" fails its export
     QList<std::pair<QString, qint64>> files; ///< relative to the save path
@@ -83,7 +86,7 @@ struct Qbt
             {QStringLiteral("infohash_v1"), hash},
             {QStringLiteral("name"), item.name},
             {QStringLiteral("state"), item.state},
-            {QStringLiteral("progress"), 1.0},
+            {QStringLiteral("progress"), item.progress},
             {QStringLiteral("size"), size},
             {QStringLiteral("total_size"), size},
             {QStringLiteral("save_path"), item.savePath},
@@ -108,8 +111,14 @@ struct Qbt
                 QJsonDocument(QJsonObject{{QStringLiteral("save_path"), savePath}}).toJson());
         if (target.startsWith("/api/v2/sync/maindata")) {
             QJsonObject torrents;
-            for (auto it = items.cbegin(); it != items.cend(); ++it)
+            for (auto it = items.begin(); it != items.end(); ++it) {
                 torrents.insert(it.key(), info(it.key(), it.value()));
+                // A recheck reads as checking, half way, for one poll, then seeding again.
+                if (it->state == QLatin1String("checkingUP")) {
+                    it->state = QStringLiteral("stalledUP");
+                    it->progress = 1.0;
+                }
+            }
             const QJsonObject body{
                 {QStringLiteral("rid"), 1},
                 {QStringLiteral("full_update"), true},
@@ -165,6 +174,17 @@ struct Qbt
             }
             removed.clear();
             return httpResponse(200, "OK", "Ok.");
+        }
+        if (target.startsWith("/api/v2/torrents/recheck")) {
+            // What qBittorrent reports next: each torrent checking (#323's burst).
+            const QUrlQuery form(QString::fromUtf8(request.body));
+            for (const QString &hash :
+                 form.queryItemValue(QStringLiteral("hashes")).split(QLatin1Char('|')))
+                if (items.contains(hash)) {
+                    items[hash].state = QStringLiteral("checkingUP");
+                    items[hash].progress = 0.5;
+                }
+            return httpResponse(200, "OK", "");
         }
         if (target.startsWith("/api/v2/torrents/categories"))
             return httpResponse(200, "OK", "{}");
@@ -272,9 +292,10 @@ private slots:
     void refusedLineNamesEveryTorrent();
     void dryRunAsksAndSendsNothing();
     void usageFromTheBus();
+    void bigPlanKeepsTheWindowAnswering();
 
 private:
-    void start(bool viaEnv = true);
+    void start(bool viaEnv = true, int count = 2);
     int sent(const QByteArray &path) const;
     QString path(const QString &rel) const { return m_home->path() + QLatin1Char('/') + rel; }
 
@@ -331,7 +352,7 @@ void TestAppAgentPlan::cleanup()
     m_home.reset();
 }
 
-void TestAppAgentPlan::start(bool viaEnv)
+void TestAppAgentPlan::start(bool viaEnv, int count)
 {
     using namespace std::chrono_literals;
     if (viaEnv)
@@ -343,7 +364,7 @@ void TestAppAgentPlan::start(bool viaEnv)
     m_service->agentDo()->setProcRoot(m_proc->path());
     m_app->start();
     QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
-                                 m_app->engine()->torrents()->count() == 2,
+                                 m_app->engine()->torrents()->count() == count,
                              5000);
     if (viaEnv)
         QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
@@ -688,6 +709,133 @@ void TestAppAgentPlan::usageFromTheBus()
         QStringLiteral(R"({"plan":"{\"lines\":[{\"action\":\"pause\"}]}","action":"recheck"})"));
     QCOMPARE(codeOf(object), QStringLiteral("usage"));
     QCOMPARE(sent("/api/v2/torrents/recheck"), 0);
+}
+
+namespace {
+
+/// The longest the event loop went without turning while it lives (#323): a 5 ms timer that
+/// notes the widest gap between two of its turns.
+class LoopWatch
+{
+public:
+    LoopWatch()
+    {
+        m_timer.setInterval(5);
+        QObject::connect(&m_timer, &QTimer::timeout, [this]() {
+            m_longest = std::max(m_longest, m_clock.restart());
+        });
+        m_clock.start();
+        m_timer.start();
+    }
+    qint64 longest() const { return m_longest; }
+    void reset()
+    {
+        m_longest = 0;
+        m_clock.restart();
+    }
+
+private:
+    QTimer m_timer;
+    QElapsedTimer m_clock;
+    qint64 m_longest = 0;
+};
+
+QtMessageHandler g_previous = nullptr;
+
+/// The plan's journal, a line per torrent, kept out of the test's output.
+void quietJournal(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (type == QtInfoMsg && message.startsWith(QLatin1String("agent: ")))
+        return;
+    g_previous(type, context, message);
+}
+
+} // namespace
+
+// #323: the issue's plan, 1,370 rechecks in three lines (264 + 338 + 768) on a library of
+// 3,500, is checked, asked, run and then polled with every torrent in it changed, and the
+// loop never stalls past kStall.
+void TestAppAgentPlan::bigPlanKeepsTheWindowAnswering()
+{
+    constexpr int kCount = 3500;
+    constexpr int kPlan = 1370;
+    constexpr qint64 kStall = 200; // ms, the issue's limit: generous for a Debug build on CI
+    QStringList hashes;
+    for (int i = 0; i < kCount; ++i) {
+        const QString hash = QString::fromLatin1(
+            QCryptographicHash::hash(QByteArray::number(i), QCryptographicHash::Sha1).toHex());
+        hashes << hash;
+        Item item;
+        item.name = QStringLiteral("Torrent %1").arg(i);
+        item.state = QStringLiteral("stalledUP");
+        item.savePath = m_qbt.savePath;
+        item.files = {{item.name, 1000}};
+        m_qbt.items.insert(hash, item);
+    }
+    start(true, kCount + 2);
+    m_app->setAgentFixes(QStringLiteral("ask"));
+    QJsonArray lines;
+    for (const auto &[from, to] : {std::pair{0, 264}, std::pair{264, 602}, std::pair{602, kPlan}}) {
+        QJsonArray torrents;
+        for (int i = from; i < to; ++i)
+            torrents.append(hashes.at(i).left(12));
+        lines.append(QJsonObject{{QStringLiteral("action"), QStringLiteral("recheck")},
+                                 {QStringLiteral("torrents"), torrents}});
+    }
+    const QString plan =
+        QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("lines"), lines}})
+                              .toJson(QJsonDocument::Compact));
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+
+    g_previous = qInstallMessageHandler(quietJournal);
+    LoopWatch watch;
+    QElapsedTimer clock;
+    clock.start();
+    const auto pending = begin(*m_service, planJson(plan));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 30000);
+    const qint64 asked = clock.restart();
+    const qint64 askStall = watch.longest();
+
+    QVariantList ticks;
+    const QVariantList groups = ask->request().value(QStringLiteral("groups")).toList();
+    for (const QVariant &group : groups)
+        for (const QVariant &row : group.toMap().value(QStringLiteral("rows")).toList())
+            ticks << row.toMap().value(QStringLiteral("key"));
+    QCOMPARE(ticks.size(), kPlan);
+    watch.reset();
+    clock.restart();
+    ask->allow(ticks);
+    QTRY_VERIFY_WITH_TIMEOUT(pending->replies > 0, 30000);
+    const qint64 ran = clock.restart();
+    const qint64 runStall = watch.longest();
+    watch.reset();
+
+    // The polls after it: every torrent in the plan checking, then seeding again.
+    int syncs = 0;
+    const auto counting = connect(
+        m_app->engine(), &omaseed::core::SyncEngine::synced, this, [&syncs](bool) { ++syncs; });
+    QTRY_VERIFY_WITH_TIMEOUT(syncs >= 4, 10000);
+    disconnect(counting);
+    const omaseed::core::TorrentModel *model = m_app->engine()->torrents();
+    QCOMPARE(model->torrent(hashes.at(kPlan - 1)).status.word, QStringLiteral("stalledUP"));
+    const qint64 syncStall = watch.longest();
+    qInstallMessageHandler(g_previous);
+
+    qInfo("#323: check and ask %lld ms (longest stall %lld ms), run %lld ms (%lld ms), polls "
+          "after (%lld ms)",
+          asked,
+          askStall,
+          ran,
+          runStall,
+          syncStall);
+    const QJsonObject object = QJsonDocument::fromJson(pending->json.toUtf8()).object();
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("outcome")).toString(),
+             QStringLiteral("Done: 1370 of 1370 · 1370 rechecking · by an agent"));
+    QCOMPARE(sent("/api/v2/torrents/recheck"), 3);
+    QVERIFY2(askStall < kStall, qPrintable(QString::number(askStall)));
+    QVERIFY2(runStall < kStall, qPrintable(QString::number(runStall)));
+    QVERIFY2(syncStall < kStall, qPrintable(QString::number(syncStall)));
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentPlan)

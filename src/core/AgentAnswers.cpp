@@ -396,6 +396,40 @@ matchTorrent(const QList<LogTorrent> &library, const QString &query, const QStri
     return match;
 }
 
+TorrentIndex::TorrentIndex(QList<LogTorrent> library)
+    : m_library(std::move(library))
+{
+    m_sorted.reserve(m_library.size());
+    for (qsizetype row = 0; row < m_library.size(); ++row)
+        m_sorted.append({m_library.at(row).hash.toLower(), row});
+    // By hash, then row: of two rows with one hash, the library's first answers, as the walk's.
+    std::sort(m_sorted.begin(), m_sorted.end());
+}
+
+TorrentMatch TorrentIndex::match(const QString &query, const QString &serverName) const
+{
+    const QString key = query.trimmed().toLower();
+    if (key.isEmpty())
+        return matchTorrent({}, query, serverName); // nothing starts with "": unknown
+    const auto first = std::lower_bound(m_sorted.cbegin(),
+                                        m_sorted.cend(),
+                                        key,
+                                        [](const std::pair<QString, qsizetype> &entry,
+                                           const QString &wanted) { return entry.first < wanted; });
+    TorrentMatch match;
+    if (first != m_sorted.cend() && first->first == key) {
+        match.torrent = m_library.at(first->second);
+        return match;
+    }
+    // Every hash the key starts is in one run from there.
+    QList<LogTorrent> found;
+    for (auto it = first; it != m_sorted.cend() && it->first.startsWith(key); ++it)
+        found.append(m_library.at(it->second));
+    // The walk over just those says what it says over the library: unknown, the one, or
+    // ambiguous with the count (none of them is the whole hash).
+    return matchTorrent(found, query, serverName);
+}
+
 int levelOf(const QString &name)
 {
     for (const int level :
