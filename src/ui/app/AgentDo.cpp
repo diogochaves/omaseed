@@ -526,14 +526,36 @@ void AgentDo::proceed(const QString &json,
                                         QStringLiteral("up"),
                                         QStringLiteral("down")};
     if (queueWords.contains(action)) {
-        proceedQueue(json,
-                     caller,
-                     reply,
-                     asked,
-                     options.dryRun,
-                     decision == AgentGate::Decision::Ask,
-                     action,
-                     hashes);
+        const bool asks = decision == AgentGate::Decision::Ask;
+        const bool dryRun = options.dryRun;
+        core::SyncEngine *sync = m_app->engine();
+        if (action != QLatin1String("stop") || !sync->isRunning()) {
+            proceedQueue(json, caller, reply, asked, dryRun, asks, action, hashes);
+            return;
+        }
+        // QD1: a recheck that began a moment ago shows only in the next poll, and a stop read
+        // from the last one would cut it short (seen on a box's qBittorrent, 2026-12-02). So
+        // stop polls now and sorts its torrents on what that poll says: two polls, since one
+        // already out may predate the check (SyncEngine::pollSoon), or 4 s at most.
+        QPointer<AgentDo> self(this);
+        auto polls = std::make_shared<int>(0);
+        auto done = std::make_shared<bool>(false);
+        auto connection = std::make_shared<QMetaObject::Connection>();
+        const auto go = [self, done, connection, json, caller, reply, asked, dryRun, asks, action,
+                         hashes]() {
+            if (*done)
+                return;
+            *done = true;
+            QObject::disconnect(*connection);
+            if (!self.isNull())
+                self->proceedQueue(json, caller, reply, asked, dryRun, asks, action, hashes);
+        };
+        *connection = connect(sync, &core::SyncEngine::synced, this, [polls, go](bool) {
+            if (++*polls >= 2)
+                go();
+        });
+        QTimer::singleShot(4000, this, go);
+        sync->pollSoon();
         return;
     }
 
