@@ -430,7 +430,7 @@ check "the box's .config/omaseed/AGENTS.md written with its header, CLAUDE.md po
 # Every link and unlink runs in the box (omabox run), whose HOME is the box's: never this home.
 echo "1b. the skill: printed, linked, unlinked in the box's home"
 word skill-map skill
-skill_map() { plain skill-map && grep -q '^Pages: omaseed skill library, skins, files\.$' "$ANSWERS/skill-map.txt"; }
+skill_map() { plain skill-map && grep -q '^Pages: omaseed skill library, space, skins, files\.$' "$ANSWERS/skill-map.txt"; }
 check "skill: exit 0, the map, plain, ending in the pages" skill_map
 word skill-map-json skill --json
 check "skill --json: page map, its text" answered 0 skill-map-json.json \
@@ -491,17 +491,17 @@ DAEMON_COUNT="$(trpc torrent_get '{"fields":["id"]}' | jq '.result.torrents | le
 check "status: omaseed has the daemon's $DAEMON_COUNT torrents" until_answer 30 status-tr \
     ".questions.all == $DAEMON_COUNT" status --json
 word do-list "do" --list --json
-check "do --list: Reads on, Fixes, Moves and Remove off, the never words" answered 0 do-list.json \
+check "do --list: Reads on, Fixes, Moves, Remove, Delete and Queueing off, the never words" answered 0 do-list.json \
     '.command == "do" and .list == true
-     and ([.lines[] | {(.kind): .level}] | add) == {reads: "on", fixes: "off", moves: "off", remove: "off"}
-     and (.never | index("delete") != null)'
+     and ([.lines[] | {(.kind): .level}] | add) == {reads: "on", fixes: "off", moves: "off", remove: "off", delete: "off", queueing: "off"}
+     and (.never | index("settings") != null) and (.never | index("delete") == null)'
 word do-off "do" recheck "$TA" --json
 check "do recheck, Fixes off: exit 5, not-allowed naming Fixes" answered 5 do-off.json \
     '.error.code == "not-allowed" and (.error.message | contains("Fixes is off"))'
 word do-never "do" delete "$TA" --json
-check "do delete: exit 5, never" answered 5 do-never.json '.error.code == "never"'
+check "do delete: exit 5, not allowed (Delete off, C53)" answered 5 do-never.json '.error.code == "not-allowed"'
 word do-files "do" remove "$TA" --delete-files --json
-check "do remove --delete-files: exit 2, usage from the CLI" answered 2 do-files.json '.error.code == "usage"'
+check "do remove --delete-files: a delete, exit 5, not allowed (C53 DF1)" answered 5 do-files.json '.error.code == "not-allowed"'
 check "Reads off through the Agents row: state.json says off" gate reads off
 word status-off status --json
 check "status, Reads off: exit 5, not-allowed" answered 5 status-off.json '.error.code == "not-allowed"'
