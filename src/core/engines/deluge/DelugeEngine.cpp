@@ -1082,6 +1082,16 @@ Reply<Done> *DelugeEngine::queueDown(const QStringList &hashes)
     return forTorrents(QStringLiteral("core.queue_down"), hashes);
 }
 
+Reply<Done> *DelugeEngine::queueTop(const QStringList &hashes)
+{
+    return forTorrents(QStringLiteral("core.queue_top"), hashes);
+}
+
+Reply<Done> *DelugeEngine::queueBottom(const QStringList &hashes)
+{
+    return forTorrents(QStringLiteral("core.queue_bottom"), hashes);
+}
+
 Reply<Done> *
 DelugeEngine::toggle(const QStringList &hashes, const QString &readKey, const QString &optionKey)
 {

@@ -45,13 +45,27 @@ void TestAgentGate::defaultsReadOnly()
 
 void TestAgentGate::kindsOfActions()
 {
-    for (const char *fix :
-         {"retry", "start-here", "recheck", "reannounce", "pause", "resume", "dismiss", "locate"})
+    for (const char *fix : {"retry",
+                            "start-here",
+                            "recheck",
+                            "reannounce",
+                            "pause",
+                            "resume",
+                            "dismiss",
+                            "locate",
+                            // C54 QD1, QD2
+                            "stop",
+                            "start",
+                            "top",
+                            "bottom",
+                            "up",
+                            "down"})
         QCOMPARE(AgentGate::kindOf(QString::fromLatin1(fix)), Kind::Fixes);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move")), Kind::Moves);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move-back")), Kind::Moves);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("remove")), Kind::Remove);
-    QCOMPARE(AgentGate::kindOf(QStringLiteral("delete")), Kind::Delete); // C53 DF1
+    QCOMPARE(AgentGate::kindOf(QStringLiteral("delete")), Kind::Delete);     // C53 DF1
+    QCOMPARE(AgentGate::kindOf(QStringLiteral("queueing")), Kind::Queueing); // C54 QD3
     for (const char *never : {"rename", "category", "tags", "add", "quit", "", "Recheck"})
         QCOMPARE(AgentGate::kindOf(QString::fromLatin1(never)), Kind::None);
     QCOMPARE(AgentGate::levelsOf(Kind::Fixes),
@@ -59,7 +73,9 @@ void TestAgentGate::kindsOfActions()
     QCOMPARE(AgentGate::levelsOf(Kind::Moves),
              (QStringList{QStringLiteral("off"), QStringLiteral("ask")}));
     QCOMPARE(AgentGate::levelsOf(Kind::Remove), AgentGate::levelsOf(Kind::Moves));
-    QCOMPARE(AgentGate::levelsOf(Kind::Delete), AgentGate::levelsOf(Kind::Moves)); // C53 DF2
+    QCOMPARE(AgentGate::levelsOf(Kind::Delete), AgentGate::levelsOf(Kind::Moves));   // C53 DF2
+    QCOMPARE(AgentGate::levelsOf(Kind::Queueing), AgentGate::levelsOf(Kind::Moves)); // C54 QD3
+    QCOMPARE(AgentGate::keyOf(Kind::Queueing), QStringLiteral("queueing"));
 }
 
 void TestAgentGate::decidePerLevel_data()
@@ -78,6 +94,11 @@ void TestAgentGate::decidePerLevel_data()
     QTest::newRow("delete, fixes allow") << "fixes" << "allow" << "delete" << int(Decision::Off);
     QTest::newRow("delete ask") << "delete" << "ask" << "delete" << int(Decision::Ask);
     QTest::newRow("delete allow is ask") << "delete" << "allow" << "delete" << int(Decision::Ask);
+    QTest::newRow("queueing off") << "queueing" << "off" << "queueing" << int(Decision::Off);
+    QTest::newRow("queueing, fixes allow")
+        << "fixes" << "allow" << "queueing" << int(Decision::Off);
+    QTest::newRow("queueing allow is ask")
+        << "queueing" << "allow" << "queueing" << int(Decision::Ask);
     QTest::newRow("rename, moves ask") << "moves" << "ask" << "rename" << int(Decision::Never);
 }
 
@@ -169,23 +190,26 @@ void TestAgentGate::listLinesAsTheyStand()
     gate.setLevel(Kind::Fixes, QStringLiteral("allow"));
     gate.setLevel(Kind::Moves, QStringLiteral("ask"));
     const QJsonArray lines = gate.listLines();
-    QCOMPARE(lines.size(), 5);
+    QCOMPARE(lines.size(), 6);
     const QStringList kinds{QStringLiteral("reads"),
                             QStringLiteral("fixes"),
                             QStringLiteral("moves"),
                             QStringLiteral("remove"),
-                            QStringLiteral("delete")};
+                            QStringLiteral("delete"),
+                            QStringLiteral("queueing")};
     const QStringList levels{QStringLiteral("on"),
                              QStringLiteral("allow"),
                              QStringLiteral("ask"),
                              QStringLiteral("off"),
+                             QStringLiteral("off"),
                              QStringLiteral("off")};
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         const QJsonObject line = lines.at(i).toObject();
         QCOMPARE(line.value(QStringLiteral("kind")).toString(), kinds.at(i));
         QCOMPARE(line.value(QStringLiteral("level")).toString(), levels.at(i));
     }
-    QCOMPARE(lines.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 8);
+    QCOMPARE(lines.at(1).toObject().value(QStringLiteral("actions")).toArray().size(),
+             14); // C54: stop, start, top, bottom, up, down
     QCOMPARE(lines.at(2).toObject().value(QStringLiteral("levels")).toArray().size(), 2);
     QVERIFY(!AgentGate::neverActions().contains(QStringLiteral("delete"))); // C53
     QVERIFY(AgentGate::neverActions().contains(QStringLiteral("rename")));

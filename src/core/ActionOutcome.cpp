@@ -98,6 +98,11 @@ Phrases phrases(const QString &action, const QString &target)
         return {tr("moved up the queue"), tr("didn't move in the queue"), tr("queue ↑")};
     if (action == QLatin1String("queueDown"))
         return {tr("moved down the queue"), tr("didn't move in the queue"), tr("queue ↓")};
+    // C54 QD2: an agent's top and bottom.
+    if (action == QLatin1String("queueTop"))
+        return {tr("moved to the top of the queue"), tr("didn't move in the queue"), tr("queue ⤒")};
+    if (action == QLatin1String("queueBottom"))
+        return {tr("moved to the end of the queue"), tr("didn't move in the queue"), tr("queue ⤓")};
     if (action == QLatin1String("delete"))
         return {tr("deleted"), tr("didn't delete"), QString()};
     // #295 (C50 GT1): an agent's remove, the torrent only, kept 30 days to add back (GT6).

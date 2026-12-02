@@ -14,7 +14,7 @@ const QString kAllow = QStringLiteral("allow");
 
 AgentGate::Kind AgentGate::kindOf(const QString &action)
 {
-    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete}) {
+    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete, Kind::Queueing}) {
         if (actionsOf(kind).contains(action))
             return kind;
     }
@@ -33,7 +33,14 @@ QStringList AgentGate::actionsOf(Kind kind)
                 QStringLiteral("pause"),
                 QStringLiteral("resume"),
                 QStringLiteral("dismiss"),
-                QStringLiteral("locate")};
+                QStringLiteral("locate"),
+                // C54 QD1, QD2: stop, start and the queue's order.
+                QStringLiteral("stop"),
+                QStringLiteral("start"),
+                QStringLiteral("top"),
+                QStringLiteral("bottom"),
+                QStringLiteral("up"),
+                QStringLiteral("down")};
     case Kind::Moves:
         return {QStringLiteral("move"), QStringLiteral("move-back")};
     case Kind::Remove:
@@ -41,6 +48,9 @@ QStringList AgentGate::actionsOf(Kind kind)
     case Kind::Delete:
         // C53 DF1: a torrent and its files, for good.
         return {QStringLiteral("delete")};
+    case Kind::Queueing:
+        // C54 QD3: one named setting, qBittorrent's queueing and its limits.
+        return {QStringLiteral("queueing")};
     case Kind::None:
         break;
     }
@@ -50,7 +60,8 @@ QStringList AgentGate::actionsOf(Kind kind)
 QStringList AgentGate::neverActions()
 {
     // C45 V14 as C50 and C53 leave it: rename, categories, tags, adds, settings, servers and
-    // quit. Deleting files left this list with C53 (its own line, off · ask).
+    // quit. Deleting files left this list with C53 (its own line, off · ask); C54 QD3 takes one
+    // named setting out of settings, queueing (its own line too), and the rest stay never.
     return {QStringLiteral("rename"),
             QStringLiteral("categories and tags"),
             QStringLiteral("adds"),
@@ -67,7 +78,8 @@ QStringList AgentGate::levelsOf(Kind kind)
     case Kind::Moves:
     case Kind::Remove:
     case Kind::Delete:
-        return {kOff, kAsk}; // C50 GT3, C53 DF2: never without asking
+    case Kind::Queueing:
+        return {kOff, kAsk}; // C50 GT3, C53 DF2, C54 QD3: never without asking
     case Kind::None:
         break;
     }
@@ -85,6 +97,8 @@ QString AgentGate::keyOf(Kind kind)
         return QStringLiteral("remove");
     case Kind::Delete:
         return QStringLiteral("delete");
+    case Kind::Queueing:
+        return QStringLiteral("queueing");
     case Kind::None:
         break;
     }
@@ -107,6 +121,8 @@ QString AgentGate::level(Kind kind) const
         return m_remove;
     case Kind::Delete:
         return m_delete;
+    case Kind::Queueing:
+        return m_queueing;
     case Kind::None:
         break;
     }
@@ -136,6 +152,9 @@ bool AgentGate::setLevel(Kind kind, const QString &level)
         break;
     case Kind::Delete:
         line = &m_delete;
+        break;
+    case Kind::Queueing:
+        line = &m_queueing;
         break;
     case Kind::None:
         return false;
@@ -232,7 +251,8 @@ QJsonObject AgentGate::toJson() const
                         {QStringLiteral("fixes"), m_fixes},
                         {QStringLiteral("moves"), m_moves},
                         {QStringLiteral("remove"), m_remove},
-                        {QStringLiteral("delete"), m_delete}};
+                        {QStringLiteral("delete"), m_delete},
+                        {QStringLiteral("queueing"), m_queueing}};
     if (!m_lastText.isEmpty())
         section.insert(QStringLiteral("last"),
                        QJsonObject{{QStringLiteral("text"), m_lastText},
@@ -244,7 +264,7 @@ AgentGate AgentGate::fromJson(const QJsonObject &section)
 {
     AgentGate gate;
     gate.m_reads = section.value(QStringLiteral("reads")).toString() != kOff;
-    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete})
+    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete, Kind::Queueing})
         gate.setLevel(kind, section.value(keyOf(kind)).toString());
     const QJsonObject last = section.value(QStringLiteral("last")).toObject();
     const QString text = last.value(QStringLiteral("text")).toString();
@@ -267,7 +287,7 @@ QJsonArray AgentGate::listLines() const
                                          QStringLiteral("moves"),
                                          QStringLiteral("space"),
                                          QStringLiteral("do")}}});
-    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete})
+    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete, Kind::Queueing})
         lines.append(
             QJsonObject{{QStringLiteral("kind"), keyOf(kind)},
                         {QStringLiteral("level"), level(kind)},

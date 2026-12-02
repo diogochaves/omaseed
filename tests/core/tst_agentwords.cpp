@@ -163,12 +163,34 @@ void TestAgentWords::doParses_data()
                                                << R"({"planFile":"-","dryRun":true})" << true;
     QTest::newRow("--plan= --server") << QStringList{"--plan=p.json", "--server", "attic"}
                                       << R"({"planFile":"p.json","server":"attic"})" << false;
+    // C54 QD1, QD2: stop, start and the queue's order; top keeps the order given.
+    QTest::newRow("stop") << QStringList{"stop", "3f9a1c0e"}
+                          << R"({"action":"stop","torrents":["3f9a1c0e"]})" << false;
+    QTest::newRow("start") << QStringList{"start", "3f9a1c0e"}
+                           << R"({"action":"start","torrents":["3f9a1c0e"]})" << false;
+    QTest::newRow("top, in order")
+        << QStringList{"top", "deadbeef", "3f9a1c0e", "a20c55d1"}
+        << R"({"action":"top","torrents":["deadbeef","3f9a1c0e","a20c55d1"]})" << false;
+    QTest::newRow("down --dry-run")
+        << QStringList{"down", "--dry-run", "3f9a1c0e"}
+        << R"({"action":"down","dryRun":true,"torrents":["3f9a1c0e"]})" << false;
     // C53 DF1: delete, and remove --delete-files, are the same call.
     QTest::newRow("delete") << QStringList{"delete", "3f9a1c0e"}
                             << R"({"action":"delete","torrents":["3f9a1c0e"]})" << false;
     QTest::newRow("remove --delete-files")
         << QStringList{"remove", "3f9a1c0e", "--delete-files"}
         << R"({"action":"delete","torrents":["3f9a1c0e"]})" << false;
+    // C54 QD3: queueing on|off and its limits, none as -1, no torrents.
+    QTest::newRow("queueing on")
+        << QStringList{"queueing", "on", "--downloads", "15", "--torrents=none", "--ignore-slow"}
+        << R"({"action":"queueing","queueing":{"on":true,"downloads":15,"torrents":-1,)"
+           R"("ignoreSlow":true}})"
+        << false;
+    QTest::newRow("queueing off --dry-run")
+        << QStringList{"queueing", "off", "--uploads", "0", "--count-slow", "--dry-run"}
+        << R"({"action":"queueing","dryRun":true,"queueing":{"on":false,"uploads":0,)"
+           R"("ignoreSlow":false}})"
+        << false;
     // C45 V14: never words reach the app, which answers never (PLAN Q4).
     QTest::newRow("rename, no torrent")
         << QStringList{"rename"} << R"({"action":"rename","torrents":[]})" << false;
@@ -213,6 +235,29 @@ void TestAgentWords::doUsage_data()
     QTest::newRow("--to on recheck")
         << QStringList{"recheck", "3f9a1c0e", "--to", "/x"}
         << "omaseed: do doesn't take \"--to\". omaseed help do says what it takes.";
+    QTest::newRow("queueing without on or off")
+        << QStringList{"queueing", "--downloads", "3"}
+        << "omaseed: do queueing takes on or off, then --downloads N, --uploads N, "
+           "--torrents N (0 or more, or none) and --ignore-slow or --count-slow: "
+           "omaseed do queueing on --downloads 15.";
+    QTest::newRow("queueing with a hash")
+        << QStringList{"queueing", "on", "3f9a1c0e"}
+        << "omaseed: do queueing takes on or off, then --downloads N, --uploads N, "
+           "--torrents N (0 or more, or none) and --ignore-slow or --count-slow: "
+           "omaseed do queueing on --downloads 15.";
+    QTest::newRow("queueing below 0")
+        << QStringList{"queueing", "on", "--downloads", "-2"}
+        << "omaseed: do queueing takes on or off, then --downloads N, --uploads N, "
+           "--torrents N (0 or more, or none) and --ignore-slow or --count-slow: "
+           "omaseed do queueing on --downloads 15.";
+    QTest::newRow("queueing not a number")
+        << QStringList{"queueing", "on", "--uploads", "many"}
+        << "omaseed: do queueing takes on or off, then --downloads N, --uploads N, "
+           "--torrents N (0 or more, or none) and --ignore-slow or --count-slow: "
+           "omaseed do queueing on --downloads 15.";
+    QTest::newRow("--downloads on recheck")
+        << QStringList{"recheck", "3f9a1c0e", "--downloads", "3"}
+        << "omaseed: do doesn't take \"--downloads\". omaseed help do says what it takes.";
     QTest::newRow("move without --to") << QStringList{"move", "3f9a1c0e"}
                                        << "omaseed: do move takes --to FOLDER. omaseed help do "
                                           "says how.";

@@ -34,8 +34,9 @@ struct ActionOutcome
 {
     /// What was done, by the actions menu's names: "move", "moveBack", "start", "stop",
     /// "retry", "forceStart", "recheck", "reannounce", "category", "addTags", "removeTags",
-    /// "limits", "rename", "queueUp", "queueDown", "delete", "deleteWithFiles", "sequential",
-    /// "firstLast", "superSeeding", "autoManagement". Anything else reads as a plain "done".
+    /// "limits", "rename", "queueUp", "queueDown", "queueTop", "queueBottom", "delete",
+    /// "deleteWithFiles", "sequential", "firstLast", "superSeeding", "autoManagement". Anything
+    /// else reads as a plain "done".
     QString action;
     /// Every torrent the action was about, in order.
     QStringList hashes;

@@ -6,10 +6,12 @@
 //
 // - Reads: on (default) · off. Off, every word that reads the library and `do` answer
 //   not-allowed (GT8); check, skin and help read no library and stay.
-// - Fixes (retry, start-here, recheck, reannounce, pause, resume, dismiss, locate):
-//   off (default) · ask · allow.
+// - Fixes (retry, start-here, recheck, reannounce, pause, resume, dismiss, locate; stop, start,
+//   top, bottom, up, down, C54): off (default) · ask · allow.
 // - Moves (move, move-back), remove and delete (a torrent with its files, C53): off (default)
 //   · ask. They never run unasked: a hand-edited "allow" reads as ask (GT3, C53 DF2).
+// - Queueing (C54 QD3: qBittorrent's queueing and its limits, one named setting): off
+//   (default) · ask, never allowed outright either.
 // - Every other action (rename, categories, tags, adds, settings, servers, quit) is
 //   never (C45 V14).
 // - The gate binds only omaseed's own words; it is a courtesy, not a wall (GT7, GT8).
@@ -37,7 +39,7 @@ class AgentGate
 {
 public:
     /// The kinds of act (GT3). None is an action no level ever allows.
-    enum class Kind { None, Fixes, Moves, Remove, Delete };
+    enum class Kind { None, Fixes, Moves, Remove, Delete, Queueing };
     /// What the gate says to one action as it stands.
     enum class Decision {
         Off,   ///< not-allowed: the line is off, or reads are off
@@ -54,7 +56,8 @@ public:
     static QStringList neverActions();
     /// The levels a kind's line offers: fixes off · ask · allow, moves and remove off · ask.
     static QStringList levelsOf(Kind kind);
-    /// The kind's key in state.json and on App ("fixes", "moves", "remove", "delete"); "" for None.
+    /// The kind's key in state.json and on App ("fixes", "moves", "remove", "delete",
+    /// "queueing"); "" for None.
     static QString keyOf(Kind kind);
 
     bool reads() const { return m_reads; }
@@ -93,7 +96,8 @@ public:
     /// The row's last line as shown (board 62 §8, board 67's row): "last: TEXT · today 15:20".
     static QString lastShown(const QString &text, const QDateTime &at);
 
-    /// state.json's "agents" section: {reads, fixes, moves, remove, delete, last: {text, at}}.
+    /// state.json's "agents" section: {reads, fixes, moves, remove, delete, queueing,
+    /// last: {text, at}}.
     QJsonObject toJson() const;
     /// The section read back; a missing or unknown value is the default (reads on, the rest
     /// off), a moves or remove "allow" is ask.
@@ -111,6 +115,7 @@ private:
     QString m_moves = QStringLiteral("off");
     QString m_remove = QStringLiteral("off");
     QString m_delete = QStringLiteral("off");
+    QString m_queueing = QStringLiteral("off");
     QString m_lastText;
     QDateTime m_lastAt;
 };

@@ -5,6 +5,31 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.20.0 — 2026-12-02
+
+### Added
+
+- **Agents may stop, start and order the queue.** `omaseed do stop|start <hash…>` and `do
+  top|bottom|up|down <hash…>` are fixes (Settings › General › Agents › Fixes). Stop leaves a
+  torrent that is checking or being moved alone, so a recheck is never cut short; start goes
+  through the queue. `top` puts the torrents at the head of the queue in the order given, so
+  "these first, in this order" is one call; while the server's queueing is off the queue's
+  words are refused (`queueing-off`). What a call leaves alone is listed with why. (DECISIONS
+  C54)
+  To give a set of torrents priority: `do queueing on`, `do top` in the order you want, then
+  `do start`.
+- **Agents may turn qBittorrent's queueing on or off and set how many run at once, if you let
+  them.** Settings › General › Agents has a new line, Queueing (off by default, or ask).
+  `omaseed do queueing on --downloads 15` always asks in omaseed's window, showing each value
+  now and after, and changes nothing else in qBittorrent's settings. `omaseed status` says the
+  queue's limits while it is on. On Transmission and Deluge it says what their own queues
+  offer instead. (DECISIONS C54 QD3, QD4)
+
+### Changed
+
+- Settings › qBittorrent › Queue says what queueing does to a drive: a few at a time keep a hard
+  drive writing in long runs. (DECISIONS C54 QD5)
+
 ## v0.19.0 — 2026-12-01
 
 ### Added

@@ -21,7 +21,14 @@ const QStringList &torrentActions()
                                      QStringLiteral("locate"),
                                      QStringLiteral("move"),
                                      QStringLiteral("remove"),
-                                     QStringLiteral("delete")};
+                                     QStringLiteral("delete"),
+                                     // C54 QD1, QD2: a top or bottom line keeps its order.
+                                     QStringLiteral("stop"),
+                                     QStringLiteral("start"),
+                                     QStringLiteral("top"),
+                                     QStringLiteral("bottom"),
+                                     QStringLiteral("up"),
+                                     QStringLiteral("down")};
     return actions;
 }
 
@@ -99,6 +106,36 @@ Plan parse(const QString &text)
                     if (!line.torrents.contains(given))
                         line.torrents << given;
                 }
+            } else if (key == QLatin1String("queueing")) {
+                // C54 QD3: {on, downloads, uploads, torrents, ignoreSlow}.
+                const QString words = QStringLiteral(
+                    "queueing is {\"on\": true or false, and any of \"downloads\", "
+                    "\"uploads\", \"torrents\" (0 or more, or \"none\") and \"ignoreSlow\" "
+                    "(true or false)}.");
+                if (!value.isObject() || !value.toObject().value(QLatin1String("on")).isBool())
+                    return usage(lineUsage(i, words));
+                const QJsonObject given = value.toObject();
+                for (auto field = given.constBegin(); field != given.constEnd(); ++field) {
+                    const QString name = field.key();
+                    const QJsonValue v = field.value();
+                    if (name == QLatin1String("on") || name == QLatin1String("ignoreSlow")) {
+                        if (!v.isBool())
+                            return usage(lineUsage(i, words));
+                        line.queueing.insert(name, v.toBool());
+                    } else if (name == QLatin1String("downloads") ||
+                               name == QLatin1String("uploads") ||
+                               name == QLatin1String("torrents")) {
+                        if (v.isString() && v.toString() == QLatin1String("none"))
+                            line.queueing.insert(name, -1);
+                        else if (v.isDouble() && v.toDouble() == double(v.toInt()) &&
+                                 v.toInt() >= 0)
+                            line.queueing.insert(name, v.toInt());
+                        else
+                            return usage(lineUsage(i, words));
+                    } else {
+                        return usage(lineUsage(i, words));
+                    }
+                }
             } else if (key == QLatin1String("action") || key == QLatin1String("to") ||
                        key == QLatin1String("move")) {
                 if (!value.isString() || value.toString().trimmed().isEmpty())
@@ -120,8 +157,15 @@ Plan parse(const QString &text)
             continue;
         }
         const bool withTorrents = torrentActions().contains(line.action);
-        const bool serverWide =
-            line.action == QLatin1String("pause") || line.action == QLatin1String("resume");
+        const bool isQueueing = line.action == QLatin1String("queueing");
+        if (isQueueing != !line.queueing.isEmpty())
+            return usage(lineUsage(
+                i,
+                isQueueing ? QStringLiteral("queueing takes \"queueing\": "
+                                            "{\"on\": true}, with any limits.")
+                           : QStringLiteral("%1 takes no \"queueing\".").arg(line.action)));
+        const bool serverWide = line.action == QLatin1String("pause") ||
+                                line.action == QLatin1String("resume") || isQueueing;
         const bool back = line.action == QLatin1String("move-back");
         if (!withTorrents && !serverWide && !back)
             return usage(lineUsage(i, QStringLiteral("do doesn't take \"%1\".").arg(line.action)));
@@ -143,11 +187,14 @@ Plan parse(const QString &text)
                 lineUsage(i, QStringLiteral("%1 takes its torrents' hashes.").arg(line.action)));
         if ((serverWide || back) && hasTorrents)
             return usage(lineUsage(i,
-                                   serverWide ? QStringLiteral("%1 takes no torrents: it holds the "
-                                                               "whole server.")
-                                                    .arg(line.action)
-                                              : QStringLiteral("move-back takes no torrents, "
-                                                               "only the move's id.")));
+                                   isQueueing ? QStringLiteral("queueing takes no torrents: it is "
+                                                               "the whole server's.")
+                                   : serverWide
+                                       ? QStringLiteral("%1 takes no torrents: it holds the "
+                                                        "whole server.")
+                                             .arg(line.action)
+                                       : QStringLiteral("move-back takes no torrents, "
+                                                        "only the move's id.")));
         plan.lines << line;
     }
     return plan;
@@ -162,6 +209,8 @@ QJsonObject options(const Line &line, const QString &server, bool dryRun)
         out.insert(QStringLiteral("to"), line.to);
     if (!line.move.isEmpty())
         out.insert(QStringLiteral("move"), line.move);
+    if (!line.queueing.isEmpty())
+        out.insert(QStringLiteral("queueing"), line.queueing);
     if (!server.isEmpty())
         out.insert(QStringLiteral("server"), server);
     if (dryRun)

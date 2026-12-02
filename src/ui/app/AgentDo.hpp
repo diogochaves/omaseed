@@ -41,6 +41,17 @@
 // the window's delete confirm finds them (docs/26, App::sharedData). It always asks; nothing
 // is kept to add back.
 //
+// Stop, start and the queue's order (C54 QD1, QD2), fixes: `stop` and `start` as the window's
+// (start through the queue, never forced); stop leaves a checking or moving torrent alone, so a
+// recheck is never cut short. `top`, `bottom`, `up`, `down` need the server's queueing on; top
+// and bottom keep the order given. What each leaves alone is skipped[], not an error.
+//
+// Queueing (C54 QD3): `queueing on|off` with any of the limits, qBittorrent's one named
+// setting. It reads the preferences again, always asks with each value now → after, and writes
+// only the keys that change (queueing_enabled with them) through app/setPreferences, as
+// Settings › qBittorrent › Queue does. Nothing to change answers done, already. Transmission
+// and Deluge: not-offered, with what that engine has.
+//
 // A plan (#296, C50 GT4, GT5): `{plan: TEXT}`, the file's text as the CLI read it; see
 // AgentDoPlan.cpp. Its lines run through proceed with two keys only the app itself sets
 // (`probe`: answer the ask's map instead of opening it, or `runs` where Settings allows the line
@@ -138,6 +149,34 @@ private:
                        bool dryRun,
                        const QStringList &hashes,
                        int tries);
+    /// C54 QD1, QD2: stop, start, top, bottom, up, down. The queue's order is refused while
+    /// queueing is off (queueing-off); the torrents left alone go in skipped[] with why
+    /// (checking, moving, already, not-queued); then the dry run's answer, the ask, or the act
+    /// (top and bottom in the order given).
+    void proceedQueue(const QString &json,
+                      const core::ProcParent::Caller &caller,
+                      const Reply &reply,
+                      bool asked,
+                      bool dryRun,
+                      bool asks,
+                      const QString &action,
+                      const QStringList &hashes);
+    /// C54 QD3: qBittorrent's preferences read again, then the dry run's answer, the ask
+    /// (always: each value now → after), or the values written through app/setPreferences.
+    void proceedQueueing(const QString &json,
+                         const core::ProcParent::Caller &caller,
+                         const Reply &reply,
+                         bool asked,
+                         bool dryRun,
+                         const QJsonObject &wanted);
+    /// The same once the preferences are read (`error` "" when they were).
+    void queueingRead(const QString &json,
+                      const core::ProcParent::Caller &caller,
+                      const Reply &reply,
+                      bool asked,
+                      bool dryRun,
+                      const QJsonObject &wanted,
+                      const QString &error);
     void proceedRemove(const QString &json,
                        const core::ProcParent::Caller &caller,
                        const Reply &reply,

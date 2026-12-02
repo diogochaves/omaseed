@@ -304,7 +304,7 @@ void TestAppAgentDo::listSaysTheLines()
     QVERIFY(raw.startsWith(QStringLiteral(R"({"v":1,"command":"do","at":")")));
     QVERIFY(object.value(QLatin1String("list")).toBool());
     const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
-    QCOMPARE(lines.size(), 5);
+    QCOMPARE(lines.size(), 6); // C54 QD3: queueing's line
     QCOMPARE(lines.at(0).toObject().value(QLatin1String("level")).toString(),
              QStringLiteral("off"));
     QCOMPARE(lines.at(1).toObject().value(QLatin1String("kind")).toString(),

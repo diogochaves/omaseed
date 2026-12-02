@@ -225,6 +225,25 @@ QString doTakes()
                           "3f9a1c0e. omaseed do --list says what it may do.");
 }
 
+QString queueingTakes()
+{
+    return QStringLiteral("omaseed: do queueing takes on or off, then --downloads N, --uploads N, "
+                          "--torrents N (0 or more, or none) and --ignore-slow or --count-slow: "
+                          "omaseed do queueing on --downloads 15.");
+}
+
+/// C54 QD3: the queueing limit an option names ("downloads" for --downloads N or
+/// --downloads=N); "" for any other.
+QString queueingLimitOf(const QString &argument)
+{
+    for (const char *name : {"downloads", "uploads", "torrents"}) {
+        const QString flag = QStringLiteral("--") + QLatin1String(name);
+        if (argument == flag || argument.startsWith(flag + QLatin1Char('=')))
+            return QLatin1String(name);
+    }
+    return QString();
+}
+
 /// `do <action> <hash…> [--to FOLDER] [--dry-run] [--server NAME] [--json]`, `do --list`
 /// (C45 V15, C50 GT5). The options JSON: {action, torrents, to, move, dryRun, list, server}.
 Request parseDo(const QStringList &rest, bool json)
@@ -233,11 +252,41 @@ Request parseDo(const QStringList &rest, bool json)
     // C53 DF1: `remove --delete-files` is `delete`; on any other action it is usage.
     const bool deleteFiles = rest.contains(QLatin1String("--delete-files"));
     QJsonObject options;
+    // C54 QD3: queueing's own options, kept apart until the action is known to be queueing.
+    QJsonObject queueing;
+    QString queueingGiven;
     QStringList positionals;
     for (qsizetype i = 0; i < rest.size(); ++i) {
         const QString argument = rest.at(i);
         if (argument == QLatin1String("--delete-files"))
             continue;
+        if (argument == QLatin1String("--ignore-slow") ||
+            argument == QLatin1String("--count-slow")) {
+            if (queueing.contains(QStringLiteral("ignoreSlow")))
+                return usage(word, json, doesNotTake(word, argument));
+            queueing.insert(QStringLiteral("ignoreSlow"),
+                            argument == QLatin1String("--ignore-slow"));
+            if (queueingGiven.isEmpty())
+                queueingGiven = argument;
+            continue;
+        }
+        if (const QString limit = queueingLimitOf(argument); !limit.isEmpty()) {
+            // --downloads N, --uploads N, --torrents N: 0 or more, or none (-1, no limit).
+            QString value;
+            const qsizetype at = argument.indexOf(QLatin1Char('='));
+            if (at >= 0)
+                value = argument.mid(at + 1);
+            else if (i + 1 < rest.size())
+                value = rest.at(++i);
+            bool number = false;
+            const int n = value.toInt(&number);
+            if (queueing.contains(limit) || (value != QLatin1String("none") && (!number || n < 0)))
+                return usage(word, json, queueingTakes());
+            queueing.insert(limit, value == QLatin1String("none") ? -1 : n);
+            if (queueingGiven.isEmpty())
+                queueingGiven = argument;
+            continue;
+        }
         if (argument == QLatin1String("--json"))
             continue;
         if (!argument.isEmpty() && !argument.startsWith(QLatin1Char('-'))) {
@@ -282,6 +331,9 @@ Request parseDo(const QStringList &rest, bool json)
     request.kind = Request::Kind::Call;
     request.word = word;
     request.json = json;
+    if (!queueingGiven.isEmpty() &&
+        (options.contains(QStringLiteral("list")) || options.contains(QStringLiteral("planFile"))))
+        return usage(word, json, doesNotTake(word, queueingGiven));
     if (options.value(QStringLiteral("list")).toBool()) {
         // `do --list` takes nothing else but --json.
         if (!positionals.isEmpty())
@@ -315,6 +367,21 @@ Request parseDo(const QStringList &rest, bool json)
     const QString action = deleteFiles ? QStringLiteral("delete") : positionals.takeFirst();
     if (deleteFiles)
         positionals.removeFirst();
+    // C54 QD3: `do queueing on|off [limits]`, no torrents; its options are its alone.
+    if (action == QLatin1String("queueing")) {
+        if (positionals.size() != 1 ||
+            (positionals.first() != QLatin1String("on") &&
+             positionals.first() != QLatin1String("off")) ||
+            options.contains(QStringLiteral("to")))
+            return usage(word, json, queueingTakes());
+        queueing.insert(QStringLiteral("on"), positionals.first() == QLatin1String("on"));
+        options.insert(QStringLiteral("action"), action);
+        options.insert(QStringLiteral("queueing"), queueing);
+        request.options = options;
+        return request;
+    }
+    if (!queueingGiven.isEmpty())
+        return usage(word, json, doesNotTake(word, queueingGiven));
     // Torrents are hashes or prefixes of 8 or more, as given; the app matches them (V15).
     QStringList torrents;
     for (const QString &hash : std::as_const(positionals))
@@ -331,7 +398,14 @@ Request parseDo(const QStringList &rest, bool json)
                                    QStringLiteral("start-here"),
                                    QStringLiteral("recheck"),
                                    QStringLiteral("reannounce"),
-                                   QStringLiteral("dismiss")};
+                                   QStringLiteral("dismiss"),
+                                   // C54 QD1, QD2: stop, start and the queue's order.
+                                   QStringLiteral("stop"),
+                                   QStringLiteral("start"),
+                                   QStringLiteral("top"),
+                                   QStringLiteral("bottom"),
+                                   QStringLiteral("up"),
+                                   QStringLiteral("down")};
     static const QStringList serverWide{QStringLiteral("pause"), QStringLiteral("resume")};
     static const QStringList withFolder{QStringLiteral("move"), QStringLiteral("locate")};
     const bool known = fixes.contains(action) || serverWide.contains(action) ||
@@ -732,6 +806,10 @@ QString wordPage(const QString &word)
                    "A fix the window offers, run for you by the running omaseed, if Settings ›\n"
                    "General › Agents lets agents act. It waits for the server's answer.\n"
                    "  fixes           retry, start-here, recheck, reannounce, dismiss <hash...>;\n"
+                   "                  stop, start <hash...> (start goes through the queue; stop\n"
+                   "                  leaves a checking or moving torrent alone);\n"
+                   "                  top, bottom <hash...> (the queue's head or end, in the\n"
+                   "                  order given), up, down <hash...> (one place; queueing on);\n"
                    "                  pause, resume (the whole server, no hashes)\n"
                    "  locate          locate <hash...> --to FOLDER: a torrent whose files are\n"
                    "                  missing, pointed at the folder that holds them, nothing\n"
@@ -742,6 +820,9 @@ QString wordPage(const QString &word)
                    "  delete          delete <hash...> (or remove --delete-files): a torrent and\n"
                    "                  its files, for good; refused while another torrent uses\n"
                    "                  them; nothing kept to add back: always asks\n"
+                   "  queueing        queueing on|off [--downloads N] [--uploads N] [--torrents\n"
+                   "                  N] [--ignore-slow|--count-slow]: qBittorrent's queue, N\n"
+                   "                  or none; no hashes: always asks\n"
                    "  <hash>          a torrent's hash, or 8 or more of its first characters\n"
                    "  <move>          a landed move's id (omaseed moves), or 8 or more of its\n"
                    "                  first characters\n"
@@ -751,14 +832,14 @@ QString wordPage(const QString &word)
                    "  --list          what the person lets agents do now\n"
                    "  --server NAME   only the server omaseed is on can act\n") +
                json +
-               QStringLiteral("Never through do: rename, categories and tags, adds, settings,\n"
-                              "servers, quit.\n"
+               QStringLiteral("Never through do: rename, categories and tags, adds, settings\n"
+                              "(queueing aside), servers, quit.\n"
                               "Exit: 0 done · 2 usage · 3 omaseed isn't running · 4 that server "
                               "can't act\n"
                               "      now · 5 not done: not allowed, never, refused, not "
                               "answered, not\n"
-                              "      removable, shares files or not found · 6 the server\n"
-                              "      refused it\n"
+                              "      removable, shares files, not found, queueing off or not\n"
+                              "      offered · 6 the server refused it\n"
                               "Your agent's own settings are the wall: omaseed help agents.\n");
     if (word == QLatin1String("check"))
         return QStringLiteral(
@@ -867,7 +948,11 @@ int exitFor(const QString &code)
                                      QStringLiteral("not-removable"),
                                      QStringLiteral("not-found"),
                                      // C53 DF3: a delete whose files another torrent uses.
-                                     QStringLiteral("shares-files")};
+                                     QStringLiteral("shares-files"),
+                                     // C54 QD2: the queue's order while queueing is off.
+                                     QStringLiteral("queueing-off"),
+                                     // C54 QD3: queueing on an engine omaseed can't set it on.
+                                     QStringLiteral("not-offered")};
     // C37 U3, U5, U6: the skins' words.
     static const QStringList skinUsage{QStringLiteral("unknown-skin"),
                                        QStringLiteral("bad-name"),

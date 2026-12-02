@@ -22,6 +22,7 @@
 #include "core/Version.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/LogEntry.hpp"
+#include "core/engines/qbt/ServerPreferences.hpp"
 #include "integration/BarMenu.hpp"
 #include "integration/SkinWords.hpp"
 #include "ui/app/AgentDo.hpp"
@@ -568,6 +569,30 @@ Answers::StatusInput AgentService::statusInput() const
     }
     if (const core::PauseHold *hold = m_app->pauseHold())
         input.paused = hold->count();
+    if (input.server.reachable) {
+        // C54 QD4: qBittorrent's limits from its preferences, as Settings › qBittorrent › Queue
+        // reads them; the on/off of any engine from its global state.
+        Answers::QueueingNow queueing;
+        queueing.on = state->queueing();
+        const core::ServerPreferences *prefs = m_app->serverPrefs();
+        if (m_app->qbtEngine() != nullptr && !prefs->isSession() && prefs->isLoaded() &&
+            prefs->has(QStringLiteral("queueing_enabled"))) {
+            const QVariantMap values = prefs->values();
+            queueing.on = values.value(QStringLiteral("queueing_enabled")).toBool();
+            const auto limit = [&values](const QString &key) -> std::optional<int> {
+                if (!values.contains(key))
+                    return std::nullopt;
+                return values.value(key).toInt();
+            };
+            queueing.downloads = limit(QStringLiteral("max_active_downloads"));
+            queueing.uploads = limit(QStringLiteral("max_active_uploads"));
+            queueing.torrents = limit(QStringLiteral("max_active_torrents"));
+            if (values.contains(QStringLiteral("dont_count_slow_torrents")))
+                queueing.ignoreSlow =
+                    values.value(QStringLiteral("dont_count_slow_torrents")).toBool();
+        }
+        input.queueing = queueing;
+    }
 
     // The bar menu's list (C45 V8: its servers, as the widget reads them), with each one's
     // engine, and the count last seen where the menu has none (the current one while down).

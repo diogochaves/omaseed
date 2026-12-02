@@ -3900,26 +3900,87 @@ void App::stopStart(const QStringList &hashes)
 
 void App::startTorrents(const QStringList &hashes)
 {
+    startTorrents(hashes, AgentAct());
+}
+
+bool App::startTorrents(const QStringList &hashes, const AgentAct &act)
+{
     if (hashes.isEmpty() || demoGuard(QStringLiteral("start"), hashes.size()) || !m_hasServer)
-        return;
-    auto answer = tableAnswer(QStringLiteral("start"), hashes);
+        return false;
+    auto answer = tableAnswer(QStringLiteral("start"), hashes, QString(), 1, agentOrNone(act));
     m_engine->problems()->noteStarted(hashes); // DECISIONS C39
     m_client->start(hashes)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
             m_engine->readErrorStops();
     });
+    return true;
 }
 
 void App::stopTorrents(const QStringList &hashes)
 {
+    stopTorrents(hashes, AgentAct());
+}
+
+bool App::stopTorrents(const QStringList &hashes, const AgentAct &act)
+{
     if (hashes.isEmpty() || demoGuard(QStringLiteral("stop"), hashes.size()) || !m_hasServer)
-        return;
-    auto answer = tableAnswer(QStringLiteral("stop"), hashes);
+        return false;
+    auto answer = tableAnswer(QStringLiteral("stop"), hashes, QString(), 1, agentOrNone(act));
     m_client->stop(hashes)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
             m_engine->readErrorStops();
+    });
+    return true;
+}
+
+bool App::stoppedNow(const QString &hash) const
+{
+    const int row = m_engine->torrents()->indexOfHash(hash);
+    return row >= 0 && startsOnToggle(m_engine->torrents()->torrentAt(row));
+}
+
+bool App::queueMove(const QString &where, const QStringList &hashes, const AgentAct &act)
+{
+    const bool top = where == QLatin1String("top");
+    const bool bottom = where == QLatin1String("bottom");
+    const bool up = where == QLatin1String("up");
+    if (!top && !bottom && !up && where != QLatin1String("down"))
+        return false;
+    const QString action = top      ? QStringLiteral("queueTop")
+                           : bottom ? QStringLiteral("queueBottom")
+                           : up     ? QStringLiteral("queueUp")
+                                    : QStringLiteral("queueDown");
+    if (hashes.isEmpty() || demoGuard(action, hashes.size()) || !m_hasServer)
+        return false;
+    if (!top && !bottom) {
+        auto *reply = up ? m_client->queueUp(hashes) : m_client->queueDown(hashes);
+        reply->then(this, tableAnswer(action, hashes, QString(), 1, agentOrNone(act)));
+        return true;
+    }
+    // C54 QD2: the order an engine gives several hashes in one call is its own, so each goes
+    // alone, after the last answered. Each top lands at the head, pushing the others down, so
+    // the last given goes first; each bottom lands at the end, so the first given goes first.
+    QStringList order = hashes;
+    if (top)
+        std::reverse(order.begin(), order.end());
+    queueEach(
+        order, 0, top, tableAnswer(action, hashes, QString(), int(order.size()), agentOrNone(act)));
+    return true;
+}
+
+void App::queueEach(const QStringList &order,
+                    qsizetype at,
+                    bool top,
+                    const std::function<void(const Result<Done> &)> &answer)
+{
+    const QStringList one{order.at(at)};
+    auto *reply = top ? m_client->queueTop(one) : m_client->queueBottom(one);
+    reply->then(this, [this, order, at, top, answer](const Result<Done> &result) {
+        answer(result);
+        if (at + 1 < order.size())
+            queueEach(order, at + 1, top, answer);
     });
 }
 
