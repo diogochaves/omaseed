@@ -705,12 +705,12 @@ QtObject {
                 {
                     "glyph": "≡",
                     "title": qsTr("Queue torrents"),
-                    "desc": qsTr("Only a few torrents run at once; the rest wait their turn in the queue."),
+                    "desc": qsTr("Only a few run at once and the rest wait in order, so a drive writes a few torrents, not hundreds."),
                     "toggle": "queueing_enabled"
                 },
                 {
                     "title": qsTr("Active at once"),
-                    "desc": qsTr("Downloads · uploads · in total. Empty means no limit."),
+                    "desc": qsTr("15 at a time keeps a hard drive writing in long runs; a high uploads and total keep seeding going. Empty: no limit."),
                     "sub": true,
                     "dep": "queueing_enabled",
                     "fields": [root.num("max_active_downloads", {
@@ -734,7 +734,7 @@ QtObject {
                 },
                 {
                     "title": qsTr("Don't count slow torrents"),
-                    "desc": qsTr("A torrent below these speeds for this long doesn't take a slot."),
+                    "desc": qsTr("A torrent below these speeds for this long gives its slot to the next, so a stalled one doesn't idle the drive."),
                     "sub": true,
                     "dep": "queueing_enabled",
                     "toggle": "dont_count_slow_torrents"
