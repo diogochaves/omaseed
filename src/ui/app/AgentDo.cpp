@@ -280,7 +280,7 @@ void AgentDo::proceed(const QString &json,
         noteRefused(QStringLiteral("never"));
         // C45 V14, docs/62 V13's words.
         fail(QStringLiteral("never"),
-             QStringLiteral("omaseed do doesn't delete, rename or change settings: those stay "
+             QStringLiteral("omaseed do doesn't rename or change settings: those stay "
                             "with the person, in the window."));
         return;
     }
@@ -311,7 +311,8 @@ void AgentDo::proceed(const QString &json,
                                    QStringLiteral("move"),
                                    QStringLiteral("move-back"),
                                    QStringLiteral("locate"),
-                                   QStringLiteral("remove")};
+                                   QStringLiteral("remove"),
+                                   QStringLiteral("delete")};
     if (!built.contains(action)) {
         fail(QStringLiteral("usage"), AgentWords::notYet(QStringLiteral("do ") + action));
         return;
@@ -430,6 +431,12 @@ void AgentDo::proceed(const QString &json,
     // Remove looks at the disk first (#295, C50 GT1).
     if (action == QLatin1String("remove")) {
         proceedRemove(json, caller, reply, asked, options.dryRun, hashes);
+        return;
+    }
+
+    // Delete looks for other torrents on the same files first (C53 DF3).
+    if (action == QLatin1String("delete")) {
+        proceedDelete(json, caller, reply, asked, options.dryRun, hashes, 0);
         return;
     }
 
@@ -744,9 +751,10 @@ void AgentDo::askFirst(const QString &json,
         // removes add that they always ask (C50 GT3).
         const bool always = action == QLatin1String("move") ||
                             action == QLatin1String("move-back") ||
-                            action == QLatin1String("remove");
-        const QString kind =
-            action == QLatin1String("remove") ? QStringLiteral("removes") : QStringLiteral("moves");
+                            action == QLatin1String("remove") || action == QLatin1String("delete");
+        const QString kind = action == QLatin1String("remove")   ? QStringLiteral("removes")
+                             : action == QLatin1String("delete") ? QStringLiteral("deletes")
+                                                                 : QStringLiteral("moves");
         m_service->sayAsking(
             caller.wordPid,
             always ? QStringLiteral("Asking in omaseed's window… %1 always ask.").arg(kind)
@@ -1872,6 +1880,239 @@ void AgentDo::keepNext(const std::shared_ptr<KeepRun> &run)
             QStringLiteral("failed"),
             QStringLiteral("omaseed couldn't send remove to %1.").arg(run->serverName)));
     }
+}
+
+// ---- delete (C53) ----------------------------------------------------------------------------
+
+namespace {
+
+/// C53 DF3: how long `do delete` waits for the file lists the shared-data check needs.
+constexpr int kSharedTries = 40;
+
+} // namespace
+
+void AgentDo::proceedDelete(const QString &json,
+                            const core::ProcParent::Caller &caller,
+                            const Reply &reply,
+                            bool asked,
+                            bool dryRun,
+                            const QStringList &hashes,
+                            int tries)
+{
+    const Answers::Server current = m_service->currentServer();
+    const core::TorrentModel *model = m_app->engine()->torrents();
+    for (const QString &hash : hashes) {
+        if (model->indexOfHash(hash) < 0) {
+            reply(AgentService::failure(
+                kCommand,
+                QStringLiteral("unknown-torrent"),
+                QStringLiteral("%1 has no torrent %2 any more.").arg(current.name, hash)));
+            return;
+        }
+    }
+
+    // C53 DF3: board 26's guard, the window's own (App::sharedData): another torrent on the
+    // same files refuses, unless it is in the same delete.
+    const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
+    if (shared.value(QStringLiteral("pending")).toBool()) {
+        if (tries >= kSharedTries) {
+            reply(AgentService::failure(
+                kCommand,
+                QStringLiteral("failed"),
+                core::AnnounceMask::maskText(
+                    QStringLiteral("omaseed couldn't read the file lists it needs from %1 to "
+                                   "know whether another torrent uses these files: not deleted.")
+                        .arg(current.name))));
+            return;
+        }
+        QPointer<AgentDo> self(this);
+        auto connection = std::make_shared<QMetaObject::Connection>();
+        auto retried = std::make_shared<bool>(false);
+        const auto retry =
+            [self, connection, retried, json, caller, reply, asked, dryRun, hashes, tries]() {
+                if (*retried)
+                    return;
+                *retried = true;
+                QObject::disconnect(*connection);
+                if (!self.isNull())
+                    self->proceedDelete(json, caller, reply, asked, dryRun, hashes, tries + 1);
+            };
+        *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
+        QTimer::singleShot(500, this, retry);
+        return;
+    }
+
+    const QVariantList sharing = shared.value(QStringLiteral("sharing")).toList();
+    if (!sharing.isEmpty()) {
+        QJsonArray refused;
+        QStringList lines;
+        for (const QVariant &entry : sharing) {
+            const QVariantMap one = entry.toMap();
+            QJsonArray with;
+            QStringList names;
+            for (const QVariant &sharer : one.value(QStringLiteral("sharers")).toList()) {
+                const QVariantMap other = sharer.toMap();
+                with.append(QJsonObject{
+                    {QStringLiteral("hash"), other.value(QStringLiteral("hash")).toString()},
+                    {QStringLiteral("name"), other.value(QStringLiteral("name")).toString()},
+                    {QStringLiteral("tracker"),
+                     other.value(QStringLiteral("tracker")).toString()}});
+                names << other.value(QStringLiteral("name")).toString();
+            }
+            const QString name = one.value(QStringLiteral("name")).toString();
+            refused.append(
+                QJsonObject{{QStringLiteral("hash"), one.value(QStringLiteral("hash")).toString()},
+                            {QStringLiteral("name"), name},
+                            {QStringLiteral("code"), QStringLiteral("shares-files")},
+                            {QStringLiteral("with"), with}});
+            lines << QStringLiteral("%1 shares its files with %2")
+                         .arg(name, names.join(QStringLiteral(", ")));
+        }
+        // The failure as every word gives it, with each refused torrent and who shares it.
+        QJsonObject answer =
+            QJsonDocument::fromJson(
+                AgentService::failure(
+                    kCommand,
+                    QStringLiteral("shares-files"),
+                    core::AnnounceMask::maskText(
+                        QStringLiteral("Not deleted: %1.\nDeleting the files would take them from "
+                                       "under the other torrent: delete both in one go, or "
+                                       "neither.")
+                            .arg(lines.join(QStringLiteral("; ")))))
+                    .toUtf8())
+                .object();
+        answer.insert(QStringLiteral("refused"), refused);
+        reply(QString::fromUtf8(QJsonDocument(answer).toJson(QJsonDocument::Compact)));
+        return;
+    }
+
+    const qint64 bytes = shared.value(QStringLiteral("diskSize")).toLongLong();
+    QJsonArray torrents;
+    for (const QString &hash : hashes) {
+        const core::Torrent &torrent = model->torrent(hash);
+        torrents.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                    {QStringLiteral("name"), torrent.name},
+                                    {QStringLiteral("folder"), torrent.savePath},
+                                    {QStringLiteral("size"), torrent.size}});
+    }
+    const QString subject =
+        hashes.size() == 1
+            ? model->torrent(hashes.constFirst()).name
+            : countOf(hashes.size(), QStringLiteral("torrent"), QStringLiteral("torrents"));
+    const QString sizeText = core::Format::size(bytes);
+
+    if (dryRun) {
+        // GT5: every check made; nothing asked or deleted. A delete always asks (C53 DF2).
+        auto fields = envelope(QStringLiteral("delete"));
+        fields.append({QStringLiteral("dryRun"), true});
+        fields.append({QStringLiteral("would"), QStringLiteral("ask")});
+        fields.append({QStringLiteral("bytes"), bytes});
+        fields.append({QStringLiteral("torrents"), torrents});
+        fields.append({QStringLiteral("outcome"),
+                       core::AnnounceMask::maskText(
+                           QStringLiteral("delete would ask in omaseed's window · %1 · %2 of files "
+                                          "deleted for good")
+                               .arg(subject, sizeText))});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+        return;
+    }
+
+    if (!asked) {
+        // C53 DF2, DF4: always asks, and says what goes for good.
+        constexpr qsizetype kShown = 4;
+        QVariantMap request;
+        request.insert(QStringLiteral("action"), QStringLiteral("delete"));
+        request.insert(QStringLiteral("head"),
+                       hashes.size() == 1
+                           ? QStringLiteral("An agent asks to delete a torrent and its files")
+                           : QStringLiteral("An agent asks to delete %1 torrents and their files")
+                                 .arg(hashes.size()));
+        QVariantList shown;
+        for (const QString &hash : hashes) {
+            if (shown.size() == kShown)
+                break;
+            const core::Torrent &torrent = model->torrent(hash);
+            QStringList line;
+            if (!torrent.savePath.isEmpty())
+                line << QStringLiteral("in %1").arg(torrent.savePath);
+            line << core::Format::size(torrent.size);
+            shown.append(QVariantMap{{QStringLiteral("name"), torrent.name},
+                                     {QStringLiteral("line"), line.join(QStringLiteral(" · "))}});
+        }
+        request.insert(QStringLiteral("torrents"), shown);
+        request.insert(QStringLiteral("more"),
+                       hashes.size() > kShown
+                           ? QStringLiteral("and %1 more").arg(hashes.size() - kShown)
+                           : QString());
+        request.insert(QStringLiteral("where"),
+                       QStringLiteral("%1 of files deleted for good · no torrent outside this "
+                                      "delete uses them")
+                           .arg(sizeText));
+        request.insert(QStringLiteral("note"),
+                       QStringLiteral("omaseed takes the torrents off %1's list and deletes their "
+                                      "files. Nothing is kept to add back.")
+                           .arg(current.name));
+        addCaller(&request, caller);
+        request.insert(QStringLiteral("allowText"), QStringLiteral("delete them for good"));
+        askFirst(json, caller, reply, QStringLiteral("delete"), subject, request);
+        return;
+    }
+
+    App::AgentAct act;
+    act.word = QStringLiteral("delete");
+    act.origin = originOf(caller, asked);
+    act.plan = parseOptions(json).planId;
+    QHash<QString, QString> names;
+    for (const QString &hash : hashes)
+        names.insert(hash, model->torrent(hash).name);
+    const QString serverName = current.name;
+    const QStringList sent = hashes;
+    QPointer<AgentDo> self(this);
+    act.answered = [self, reply, sent, names, serverName, sizeText, asked](
+                       const core::ActionOutcome &outcome) {
+        if (self.isNull())
+            return;
+        const QString refusedBy = outcome.cause.isEmpty()
+                                      ? QStringLiteral("%1 refused it").arg(serverName)
+                                      : outcome.cause;
+        QJsonArray done;
+        QJsonArray failed;
+        for (const QString &hash : sent) {
+            if (!outcome.failedHashes.contains(hash)) {
+                done.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                        {QStringLiteral("name"), names.value(hash)}});
+                continue;
+            }
+            failed.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                      {QStringLiteral("name"), names.value(hash)},
+                                      {QStringLiteral("code"), QStringLiteral("failed")},
+                                      {QStringLiteral("message"), refusedBy}});
+        }
+        QString said;
+        if (done.isEmpty())
+            said = QStringLiteral("Not deleted: %1").arg(refusedBy);
+        else if (done.size() == 1)
+            said = QStringLiteral("Deleted from %1 · %2 · with its files")
+                       .arg(serverName,
+                            done.first().toObject().value(QLatin1String("name")).toString());
+        else
+            said = QStringLiteral("Deleted %1 torrents from %2 · with their files, %3")
+                       .arg(done.size())
+                       .arg(serverName, sizeText);
+        auto fields = envelope(QStringLiteral("delete"));
+        fields.append({QStringLiteral("asked"), asked});
+        fields.append({QStringLiteral("answer"),
+                       asked ? QStringLiteral("allowed") : QStringLiteral("not-asked")});
+        fields.append({QStringLiteral("done"), done});
+        fields.append({QStringLiteral("failed"), failed});
+        fields.append({QStringLiteral("outcome"), core::AnnounceMask::maskText(said)});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+    };
+    if (!m_app->deleteForAgent(hashes, act))
+        reply(AgentService::failure(
+            kCommand,
+            QStringLiteral("failed"),
+            QStringLiteral("omaseed couldn't send delete to %1.").arg(serverName)));
 }
 
 } // namespace omaseed::app

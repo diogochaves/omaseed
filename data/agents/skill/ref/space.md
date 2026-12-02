@@ -38,4 +38,5 @@ needs.
 - A private tracker's rules: a torrent under its minimum seeding time may
   count against them when it stops (seedingTime, private).
 - notTorrents is theirs alone: never suggest deleting it.
-- do never deletes; the person deletes in omaseed's window.
+- Deleting: do delete, if they let agents (ref: library.md), else in
+  omaseed's window.

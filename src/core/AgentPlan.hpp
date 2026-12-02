@@ -9,13 +9,15 @@
 //       { "action": "recheck", "torrents": ["3f9a1c0e", "a20c55d1"] },
 //       { "action": "locate", "torrents": ["71ad02bc"], "to": "/data/shelf-b/recordings" },
 //       { "action": "move-back", "move": "0a1b2c3d" },
-//       { "action": "remove", "torrents": ["9c40e7a2"] } ] }
+//       { "action": "remove", "torrents": ["9c40e7a2"] },
+//       { "action": "delete", "torrents": ["5e6f7a8b", "c0ffee12"] } ] }
 //
 // Torrents are hashes or 8 or more of their first characters, as `do` takes them (C45 V15),
 // never names; `to` belongs to locate and move and they need it; `move` (a landed move's id) to
-// move-back; pause and resume take no torrents. A word `do` never runs (C45 V14: delete,
-// rename…) is kept as a line the app answers `never`, so the plan is refused, not malformed.
-// Anything else is usage (exit 2). Pure Qt Core.
+// move-back; pause and resume take no torrents. `delete` (C53) is a torrent with its files:
+// torrents that share files go in the same line. A word `do` never runs (C45 V14: rename…) is kept
+// as a line the app answers `never`, so the plan is refused, not malformed. Anything else is usage
+// (exit 2). Pure Qt Core.
 
 #include <QJsonObject>
 #include <QList>

@@ -203,6 +203,17 @@ QtObject {
             "read": () => App.agentRemove,
             "write": value => App.agentRemove = value
         },
+        {
+            "id": "general.agents.delete",
+            "pane": "general",
+            "title": qsTr("Agents · Delete with files"),
+            "control": "choice",
+            "options": root.agentLevels,
+            "offered": value => value !== "allow",
+            "enabled": () => App.agentReads !== "off",
+            "read": () => App.agentDelete,
+            "write": value => App.agentDelete = value
+        },
         root._notification("completed", qsTr("Torrent completed")),
         root._notification("added", qsTr("Torrent added")),
         root._notification("errored", qsTr("Torrent errored")),

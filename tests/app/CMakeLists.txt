@@ -292,6 +292,14 @@ omaseed_add_test(tst_app_agentremove
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 
+# C53: `do delete` against tst_app_agentremove's kind of stand-in: off, board 26's shared-files
+# guard (shares-files, the other torrent named), the ask, deleteFiles=true sent, the dry run.
+omaseed_add_test(tst_app_agentdelete
+    SOURCES tst_app_agentdelete.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
+)
+
 # #296 (DECISIONS C50 GT4, GT5): `do --plan` against tst_app_agentremove's stand-in: one off or
 # refused line runs none, one ask for the lot, unticked lines, a line refused as it runs, dry run.
 omaseed_add_test(tst_app_agentplan

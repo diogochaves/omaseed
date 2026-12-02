@@ -404,12 +404,13 @@ void TestWords::usageExits2WithJsonOnStdout()
     QCOMPARE(m_exitCode, 2);
     QVERIFY2(m_err.contains(QLatin1String("do pause takes no torrents")), qPrintable(m_err));
     QVERIFY(run({QStringLiteral("do"),
-                 QStringLiteral("remove"),
+                 QStringLiteral("recheck"),
                  QStringLiteral("9c40e7a2"),
                  QStringLiteral("--delete-files")},
                 QString()));
     QCOMPARE(m_exitCode, 2);
-    QVERIFY2(m_err.contains(QLatin1String("omaseed do never deletes files")), qPrintable(m_err));
+    QVERIFY2(m_err.contains(QLatin1String("--delete-files goes with remove only")),
+             qPrintable(m_err));
 }
 
 void TestWords::notRunningExits3()
@@ -680,10 +681,13 @@ void TestWords::doOnARunningOmaseed()
     QVERIFY2(m_exitCode == 0, qPrintable(m_err));
     QCOMPARE(m_out, QStringLiteral("t sent to recheck\n"));
 
+    QVERIFY(run({QStringLiteral("do"), QStringLiteral("rename"), QStringLiteral("cccccccc")}, bus));
+    QCOMPARE(m_exitCode, 5);
+    QVERIFY2(m_err.contains(QLatin1String("doesn't rename or change settings")), qPrintable(m_err));
+    // C53: delete is a line of its own, off by default.
     QVERIFY(run({QStringLiteral("do"), QStringLiteral("delete"), QStringLiteral("cccccccc")}, bus));
     QCOMPARE(m_exitCode, 5);
-    QVERIFY2(m_err.contains(QLatin1String("doesn't delete, rename or change settings")),
-             qPrintable(m_err));
+    QVERIFY2(m_err.contains(QLatin1String("Delete is off")), qPrintable(m_err));
 
     QVERIFY(
         run({QStringLiteral("do"), QStringLiteral("recheck"), QStringLiteral("deadbeef")}, bus));

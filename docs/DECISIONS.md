@@ -3337,3 +3337,35 @@ window's Space by tracker waits for a board (#315's part 2).
   `ref/space.md` (the library page was at its budget, C48 AS11): the fields, and what to check
   before suggesting a delete (tracker rules on seeding time, alone and thin may not come back,
   `notTorrents` is theirs). `omaseed space *` joins the skill's allowed tools: it only reads.
+
+## C53 — An agent may delete, if you let it (ruled 2026-12-01)
+
+Amends C50 GT1 and C45 V14 for deleting files. The person had 99 torrents to delete with their
+files (dropped by private trackers, before a reformat) and asked their agent to do it; `do` could
+only remove a torrent whose files were already gone. Diogo ruled the design in conversation, in
+place of a board: the agent acts through `do`, never the window, and the window's own guards
+answer it.
+
+- **DF1.** `do delete <hash…>`, also `do remove --delete-files <hash…>` and a plan's `delete`
+  line: the torrents and their files, as the window's delete with the files toggle on
+  (`torrents/delete` with `deleteFiles=true`). `--delete-files` on any other action is usage.
+  `delete` leaves the never list; rename, categories and tags, adds, settings, servers and quit
+  stay on it.
+- **DF2.** Its own line in Settings › General › Agents, Delete: off (default) · ask. Never
+  allow: a hand-edited allow reads as ask, as moves and remove (GT3). Reads off turns it off.
+- **DF3.** Board 26's guard, the window's own (`App::sharedData`): when a torrent outside the
+  delete uses the same files (the same content path, one under the other, or a no-root torrent's
+  files overlapping), the whole call is refused before anything is asked, `shares-files` (exit
+  5), with `refused[]`: each torrent, and `with[]` the ones sharing its files (hash, name,
+  tracker). Sharers in the same call are fine, and their bytes count once. In a plan the check is
+  per line: sharers go in one line. While the file lists that guard needs are coming, it waits
+  (up to about 20 s), else `failed`.
+- **DF4.** It always asks: the window says "An agent asks to delete N torrents and their files",
+  the bytes deleted for good, and that nothing is kept to add back (unlike a remove, GT6). A plan
+  groups them under "Delete N and their files from SERVER, for good", each torrent a box.
+- **DF5.** `--dry-run` makes every check, asks nothing and answers `would: ask`, `bytes` (shared
+  files once) and `torrents[]` {hash, name, folder, size}. The answer after it ran: done[],
+  failed[], and the outcome "Deleted N torrents from SERVER · with their files, SIZE". The strip,
+  the journal and the row's last line say "by an agent", as every act through `do`.
+- **DF6.** The guide: library.md's `do` lines and a delete bullet (the page trimmed to stay in
+  its budget, C48 AS11), the map's acting line, and space.md's last check points at it.

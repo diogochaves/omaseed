@@ -4013,6 +4013,19 @@ bool App::removeForAgent(const QStringList &hashes, const AgentAct &act)
     return true;
 }
 
+bool App::deleteForAgent(const QStringList &hashes, const AgentAct &act)
+{
+    if (hashes.isEmpty() || demoGuard(QStringLiteral("delete"), hashes.size()) || !m_hasServer)
+        return false;
+    // C53: the torrents and their files, as the window's delete with the files toggle on.
+    m_engine->problems()->watchDelete(hashes);
+    m_client->remove(hashes, true)
+        ->then(
+            this,
+            tableAnswer(QStringLiteral("deleteWithFiles"), hashes, QString(), 1, agentOrNone(act)));
+    return true;
+}
+
 void App::reannounce(const QStringList &hashes)
 {
     reannounce(hashes, AgentAct());

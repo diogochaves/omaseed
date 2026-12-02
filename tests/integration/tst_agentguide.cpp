@@ -654,12 +654,14 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
     // its order: errors, the agent's own find, a plan, its dry run, one ask.
     for (const auto kind : {omaseed::core::AgentGate::Kind::Fixes,
                             omaseed::core::AgentGate::Kind::Moves,
-                            omaseed::core::AgentGate::Kind::Remove})
+                            omaseed::core::AgentGate::Kind::Remove,
+                            omaseed::core::AgentGate::Kind::Delete})
         for (const QString &action : omaseed::core::AgentGate::actionsOf(kind))
             QVERIFY2(library.contains(action), qPrintable(action));
     for (const QString &line : {QStringLiteral("omaseed help agents"),
                                 QStringLiteral("omaseed do --plan FILE|- [--dry-run] --json"),
-                                QStringLiteral("No flag deletes a file"),
+                                QStringLiteral("remove --delete-files"), // C53 DF1
+                                QStringLiteral("shares-files"),          // C53 DF3
                                 QStringLiteral("Kept 30 days")})
         QVERIFY2(library.contains(line), qPrintable(line));
     qsizetype at = library.indexOf(QStringLiteral("## Missing files"));

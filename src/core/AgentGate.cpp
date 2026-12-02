@@ -14,7 +14,7 @@ const QString kAllow = QStringLiteral("allow");
 
 AgentGate::Kind AgentGate::kindOf(const QString &action)
 {
-    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove}) {
+    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete}) {
         if (actionsOf(kind).contains(action))
             return kind;
     }
@@ -38,6 +38,9 @@ QStringList AgentGate::actionsOf(Kind kind)
         return {QStringLiteral("move"), QStringLiteral("move-back")};
     case Kind::Remove:
         return {QStringLiteral("remove")};
+    case Kind::Delete:
+        // C53 DF1: a torrent and its files, for good.
+        return {QStringLiteral("delete")};
     case Kind::None:
         break;
     }
@@ -46,10 +49,9 @@ QStringList AgentGate::actionsOf(Kind kind)
 
 QStringList AgentGate::neverActions()
 {
-    // C45 V14 as C50 leaves it: deleting files, rename, categories, tags, adds, settings,
-    // servers and quit.
-    return {QStringLiteral("delete"),
-            QStringLiteral("rename"),
+    // C45 V14 as C50 and C53 leave it: rename, categories, tags, adds, settings, servers and
+    // quit. Deleting files left this list with C53 (its own line, off · ask).
+    return {QStringLiteral("rename"),
             QStringLiteral("categories and tags"),
             QStringLiteral("adds"),
             QStringLiteral("settings"),
@@ -64,7 +66,8 @@ QStringList AgentGate::levelsOf(Kind kind)
         return {kOff, kAsk, kAllow};
     case Kind::Moves:
     case Kind::Remove:
-        return {kOff, kAsk}; // C50 GT3: never without asking
+    case Kind::Delete:
+        return {kOff, kAsk}; // C50 GT3, C53 DF2: never without asking
     case Kind::None:
         break;
     }
@@ -80,6 +83,8 @@ QString AgentGate::keyOf(Kind kind)
         return QStringLiteral("moves");
     case Kind::Remove:
         return QStringLiteral("remove");
+    case Kind::Delete:
+        return QStringLiteral("delete");
     case Kind::None:
         break;
     }
@@ -100,6 +105,8 @@ QString AgentGate::level(Kind kind) const
         return m_moves;
     case Kind::Remove:
         return m_remove;
+    case Kind::Delete:
+        return m_delete;
     case Kind::None:
         break;
     }
@@ -126,6 +133,9 @@ bool AgentGate::setLevel(Kind kind, const QString &level)
         break;
     case Kind::Remove:
         line = &m_remove;
+        break;
+    case Kind::Delete:
+        line = &m_delete;
         break;
     case Kind::None:
         return false;
@@ -221,7 +231,8 @@ QJsonObject AgentGate::toJson() const
     QJsonObject section{{QStringLiteral("reads"), readsLevel()},
                         {QStringLiteral("fixes"), m_fixes},
                         {QStringLiteral("moves"), m_moves},
-                        {QStringLiteral("remove"), m_remove}};
+                        {QStringLiteral("remove"), m_remove},
+                        {QStringLiteral("delete"), m_delete}};
     if (!m_lastText.isEmpty())
         section.insert(QStringLiteral("last"),
                        QJsonObject{{QStringLiteral("text"), m_lastText},
@@ -233,7 +244,7 @@ AgentGate AgentGate::fromJson(const QJsonObject &section)
 {
     AgentGate gate;
     gate.m_reads = section.value(QStringLiteral("reads")).toString() != kOff;
-    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove})
+    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete})
         gate.setLevel(kind, section.value(keyOf(kind)).toString());
     const QJsonObject last = section.value(QStringLiteral("last")).toObject();
     const QString text = last.value(QStringLiteral("text")).toString();
@@ -256,7 +267,7 @@ QJsonArray AgentGate::listLines() const
                                          QStringLiteral("moves"),
                                          QStringLiteral("space"),
                                          QStringLiteral("do")}}});
-    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove})
+    for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete})
         lines.append(
             QJsonObject{{QStringLiteral("kind"), keyOf(kind)},
                         {QStringLiteral("level"), level(kind)},

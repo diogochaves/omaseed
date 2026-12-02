@@ -163,9 +163,13 @@ void TestAgentWords::doParses_data()
                                                << R"({"planFile":"-","dryRun":true})" << true;
     QTest::newRow("--plan= --server") << QStringList{"--plan=p.json", "--server", "attic"}
                                       << R"({"planFile":"p.json","server":"attic"})" << false;
-    // C45 V14: never words reach the app, which answers never (PLAN Q4).
+    // C53 DF1: delete, and remove --delete-files, are the same call.
     QTest::newRow("delete") << QStringList{"delete", "3f9a1c0e"}
                             << R"({"action":"delete","torrents":["3f9a1c0e"]})" << false;
+    QTest::newRow("remove --delete-files")
+        << QStringList{"remove", "3f9a1c0e", "--delete-files"}
+        << R"({"action":"delete","torrents":["3f9a1c0e"]})" << false;
+    // C45 V14: never words reach the app, which answers never (PLAN Q4).
     QTest::newRow("rename, no torrent")
         << QStringList{"rename"} << R"({"action":"rename","torrents":[]})" << false;
 }
@@ -197,15 +201,15 @@ void TestAgentWords::doUsage_data()
     QTest::newRow("no torrents") << QStringList{"recheck"}
                                  << "omaseed: do recheck takes the torrents' hashes, or 8 or more "
                                     "of their first characters: omaseed errors gives them.";
-    // C50 GT1: no wording of a request turns it into a delete.
-    QTest::newRow("--delete-files")
-        << QStringList{"remove", "9c40e7a2", "--delete-files"}
-        << "omaseed do never deletes files: remove takes the torrent off the list and nothing "
-           "else.";
+    // C53 DF1: --delete-files goes with remove only.
+    QTest::newRow("--delete-files on recheck")
+        << QStringList{"recheck", "9c40e7a2", "--delete-files"}
+        << "omaseed: --delete-files goes with remove only: omaseed do remove --delete-files "
+           "3f9a1c0e (the same as omaseed do delete 3f9a1c0e).";
     QTest::newRow("--delete-files on delete")
         << QStringList{"delete", "9c40e7a2", "--delete-files"}
-        << "omaseed do never deletes files: remove takes the torrent off the list and nothing "
-           "else.";
+        << "omaseed: --delete-files goes with remove only: omaseed do remove --delete-files "
+           "3f9a1c0e (the same as omaseed do delete 3f9a1c0e).";
     QTest::newRow("--to on recheck")
         << QStringList{"recheck", "3f9a1c0e", "--to", "/x"}
         << "omaseed: do doesn't take \"--to\". omaseed help do says what it takes.";

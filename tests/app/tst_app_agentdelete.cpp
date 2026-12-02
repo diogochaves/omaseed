@@ -1,0 +1,405 @@
+// C53 (DECISIONS): `omaseed do delete <hash…>`, a torrent and its files, the app's side,
+// against a stand-in qBittorrent: off by default; a torrent another torrent shares files with
+// refused shares-files, naming that torrent; both in one delete asks, and allowed, the server's
+// delete carries deleteFiles=true; it always asks; a dry run sends nothing and says the bytes.
+
+#include "core/GlobalState.hpp"
+#include "core/SyncEngine.hpp"
+#include "core/TorrentModel.hpp"
+#include "ui/app/AgentAsk.hpp"
+#include "ui/app/AgentDo.hpp"
+#include "ui/app/AgentService.hpp"
+#include "ui/app/App.hpp"
+
+#include "FakeHttp.hpp"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QStorageInfo>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrlQuery>
+
+#include <chrono>
+#include <memory>
+
+using fakehttp::FakeServer;
+using fakehttp::httpResponse;
+using fakehttp::Recorded;
+using omaseed::app::AgentService;
+using omaseed::app::App;
+
+namespace {
+
+// tests/fixtures/fixtures.json: single_file_v1.torrent and multi_file_v1_unicode.torrent.
+const QString kSingle = QStringLiteral("857ddb9df19f876e5a5e3f5b9c4f3991cbce1b04");
+const QString kPack = QStringLiteral("6f04b6c7642d15dc5cfa6cd2478e7f128a0e556f");
+// A cross-seed of kPack: another torrent over the same folder (docs/26).
+const QString kTwin = QStringLiteral("c0ffee12") + QString(32, QLatin1Char('c'));
+
+QByteArray fixture(const QString &name)
+{
+    QFile file(QStringLiteral(OMASEED_FIXTURES_DIR) + QLatin1Char('/') + name);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+/// One torrent as the stand-in keeps it.
+struct Item
+{
+    QString name;
+    QString state = QStringLiteral("missingFiles");
+    QString savePath;
+    QString fixture; ///< its .torrent in tests/fixtures; "" fails its export
+    QList<std::pair<QString, qint64>> files; ///< relative to the save path
+};
+
+/// Just enough qBittorrent 5 for a remove: the list, file lists, the export Backup reads, the
+/// delete (recorded with its deleteFiles), and an add putting a torrent back.
+struct Qbt
+{
+    QString savePath;
+    QString localSavePath;
+    QHash<QString, Item> items;
+    QHash<QString, Item> removed; ///< what torrents/delete took, for an add to bring back
+    QStringList deleteFiles;      ///< each torrents/delete's deleteFiles
+    QByteArray lastAdd;
+
+    QJsonObject info(const QString &hash, const Item &item) const
+    {
+        qint64 size = 0;
+        for (const auto &file : item.files)
+            size += file.second;
+        return QJsonObject{
+            {QStringLiteral("hash"), hash},
+            {QStringLiteral("infohash_v1"), hash},
+            {QStringLiteral("name"), item.name},
+            {QStringLiteral("state"), item.state},
+            {QStringLiteral("progress"), 1.0},
+            {QStringLiteral("size"), size},
+            {QStringLiteral("total_size"), size},
+            {QStringLiteral("save_path"), item.savePath},
+            {QStringLiteral("download_path"), QString()},
+            {QStringLiteral("has_metadata"), true},
+            {QStringLiteral("content_path"), item.savePath + QLatin1Char('/') + item.name},
+            {QStringLiteral("added_on"), 1700000000}};
+    }
+
+    QByteArray answer(const Recorded &request)
+    {
+        const QByteArray target = request.target;
+        const QUrlQuery query(QUrl(QString::fromUtf8(target)).query());
+        if (target.startsWith("/api/v2/app/version"))
+            return httpResponse(200, "OK", "v5.2.3");
+        if (target.startsWith("/api/v2/app/webapiVersion"))
+            return httpResponse(200, "OK", "2.15.1");
+        if (target.startsWith("/api/v2/app/preferences"))
+            return httpResponse(
+                200,
+                "OK",
+                QJsonDocument(QJsonObject{{QStringLiteral("save_path"), savePath}}).toJson());
+        if (target.startsWith("/api/v2/sync/maindata")) {
+            QJsonObject torrents;
+            for (auto it = items.cbegin(); it != items.cend(); ++it)
+                torrents.insert(it.key(), info(it.key(), it.value()));
+            const QJsonObject body{
+                {QStringLiteral("rid"), 1},
+                {QStringLiteral("full_update"), true},
+                {QStringLiteral("server_state"),
+                 QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
+                             {QStringLiteral("free_space_on_disk"),
+                              QStorageInfo(localSavePath).bytesAvailable()}}},
+                {QStringLiteral("torrents"), torrents}};
+            return httpResponse(200, "OK", QJsonDocument(body).toJson(QJsonDocument::Compact));
+        }
+        if (target.startsWith("/api/v2/torrents/info")) {
+            const QStringList only = query.queryItemValue(QStringLiteral("hashes"))
+                                         .split(QLatin1Char('|'), Qt::SkipEmptyParts);
+            QJsonArray out;
+            for (auto it = items.cbegin(); it != items.cend(); ++it)
+                if (only.isEmpty() || only.contains(it.key()))
+                    out.append(info(it.key(), it.value()));
+            return httpResponse(200, "OK", QJsonDocument(out).toJson(QJsonDocument::Compact));
+        }
+        if (target.startsWith("/api/v2/torrents/files")) {
+            const Item item = items.value(query.queryItemValue(QStringLiteral("hash")));
+            QJsonArray files;
+            int index = 0;
+            for (const auto &file : item.files)
+                files.append(QJsonObject{{QStringLiteral("index"), index++},
+                                         {QStringLiteral("name"), file.first},
+                                         {QStringLiteral("size"), file.second},
+                                         {QStringLiteral("progress"), 1.0},
+                                         {QStringLiteral("priority"), 1}});
+            return httpResponse(200, "OK", QJsonDocument(files).toJson(QJsonDocument::Compact));
+        }
+        if (target.startsWith("/api/v2/torrents/export")) {
+            const Item item = items.value(query.queryItemValue(QStringLiteral("hash")));
+            if (item.fixture.isEmpty())
+                return httpResponse(500, "Internal Server Error", "disk read error");
+            return httpResponse(200, "OK", fixture(item.fixture));
+        }
+        if (target.startsWith("/api/v2/torrents/delete")) {
+            const QUrlQuery form(QString::fromUtf8(request.body));
+            deleteFiles << form.queryItemValue(QStringLiteral("deleteFiles"));
+            for (const QString &hash :
+                 form.queryItemValue(QStringLiteral("hashes")).split(QLatin1Char('|')))
+                if (items.contains(hash))
+                    removed.insert(hash, items.take(hash));
+            return httpResponse(200, "OK", "");
+        }
+        if (target.startsWith("/api/v2/torrents/add")) {
+            lastAdd = request.body;
+            for (auto it = removed.begin(); it != removed.end(); ++it) {
+                Item item = it.value();
+                item.state = QStringLiteral("stoppedDL");
+                items.insert(it.key(), item);
+            }
+            removed.clear();
+            return httpResponse(200, "OK", "Ok.");
+        }
+        if (target.startsWith("/api/v2/torrents/categories"))
+            return httpResponse(200, "OK", "{}");
+        if (target.startsWith("/api/v2/log/") || target.startsWith("/api/v2/torrents/tags") ||
+            target.startsWith("/api/v2/torrents/trackers"))
+            return httpResponse(200, "OK", "[]");
+        return httpResponse(200, "OK", "Ok.");
+    }
+};
+
+struct Pending
+{
+    QString json;
+    int replies = 0;
+};
+
+std::shared_ptr<Pending> begin(AgentService &service, const QString &options)
+{
+    auto pending = std::make_shared<Pending>();
+    service.doAction(options, 4242, [pending](const QString &reply) {
+        pending->json = reply;
+        ++pending->replies;
+    });
+    return pending;
+}
+
+QJsonObject finish(const std::shared_ptr<Pending> &pending)
+{
+    [&]() { QTRY_VERIFY_WITH_TIMEOUT(pending->replies > 0, 8000); }();
+    QTest::qWait(20);
+    [&]() { QCOMPARE(pending->replies, 1); }();
+    return QJsonDocument::fromJson(pending->json.toUtf8()).object();
+}
+
+QJsonObject run(AgentService &service, const QString &options)
+{
+    return finish(begin(service, options));
+}
+
+QString codeOf(const QJsonObject &object)
+{
+    return object.value(QLatin1String("error")).toObject().value(QLatin1String("code")).toString();
+}
+
+QString messageOf(const QJsonObject &object)
+{
+    return object.value(QLatin1String("error"))
+        .toObject()
+        .value(QLatin1String("message"))
+        .toString();
+}
+
+QString deleteJson(const QStringList &hashes, bool dryRun = false)
+{
+    QJsonArray torrents;
+    for (const QString &hash : hashes)
+        torrents.append(hash.left(8));
+    QJsonObject object{{QStringLiteral("action"), QStringLiteral("delete")},
+                       {QStringLiteral("torrents"), torrents}};
+    if (dryRun)
+        object.insert(QStringLiteral("dryRun"), true);
+    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+}
+
+} // namespace
+
+class TestAppAgentDelete : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+
+    void deleteOffIsNotAllowed();
+    void sharedFilesAreRefused();
+    void bothInOneDeleteAskThenDeleteWithFiles();
+    void dryRunSendsNothing();
+
+private:
+    void start();
+    int sent(const QByteArray &path) const;
+    QString path(const QString &rel) const { return m_home->path() + QLatin1Char('/') + rel; }
+
+    std::unique_ptr<QTemporaryDir> m_home;
+    std::unique_ptr<QTemporaryDir> m_proc;
+    std::unique_ptr<FakeServer> m_server;
+    Qbt m_qbt;
+    std::unique_ptr<App> m_app;
+    std::unique_ptr<AgentService> m_service;
+};
+
+void TestAppAgentDelete::initTestCase()
+{
+    qputenv("DBUS_SESSION_BUS_ADDRESS", QByteArray("unix:path=/nonexistent/omaseed-no-bus"));
+}
+
+void TestAppAgentDelete::init()
+{
+    m_home = std::make_unique<QTemporaryDir>();
+    QVERIFY(m_home->isValid());
+    for (const char *name :
+         {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"})
+        qputenv(name, (m_home->path() + QLatin1Char('/') + QLatin1String(name)).toUtf8());
+    for (const char *name : {"OMASEED_API_KEY", "OMASEED_USERNAME", "OMASEED_PASSWORD"})
+        qunsetenv(name);
+    m_qbt = Qbt();
+    m_qbt.savePath = path(QStringLiteral("lib"));
+    m_qbt.localSavePath = m_qbt.savePath;
+    QVERIFY(QDir().mkpath(m_qbt.savePath));
+    // C53: healthy, seeding torrents (a delete needs no missing files, unlike a remove).
+    Item single;
+    single.name = QStringLiteral("Single.bin");
+    single.state = QStringLiteral("stoppedUP");
+    single.savePath = m_qbt.savePath;
+    single.files = {{QStringLiteral("Single.bin"), 50000}};
+    Item pack;
+    pack.name = QStringLiteral("Unicode Pack");
+    pack.state = QStringLiteral("stoppedUP");
+    pack.savePath = m_qbt.savePath;
+    pack.files = {{QStringLiteral("Unicode Pack/a.txt"), 2000},
+                  {QStringLiteral("Unicode Pack/b.txt"), 2226}};
+    m_qbt.items.insert(kSingle, single);
+    m_qbt.items.insert(kPack, pack);
+    m_qbt.items.insert(kTwin, pack);
+    m_server = std::make_unique<FakeServer>();
+    m_server->setHandler([this](const Recorded &request, int) { return m_qbt.answer(request); });
+}
+
+void TestAppAgentDelete::cleanup()
+{
+    m_service.reset();
+    m_app.reset();
+    m_proc.reset();
+    m_server.reset();
+    qunsetenv("OMASEED_SERVER_URL");
+    m_home.reset();
+}
+
+void TestAppAgentDelete::start()
+{
+    using namespace std::chrono_literals;
+    qputenv("OMASEED_SERVER_URL", m_server->url().toString().toUtf8());
+    m_app = std::make_unique<App>();
+    m_service = std::make_unique<AgentService>(m_app.get());
+    m_app->engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    m_proc = std::make_unique<QTemporaryDir>();
+    m_service->agentDo()->setProcRoot(m_proc->path());
+    m_app->start();
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
+                                 m_app->engine()->torrents()->count() == 3,
+                             5000);
+}
+
+int TestAppAgentDelete::sent(const QByteArray &prefix) const
+{
+    int count = 0;
+    for (const Recorded &request : std::as_const(m_server->requests))
+        if (request.target.startsWith(prefix))
+            ++count;
+    return count;
+}
+
+// C53 DF2: the Delete line is off by default.
+void TestAppAgentDelete::deleteOffIsNotAllowed()
+{
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: delete")));
+    const QJsonObject object = run(*m_service, deleteJson({kSingle}));
+    QCOMPARE(codeOf(object), QStringLiteral("not-allowed"));
+    QVERIFY2(messageOf(object).contains(QStringLiteral("Delete is off")),
+             qPrintable(messageOf(object)));
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// C53 DF3: board 26's guard. kPack's folder is kTwin's too: deleting it alone is refused, with
+// kTwin named, before anything is asked or sent.
+void TestAppAgentDelete::sharedFilesAreRefused()
+{
+    start();
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, deleteJson({kPack}));
+    QCOMPARE(codeOf(object), QStringLiteral("shares-files"));
+    QVERIFY2(messageOf(object).startsWith(
+                 QStringLiteral("Not deleted: Unicode Pack shares its files with Unicode Pack.")),
+             qPrintable(messageOf(object)));
+    const QJsonArray refused = object.value(QLatin1String("refused")).toArray();
+    QCOMPARE(refused.size(), 1);
+    QCOMPARE(refused.first().toObject().value(QLatin1String("hash")).toString(), kPack);
+    const QJsonArray with = refused.first().toObject().value(QLatin1String("with")).toArray();
+    QCOMPARE(with.size(), 1);
+    QCOMPARE(with.first().toObject().value(QLatin1String("hash")).toString(), kTwin);
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// C53 DF2, DF4: both sharers in one delete; it asks (a hand-edited allow reads as ask), says the
+// bytes once, and allowed, the server's delete carries deleteFiles=true.
+void TestAppAgentDelete::bothInOneDeleteAskThenDeleteWithFiles()
+{
+    start();
+    m_app->setAgentDelete(QStringLiteral("allow")); // read as ask
+    QCOMPARE(m_app->agentDelete(), QStringLiteral("ask"));
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, deleteJson({kPack, kTwin, kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    const QVariantMap request = ask->request();
+    QCOMPARE(request.value(QStringLiteral("head")).toString(),
+             QStringLiteral("An agent asks to delete 3 torrents and their files"));
+    QVERIFY2(request.value(QStringLiteral("where"))
+                 .toString()
+                 .endsWith(QStringLiteral("of files deleted for good · no torrent outside this "
+                                          "delete uses them")),
+             qPrintable(request.value(QStringLiteral("where")).toString()));
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: delete")));
+    ask->allow();
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("answer")).toString(), QStringLiteral("allowed"));
+    QCOMPARE(object.value(QLatin1String("done")).toArray().size(), 3);
+    QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("true")});
+}
+
+// GT5: every check, nothing asked or sent; the bytes counted once for shared files.
+void TestAppAgentDelete::dryRunSendsNothing()
+{
+    start();
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, deleteJson({kSingle, kPack, kTwin}, true));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+    QCOMPARE(object.value(QLatin1String("torrents")).toArray().size(), 3);
+    QCOMPARE(object.value(QLatin1String("bytes")).toInteger(), 50000 + 4226);
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+QTEST_MAIN(TestAppAgentDelete)
+#include "tst_app_agentdelete.moc"
