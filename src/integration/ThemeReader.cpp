@@ -654,6 +654,9 @@ ColorMap ThemeReader::resolvePalette(const ColorMap &raw, bool lightModeFile)
     };
     for (const auto &[ansi, semantic] : semanticToAnsi)
         aliasColor(c, ansi, semantic);
+    // Omarchy 4.6 gives a theme without an accent its blue (`alias_theme_color accent color4`);
+    // 4.5 left the key out.
+    aliasColor(c, QStringLiteral("accent"), QStringLiteral("color4"));
 
     // And canonical themes stay readable to templates written against the short names.
     for (const auto &[canonical, shortName] : shortNames) {

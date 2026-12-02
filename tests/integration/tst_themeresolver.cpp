@@ -148,8 +148,9 @@ void TestThemeResolver::matchesOmarchyThemeColor()
                  qPrintable(QStringLiteral("%1: got %2, omarchy says %3")
                                 .arg(it.key(), actual.value(it.key()), it.value())));
     }
+    // Omarchy 4.5 prints no `accent` for a theme without one; the resolver follows 4.6 (#332).
     for (auto it = actual.constBegin(); it != actual.constEnd(); ++it) {
-        QVERIFY2(expected.contains(it.key()),
+        QVERIFY2(expected.contains(it.key()) || it.key() == QLatin1String("accent"),
                  qPrintable(QStringLiteral("we invented the key %1").arg(it.key())));
     }
 }
@@ -227,8 +228,16 @@ void TestThemeResolver::matchesOmarchyThemeColorOnHandWrittenThemes()
     QVERIFY2(ok, "omarchy-theme-color failed");
 
     const ColorMap actual = resolveText(text, lightModeFile);
-    QCOMPARE(actual.keys().size(), expected.keys().size());
+    // The resolver follows the newest Omarchy. An older one (4.5) prints no `accent` for a
+    // theme without one, so that key alone may be ours and not its (#332); any other extra
+    // key is invented.
+    for (auto it = actual.constBegin(); it != actual.constEnd(); ++it) {
+        QVERIFY2(expected.contains(it.key()) || it.key() == QLatin1String("accent"),
+                 qPrintable(QStringLiteral("we invented the key %1").arg(it.key())));
+    }
     for (auto it = expected.constBegin(); it != expected.constEnd(); ++it) {
+        QVERIFY2(actual.contains(it.key()),
+                 qPrintable(QStringLiteral("missing key %1").arg(it.key())));
         QVERIFY2(actual.value(it.key()) == it.value(),
                  qPrintable(QStringLiteral("%1: got %2, omarchy says %3")
                                 .arg(it.key(), actual.value(it.key()), it.value())));
