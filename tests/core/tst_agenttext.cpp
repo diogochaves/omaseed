@@ -619,22 +619,24 @@ void TestAgentText::doListSaysTheLines()
                        {QStringLiteral("lines"), gate.listLines()},
                        {QStringLiteral("never"),
                         QJsonArray::fromStringList(omaseed::core::AgentGate::neverActions())}};
-    QCOMPARE(doLines(answer),
-             QStringLiteral(
-                 "Settings › General › Agents\n"
-                 "  Reads    on    agents read the library\n"
-                 "                 status · errors · log · moves · space · do\n"
-                 "  Fixes    allow run at once\n"
-                 "                 retry · start-here · recheck · reannounce · pause · resume ·\n"
-                 "                 dismiss · locate --to FOLDER\n"
-                 "  Moves    ask   ask each time\n"
-                 "                 move --to FOLDER · move-back MOVE\n"
-                 "  Remove   off   not allowed\n"
-                 "                 remove\n"
-                 "  Delete   off   not allowed\n"
-                 "                 delete\n"
-                 "Never through omaseed do: rename, categories and tags, adds, settings, servers,\n"
-                 "quit.\n"));
+    QCOMPARE(
+        doLines(answer),
+        QStringLiteral(
+            "Settings › General › Agents\n"
+            "  Reads    on    agents read the library\n"
+            "                 status · errors · log · moves · space · do\n"
+            "  Fixes    allow run at once\n"
+            "                 retry · start-here · recheck · reannounce · pause · resume ·\n"
+            "                 dismiss · locate --to FOLDER · stop · start · top · bottom · up\n"
+            "                 · down\n"
+            "  Moves    ask   ask each time\n"
+            "                 move --to FOLDER · move-back MOVE\n"
+            "  Remove   off   not allowed\n"
+            "                 remove\n"
+            "  Delete   off   not allowed\n"
+            "                 delete\n"
+            "Never through omaseed do: rename, categories and tags, adds, settings, servers,\n"
+            "quit.\n"));
     const QString coloured = doLines(answer, true);
     QVERIFY(coloured.contains(QStringLiteral("\x1b[32mallow \x1b[0m")));
     QVERIFY(coloured.contains(QStringLiteral("\x1b[33mask   \x1b[0m")));

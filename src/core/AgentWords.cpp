@@ -331,7 +331,14 @@ Request parseDo(const QStringList &rest, bool json)
                                    QStringLiteral("start-here"),
                                    QStringLiteral("recheck"),
                                    QStringLiteral("reannounce"),
-                                   QStringLiteral("dismiss")};
+                                   QStringLiteral("dismiss"),
+                                   // C54 QD1, QD2: stop, start and the queue's order.
+                                   QStringLiteral("stop"),
+                                   QStringLiteral("start"),
+                                   QStringLiteral("top"),
+                                   QStringLiteral("bottom"),
+                                   QStringLiteral("up"),
+                                   QStringLiteral("down")};
     static const QStringList serverWide{QStringLiteral("pause"), QStringLiteral("resume")};
     static const QStringList withFolder{QStringLiteral("move"), QStringLiteral("locate")};
     const bool known = fixes.contains(action) || serverWide.contains(action) ||
@@ -732,6 +739,10 @@ QString wordPage(const QString &word)
                    "A fix the window offers, run for you by the running omaseed, if Settings ›\n"
                    "General › Agents lets agents act. It waits for the server's answer.\n"
                    "  fixes           retry, start-here, recheck, reannounce, dismiss <hash...>;\n"
+                   "                  stop, start <hash...> (start goes through the queue; stop\n"
+                   "                  leaves a checking or moving torrent alone);\n"
+                   "                  top, bottom <hash...> (the queue's head or end, in the\n"
+                   "                  order given), up, down <hash...> (one place; queueing on);\n"
                    "                  pause, resume (the whole server, no hashes)\n"
                    "  locate          locate <hash...> --to FOLDER: a torrent whose files are\n"
                    "                  missing, pointed at the folder that holds them, nothing\n"
@@ -757,8 +768,8 @@ QString wordPage(const QString &word)
                               "can't act\n"
                               "      now · 5 not done: not allowed, never, refused, not "
                               "answered, not\n"
-                              "      removable, shares files or not found · 6 the server\n"
-                              "      refused it\n"
+                              "      removable, shares files, not found or queueing off · 6\n"
+                              "      the server refused it\n"
                               "Your agent's own settings are the wall: omaseed help agents.\n");
     if (word == QLatin1String("check"))
         return QStringLiteral(
@@ -867,7 +878,9 @@ int exitFor(const QString &code)
                                      QStringLiteral("not-removable"),
                                      QStringLiteral("not-found"),
                                      // C53 DF3: a delete whose files another torrent uses.
-                                     QStringLiteral("shares-files")};
+                                     QStringLiteral("shares-files"),
+                                     // C54 QD2: the queue's order while queueing is off.
+                                     QStringLiteral("queueing-off")};
     // C37 U3, U5, U6: the skins' words.
     static const QStringList skinUsage{QStringLiteral("unknown-skin"),
                                        QStringLiteral("bad-name"),

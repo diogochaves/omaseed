@@ -33,7 +33,14 @@ QStringList AgentGate::actionsOf(Kind kind)
                 QStringLiteral("pause"),
                 QStringLiteral("resume"),
                 QStringLiteral("dismiss"),
-                QStringLiteral("locate")};
+                QStringLiteral("locate"),
+                // C54 QD1, QD2: stop, start and the queue's order.
+                QStringLiteral("stop"),
+                QStringLiteral("start"),
+                QStringLiteral("top"),
+                QStringLiteral("bottom"),
+                QStringLiteral("up"),
+                QStringLiteral("down")};
     case Kind::Moves:
         return {QStringLiteral("move"), QStringLiteral("move-back")};
     case Kind::Remove:

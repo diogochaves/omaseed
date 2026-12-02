@@ -163,6 +163,17 @@ void TestAgentWords::doParses_data()
                                                << R"({"planFile":"-","dryRun":true})" << true;
     QTest::newRow("--plan= --server") << QStringList{"--plan=p.json", "--server", "attic"}
                                       << R"({"planFile":"p.json","server":"attic"})" << false;
+    // C54 QD1, QD2: stop, start and the queue's order; top keeps the order given.
+    QTest::newRow("stop") << QStringList{"stop", "3f9a1c0e"}
+                          << R"({"action":"stop","torrents":["3f9a1c0e"]})" << false;
+    QTest::newRow("start") << QStringList{"start", "3f9a1c0e"}
+                           << R"({"action":"start","torrents":["3f9a1c0e"]})" << false;
+    QTest::newRow("top, in order")
+        << QStringList{"top", "deadbeef", "3f9a1c0e", "a20c55d1"}
+        << R"({"action":"top","torrents":["deadbeef","3f9a1c0e","a20c55d1"]})" << false;
+    QTest::newRow("down --dry-run")
+        << QStringList{"down", "--dry-run", "3f9a1c0e"}
+        << R"({"action":"down","dryRun":true,"torrents":["3f9a1c0e"]})" << false;
     // C53 DF1: delete, and remove --delete-files, are the same call.
     QTest::newRow("delete") << QStringList{"delete", "3f9a1c0e"}
                             << R"({"action":"delete","torrents":["3f9a1c0e"]})" << false;

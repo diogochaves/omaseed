@@ -312,7 +312,13 @@ void AgentDo::proceed(const QString &json,
                                    QStringLiteral("move-back"),
                                    QStringLiteral("locate"),
                                    QStringLiteral("remove"),
-                                   QStringLiteral("delete")};
+                                   QStringLiteral("delete"),
+                                   QStringLiteral("stop"),
+                                   QStringLiteral("start"),
+                                   QStringLiteral("top"),
+                                   QStringLiteral("bottom"),
+                                   QStringLiteral("up"),
+                                   QStringLiteral("down")};
     if (!built.contains(action)) {
         fail(QStringLiteral("usage"), AgentWords::notYet(QStringLiteral("do ") + action));
         return;
@@ -437,6 +443,25 @@ void AgentDo::proceed(const QString &json,
     // Delete looks for other torrents on the same files first (C53 DF3).
     if (action == QLatin1String("delete")) {
         proceedDelete(json, caller, reply, asked, options.dryRun, hashes, 0);
+        return;
+    }
+
+    // Stop, start and the queue's order leave some torrents alone first (C54 QD1, QD2).
+    static const QStringList queueWords{QStringLiteral("stop"),
+                                        QStringLiteral("start"),
+                                        QStringLiteral("top"),
+                                        QStringLiteral("bottom"),
+                                        QStringLiteral("up"),
+                                        QStringLiteral("down")};
+    if (queueWords.contains(action)) {
+        proceedQueue(json,
+                     caller,
+                     reply,
+                     asked,
+                     options.dryRun,
+                     decision == AgentGate::Decision::Ask,
+                     action,
+                     hashes);
         return;
     }
 
@@ -2113,6 +2138,271 @@ void AgentDo::proceedDelete(const QString &json,
             kCommand,
             QStringLiteral("failed"),
             QStringLiteral("omaseed couldn't send delete to %1.").arg(serverName)));
+}
+
+// ---- stop, start and the queue's order (C54 QD1, QD2) -----------------------------------------
+
+namespace {
+
+bool isOrderWord(const QString &action)
+{
+    return action == QLatin1String("top") || action == QLatin1String("bottom") ||
+           action == QLatin1String("up") || action == QLatin1String("down");
+}
+
+/// "left 2 checking and 1 moving alone", "1 already stopped", "3 not queued": what a stop,
+/// start or order left alone, by why, as the outcome says it.
+QString leftAlone(const QString &action, const QHash<QString, int> &why)
+{
+    QStringList parts;
+    QStringList busy;
+    if (const int n = why.value(QStringLiteral("checking")); n > 0)
+        busy << QStringLiteral("%1 checking").arg(n);
+    if (const int n = why.value(QStringLiteral("moving")); n > 0)
+        busy << QStringLiteral("%1 moving").arg(n);
+    if (!busy.isEmpty())
+        parts << QStringLiteral("left %1 alone").arg(busy.join(QStringLiteral(" and ")));
+    if (const int n = why.value(QStringLiteral("already")); n > 0)
+        parts << (action == QLatin1String("stop") ? QStringLiteral("%1 already stopped").arg(n)
+                                                  : QStringLiteral("%1 already running").arg(n));
+    if (const int n = why.value(QStringLiteral("not-queued")); n > 0)
+        parts << QStringLiteral("%1 not queued").arg(n);
+    return parts.join(QStringLiteral(" · "));
+}
+
+/// "Stopped 3 on attic", "Moved 2 to the top of the queue on attic".
+QString didText(const QString &action, const QString &count, const QString &server)
+{
+    if (action == QLatin1String("stop"))
+        return QStringLiteral("Stopped %1 on %2").arg(count, server);
+    if (action == QLatin1String("start"))
+        return QStringLiteral("Started %1 on %2").arg(count, server);
+    if (action == QLatin1String("top"))
+        return QStringLiteral("Moved %1 to the top of the queue on %2").arg(count, server);
+    if (action == QLatin1String("bottom"))
+        return QStringLiteral("Moved %1 to the end of the queue on %2").arg(count, server);
+    if (action == QLatin1String("up"))
+        return QStringLiteral("Moved %1 up the queue on %2").arg(count, server);
+    return QStringLiteral("Moved %1 down the queue on %2").arg(count, server);
+}
+
+/// The ask's head: "An agent asks to move 3 torrents to the top of the queue".
+QString askHead(const QString &action, qsizetype n)
+{
+    const QString what =
+        n == 1 ? QStringLiteral("a torrent") : QStringLiteral("%1 torrents").arg(n);
+    if (action == QLatin1String("stop") || action == QLatin1String("start"))
+        return QStringLiteral("An agent asks to %1 %2").arg(action, what);
+    const QString where = action == QLatin1String("top")      ? QStringLiteral("to the top of")
+                          : action == QLatin1String("bottom") ? QStringLiteral("to the end of")
+                          : action == QLatin1String("up")     ? QStringLiteral("up")
+                                                              : QStringLiteral("down");
+    return QStringLiteral("An agent asks to move %1 %2 the queue").arg(what, where);
+}
+
+} // namespace
+
+void AgentDo::proceedQueue(const QString &json,
+                           const core::ProcParent::Caller &caller,
+                           const Reply &reply,
+                           bool asked,
+                           bool dryRun,
+                           bool asks,
+                           const QString &action,
+                           const QStringList &hashes)
+{
+    const auto fail = [&reply](const QString &code, const QString &message) {
+        reply(AgentService::failure(kCommand, code, message));
+    };
+    const Answers::Server current = m_service->currentServer();
+    const bool order = isOrderWord(action);
+    if (order && !m_app->features().queue) {
+        fail(QStringLiteral("refused"),
+             QStringLiteral("Not moved: %1 has no queue to order.").arg(current.name));
+        return;
+    }
+    if (order && !m_app->engine()->globalState()->queueing()) {
+        // C54 QD2: while queueing is off the queue has no order to change (the dry run too).
+        fail(QStringLiteral("queueing-off"),
+             QStringLiteral("Not moved: queueing is off on %1, so its queue has no order. "
+                            "Queueing is the person's to turn on, in the server's Queue settings.")
+                 .arg(current.name));
+        return;
+    }
+
+    // QD1, QD2: what each leaves alone, and why; the rest acts, in the order given.
+    const core::TorrentModel *model = m_app->engine()->torrents();
+    const MoveController *move = m_app->move();
+    const core::MoveJob *job = move != nullptr && move->active() ? move->job() : nullptr;
+    QJsonArray skipped;
+    QHash<QString, int> why;
+    QStringList acting;
+    QJsonArray torrents;
+    QHash<QString, QString> names;
+    for (const QString &hash : hashes) {
+        const core::Torrent &torrent = model->torrent(hash);
+        names.insert(hash, torrent.name);
+        QString reason;
+        const core::TorrentPhase phase = torrent.status.phase;
+        const bool stopped = m_app->stoppedNow(hash);
+        if (action == QLatin1String("stop")) {
+            const core::MoveJob::Entry *entry = job != nullptr ? job->entry(hash) : nullptr;
+            const bool jobMoving =
+                entry != nullptr && (entry->step == core::MoveJob::Step::Waiting ||
+                                     entry->step == core::MoveJob::Step::Queued ||
+                                     entry->step == core::MoveJob::Step::Moving);
+            if (phase == core::TorrentPhase::Checking || phase == core::TorrentPhase::Loading)
+                reason = QStringLiteral("checking"); // a recheck is never cut short
+            else if (jobMoving || phase == core::TorrentPhase::Moving)
+                reason = QStringLiteral("moving");
+            else if (stopped)
+                reason = QStringLiteral("already");
+        } else if (action == QLatin1String("start")) {
+            if (!stopped)
+                reason = QStringLiteral("already");
+        } else if (torrent.priority <= 0) {
+            reason = QStringLiteral("not-queued"); // finished, or started past the queue
+        }
+        if (!reason.isEmpty()) {
+            skipped.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                       {QStringLiteral("name"), torrent.name},
+                                       {QStringLiteral("why"), reason}});
+            ++why[reason];
+            continue;
+        }
+        acting << hash;
+        torrents.append(
+            QJsonObject{{QStringLiteral("hash"), hash}, {QStringLiteral("name"), torrent.name}});
+    }
+    const QString alone = leftAlone(action, why);
+    const auto withAlone = [&alone](const QString &said) {
+        return alone.isEmpty() ? said : said + QStringLiteral(" · ") + alone;
+    };
+
+    if (acting.isEmpty()) {
+        // Nothing left to act on is no error: the answer says what was left alone and why.
+        auto fields = envelope(action);
+        if (dryRun) {
+            fields.append({QStringLiteral("dryRun"), true});
+            fields.append({QStringLiteral("would"), QStringLiteral("nothing")});
+            fields.append({QStringLiteral("torrents"), QJsonArray()});
+        } else {
+            fields.append({QStringLiteral("asked"), asked});
+            fields.append({QStringLiteral("answer"), QStringLiteral("nothing")});
+            fields.append({QStringLiteral("done"), QJsonArray()});
+            fields.append({QStringLiteral("failed"), QJsonArray()});
+        }
+        fields.append({QStringLiteral("skipped"), skipped});
+        fields.append({QStringLiteral("outcome"),
+                       core::AnnounceMask::maskText(withAlone(
+                           QStringLiteral("Nothing to %1 on %2").arg(action, current.name)))});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+        return;
+    }
+
+    const QString count =
+        countOf(acting.size(), QStringLiteral("torrent"), QStringLiteral("torrents"));
+    if (dryRun) {
+        // GT5: every check made, nothing asked, nothing done; the torrents in the order they'd go.
+        auto fields = envelope(action);
+        fields.append({QStringLiteral("dryRun"), true});
+        fields.append(
+            {QStringLiteral("would"), asks ? QStringLiteral("ask") : QStringLiteral("run")});
+        fields.append({QStringLiteral("torrents"), torrents});
+        fields.append({QStringLiteral("skipped"), skipped});
+        fields.append(
+            {QStringLiteral("outcome"),
+             core::AnnounceMask::maskText(withAlone(
+                 QStringLiteral("%1 would %2 · %3")
+                     .arg(action,
+                          asks ? QStringLiteral("ask in omaseed's window") : QStringLiteral("run"),
+                          count)))});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+        return;
+    }
+
+    const DoOptions options = parseOptions(json);
+    if (asks && !asked) {
+        QVariantMap request = askRequest(action, acting, current.name, caller);
+        request.insert(QStringLiteral("head"), askHead(action, acting.size()));
+        if (!alone.isEmpty())
+            request.insert(QStringLiteral("where"), alone);
+        askFirst(json,
+                 caller,
+                 reply,
+                 action,
+                 acting.size() == 1 ? names.value(acting.constFirst()) : count,
+                 request);
+        return;
+    }
+    if (probeRuns(options.probe, reply))
+        return;
+
+    App::AgentAct act;
+    act.word = action;
+    act.origin = originOf(caller, asked);
+    act.plan = options.planId;
+    const QString serverName = current.name;
+    const bool queued =
+        action == QLatin1String("start") && m_app->engine()->globalState()->queueing();
+    QPointer<AgentDo> self(this);
+    act.answered = [self, reply, action, acting, names, skipped, alone, serverName, asked, queued](
+                       const core::ActionOutcome &outcome) {
+        if (self.isNull())
+            return;
+        const QString refusedBy = outcome.cause.isEmpty()
+                                      ? QStringLiteral("%1 refused it").arg(serverName)
+                                      : outcome.cause;
+        QJsonArray done;
+        QJsonArray failed;
+        for (const QString &hash : acting) {
+            if (!outcome.failedHashes.contains(hash)) {
+                done.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                        {QStringLiteral("name"), names.value(hash)}});
+                continue;
+            }
+            failed.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                      {QStringLiteral("name"), names.value(hash)},
+                                      {QStringLiteral("code"), QStringLiteral("failed")},
+                                      {QStringLiteral("message"), refusedBy}});
+        }
+        QString said;
+        if (done.isEmpty()) {
+            said = QStringLiteral("Not done: %1").arg(refusedBy);
+        } else {
+            said = didText(
+                action,
+                done.size() == 1
+                    ? done.first().toObject().value(QLatin1String("name")).toString()
+                    : countOf(done.size(), QStringLiteral("torrent"), QStringLiteral("torrents")),
+                serverName);
+            if (queued)
+                said += QStringLiteral(" · the queue starts them in turn");
+            if (!failed.isEmpty())
+                said += QStringLiteral(" · %1 didn't: %2").arg(failed.size()).arg(refusedBy);
+        }
+        if (!alone.isEmpty())
+            said += QStringLiteral(" · ") + alone;
+        auto fields = envelope(action);
+        fields.append({QStringLiteral("asked"), asked});
+        fields.append({QStringLiteral("answer"),
+                       asked ? QStringLiteral("allowed") : QStringLiteral("not-asked")});
+        fields.append({QStringLiteral("done"), done});
+        fields.append({QStringLiteral("failed"), failed});
+        fields.append({QStringLiteral("skipped"), skipped});
+        fields.append({QStringLiteral("outcome"), core::AnnounceMask::maskText(said)});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+    };
+    bool sent = false;
+    if (action == QLatin1String("stop"))
+        sent = m_app->stopTorrents(acting, act);
+    else if (action == QLatin1String("start"))
+        sent = m_app->startTorrents(acting, act);
+    else
+        sent = m_app->queueMove(action, acting, act);
+    if (!sent)
+        fail(QStringLiteral("failed"),
+             QStringLiteral("omaseed couldn't send %1 to %2.").arg(action, serverName));
 }
 
 } // namespace omaseed::app

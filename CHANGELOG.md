@@ -5,6 +5,18 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **Agents may stop, start and order the queue.** `omaseed do stop|start <hash…>` and `do
+  top|bottom|up|down <hash…>` are fixes (Settings › General › Agents › Fixes). Stop leaves a
+  torrent that is checking or being moved alone, so a recheck is never cut short; start goes
+  through the queue. `top` puts the torrents at the head of the queue in the order given, so
+  "these first, in this order" is one call; while the server's queueing is off the queue's
+  words are refused (`queueing-off`). What a call leaves alone is listed with why. (DECISIONS
+  C54)
+
 ## v0.19.0 — 2026-12-01
 
 ### Added

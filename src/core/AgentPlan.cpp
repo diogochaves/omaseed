@@ -21,7 +21,14 @@ const QStringList &torrentActions()
                                      QStringLiteral("locate"),
                                      QStringLiteral("move"),
                                      QStringLiteral("remove"),
-                                     QStringLiteral("delete")};
+                                     QStringLiteral("delete"),
+                                     // C54 QD1, QD2: a top or bottom line keeps its order.
+                                     QStringLiteral("stop"),
+                                     QStringLiteral("start"),
+                                     QStringLiteral("top"),
+                                     QStringLiteral("bottom"),
+                                     QStringLiteral("up"),
+                                     QStringLiteral("down")};
     return actions;
 }
 

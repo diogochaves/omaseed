@@ -41,6 +41,11 @@
 // the window's delete confirm finds them (docs/26, App::sharedData). It always asks; nothing
 // is kept to add back.
 //
+// Stop, start and the queue's order (C54 QD1, QD2), fixes: `stop` and `start` as the window's
+// (start through the queue, never forced); stop leaves a checking or moving torrent alone, so a
+// recheck is never cut short. `top`, `bottom`, `up`, `down` need the server's queueing on; top
+// and bottom keep the order given. What each leaves alone is skipped[], not an error.
+//
 // A plan (#296, C50 GT4, GT5): `{plan: TEXT}`, the file's text as the CLI read it; see
 // AgentDoPlan.cpp. Its lines run through proceed with two keys only the app itself sets
 // (`probe`: answer the ask's map instead of opening it, or `runs` where Settings allows the line
@@ -138,6 +143,18 @@ private:
                        bool dryRun,
                        const QStringList &hashes,
                        int tries);
+    /// C54 QD1, QD2: stop, start, top, bottom, up, down. The queue's order is refused while
+    /// queueing is off (queueing-off); the torrents left alone go in skipped[] with why
+    /// (checking, moving, already, not-queued); then the dry run's answer, the ask, or the act
+    /// (top and bottom in the order given).
+    void proceedQueue(const QString &json,
+                      const core::ProcParent::Caller &caller,
+                      const Reply &reply,
+                      bool asked,
+                      bool dryRun,
+                      bool asks,
+                      const QString &action,
+                      const QStringList &hashes);
     void proceedRemove(const QString &json,
                        const core::ProcParent::Caller &caller,
                        const Reply &reply,

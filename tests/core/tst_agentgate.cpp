@@ -45,8 +45,21 @@ void TestAgentGate::defaultsReadOnly()
 
 void TestAgentGate::kindsOfActions()
 {
-    for (const char *fix :
-         {"retry", "start-here", "recheck", "reannounce", "pause", "resume", "dismiss", "locate"})
+    for (const char *fix : {"retry",
+                            "start-here",
+                            "recheck",
+                            "reannounce",
+                            "pause",
+                            "resume",
+                            "dismiss",
+                            "locate",
+                            // C54 QD1, QD2
+                            "stop",
+                            "start",
+                            "top",
+                            "bottom",
+                            "up",
+                            "down"})
         QCOMPARE(AgentGate::kindOf(QString::fromLatin1(fix)), Kind::Fixes);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move")), Kind::Moves);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move-back")), Kind::Moves);
@@ -185,7 +198,8 @@ void TestAgentGate::listLinesAsTheyStand()
         QCOMPARE(line.value(QStringLiteral("kind")).toString(), kinds.at(i));
         QCOMPARE(line.value(QStringLiteral("level")).toString(), levels.at(i));
     }
-    QCOMPARE(lines.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 8);
+    QCOMPARE(lines.at(1).toObject().value(QStringLiteral("actions")).toArray().size(),
+             14); // C54: stop, start, top, bottom, up, down
     QCOMPARE(lines.at(2).toObject().value(QStringLiteral("levels")).toArray().size(), 2);
     QVERIFY(!AgentGate::neverActions().contains(QStringLiteral("delete"))); // C53
     QVERIFY(AgentGate::neverActions().contains(QStringLiteral("rename")));

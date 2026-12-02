@@ -1996,6 +1996,14 @@ public:
     /// can't send it (nothing held to resume, one on its way).
     bool pauseTorrents(const AgentAct &act);
     bool resumeTorrents(const AgentAct &act);
+    /// C54 QD1: `do stop` and `do start`, the window's own (start goes through the queue).
+    bool startTorrents(const QStringList &hashes, const AgentAct &act);
+    bool stopTorrents(const QStringList &hashes, const AgentAct &act);
+    /// C54 QD2: `do top|bottom|up|down`. Top and bottom go one torrent at a time, each after
+    /// the last answered, so the queue ends in the order given (the first first).
+    bool queueMove(const QString &where, const QStringList &hashes, const AgentAct &act);
+    /// Whether the window's `p` would start the torrent (stopped, or stopped by its error).
+    bool stoppedNow(const QString &hash) const;
 
     // --- #293: the ask (C45 V17) ---------------------------------------------------------------
     /// The one ask an agent's `do` may have open; the `omaseed · agent` window draws it.
@@ -2540,6 +2548,12 @@ private:
                 const QString &target = QString(),
                 int calls = 1,
                 std::optional<AgentAct> agent = std::nullopt);
+    /// queueMove's top or bottom: `order.at(at)` alone, then the next once it answered.
+    void queueEach(
+        const QStringList &order,
+        qsizetype at,
+        bool top,
+        const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
 
     QList<omaseed::core::RemovedKeep::Entry> m_removedKept;
     /// #304: each running plan's outcomes so far, by its id (AgentAct::plan).

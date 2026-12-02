@@ -6,8 +6,8 @@
 //
 // - Reads: on (default) · off. Off, every word that reads the library and `do` answer
 //   not-allowed (GT8); check, skin and help read no library and stay.
-// - Fixes (retry, start-here, recheck, reannounce, pause, resume, dismiss, locate):
-//   off (default) · ask · allow.
+// - Fixes (retry, start-here, recheck, reannounce, pause, resume, dismiss, locate; stop, start,
+//   top, bottom, up, down, C54): off (default) · ask · allow.
 // - Moves (move, move-back), remove and delete (a torrent with its files, C53): off (default)
 //   · ask. They never run unasked: a hand-edited "allow" reads as ask (GT3, C53 DF2).
 // - Every other action (rename, categories, tags, adds, settings, servers, quit) is

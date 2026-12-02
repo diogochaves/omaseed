@@ -13,7 +13,7 @@ Times are UTC (ISO 8601), sizes and speeds plain integers.
   4  not-current, unreachable, no-log, unknown-torrent, first-sync
   5  not done (do): not-allowed (their setting), never, refused,
      no-answer (the window, 2 minutes), not-removable, not-found,
-     shares-files
+     shares-files, queueing-off
      not-written: a file omaseed would write can't be, or would replace
      one that doesn't parse; nothing was written
   6  failed: the server refused some of a do; done[] holds the rest
@@ -27,15 +27,13 @@ A failure is {"error": {"code", "message"}}; the message is for the person.
   speed {down, up} in bytes/s, questions {all, needsYou, arriving,
   landedToday, givingBack, resting}, moves, paused, and servers[] as last seen.
 - errors: torrents[] with kind, cause, fact, sentence, since, state, savePath,
-  fix {words, do, needs} and up to 3 log lines. fix.do is the do action
-  for it: locate for missing files; recheck once a drive is plugged in.
+  fix {words, do, needs} and up to 3 log lines; fix.do is its do action.
   errors and log read only the server omaseed is on; --server another
   one is exit 4.
 - log: qBittorrent only (no-log on the others). lines[] oldest first, each
-  {id, at, level, message, torrent}; --since <next> for what came after
-  (restarted: qBittorrent started again). fromStart: its memory reaches
-  back to its start (null: a warnings-or-worse read can't tell); oldest:
-  when the read's first line was logged.
+  {id, at, level, message, torrent}; --since <next> for what came after.
+  fromStart: its memory reaches back to its start (null: can't tell);
+  oldest: when the read's first line was logged.
 - moves: running[] (state, pausedFor, headline, line, torrents {of, there,
   failed, leftOut}, bytes) and landed[], each with back: what a move back
   would do (goBack, movedAgain, movedOutside, gone), null for a server
@@ -44,9 +42,10 @@ A failure is {"error": {"code", "message"}}; the message is for the person.
 ## do: acting
 
 The person sets it in Settings › General › Agents; it binds only
-omaseed's words (omaseed help agents: rules for your own settings).
+omaseed's words (omaseed help agents).
 do --list --json: lines[] {kind, level, actions}.
-  fixes   retry, start-here, recheck, reannounce, dismiss, locate;
+  fixes   retry, start-here, recheck, reannounce, dismiss, locate,
+          stop, start, top, bottom, up, down;
           pause, resume (the whole server, no hashes)   off, ask, allow
   moves   move HASH... --to FOLDER, move-back MOVE      off, ask
   remove  remove HASH...                                off, ask
@@ -57,20 +56,22 @@ quit.
 
 - locate HASH... --to FOLDER: for missing files. FOLDER holds the
   torrent's own folder or file (its name); nothing moves, then a
-  recheck. Every wanted file must be there at its size, else not-found
-  with found, files and the first missing.
-- remove HASH...: the torrent off the list, never its files; only when
-  the server says its files are gone and none is on disk, else
-  not-removable. Kept 30 days; the person adds it back in the window.
+  recheck. Every wanted file must be there at its size, else not-found.
+- remove HASH...: the torrent, never its files; only when its files are
+  gone (server and disk), else not-removable. Kept 30 days to add back.
 - delete HASH...: torrents and their files, for good, nothing kept.
   Another torrent on the same files: shares-files, refused[] {hash,
   name, with[]}: delete those too in the same call, or neither.
+- stop spares checking or moving torrents; start goes through the
+  queue. top, bottom (in the order given), up, down need queueing on,
+  else queueing-off. A set first: queueing on, top in order, start.
 - --dry-run: every check, nothing asked or done; would: run or ask,
   and the real run's exit.
 
 The answer: action, asked, answer (allowed, refused, no-answer,
 not-asked), done[], failed[] {hash, name, code, message}, outcome; a
-move adds job, locate found and files, remove kept (the day it goes).
+move adds job, locate found and files, remove kept, stop to down
+skipped[] {hash, name, why}.
 
 ## A plan: one ask for many
 
