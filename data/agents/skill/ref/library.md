@@ -93,6 +93,6 @@ untick some. The answer: lines[]
 
 1. errors --json: kind missing-files; savePath. Drive not mounted:
    plugged in, then recheck.
-2. Find each with your shell: name, then size.
+2. Find each with your shell: name, size.
 3. A plan: locate where found, remove only what is nowhere. --dry-run,
    fix what it refuses, tell the person; one window asks.

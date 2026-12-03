@@ -948,6 +948,8 @@ void TestAppAgentMove::landingOnOneFileIsRefused()
     QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
 // C56 RF7 (#325): the window's own move pauses before a send that would leave the drive under
 // what the person keeps free; moves says what waits and the room, and an agent takes the band's
 // choices through do, always asked.
