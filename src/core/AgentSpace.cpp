@@ -220,6 +220,8 @@ QByteArray space(const SpaceInput &input)
                 {QStringLiteral("ratio"), ratioJson(torrent.ratio)},
                 {QStringLiteral("tracker"), torrent.tracker},
                 {QStringLiteral("folder"), torrent.folder},
+                // C56 RF1: where its files are, as the server says (folder/name may not be).
+                {QStringLiteral("contentPath"), contentKey(torrent)},
                 {QStringLiteral("drive"), torrent.drive},
             });
         }

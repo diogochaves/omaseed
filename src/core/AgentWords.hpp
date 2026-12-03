@@ -6,7 +6,8 @@
 //
 // - Only the first argument can be a word (C37 U10): `omaseed ./status`, a magnet or
 //   `--hidden status` are links and options, as they always were.
-// - `help`, `status`, `errors`, `log`, `moves`, `check`, `skin`, `skill` (C48) and `do`
+// - `help`, `status`, `errors`, `log`, `moves`, `space`, `files` (C56 RF1), `check`, `skin`,
+//   `skill` (C48) and `do`
 //   (C45 V15, C50 GT5; #292) are built; nothing is reserved now.
 // - `do <action> <hash…>` takes the action and its torrents as positionals, `--to`,
 //   `--dry-run`, `--list`, `--server`; `--delete-files` is usage (C50 GT1), `--plan FILE|-` (GT4)
@@ -46,6 +47,8 @@ inline constexpr int kMaxTop = 5000;
 /// What `--by` and `--then` group by; `--then` also takes "none".
 QStringList spaceGroupings();
 inline constexpr int kReplyTimeoutMs = 30000;
+/// `files` reads every file list a folder needs from the server first (C56 RF1): 2 minutes.
+inline constexpr int kFilesTimeoutMs = 120000;
 /// `do` waits for the person's answer (2 minutes, C45 V17) and then the server's: 2 min + 30 s
 /// (assumed, PLAN S3).
 inline constexpr int kAskTimeoutMs = 150000;

@@ -128,6 +128,25 @@ ParsedOptions parseOptions(const QString &command, const QString &json)
                 return parsed;
             }
             options.group = value.toString();
+        } else if (key == QLatin1String("torrents")) {
+            // C56 RF1: files' hashes, each a string with something in it.
+            if (!value.isArray() || value.toArray().isEmpty()) {
+                refuse();
+                return parsed;
+            }
+            for (const QJsonValue &hash : value.toArray()) {
+                if (!hash.isString() || hash.toString().trimmed().isEmpty()) {
+                    refuse();
+                    return parsed;
+                }
+                options.torrents.append(hash.toString().toLower());
+            }
+        } else if (key == QLatin1String("under")) {
+            if (!value.isString() || value.toString().trimmed().isEmpty()) {
+                refuse();
+                return parsed;
+            }
+            options.under = value.toString();
         } else if (key == QLatin1String("since")) {
             if (!wholeIn(value, 0, qint64(1) << 53, &n)) {
                 refuse();

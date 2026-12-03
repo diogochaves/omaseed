@@ -10,10 +10,15 @@
 
 #include "core/AgentAnswers.hpp"
 #include "core/AgentSpace.hpp"
+#include "core/FileOwnership.hpp"
 #include "integration/AgentBus.hpp"
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
+
+#include <functional>
+#include <memory>
 
 namespace omaseed::app {
 
@@ -41,6 +46,9 @@ public:
     void space(const QString &options, Reply reply) override;
     /// space's input as the app is now; `options` already parsed.
     core::AgentAnswers::SpaceInput spaceInput(const core::AgentAnswers::Options &options) const;
+    /// C56 RF1: the server omaseed is on only, as space, once the file lists it needs are read
+    /// (AgentFiles.cpp).
+    void files(const QString &options, Reply reply) override;
     /// C37 U6: a built-in or a listed user skin that reads is drawn (App::setSkinChoice,
     /// which saves it); a bad name, an unknown skin or one that doesn't read changes nothing.
     void useSkin(const QString &options, Reply reply) override;
@@ -83,6 +91,17 @@ private:
     QString firstSyncFailure(const QString &command, const QString &name) const;
     /// The library as log lines name it (C3 D13).
     QList<core::AgentAnswers::LogTorrent> logLibrary() const;
+
+    /// files' gathering (AgentFiles.cpp): the library, the lists still to read, what follows.
+    struct FilesRead;
+    /// The probe's localPathFor (C14 E11), for FileOwnership.
+    core::FileOwnership::LocalFor localFor() const;
+    /// Reads the file lists of `hashes` not yet known into `read`, a few at a time, then calls
+    /// `then` (at once when there is none to read or no server).
+    void readFiles(const std::shared_ptr<FilesRead> &read,
+                   const QStringList &hashes,
+                   std::function<void()> then);
+    void pumpFiles(const std::shared_ptr<FilesRead> &read);
 
     App *m_app;
     AgentDo *m_do = nullptr;

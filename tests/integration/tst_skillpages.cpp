@@ -103,7 +103,7 @@ class TestSkillPages : public QObject
 private slots:
     void theFolderIsThere();
     void frontmatterHasNameDescriptionTools();
-    void allowedToolsAreTheSevenReads();
+    void allowedToolsAreTheEightReads();
     void descriptionCarriesTheTriggers();
     void budget();
     void everyRefIsAPage();
@@ -137,7 +137,7 @@ void TestSkillPages::frontmatterHasNameDescriptionTools()
     QVERIFY(!fields.value(QStringLiteral("description")).isEmpty());
 }
 
-void TestSkillPages::allowedToolsAreTheSevenReads()
+void TestSkillPages::allowedToolsAreTheEightReads()
 {
     // AS4 a: the words that only read. clone and use change the person's files and window,
     // skill link their agents' folders, and do has its own gate (C45 V16): never here.
@@ -158,6 +158,7 @@ void TestSkillPages::allowedToolsAreTheSevenReads()
     QCOMPARE(commands,
              QStringList({QStringLiteral("omaseed check"),
                           QStringLiteral("omaseed errors"),
+                          QStringLiteral("omaseed files"),
                           QStringLiteral("omaseed log"),
                           QStringLiteral("omaseed moves"),
                           QStringLiteral("omaseed skin list"),

@@ -21,6 +21,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 
@@ -29,17 +30,19 @@ namespace omaseed::core::AgentAnswers {
 /// What a method was asked, with the defaults filled in (C45 V10, V11).
 struct Options
 {
-    QString server;    ///< "" for the server omaseed is on
-    QString level;     ///< log: normal, info, warning or critical
-    int lines = 0;     ///< log: the last N
-    qint64 since = -1; ///< log: from this id on; -1 not given
-    QString torrent;   ///< log: a hash or a prefix, lower case
-    int landed = 0;    ///< moves: the last N that landed
-    QString by;        ///< space: drive, folder or tracker (C52)
-    QString then;      ///< space: the second level, or "none"
-    int seeders = 0;   ///< space: well seeded from this many seeders on
-    QString group;     ///< space: the first-level group whose torrents are listed; "" none
-    int top = 0;       ///< space: that group's first N torrents
+    QString server;       ///< "" for the server omaseed is on
+    QString level;        ///< log: normal, info, warning or critical
+    int lines = 0;        ///< log: the last N
+    qint64 since = -1;    ///< log: from this id on; -1 not given
+    QString torrent;      ///< log: a hash or a prefix, lower case
+    int landed = 0;       ///< moves: the last N that landed
+    QString by;           ///< space: drive, folder or tracker (C52)
+    QString then;         ///< space: the second level, or "none"
+    int seeders = 0;      ///< space: well seeded from this many seeders on
+    QString group;        ///< space: the first-level group whose torrents are listed; "" none
+    int top = 0;          ///< space: that group's first N torrents
+    QStringList torrents; ///< files: hashes or prefixes, lower case (C56 RF1)
+    QString under;        ///< files: a folder as the server writes it; "" none
 };
 
 /// The options JSON a method was called with, read for `command`, or the usage words.

@@ -21,6 +21,7 @@ const QStringList &builtWords()
                                    QStringLiteral("log"),
                                    QStringLiteral("moves"),
                                    QStringLiteral("space"),
+                                   QStringLiteral("files"),
                                    QStringLiteral("check"),
                                    QStringLiteral("skin"),
                                    QStringLiteral("skill"),
@@ -214,6 +215,60 @@ Request parseHelpAgents(const QStringList &rest, bool json)
     request.kind = Request::Kind::Local;
     request.word = QStringLiteral("help");
     request.subword = QStringLiteral("agents");
+    request.json = json;
+    request.options = options;
+    return request;
+}
+
+QString filesTakes()
+{
+    return QStringLiteral("omaseed: files takes torrents' hashes, or --under FOLDER: omaseed files "
+                          "3f9a1c0e. omaseed help files says how.");
+}
+
+/// `files <hash...> [--server NAME]` or `files --under FOLDER [--server NAME]` (C56 RF1). The
+/// options JSON: {torrents, under, server}.
+Request parseFiles(const QStringList &rest, bool json)
+{
+    const QString word = QStringLiteral("files");
+    QJsonObject options;
+    QStringList torrents;
+    for (qsizetype i = 0; i < rest.size(); ++i) {
+        const QString argument = rest.at(i);
+        if (argument == QLatin1String("--json"))
+            continue;
+        if (!argument.isEmpty() && !argument.startsWith(QLatin1Char('-'))) {
+            torrents << argument.toLower();
+            continue;
+        }
+        const qsizetype equals = argument.indexOf(QLatin1Char('='));
+        const QString name = argument.startsWith(QLatin1String("--"))
+                                 ? argument.mid(2, equals < 0 ? -1 : equals - 2)
+                                 : QString();
+        if ((name != QLatin1String("under") && name != QLatin1String("server")) ||
+            options.contains(name))
+            return usage(word, json, doesNotTake(word, argument));
+        QString value;
+        QString given = argument;
+        if (equals >= 0) {
+            value = argument.mid(equals + 1);
+        } else {
+            if (i + 1 >= rest.size() || rest.at(i + 1).startsWith(QLatin1String("--")))
+                return usage(word, json, doesNotTake(word, argument));
+            value = rest.at(++i);
+            given += QLatin1Char(' ') + value;
+        }
+        if (value.trimmed().isEmpty())
+            return usage(word, json, doesNotTake(word, given));
+        options.insert(name, value);
+    }
+    if (torrents.isEmpty() == !options.contains(QStringLiteral("under")))
+        return usage(word, json, filesTakes());
+    if (!torrents.isEmpty())
+        options.insert(QStringLiteral("torrents"), QJsonArray::fromStringList(torrents));
+    Request request;
+    request.kind = Request::Kind::Call;
+    request.word = word;
     request.json = json;
     request.options = options;
     return request;
@@ -486,6 +541,8 @@ QStringList optionsOf(const QString &word)
                 QStringLiteral("group"),
                 QStringLiteral("top"),
                 QStringLiteral("server")};
+    if (word == QLatin1String("files"))
+        return {QStringLiteral("torrents"), QStringLiteral("under"), QStringLiteral("server")};
     if (word == QLatin1String("check"))
         return {QStringLiteral("theme")};
     return {};
@@ -540,6 +597,8 @@ Request parse(const QStringList &arguments, const QStringList &skillPages)
         return page(word, json, word);
     if (word == QLatin1String("do"))
         return parseDo(rest, json);
+    if (word == QLatin1String("files"))
+        return parseFiles(rest, json);
 
     // C37 U3, U5, U6: check and skin take positionals, and skill its page or link words (C48);
     // any other word, none.
@@ -646,6 +705,8 @@ QString method(const QString &word)
         return QStringLiteral("Moves");
     if (word == QLatin1String("space"))
         return QStringLiteral("Space");
+    if (word == QLatin1String("files"))
+        return QStringLiteral("Files");
     if (word == QLatin1String("do"))
         return QStringLiteral("Do");
     return QString();
@@ -672,6 +733,7 @@ QString helpPage(const QString &qtHelp)
          << QStringLiteral("  log        qBittorrent's log: warnings and worse, the last 50 lines")
          << QStringLiteral("  moves      moves running now, and the last ones that landed")
          << QStringLiteral("  space      what each drive holds, by tracker, and how well seeded")
+         << QStringLiteral("  files      a torrent's files, and what no torrent owns in its folder")
          << QStringLiteral("  do         a fix the window offers, if you let agents act")
          << QStringLiteral("             (Settings › General › Agents; moves always ask you)")
          << QString() << QStringLiteral("Your skins, in ~/.config/omaseed/skins/:")
@@ -796,6 +858,23 @@ QString wordPage(const QString &word)
                QStringLiteral("Exit: 0 answered (whatever it found) · 2 usage · 3 omaseed isn't "
                               "running ·\n"
                               "      4 that server can't answer now\n");
+    if (word == QLatin1String("files"))
+        return QStringLiteral(
+                   "Usage: omaseed files <hash...> [--server NAME] [--json]\n"
+                   "       omaseed files --under FOLDER [--server NAME] [--json]\n"
+                   "Which files are whose: each torrent's content path, its files (size, bytes\n"
+                   "done), the torrents whose files overlap its own, and the files in its folders\n"
+                   "that no torrent owns; or, with --under, the files no torrent owns under a\n"
+                   "folder. Paths as the server writes them; not owned is read on this machine,\n"
+                   "when it sees the server's disks. The running omaseed answers, for the server\n"
+                   "it is on.\n"
+                   "  <hash>          a torrent's hash, or 8 or more of its first characters\n"
+                   "  --under FOLDER  a folder as the server writes it\n") +
+               onlyCurrent + json +
+               QStringLiteral("Exit: 0 answered · 2 usage · 3 omaseed isn't running · 4 that "
+                              "server can't\n"
+                              "      answer now (not the one omaseed is on, an unknown "
+                              "torrent)\n");
     if (word == QLatin1String("do"))
         return QStringLiteral(
                    "Usage: omaseed do <action> <hash...> [--to FOLDER] [--dry-run] [--server "

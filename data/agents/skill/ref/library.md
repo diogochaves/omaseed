@@ -9,7 +9,7 @@ Times: UTC ISO 8601; sizes, speeds: integers.
   1  unreadable: that skin doesn't read; it is drawn as Omarchy's
   2  usage, unknown-server, ambiguous: fix the command; omaseed help <word>
      unknown-skin, bad-name, skin-exists, no-theme: the same, for skins
-  3  not-running, too-old, no-bus, no-reply: omaseed can't be asked
+  3  not-running, too-old, no-bus, no-reply: can't be asked now
   4  not-current, unreachable, no-log, unknown-torrent, first-sync
   5  not done (do): not-allowed (their setting), never, refused,
      no-answer (the window, 2 min), not-removable, not-found,
@@ -35,6 +35,7 @@ A failure: {"error": {"code", "message"}}; message: for the person.
   failed, leftOut}, bytes) and landed[], each with back: what a move back
   would do (goBack, movedAgain, movedOutside, gone), null for a server
   omaseed isn't on. Any server's: --server.
+- files, space: ref: space.md
 
 ## do: acting
 

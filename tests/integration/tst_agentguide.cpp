@@ -604,6 +604,7 @@ void TestAgentGuide::guideNamesEveryWordAndCode()
                                 QStringLiteral("log"),
                                 QStringLiteral("moves"),
                                 QStringLiteral("space"),
+                                QStringLiteral("files"),
                                 QStringLiteral("check"),
                                 QStringLiteral("skin")}) {
         QVERIFY2(Words::isWord(word) && !Words::isReserved(word), qPrintable(word));

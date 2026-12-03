@@ -366,6 +366,7 @@ int runWord(int argc, char *argv[], const std::function<QString()> &qtHelp)
         options,
         options.contains(QStringLiteral("plan")) ? AgentWords::kPlanTimeoutMs
         : request.word == QLatin1String("do")    ? AgentWords::kAskTimeoutMs
+        : request.word == QLatin1String("files") ? AgentWords::kFilesTimeoutMs
                                                  : AgentWords::kReplyTimeoutMs,
         // docs/62 §5: "Asking in omaseed's window…" on stderr before it waits; stdout (and
         // so --json) unchanged.

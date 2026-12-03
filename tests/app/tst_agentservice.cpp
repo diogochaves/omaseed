@@ -13,10 +13,13 @@
 #include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
 
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStorageInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -47,6 +50,11 @@ public:
     int polls = 0;
     QJsonArray log; ///< log/main's lines; each read gets those after its last_known_id
     int logReads = 0;
+    /// The torrent's save path; with `seenHere`, also the default one in the preferences and
+    /// its drive's free room in server_state, so the app sees the server's disks (C14 E11).
+    QString savePath = QStringLiteral("/data/incoming");
+    bool seenHere = false;
+    QJsonArray files; ///< torrents/files
 
 protected:
     void incomingConnection(qintptr descriptor) override
@@ -109,23 +117,32 @@ protected:
                     {QStringLiteral("progress"), 0.5},
                     {QStringLiteral("dlspeed"), 4096},
                     {QStringLiteral("tracker"), tracker},
-                    {QStringLiteral("save_path"), QStringLiteral("/data/incoming")},
+                    {QStringLiteral("save_path"), savePath},
+                    {QStringLiteral("content_path"),
+                     savePath + QStringLiteral("/Lantern Festival")},
                     {QStringLiteral("added_on"), 1700000000}};
-                body =
-                    QJsonDocument(QJsonObject{{QStringLiteral("rid"), polls},
-                                              // Only the first poll is a full update, as
-                                              // qBittorrent's: each one resets ProblemLog.
-                                              {QStringLiteral("full_update"), polls == 1},
-                                              {QStringLiteral("server_state"),
-                                               QJsonObject{{QStringLiteral("dl_info_speed"), 4096},
-                                                           {QStringLiteral("up_info_speed"), 512},
-                                                           {QStringLiteral("connection_status"),
-                                                            QStringLiteral("firewalled")}}},
-                                              {QStringLiteral("torrents"),
-                                               QJsonObject{{QLatin1String(kHash), torrent}}}})
-                        .toJson(QJsonDocument::Compact);
+                QJsonObject serverState{
+                    {QStringLiteral("dl_info_speed"), 4096},
+                    {QStringLiteral("up_info_speed"), 512},
+                    {QStringLiteral("connection_status"), QStringLiteral("firewalled")}};
+                if (seenHere)
+                    serverState.insert(QStringLiteral("free_space_on_disk"),
+                                       QStorageInfo(savePath).bytesFree());
+                body = QJsonDocument(QJsonObject{{QStringLiteral("rid"), polls},
+                                                 // Only the first poll is a full update, as
+                                                 // qBittorrent's: each one resets ProblemLog.
+                                                 {QStringLiteral("full_update"), polls == 1},
+                                                 {QStringLiteral("server_state"), serverState},
+                                                 {QStringLiteral("torrents"),
+                                                  QJsonObject{{QLatin1String(kHash), torrent}}}})
+                           .toJson(QJsonDocument::Compact);
             } else if (target.startsWith("/api/v2/app/preferences")) {
-                body = "{}";
+                body = seenHere
+                           ? QJsonDocument(QJsonObject{{QStringLiteral("save_path"), savePath}})
+                                 .toJson(QJsonDocument::Compact)
+                           : QByteArray("{}");
+            } else if (target.startsWith("/api/v2/torrents/files")) {
+                body = QJsonDocument(files).toJson(QJsonDocument::Compact);
             } else if (target.startsWith("/api/v2/torrents/trackers")) {
                 body = QStringLiteral(R"([{"url":"https://tracker.example/%1/announce"}])")
                            .arg(QLatin1String(kPasskey))
@@ -183,6 +200,8 @@ private slots:
     void ambiguousPrefix();
 
     void readsOffAnswersNotAllowed();
+
+    void filesReadsWhoseFilesAreWhose();
 
 private:
     /// log's answer, with `options`.
@@ -661,6 +680,8 @@ void TestAgentService::readsOffAnswersNotAllowed()
          [&](AgentService::Reply reply) { service.log(QStringLiteral("{}"), reply); }},
         {QStringLiteral("moves"),
          [&](AgentService::Reply reply) { service.moves(QStringLiteral("{}"), reply); }},
+        {QStringLiteral("files"),
+         [&](AgentService::Reply reply) { service.files(QStringLiteral("{}"), reply); }},
     };
     for (const auto &[command, start] : reads) {
         const QJsonObject object = answer(start);
@@ -684,6 +705,73 @@ void TestAgentService::readsOffAnswersNotAllowed()
     QVERIFY(codeOf(answer([&](AgentService::Reply reply) {
                 service.status(QString(), reply);
             })).isEmpty());
+}
+
+// DECISIONS C56 RF1 (#327): files reads the torrent's file list from the server and walks its
+// folder on this machine: a file of its, half done, and a subtitle no torrent owns.
+void TestAgentService::filesReadsWhoseFilesAreWhose()
+{
+    QTemporaryDir disk;
+    QVERIFY(disk.isValid());
+    const QString root = disk.path() + QStringLiteral("/Lantern Festival");
+    QVERIFY(QDir().mkpath(root));
+    for (const QString &name : {QStringLiteral("a.mkv"), QStringLiteral("extra.srt")}) {
+        QFile file(root + QLatin1Char('/') + name);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("12345");
+    }
+
+    FakeQbt server;
+    server.savePath = disk.path();
+    server.seenHere = true;
+    server.files =
+        QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("Lantern Festival/a.mkv")},
+                               {QStringLiteral("size"), 1000},
+                               {QStringLiteral("progress"), 0.5}}};
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    useServer(server);
+    App app;
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    AgentService service(&app);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.engine()->torrents()->count() == 1 && app.freeSpaceProbe().seesServerDisks(), 5000);
+
+    const QJsonObject asked = answer([&](AgentService::Reply reply) {
+        service.files(QStringLiteral(R"({"torrents":["3f9a1c0e"]})"), reply);
+    });
+    QVERIFY2(codeOf(asked).isEmpty(), qPrintable(QJsonDocument(asked).toJson()));
+    const QJsonObject torrent = asked.value(QLatin1String("torrents")).toArray().at(0).toObject();
+    QCOMPARE(torrent.value(QLatin1String("hash")).toString(), QLatin1String(kHash));
+    QCOMPARE(torrent.value(QLatin1String("contentPath")).toString(), root);
+    const QJsonObject file = torrent.value(QLatin1String("files")).toArray().at(0).toObject();
+    QCOMPARE(file.value(QLatin1String("path")).toString(), root + QStringLiteral("/a.mkv"));
+    QCOMPARE(file.value(QLatin1String("size")).toInteger(), 1000);
+    QCOMPARE(file.value(QLatin1String("done")).toInteger(), 500);
+    QVERIFY(torrent.value(QLatin1String("seen")).toBool());
+    QVERIFY(torrent.value(QLatin1String("sharesWith")).toArray().isEmpty());
+    const QJsonArray notOwned = torrent.value(QLatin1String("notOwned")).toArray();
+    QCOMPARE(notOwned.size(), 1);
+    QCOMPARE(notOwned.at(0).toObject().value(QLatin1String("path")).toString(),
+             root + QStringLiteral("/extra.srt"));
+    QCOMPARE(notOwned.at(0).toObject().value(QLatin1String("size")).toInteger(), 5);
+
+    const QJsonObject under = answer([&](AgentService::Reply reply) {
+        service.files(QJsonDocument(QJsonObject{{QStringLiteral("under"), disk.path() + u'/'}})
+                          .toJson(QJsonDocument::Compact),
+                      reply);
+    });
+    QCOMPARE(under.value(QLatin1String("under")).toString(), disk.path());
+    QVERIFY(under.value(QLatin1String("seen")).toBool());
+    QCOMPARE(under.value(QLatin1String("notOwned")).toArray().size(), 1);
+
+    QCOMPARE(codeOf(answer([&](AgentService::Reply reply) {
+                 service.files(QStringLiteral(R"({"torrents":["deadbeef00"]})"), reply);
+             })),
+             QStringLiteral("unknown-torrent"));
+    QCOMPARE(codeOf(answer([&](AgentService::Reply reply) { service.files(QString(), reply); })),
+             QStringLiteral("usage"));
 }
 
 QTEST_GUILESS_MAIN(TestAgentService)

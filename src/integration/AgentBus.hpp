@@ -10,6 +10,8 @@
 //   Moves(s options) → s       the move running now and the last that landed (C45 V11)
 //   Space(s options) → s       the drives and the torrents' bytes by drive, folder or
 //                              tracker, split by swarm health (DECISIONS C52)
+//   Files(s options) → s       each torrent's files, its sharers and what no torrent owns in
+//                              its folders, or under a folder (DECISIONS C56 RF1)
 //   UseSkin(s options) → s     draw the skin {"name": NAME} and keep it (DECISIONS C37 U6)
 //   Do(s options) → s          an action, if the Agents row lets agents act (C45 V14, V15;
 //                              C50 GT3): {action, torrents, to, move, dryRun, list, server}
@@ -49,6 +51,8 @@ public:
     virtual void moves(const QString &options, Reply reply) = 0;
     /// C52: the server omaseed is on, from its last sync and this machine's drives.
     virtual void space(const QString &options, Reply reply) = 0;
+    /// C56 RF1: the server omaseed is on, once it has read the file lists it needs.
+    virtual void files(const QString &options, Reply reply) = 0;
     /// C37 U6: `options` is {"name": NAME}; a skin that reads is drawn and saved as the
     /// choice, anything else is a failure and changes nothing.
     virtual void useSkin(const QString &options, Reply reply) = 0;

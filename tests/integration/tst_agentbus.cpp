@@ -66,6 +66,12 @@ public:
         reply(QStringLiteral(R"({"v":1,"command":"space"})"));
     }
 
+    void files(const QString &options, Reply reply) override
+    {
+        calls << QStringLiteral("files ") + options;
+        reply(QStringLiteral(R"({"v":1,"command":"files"})"));
+    }
+
     void useSkin(const QString &options, Reply reply) override
     {
         calls << QStringLiteral("useSkin ") + options;
@@ -224,13 +230,15 @@ void TestAgentBus::agentBesideStatusAndApplication()
         xml.contains(QStringLiteral("interface name=\"io.github.diogochaves.omaseed.Status\"")));
     const QString agent = block(xml, AgentBus::interfaceName());
     QVERIFY2(!agent.isEmpty(), qPrintable(xml));
-    // Status, Errors, Log, Moves, Space, UseSkin and Do, each (s) → s (C45 V3, V15, C37 U6, C52).
-    QCOMPARE(agent.count(QStringLiteral("<method ")), 7);
-    for (const char *method : {"Status", "Errors", "Log", "Moves", "Space", "UseSkin", "Do"})
+    // Status, Errors, Log, Moves, Space, Files, UseSkin and Do, each (s) → s (C45 V3, V15, C37 U6,
+    // C52, C56 RF1).
+    QCOMPARE(agent.count(QStringLiteral("<method ")), 8);
+    for (const char *method :
+         {"Status", "Errors", "Log", "Moves", "Space", "Files", "UseSkin", "Do"})
         QVERIFY(agent.contains(QStringLiteral("method name=\"%1\"").arg(QLatin1String(method))));
-    QCOMPARE(agent.count(QStringLiteral("direction=\"in\"")), 7);
-    QCOMPARE(agent.count(QStringLiteral("direction=\"out\"")), 7);
-    QCOMPARE(agent.count(QStringLiteral("type=\"s\"")), 14);
+    QCOMPARE(agent.count(QStringLiteral("direction=\"in\"")), 8);
+    QCOMPARE(agent.count(QStringLiteral("direction=\"out\"")), 8);
+    QCOMPARE(agent.count(QStringLiteral("type=\"s\"")), 16);
     QVERIFY(!agent.contains(QStringLiteral("<property")));
     QVERIFY(!agent.contains(QStringLiteral("<signal")));
 }

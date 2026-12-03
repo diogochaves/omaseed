@@ -363,6 +363,9 @@ void TestAgentSpace::groupListsItsTorrents()
     QCOMPARE(first.value(QStringLiteral("tracker")).toString(), QStringLiteral("tracker.one"));
     QCOMPARE(first.value(QStringLiteral("folder")).toString(), QStringLiteral("/mnt/big/films"));
     QCOMPARE(first.value(QStringLiteral("drive")).toString(), QStringLiteral("/mnt/big"));
+    // C56 RF1: the server's content path; with none, folder/name.
+    QCOMPARE(first.value(QStringLiteral("contentPath")).toString(),
+             QStringLiteral("/mnt/big/films/name-aaaa1111"));
     QCOMPARE(torrents.at(1).toObject().value("hash").toString(), QStringLiteral("bbbb2222"));
 }
 

@@ -6,6 +6,8 @@ qt_add_library(omaseed-core STATIC
     ActionOutcome.hpp
     AgentAnswers.cpp
     AgentAnswers.hpp
+    AgentFiles.cpp
+    AgentFiles.hpp
     AgentSpace.cpp
     AgentSpace.hpp
     AgentGate.cpp
@@ -48,6 +50,8 @@ qt_add_library(omaseed-core STATIC
     CertificatePin.hpp
     EmptyFolders.cpp
     EmptyFolders.hpp
+    FileOwnership.cpp
+    FileOwnership.hpp
     engines/AddOptions.hpp
     engines/DetailsData.hpp
     engines/EngineClient.cpp

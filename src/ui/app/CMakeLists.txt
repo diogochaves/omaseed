@@ -31,6 +31,7 @@ qt_add_library(omaseed-app STATIC
     AgentAsk.hpp
     AgentDo.cpp
     AgentDoPlan.cpp
+    AgentFiles.cpp
     AgentDo.hpp
     AgentService.cpp
     AgentService.hpp
