@@ -1,6 +1,6 @@
 # omaseed: the library's answers
 
-Every answer is one JSON object with "v": 1; fields are only added within it.
+Every answer is one JSON object with "v": 1; fields are only ever added.
 Times UTC (ISO 8601); sizes, speeds: plain integers.
 
 ## Exit codes
@@ -27,7 +27,7 @@ A failure is {"error": {"code", "message"}}; message: for the person.
   downloads, uploads, torrents, ignoreSlow}, servers[] as last seen.
 - errors: torrents[] with kind, cause, fact, sentence, since, state, savePath,
   fix {words, do, needs} and up to 3 log lines; fix.do: its do action.
-  errors and log: only the server omaseed is on (else exit 4).
+  errors and log: only the server omaseed is on.
 - log: qBittorrent only (else no-log). lines[] oldest first, each
   {id, at, level, message, torrent}; --since <next>: what came after.
   fromStart (null: can't tell), oldest: how far back it reaches.
@@ -54,13 +54,13 @@ servers, quit.
 
 - locate HASH... --to FOLDER: for missing files. FOLDER holds its own
   folder or file (its name); nothing moves, then a recheck. Every
-  wanted file must be there at its size, else not-found.
+  wanted file must be there at its size, else not-found. Partial:
+  the rest is the person's set location, in the window.
 - remove HASH...: the torrent, never its files; only if its files are
   gone (server and disk), else not-removable. Kept 30 days to add back.
 - delete HASH...: torrents and their files, for good.
-- Torrents on the same files (one release, two trackers) go in one
-  delete or move line, else shares-files or splits-shared,
-  refused[] {hash, name, with[]}.
+- Torrents on the same files go in one delete or move line, else
+  shares-files or splits-shared, refused[] {hash, name, with[]}.
 - stop spares checking or moving torrents; start goes through the
   queue. top, bottom (in order given), up, down need queueing on,
   else queueing-off. A set first: queueing on, top in order, start.
@@ -90,6 +90,6 @@ untick some. The answer: lines[]
 
 1. errors --json: kind missing-files; savePath. Drive not mounted:
    they plug it in, then recheck.
-2. Find each on disk with your shell: its name, then its size.
+2. Find each on disk with your shell: name, then size.
 3. A plan: locate where found, remove only what is nowhere. --dry-run,
-   fix what it refuses, tell the person; then one window asks.
+   fix what it refuses, tell the person; one window asks.
