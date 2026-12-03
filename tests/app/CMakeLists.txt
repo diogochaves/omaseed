@@ -388,3 +388,9 @@ omaseed_add_test(tst_app_spacelarge
     LIBRARIES omaseed::app omaseed::core omaseed::integration omaseed::i18n Qt6::Quick
               omaseed-kitplugin omaseed-viewsplugin omaseed-qmlplugin
 )
+
+# #346: OwnershipRead answers even when its client goes away mid-read, or there is none.
+omaseed_add_test(tst_app_ownershipread
+    SOURCES tst_app_ownershipread.cpp
+    LIBRARIES omaseed::app omaseed::core Qt6::Network
+)

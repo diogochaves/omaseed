@@ -31,6 +31,7 @@
 #include "core/AutoBackup.hpp"
 #include "core/CategoryModel.hpp"
 #include "core/CreateTrackers.hpp"
+#include "core/DeleteKeeps.hpp"
 #include "core/ErrorWords.hpp"
 #include "core/FilterCounts.hpp"
 #include "core/FreeSpace.hpp"
@@ -1989,8 +1990,18 @@ public:
     /// #295 (C50 GT1): `do remove`: the torrents only, never their files (no deleteFiles here
     /// at all), each already kept (`act.kept`). False when nothing was sent.
     bool removeForAgent(const QStringList &hashes, const AgentAct &act);
-    /// C53: the torrents and their files, for good (the checks are AgentDo's).
-    bool deleteForAgent(const QStringList &hashes, const AgentAct &act);
+    /// What checkDelete's `done` gets: the check of a delete's folders.
+    using DeleteChecked = std::function<void(const core::DeleteKeeps &)>;
+    /// What a delete omaseed made itself of some torrents' files gets: the check it acted on,
+    /// and what it removed.
+    using DeleteOwnDone =
+        std::function<void(const core::DeleteKeeps &, const core::DeleteKeeps::Deleted &)>;
+    /// C53: the torrents and their files, for good (the checks are AgentDo's). C56 RF2: the
+    /// files of a torrent whose folder holds others omaseed deletes itself (deleteWithFiles);
+    /// `own` then says what it removed, before `act.answered`.
+    bool deleteForAgent(const QStringList &hashes,
+                        const AgentAct &act,
+                        const DeleteOwnDone &own = nullptr);
     /// C54 QD3: `do queueing`, `changes` (app/preferences' keys) written through the window's
     /// own ServerPreferences::apply, answered once the server has and the values are read back.
     /// `said` is the outcome ("Queueing on, 15 downloads at a time, on home"): the strip, the
@@ -3253,6 +3264,33 @@ private:
     /// Moves `freeSpaceRevision` when the downloads in progress change what they promise.
     void followPromisedRoom();
     quint64 m_promisedSignature = 0;
+
+    // --- #346: a delete with files keeps what isn't its torrents' (AppDelete.cpp; C56 RF2) ----
+public:
+    /// Reads the file lists a look under `hashes`' root folders needs, then, off the main
+    /// thread, what is in those folders that isn't theirs (core::DeleteKeeps::check); `done`
+    /// on the main thread, unless `context` is gone by then.
+    void checkDelete(const QStringList &hashes, QObject *context, DeleteChecked done);
+    /// The window's confirm: checkDelete, then `deleteFoldersChecked` with its line ("" when
+    /// nothing in the folders is in question).
+    Q_INVOKABLE void checkDeleteFolders(const QStringList &hashes);
+    /// The probe's localPathFor (C14 E11) as it is now, safe to call on a worker.
+    core::FileOwnership::LocalFor ownershipLocalFor() const;
+
+Q_SIGNALS:
+    /// checkDeleteFolders' answer: "Also in their folders: 1 file not in any torrent (x.srt,
+    /// 112 KB): kept.", or that a folder couldn't be checked.
+    void deleteFoldersChecked(const QStringList &hashes, const QString &line);
+
+private:
+    /// The window's and an agent's delete with files: checks the folders again, sends the
+    /// engine's delete with files for the torrents whose folders hold only theirs (or weren't
+    /// checked), and for the rest the engine's remove without files, then deletes their own
+    /// files itself and `own` is called before `act`'s answer.
+    void deleteWithFiles(const QStringList &hashes,
+                         std::optional<AgentAct> act,
+                         DeleteOwnDone own = nullptr);
+    // --- end #346 ------------------------------------------------------------------------------
 };
 
 } // namespace omaseed::app

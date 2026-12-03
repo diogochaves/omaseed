@@ -76,6 +76,7 @@ private slots:
     void noRootTorrentsRoots();
     void asyncWalkLeavesTheMainThread();
     void asyncAnswerDroppedWithItsContext();
+    void aLinkIsNeverOwnedNorFollowed();
 
 private:
     QString at(const QString &relative) const
@@ -423,6 +424,33 @@ void TestFileOwnership::asyncAnswerDroppedWithItsContext()
             answered = walk.notOwned.size() == 1;
         });
     QTRY_VERIFY(answered);
+}
+
+// #346: a symlink in a root, to a file or a folder, is never a torrent's, even at the path of
+// one of its files, and a linked folder isn't walked: what it points at is no delete's.
+void TestFileOwnership::aLinkIsNeverOwnedNorFollowed()
+{
+    write(at(QStringLiteral("dl/Pack/a.bin")), 10);
+    write(at(QStringLiteral("elsewhere/b.bin")), 20);
+    write(at(QStringLiteral("elsewhere/inside/c.bin")), 30);
+    QVERIFY(
+        QFile::link(at(QStringLiteral("elsewhere/b.bin")), at(QStringLiteral("dl/Pack/b.bin"))));
+    QVERIFY(
+        QFile::link(at(QStringLiteral("elsewhere/inside")), at(QStringLiteral("dl/Pack/inside"))));
+    QVERIFY(QFile::link(at(QStringLiteral("nowhere")), at(QStringLiteral("dl/Pack/broken"))));
+    const FileOwnership ownership(
+        {torrent(QStringLiteral("aaaa"),
+                 QStringLiteral("Pack"),
+                 at(QStringLiteral("dl")),
+                 at(QStringLiteral("dl/Pack")),
+                 {{QStringLiteral("Pack/a.bin"), 10, 10}, {QStringLiteral("Pack/b.bin"), 20, 20}})},
+        identity);
+    const FileOwnership::Walk walk = ownership.notOwnedInRoots({QStringLiteral("aaaa")});
+    QVERIFY(walk.seen);
+    QCOMPARE(pathsOf(walk.notOwned),
+             QStringList({at(QStringLiteral("dl/Pack/b.bin")),
+                          at(QStringLiteral("dl/Pack/broken")),
+                          at(QStringLiteral("dl/Pack/inside"))}));
 }
 
 QTEST_GUILESS_MAIN(TestFileOwnership)

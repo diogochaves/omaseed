@@ -17,18 +17,18 @@ Times: UTC ISO 8601; sizes, speeds: integers.
      not-written: a file omaseed would write can't be
   6  failed: the server refused some of a do; done[]: the rest
 
-A failure: {"error": {"code", "message"}}; message: the person's.
+A failure: {"error": {"code", "message"}}.
 
 ## What the answers hold
 
 - status: server {name, engine, address, reachable, connection, problem},
-  speed {down, up} in bytes/s, questions {all, needsYou, arriving,
+  speed {down, up}, questions {all, needsYou, arriving,
   landedToday, givingBack, resting}, moves, paused, queueing {on,
   downloads, uploads, torrents, ignoreSlow}, servers[] as last seen.
 - errors: torrents[]: kind, cause, fact, sentence, since, state, savePath,
-  fix {words, do, needs} and up to 3 log lines; fix.do: a do action.
+  fix {words, do, needs} and up to 3 log lines.
   errors, log: only omaseed's server.
-- log: qBittorrent only (else no-log). lines[] oldest first, each
+- log: qBittorrent only. lines[] oldest first, each
   {id, at, level, message, torrent}; --since <next>: what's new.
   fromStart (null: unknown), oldest: how far back.
 - moves: running[] (state, pausedFor, headline, line, torrents {of, there,
@@ -59,7 +59,8 @@ Never: rename, categories, tags, adds, other settings, servers, quit.
 - remove HASH...: never its files; if they're gone (placeholders
   too) or all seeded by one that stays (keptFor[] as with[]), else
   not-removable. Kept 30 days.
-- delete HASH...: torrents and files, for good.
+- delete HASH...: torrents and their files, for good; other files
+  there stay (kept[] {path, size}), unless foldersUnchecked.
 - Torrents on the same files go in one delete or move line, else
   shares-files or splits-shared; two landing on one file:
   lands-on-same-file. refused[] {hash, name, with[]}.

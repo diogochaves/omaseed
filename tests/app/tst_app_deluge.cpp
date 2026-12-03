@@ -10,6 +10,7 @@
 // and its errors in its words, paused, cleared only by a recheck (K24, §F).
 
 #include "FakeDeluge.hpp"
+#include "SeesDisks.hpp"
 
 #include "core/ActionOutcome.hpp"
 #include "core/CategoryModel.hpp"
@@ -248,6 +249,7 @@ private Q_SLOTS:
     void anErroredTorrentReadsDelugesWords();
     void theMoveSheetSaysAMoveEndsMoveWhenDone();
     void settingsAreDelugesCoreConf();
+    void aDeleteKeepsWhatIsntTheTorrents();
 
 private:
     /// Starts `app` on `daemon` through the environment with deluge-web's password, polling
@@ -1327,6 +1329,42 @@ void TestAppDeluge::settingsAreDelugesCoreConf()
         QStringList(),
         3000);
     app.engine()->stop();
+}
+
+// C56 RF2 (#346): the window's delete with files, on Deluge, when the torrent's folder holds a
+// file that is no torrent's: Deluge removes the torrent only (remove_data false), omaseed
+// deletes its files and the subfolder that leaves empty; the other file, and its folder, stay.
+void TestAppDeluge::aDeleteKeepsWhatIsntTheTorrents()
+{
+    QTemporaryDir disk;
+    Daemon daemon;
+    const QString data = disk.path() + QStringLiteral("/data");
+    daemon.set(kPack, "save_path", data);
+    daemon.set(kPack, "download_location", data);
+    daemon.set(kPack, "move_completed", false);
+    const QStringList own{QStringLiteral("Fixture Pack/disc 1/track-01.bin"),
+                          QStringLiteral("Fixture Pack/notes.txt"),
+                          QStringLiteral("Fixture Pack/track-02.bin")};
+    // Each at its size in the fixture's list: omaseed deletes a file only when its size is
+    // the torrent's (#346).
+    const QList<qint64> sizes{40960, 3000, 20480};
+    for (qsizetype i = 0; i < own.size(); ++i)
+        QVERIFY(seesdisks::writeFile(data + QLatin1Char('/') + own.at(i), sizes.at(i)));
+    const QString extra = data + QStringLiteral("/Fixture Pack/cover.jpg");
+    QVERIFY(seesdisks::writeFile(extra, 100));
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QVERIFY(seesdisks::seeTheDisks(app));
+    app.remove({kPack}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(daemon.lastOf(QStringLiteral("core.remove_torrents")).has_value(),
+                             5000);
+    QCOMPARE(daemon.lastOf(QStringLiteral("core.remove_torrents"))->params.at(1),
+             QJsonValue(false));
+    QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data + QLatin1Char('/') + own.first()), 5000);
+    for (const QString &file : own)
+        QVERIFY(!QFile::exists(data + QLatin1Char('/') + file));
+    QVERIFY(!QFileInfo::exists(data + QStringLiteral("/Fixture Pack/disc 1")));
+    QVERIFY(QFile::exists(extra));
 }
 
 QTEST_MAIN(TestAppDeluge)

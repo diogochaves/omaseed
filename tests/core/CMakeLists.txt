@@ -894,6 +894,12 @@ omaseed_add_test(tst_agentspace
     LIBRARIES omaseed::core
 )
 
+# DECISIONS C56 RF2 (#346): a delete keeps what isn't its torrents'.
+omaseed_add_test(tst_deletekeeps
+    SOURCES tst_deletekeeps.cpp
+    LIBRARIES omaseed::core
+)
+
 # DECISIONS C56 RF1 (#327): which torrent owns which file, and what none owns.
 omaseed_add_test(tst_fileownership
     SOURCES tst_fileownership.cpp

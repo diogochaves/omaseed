@@ -4085,16 +4085,13 @@ bool App::removeForAgent(const QStringList &hashes, const AgentAct &act)
     return true;
 }
 
-bool App::deleteForAgent(const QStringList &hashes, const AgentAct &act)
+bool App::deleteForAgent(const QStringList &hashes, const AgentAct &act, const DeleteOwnDone &own)
 {
     if (hashes.isEmpty() || demoGuard(QStringLiteral("delete"), hashes.size()) || !m_hasServer)
         return false;
-    // C53: the torrents and their files, as the window's delete with the files toggle on.
-    m_engine->problems()->watchDelete(hashes);
-    m_client->remove(hashes, true)
-        ->then(
-            this,
-            tableAnswer(QStringLiteral("deleteWithFiles"), hashes, QString(), 1, agentOrNone(act)));
+    // C53: the torrents and their files, as the window's delete with the files toggle on;
+    // C56 RF2: by the same path, so what else is in their folders stays.
+    deleteWithFiles(hashes, agentOrNone(act), own);
     return true;
 }
 
@@ -4821,15 +4818,12 @@ void App::remove(const QStringList &hashes, bool deleteFiles)
 {
     if (hashes.isEmpty() || demoGuard(QStringLiteral("delete"), hashes.size()) || !m_hasServer)
         return;
-    // docs/32 D2: the names now, while the torrents are still in the list; the files'
-    // removal may fail after the answer, in the log only.
-    if (deleteFiles)
-        m_engine->problems()->watchDelete(hashes);
-    m_client->remove(hashes, deleteFiles)
-        ->then(
-            this,
-            tableAnswer(deleteFiles ? QStringLiteral("deleteWithFiles") : QStringLiteral("delete"),
-                        hashes));
+    if (deleteFiles) {
+        // C56 RF2 (#346): what else is in their folders stays (AppDelete.cpp).
+        deleteWithFiles(hashes, std::nullopt);
+        return;
+    }
+    m_client->remove(hashes, false)->then(this, tableAnswer(QStringLiteral("delete"), hashes));
 }
 
 void App::copyToClipboard(const QString &text) const

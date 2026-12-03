@@ -62,6 +62,7 @@
 // now, acting on nothing either way; `inPlan`: a line Settings allowed that
 // would ask now is refused, not asked); the bus refuses both.
 
+#include "core/DeleteKeeps.hpp"
 #include "core/IncomingRoom.hpp"
 #include "core/LandingFiles.hpp"
 #include "core/ProcParent.hpp"
@@ -214,6 +215,16 @@ private:
                        bool dryRun,
                        const QStringList &hashes,
                        int tries);
+    /// C56 RF2 (#346): the delete once its folders are checked (`check`): what else is in
+    /// them is named and kept. Then each torrent's file list for RF3's measure.
+    void deleteChecked(const QString &json,
+                       const core::ProcParent::Caller &caller,
+                       const Reply &reply,
+                       bool asked,
+                       bool dryRun,
+                       const QStringList &hashes,
+                       qint64 bytes,
+                       const core::DeleteKeeps &check);
     /// C56 RF3: the delete once every torrent's file list is read (`files` empty when omaseed
     /// doesn't see a torrent's folder): what it frees by allocated bytes, with the files'
     /// size beside it when they differ; then the dry run's answer, the ask, or the delete.
@@ -224,7 +235,8 @@ private:
                         bool dryRun,
                         const QStringList &hashes,
                         qint64 bytes,
-                        const QHash<QString, QList<core::ContentFile>> &files);
+                        const QHash<QString, QList<core::ContentFile>> &files,
+                        const core::DeleteKeeps &check);
     /// C54 QD1, QD2: stop, start, top, bottom, up, down. The queue's order is refused while
     /// queueing is off (queueing-off); the torrents left alone go in skipped[] with why
     /// (checking, moving, already, not-queued); then the dry run's answer, the ask, or the act
