@@ -160,12 +160,13 @@ Item {
                            "text": parts.join(" · ")
                        });
         }
+        // A torrent's words wait for chipText(): only the few that fit the line are said (#314).
         for (const row of smallTorrents)
             chips.push({
                            "first": row,
                            "count": 1,
                            "folder": false,
-                           "text": root.torrentWords(row)
+                           "text": null
                        });
         return {
             "total": total,
@@ -245,6 +246,13 @@ Item {
         return null;
     }
 
+    /// A gathered chip's words, said the first time they are asked.
+    function chipText(chip: var): string {
+        if (chip.text === null || chip.text === undefined)
+            chip.text = root.torrentWords(chip.first);
+        return chip.text;
+    }
+
     /// A chip's width for `text`, as SpaceChip draws it.
     function chipWidth(text: string): real {
         return Math.min(Math.ceil(chipMetrics.advanceWidth(text)), Theme.spaceChipMaxWidth) + 2
@@ -259,7 +267,7 @@ Item {
         const widths = [];
         let end = 0;
         for (const chip of all) {
-            const width = root.chipWidth(chip.text);
+            const width = root.chipWidth(root.chipText(chip));
             const next = (widths.length > 0 ? end + gap : 0) + width;
             if (next > room)
                 break;
@@ -329,25 +337,92 @@ Item {
         return -1;
     }
 
+    /// How many blocks are made in one turn of the event loop (#314).
+    readonly property int tileBatch: 64
+
+    /// `layout.tiles` as the model of the blocks: syncTiles() keeps it in step, so a poll that
+    /// moves nothing remakes nothing (a JS array as a Repeater's model remade every block on
+    /// every change), and makes `tileBatch` new blocks a turn, so opening Space on thousands of
+    /// torrents never holds the window while every block is made.
+    ListModel {
+        id: tileModel
+    }
+
+    Timer {
+        id: moreTiles
+
+        interval: 1
+
+        onTriggered: root.syncTiles()
+    }
+
+    function tileEntry(tile: var): var {
+        return {
+            "tileRow": tile.row,
+            "tileX": tile.x,
+            "tileY": tile.y,
+            "tileW": tile.w,
+            "tileH": tile.h
+        };
+    }
+
+    /// Brings `tileModel` in step with `layout.tiles`: the blocks made change in place, the
+    /// extra go, and up to `tileBatch` more are made, the rest on the next turn.
+    function syncTiles(): void {
+        const tiles = root.layout.tiles;
+        const kept = Math.min(tileModel.count, tiles.length);
+        for (let i = 0; i < kept; ++i) {
+            const tile = tiles[i];
+            const made = tileModel.get(i);
+            if (made.tileRow !== tile.row || made.tileX !== tile.x || made.tileY !== tile.y
+                    || made.tileW !== tile.w || made.tileH !== tile.h)
+                tileModel.set(i, root.tileEntry(tile));
+        }
+        if (tileModel.count > tiles.length)
+            tileModel.remove(tiles.length, tileModel.count - tiles.length);
+        const end = Math.min(tiles.length, tileModel.count + root.tileBatch);
+        for (let i = tileModel.count; i < end; ++i)
+            tileModel.append(root.tileEntry(tiles[i]));
+        if (tileModel.count < tiles.length)
+            moreTiles.restart();
+    }
+
+    onLayoutChanged: root.syncTiles()
+
+    /// One `revision` for everything a turn of the event loop changed (#314): a poll's changes
+    /// arrive as one dataChanged per run of rows, hundreds of them on a large library, and a
+    /// pass over the map for each held the window for seconds.
+    function noteChange(): void {
+        bump.restart();
+    }
+
+    Timer {
+        id: bump
+
+        interval: 0
+
+        onTriggered: root.revision += 1
+    }
+
     Connections {
         function onDataChanged(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onLayoutChanged(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onModelReset(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onRowsInserted(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         function onRowsRemoved(): void {
-            root.revision += 1;
+            root.noteChange();
         }
 
         enabled: root.visible
@@ -540,18 +615,20 @@ Item {
         }
 
         Repeater {
-            model: root.layout.tiles
+            model: tileModel
 
             SpaceTile {
-                required property var modelData
+                required property real tileX
+                required property real tileY
+                required property real tileW
+                required property real tileH
 
-                height: modelData.h
+                height: tileH
                 revision: root.revision
                 table: root.table
-                tileRow: modelData.row
-                width: modelData.w
-                x: modelData.x
-                y: modelData.y
+                width: tileW
+                x: tileX
+                y: tileY
             }
         }
     }
@@ -602,7 +679,12 @@ Item {
             Repeater {
                 id: chipRepeater
 
-                model: root.gathered.chips.slice(0, smallLine.fitted)
+                model: root.gathered.chips.slice(0, smallLine.fitted).map(chip => ({
+                    "first": chip.first,
+                    "count": chip.count,
+                    "folder": chip.folder,
+                    "text": root.chipText(chip)
+                }))
 
                 SpaceChip {
                     required property var modelData

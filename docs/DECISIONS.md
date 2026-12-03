@@ -3337,6 +3337,12 @@ window's Space by tracker waits for a board (#315's part 2).
   `ref/space.md` (the library page was at its budget, C48 AS11): the fields, and what to check
   before suggesting a delete (tracker rules on seeding time, alone and thin may not come back,
   `notTorrents` is theirs). `omaseed space *` joins the skill's allowed tools: it only reads.
+- **S7.** (#317, assumed 2026-12-02, amends S4.) A whole torrent's tracker counts the person,
+  so 0 seeders is not "only them": it is its own health, `notCounted` (the tracker isn't
+  counting them), and `alone` is exactly 1. A `--group` row says a guess in `hint`: private
+  `replaced?` (the tracker most likely dropped it), public `no count` (no scrape; the swarm is
+  likely alive); null on every other health. space.md says what each calls for. The tracker's
+  own message (unregistered) is not read yet; it would beat the guess.
 
 ## C53 — An agent may delete, if you let it (ruled 2026-12-01)
 

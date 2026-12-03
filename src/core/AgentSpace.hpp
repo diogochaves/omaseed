@@ -62,9 +62,14 @@ struct SpaceInput
 };
 
 /// How a torrent's swarm stands against `seeders` (C52): "incomplete" until it is whole, then
-/// "unknown" (no count), "alone" (1 or none: only you), "thin" (under `seeders`) or
-/// "wellSeeded".
+/// "unknown" (no count), "notCounted" (0: the tracker isn't counting them, #317), "alone" (1:
+/// only you), "thin" (under `seeders`) or "wellSeeded".
 QString healthOf(const SpaceTorrent &torrent, int seeders);
+
+/// A `--group` row's guess for `health` (#317): a private notCounted torrent "replaced?" (the
+/// tracker most likely dropped it), a public one "no count" (its swarm unknown, likely alive);
+/// "" for every other health.
+QString hintOf(const SpaceTorrent &torrent, const QString &health);
 
 /// space's one JSON object.
 QByteArray space(const SpaceInput &input);
