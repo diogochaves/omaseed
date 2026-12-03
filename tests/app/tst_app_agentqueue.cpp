@@ -242,6 +242,7 @@ private slots:
     void topKeepsTheOrderGiven();
     void bottomKeepsTheOrderGiven();
     void queueWordsRefusedWhileQueueingIsOff();
+    void queueingOffNamesTheWay();
     void planTopLineKeepsItsOrder();
     void dryRunSendsNothing();
     void askSaysWhatItAsks();
@@ -409,6 +410,51 @@ void TestAppAgentQueue::queueWordsRefusedWhileQueueingIsOff()
     // Stop and start need no queue.
     const QJsonObject stop = run(*m_service, doJson(QStringLiteral("stop"), {kRunning}));
     QVERIFY2(codeOf(stop).isEmpty(), qPrintable(messageOf(stop)));
+}
+
+// C56 RF8: the refusal names the way, as the Agents row's Queueing line stands: allowed (ask),
+// `omaseed do queueing on`; off, that the person can allow it. Every order word, a plan's line
+// and the dry run alike.
+void TestAppAgentQueue::queueingOffNamesTheWay()
+{
+    m_qbt.queueing = false;
+    start();
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    const QString planJson =
+        QString::fromUtf8(QJsonDocument(QJsonObject{
+                                            {QStringLiteral("plan"),
+                                             QStringLiteral(R"({"v":1,"lines":[{"action":"top",)"
+                                                            R"("torrents":["%1"]}]})")
+                                                 .arg(kStopped.left(8))}})
+                              .toJson(QJsonDocument::Compact));
+    const auto check = [&](const QString &level, const QString &words, const QString &not_) {
+        m_app->setAgentQueueing(level);
+        for (const QString &action : {QStringLiteral("top"),
+                                      QStringLiteral("bottom"),
+                                      QStringLiteral("up"),
+                                      QStringLiteral("down")}) {
+            for (const bool dryRun : {false, true}) {
+                const QJsonObject object = run(*m_service, doJson(action, {kStopped}, dryRun));
+                QCOMPARE(codeOf(object), QStringLiteral("queueing-off"));
+                QVERIFY2(messageOf(object).contains(words), qPrintable(messageOf(object)));
+                QVERIFY2(!messageOf(object).contains(not_), qPrintable(messageOf(object)));
+            }
+        }
+        const QJsonObject plan = run(*m_service, planJson);
+        QCOMPARE(codeOf(plan), QStringLiteral("queueing-off"));
+        QVERIFY2(messageOf(plan).contains(words), qPrintable(messageOf(plan)));
+    };
+    check(QStringLiteral("off"),
+          QStringLiteral("Queueing is not allowed for agents (Settings › General › Agents); "
+                         "the person can allow it, or turn queueing on in the window."),
+          QStringLiteral("do queueing on"));
+    check(QStringLiteral("ask"),
+          QStringLiteral("queueing is off on "),
+          QStringLiteral("not allowed"));
+    QVERIFY(messageOf(run(*m_service, doJson(QStringLiteral("top"), {kStopped})))
+                .contains(QStringLiteral(": `omaseed do queueing on` asks for it.")));
+    QCOMPARE(sent("/api/v2/torrents/topPrio"), 0);
+    QVERIFY(!m_app->agentAsk()->isOpen());
 }
 
 // QD2: a plan's top line keeps its own order, and its start line runs after it.

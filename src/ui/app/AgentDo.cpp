@@ -2651,10 +2651,18 @@ void AgentDo::proceedQueue(const QString &json,
     }
     if (order && !m_app->engine()->globalState()->queueing()) {
         // C54 QD2: while queueing is off the queue has no order to change (the dry run too).
+        // C56 RF8: the words name the way, as the Agents row's Queueing line stands.
+        const bool mayAsk = m_app->agentGate().level(AgentGate::Kind::Queueing) !=
+                            QLatin1String("off");
         fail(QStringLiteral("queueing-off"),
-             QStringLiteral("Not moved: queueing is off on %1, so its queue has no order. "
-                            "Queueing is the person's to turn on, in the server's Queue settings.")
-                 .arg(current.name));
+             mayAsk ? QStringLiteral("Not moved: queueing is off on %1, so its queue has no "
+                                     "order: `omaseed do queueing on` asks for it.")
+                          .arg(current.name)
+                    : QStringLiteral("Not moved: queueing is off on %1, so its queue has no "
+                                     "order. Queueing is not allowed for agents (Settings › "
+                                     "General › Agents); the person can allow it, or turn "
+                                     "queueing on in the window.")
+                          .arg(current.name));
         return;
     }
 
