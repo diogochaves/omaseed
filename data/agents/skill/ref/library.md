@@ -11,9 +11,9 @@ Times: UTC ISO 8601; sizes, speeds: integers.
      unknown-skin, bad-name, skin-exists, no-theme: the same, for skins
   3  not-running, too-old, no-bus, no-reply: can't be asked now
   4  not-current, unreachable, no-log, unknown-torrent, first-sync
-  5  not done (do): not-allowed (their setting), never, refused,
-     no-answer (the window, 2 min), not-removable, not-found,
-     shares-files, splits-shared, queueing-off, not-offered, no-room
+  5  not done (do): not-allowed, never, refused, no-answer (2 min),
+     not-removable, not-found, shares-files, splits-shared,
+     lands-on-same-file, queueing-off, not-offered, no-room
      not-written: a file omaseed would write can't be
   6  failed: the server refused some of a do; done[]: the rest
 
@@ -25,7 +25,7 @@ A failure: {"error": {"code", "message"}}; message: for the person.
   speed {down, up} in bytes/s, questions {all, needsYou, arriving,
   landedToday, givingBack, resting}, moves, paused, queueing {on,
   downloads, uploads, torrents, ignoreSlow}, servers[] as last seen.
-- errors: torrents[] with kind, cause, fact, sentence, since, state, savePath,
+- errors: torrents[]: kind, cause, fact, sentence, since, state, savePath,
   fix {words, do, needs} and up to 3 log lines; fix.do: a do action.
   errors and log: only the server omaseed is on.
 - log: qBittorrent only (else no-log). lines[] oldest first, each
@@ -56,34 +56,35 @@ servers, quit.
 - locate HASH... --to FOLDER: for missing files. FOLDER holds its own
   folder or file (its name); nothing moves, then a recheck. Every
   wanted file must be there at its size, else not-found. Partial:
-  the rest is the person's set location, in the window.
+  the rest is set location, in the window.
 - remove HASH...: never its files; if they're gone (placeholders
   too) or all seeded by one that stays (keptFor[] as with[]), else
   not-removable. Kept 30 days.
 - delete HASH...: torrents and their files, for good.
 - Torrents on the same files go in one delete or move line, else
-  shares-files or splits-shared, refused[] {hash, name, with[]}.
+  shares-files or splits-shared; two landing on one file:
+  lands-on-same-file. refused[] {hash, name, with[]}.
 - stop spares checking or moving torrents; start goes through the
   queue. top, bottom (given order), up, down need queueing on,
   else queueing-off. A set first: queueing on, top in order, start.
-- --dry-run: all checks, nothing asked or done; would: run or ask,
-  and the real run's exit.
+- --dry-run: all checks, nothing asked or done; would: run or ask;
+  the real run's exit.
 
 The answer: action, asked, answer (allowed, refused, no-answer,
 not-asked), done[], failed[] {hash, name, code, message}, outcome; a
 move adds job and room[], locate found and files, remove kept,
 delete bytes, freed (on disk);
 move, stop to down skipped[] {hash, name, why}. A move's why:
-exists-at-destination (set it aside, move, merge back),
+exists-at-destination (set it aside, move, merge),
 already-there, spans, moved-since, into-itself, no-place. room[]
-{drive, needs, free, keep}: needs: incomplete at full size, summed
-over a plan; over free - keep: no-room.
+{drive, needs, room}: incomplete at full size if
+preallocated, summed per plan; over room: no-room.
 
 ## A plan: one ask for many
 
   omaseed do --plan FILE|- [--dry-run] --json
   {"lines": [{"action": "locate", "torrents": ["71ad02bc"], "to": "/x"},
-             {"action": "remove", "torrents": ["9c40e7a2"]}]}
+  {"action": "remove", "torrents": ["9c40e7a2"]}]}
 Every line is checked first: one off or refused runs none
 (lines[].would; torrents[] with why). Else one window asks; they may
 untick some. The answer: lines[]

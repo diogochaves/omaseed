@@ -300,6 +300,9 @@ public:
     const Entry *entry(const QString &hash) const;
     /// The hashes the job follows (to send, with the server, done): for ProblemLog::watchJob.
     QStringList hashes() const;
+    /// C56 RF7 (#325): what this job and the plans queued behind it still have to write, one
+    /// {destination folder, bytes} per torrent not yet landed; a same-drive job writes nothing.
+    QList<std::pair<QString, qint64>> promisedMoves() const;
 
     int total() const; ///< torrents it means to move
     int moved() const { return count(Step::Moved); }

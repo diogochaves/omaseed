@@ -252,17 +252,19 @@ QString actionTitle(const QString &action)
     return action.left(1).toUpper() + action.mid(1);
 }
 
-QString doneLine(int done, int of, int rechecking)
+QString doneLine(int done, int of, int rechecking, int leftOut)
 {
     QString line = QStringLiteral("Done: %1 of %2").arg(done).arg(of);
+    if (leftOut > 0)
+        line += QStringLiteral(" · %1 left out").arg(leftOut);
     if (rechecking > 0)
         line += QStringLiteral(" · %1 rechecking").arg(rechecking);
     return line;
 }
 
-QString outcome(int done, int of, int rechecking)
+QString outcome(int done, int of, int rechecking, int leftOut)
 {
-    return doneLine(done, of, rechecking) + QStringLiteral(" · by an agent");
+    return doneLine(done, of, rechecking, leftOut) + QStringLiteral(" · by an agent");
 }
 
 } // namespace omaseed::core::AgentPlan

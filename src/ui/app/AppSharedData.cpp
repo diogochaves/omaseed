@@ -57,42 +57,7 @@ QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
     const SharedData::Result found = SharedData::find(hashes, library, m_sharedFiles);
 
     // The no-root case: fetch what is missing, once, and say when it is in.
-    bool pending = false;
-    for (const QString &hash : found.needFiles) {
-        if (m_demoMode) {
-            // Demo rows have no server to ask. A list a test gave (`patchDemoFiles`) comes in
-            // on a later turn of the event loop, as a reply would; without one, what cannot be
-            // settled shares nothing.
-            if (!m_demoSharedFiles.contains(hash))
-                continue;
-            pending = true;
-            if (m_sharedFilesInFlight.contains(hash))
-                continue;
-            m_sharedFilesInFlight.insert(hash);
-            QTimer::singleShot(0, this, [this, hash] {
-                m_sharedFilesInFlight.remove(hash);
-                m_sharedFiles.insert(hash, m_demoSharedFiles.value(hash));
-                Q_EMIT sharedFilesLoaded();
-            });
-            continue;
-        }
-        pending = true;
-        if (!m_hasServer || m_sharedFilesInFlight.contains(hash))
-            continue;
-        m_sharedFilesInFlight.insert(hash);
-        m_client->files(hash)->then(this, [this, hash](const Result<QList<ContentFile>> &result) {
-            m_sharedFilesInFlight.remove(hash);
-            QStringList names;
-            if (!result.isError()) {
-                for (const ContentFile &file : result.value())
-                    names.append(file.path);
-            }
-            // A refusal (the torrent went away meanwhile) is cached as "no files": it
-            // shares nothing, and asking again would only be refused again.
-            m_sharedFiles.insert(hash, names);
-            Q_EMIT sharedFilesLoaded();
-        });
-    }
+    const bool pending = fetchSharedFiles(found.needFiles);
     const auto sharerMap = [&](const QString &hash) {
         const Torrent &torrent = model->torrent(hash);
         return QVariantMap{
@@ -129,6 +94,64 @@ QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
         {QStringLiteral("diskSizeWithOutside"), found.diskSizeWithOutside},
         {QStringLiteral("pending"), pending},
     };
+}
+
+bool App::fetchSharedFiles(const QStringList &hashes)
+{
+    bool pending = false;
+    for (const QString &hash : hashes) {
+        if (m_sharedFiles.contains(hash))
+            continue;
+        if (m_demoMode) {
+            // Demo rows have no server to ask. A list a test gave (`patchDemoFiles`) comes in
+            // on a later turn of the event loop, as a reply would; without one, what cannot be
+            // settled shares nothing.
+            if (!m_demoSharedFiles.contains(hash))
+                continue;
+            pending = true;
+            if (m_sharedFilesInFlight.contains(hash))
+                continue;
+            m_sharedFilesInFlight.insert(hash);
+            QTimer::singleShot(0, this, [this, hash] {
+                m_sharedFilesInFlight.remove(hash);
+                m_sharedFiles.insert(hash, m_demoSharedFiles.value(hash));
+                Q_EMIT sharedFilesLoaded();
+            });
+            continue;
+        }
+        pending = true;
+        if (!m_hasServer || m_sharedFilesInFlight.contains(hash))
+            continue;
+        m_sharedFilesInFlight.insert(hash);
+        m_client->files(hash)->then(this, [this, hash](const Result<QList<ContentFile>> &result) {
+            m_sharedFilesInFlight.remove(hash);
+            QStringList names;
+            if (!result.isError()) {
+                for (const ContentFile &file : result.value())
+                    names.append(file.path);
+            }
+            // A refusal (the torrent went away meanwhile) is cached as "no files": it
+            // shares nothing, and asking again would only be refused again.
+            m_sharedFiles.insert(hash, names);
+            Q_EMIT sharedFilesLoaded();
+        });
+    }
+    return pending;
+}
+
+QHash<QString, QStringList> App::fileListsOf(const QStringList &hashes, bool *pending)
+{
+    const bool waiting = fetchSharedFiles(hashes);
+    if (pending != nullptr)
+        *pending = waiting;
+    QHash<QString, QStringList> out;
+    for (const QString &hash : hashes) {
+        if (const auto found = m_sharedFiles.constFind(hash); found != m_sharedFiles.constEnd())
+            out.insert(hash, found.value());
+        else if (!m_sharedFilesInFlight.contains(hash) && (m_demoMode || !m_hasServer))
+            out.insert(hash, {}); // nothing to ask: no files known, so it meets nothing
+    }
+    return out;
 }
 
 QStringList App::movedByCategory(const QStringList &hashes, const QString &category) const

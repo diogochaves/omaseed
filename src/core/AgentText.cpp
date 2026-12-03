@@ -649,6 +649,44 @@ QString leftOutLines(const QJsonArray &skipped, const QString &indent, const Tex
     return out;
 }
 
+/// C56 RF7 (#325): a move's room, one line per destination drive: what it takes and what's
+/// left beyond what the person keeps (and what's promised there), or that it wasn't checked.
+QString roomLines(const QJsonArray &room, const QString &indent, const TextStyle &style)
+{
+    QString out;
+    for (const QJsonValue &value : room) {
+        const QJsonObject drive = value.toObject();
+        const QString name = drive.value(QLatin1String("drive")).toString();
+        QString said;
+        if (!drive.value(QLatin1String("seen")).toBool(true)) {
+            said = QStringLiteral("%1: room not checked, this machine can't see it").arg(name);
+        } else {
+            const int growing = drive.value(QLatin1String("growing")).toInt();
+            QString counted;
+            if (growing > 0)
+                counted = drive.value(QLatin1String("preallocated")).toBool()
+                              ? QStringLiteral(" (%1 incomplete at full size: pre-allocated)")
+                                    .arg(growing)
+                              : QStringLiteral(" (%1 incomplete as on disk: not pre-allocated)")
+                                    .arg(growing);
+            const qint64 promised = drive.value(QLatin1String("promised")).toInteger();
+            said =
+                QStringLiteral("%1: takes %2%3, %4 left beyond the %5 you keep%6")
+                    .arg(name,
+                         Format::size(drive.value(QLatin1String("needs")).toInteger()),
+                         counted,
+                         Format::size(drive.value(QLatin1String("room")).toInteger() -
+                                      drive.value(QLatin1String("needs")).toInteger()),
+                         Format::size(drive.value(QLatin1String("keep")).toInteger()),
+                         promised > 0
+                             ? QStringLiteral(" and %1 promised there").arg(Format::size(promised))
+                             : QString());
+        }
+        out += wrap(said, style.width, indent, indent + QStringLiteral("  "));
+    }
+    return out;
+}
+
 } // namespace
 
 QString doAnswer(const QJsonObject &answer, const TextStyle &style)
@@ -773,7 +811,8 @@ QString doDryRun(const QJsonObject &answer, const TextStyle &style)
     return paint(line.chopped(1), asks ? Colour::Yellow : Colour::Green, style) +
            QLatin1Char('\n') +
            leftOutLines(
-               answer.value(QLatin1String("skipped")).toArray(), QStringLiteral("  "), style);
+               answer.value(QLatin1String("skipped")).toArray(), QStringLiteral("  "), style) +
+           roomLines(answer.value(QLatin1String("room")).toArray(), QStringLiteral("  "), style);
 }
 
 QString doPlan(const QJsonObject &answer, const TextStyle &style)
@@ -928,6 +967,9 @@ QString doPlan(const QJsonObject &answer, const TextStyle &style)
     // A refused plan's last line is its failure, which the CLI says on stderr: said once.
     if (refused)
         return out;
+    if (dry)
+        out +=
+            roomLines(answer.value(QLatin1String("room")).toArray(), QStringLiteral("  "), style);
     const QString last = wrap(answer.value(QLatin1String("outcome")).toString(),
                               style.width,
                               QString(),

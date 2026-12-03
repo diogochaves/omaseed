@@ -321,6 +321,29 @@ QStringList MoveJob::queuedTitles() const
     return titles;
 }
 
+QList<std::pair<QString, qint64>> MoveJob::promisedMoves() const
+{
+    QList<std::pair<QString, qint64>> out;
+    if (m_state != State::Idle && !m_sameDrive) {
+        for (const Entry &entry : m_entries) {
+            if (entry.step == Step::Waiting || entry.step == Step::Queued ||
+                entry.step == Step::Moving)
+                out.append({entry.to, entry.bytes});
+        }
+    }
+    for (const QJsonObject &plan : m_queued) {
+        if (plan.value(QStringLiteral("sameDrive")).toBool())
+            continue;
+        for (const QJsonValue &value : plan.value(QStringLiteral("items")).toArray()) {
+            const QJsonObject item = value.toObject();
+            if (item.value(QStringLiteral("kind")).toString() == QLatin1String("move"))
+                out.append({item.value(QStringLiteral("to")).toString(),
+                            item.value(QStringLiteral("bytes")).toInteger()});
+        }
+    }
+    return out;
+}
+
 QList<QJsonObject> MoveJob::queuedSpecs() const
 {
     QList<QJsonObject> specs;

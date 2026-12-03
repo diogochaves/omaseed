@@ -226,7 +226,10 @@ QStringList sessionFields()
             QStringLiteral("seed_ratio_limited"),
             QStringLiteral("seed_ratio_limit"),
             QStringLiteral("idle_seeding_limit_enabled"),
-            QStringLiteral("idle_seeding_limit")};
+            QStringLiteral("idle_seeding_limit"),
+            // C56 RF7 (#325): whether it pre-allocates, for a move's room. 4.1's RPC leaves it
+            // out; asked for in case a daemon sends it.
+            QStringLiteral("preallocation")};
 }
 
 QStringList settingsFields()
@@ -725,6 +728,8 @@ QVariantMap speedPreferences(const QJsonObject &sessionGet)
     if (has(sessionGet, "idle_seeding_limit"))
         prefs.insert(QStringLiteral("max_inactive_seeding_time"),
                      int(number(sessionGet, "idle_seeding_limit")));
+    if (has(sessionGet, "preallocation"))
+        prefs.insert(QStringLiteral("preallocation"), int(number(sessionGet, "preallocation")));
     // Settings › Transmission (E5): the rest by Transmission's own names.
     for (const Setting &setting : ownSettings()) {
         if (!has(sessionGet, setting.field))

@@ -1998,6 +1998,13 @@ public:
     bool queueingForAgent(const QVariantMap &changes, const QString &said, const AgentAct &act);
     /// What this machine sees of the server's disks (`localPathFor`), for `do locate`'s find.
     const omaseed::core::FreeSpaceProbe &freeSpaceProbe() const { return m_freeSpace; }
+    /// C56 RF7 (#325): whether the server takes an incomplete torrent's full size at once
+    /// (core::IncomingRoom::preallocates on its preferences); `known` false when they don't say.
+    bool preallocatesForMoves(bool *known = nullptr) const;
+    /// C56 RF7: the room already promised on `drive` (a mount point): what the running move and
+    /// the moves queued behind it still write there, and (unless the server pre-allocates)
+    /// what downloads in progress there still take (C47 I10).
+    qint64 promisedRoomOn(const QString &drive, bool preallocates) const;
     /// dismissFailure for each of `hashes`; answered at once (nothing goes to the server).
     bool dismissFailures(const QStringList &hashes, const AgentAct &act);
     /// C36 M10's hold, as the window's: answered when PauseHold says it ended, with action
@@ -2382,6 +2389,10 @@ public:
     /// The file list (torrents/files names) a `sharedData` call read for `hash`, "" when it
     /// read none: a no-root sharer's, for C56 RF4's per-file look.
     QStringList sharedFilesOf(const QString &hash) const { return m_sharedFiles.value(hash); }
+    /// C56 RF5 (#341): the file lists (hash → torrents/files names) of `hashes` known so far,
+    /// the same cache sharedData fills; the missing ones are fetched in the background and
+    /// `*pending` is set until `sharedFilesLoaded` brings them.
+    QHash<QString, QStringList> fileListsOf(const QStringList &hashes, bool *pending);
     /// Of `hashes`, the ones setting `category` would move on disk: automatic management on,
     /// and another category now.
     Q_INVOKABLE QStringList movedByCategory(const QStringList &hashes,
@@ -2416,6 +2427,8 @@ private:
     QHash<QString, QStringList> m_sharedFiles;
     QSet<QString> m_sharedFilesInFlight;
     QHash<QString, QStringList> m_demoSharedFiles;
+    /// Fetches the file lists of `hashes` not yet in m_sharedFiles; true while any is awaited.
+    bool fetchSharedFiles(const QStringList &hashes);
     // --- end #28 ----------------------------------------------------------------------------
 
     // --- #69, #72: servers in any state ------------------------------------------------------

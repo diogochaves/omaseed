@@ -19,7 +19,9 @@
 #include "core/AgentGate.hpp"
 #include "core/AgentPlan.hpp"
 #include "core/AgentWords.hpp"
+#include "core/AnnounceMask.hpp"
 #include "core/Format.hpp"
+#include "core/IncomingRoom.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/Version.hpp"
@@ -178,6 +180,8 @@ struct AgentDo::PlanRun
     QList<std::pair<int, QString>> alone; ///< a refused line's torrents still to check alone
     int nextAlone = 0;
     int planId = 0; ///< its lines' acts wait for the plan's one strip (#304, App::AgentAct::plan)
+    bool landed = false;  ///< C56 RF5: the moves' landings across lines checked
+    int landingWaits = 0; ///< C56 RF5: waits for the file lists that check needs
 };
 
 void AgentDo::runPlan(const QString &text,
@@ -236,68 +240,47 @@ void AgentDo::planCheckNext(const std::shared_ptr<PlanRun> &run)
 
 namespace {
 
-/// #325: the plan's moves summed per destination drive, across its lines; a drive they overfill
-/// together refuses each move line landing there (one line alone was refused by its own check).
-void refuseOverfilled(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
+/// C56 RF7 (#325): the plan's move lines summed per destination drive (core::IncomingRoom),
+/// each drive with the lines landing there. A line already refused adds nothing.
+QList<core::IncomingRoom::Drive> planRoom(const AgentPlan::Plan &plan,
+                                          const QList<QJsonObject> &checks)
 {
-    struct Drive
-    {
-        QJsonObject sum;
-        QList<int> lines;
-    };
-    QMap<QString, Drive> drives;
+    QList<core::IncomingRoom::Incoming> incoming;
+    bool preallocated = true;
     for (qsizetype i = 0; i < plan.lines.size(); ++i) {
-        const QJsonObject check = checks->value(i);
+        const QJsonObject check = checks.value(i);
         if (plan.lines.at(i).action != QLatin1String("move") || isFailure(check))
             continue;
         for (const QJsonValue &value : check.value(QStringLiteral("room")).toArray()) {
-            const QJsonObject one = value.toObject();
-            Drive &drive = drives[one.value(QStringLiteral("drive")).toString()];
-            QJsonObject &sum = drive.sum;
-            if (sum.isEmpty()) {
-                sum = one;
-                sum.insert(QStringLiteral("hashes"), QJsonArray());
-            } else {
-                for (const char *key : {"needs", "onDisk"})
-                    sum.insert(QLatin1String(key),
-                               sum.value(QLatin1String(key)).toInteger() +
-                                   one.value(QLatin1String(key)).toInteger());
-                sum.insert(QStringLiteral("growing"),
-                           sum.value(QStringLiteral("growing")).toInt() +
-                               one.value(QStringLiteral("growing")).toInt());
-                const qint64 free = one.value(QStringLiteral("free")).toInteger(-1);
-                const qint64 had = sum.value(QStringLiteral("free")).toInteger(-1);
-                if (free >= 0 && (had < 0 || free < had))
-                    sum.insert(QStringLiteral("free"), free);
-            }
-            drive.lines << int(i);
+            incoming << AgentDo::incomingOf(value.toObject(), int(i));
+            preallocated = value.toObject().value(QStringLiteral("preallocated")).toBool();
         }
     }
+    return core::IncomingRoom::sum(incoming, preallocated);
+}
+
+/// #325: a drive the plan's moves overfill together refuses each move line landing there (one
+/// line alone was refused by its own check).
+void refuseOverfilled(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
+{
     QHash<int, QJsonObject> refused;
-    for (auto it = drives.cbegin(); it != drives.cend(); ++it) {
-        if (it->lines.size() < 2 || !AgentDo::overfills(it->sum))
+    for (const core::IncomingRoom::Drive &drive : planRoom(plan, *checks)) {
+        if (drive.lines.size() < 2 || !drive.over)
             continue;
         QStringList numbers;
-        for (int i : it->lines)
+        for (int i : drive.lines)
             numbers << QString::number(i + 1);
-        const QString message =
-            QStringLiteral("Not moved: %1 (lines %2 of the plan together).")
-                .arg(AgentDo::noRoomWords(it->sum), numbers.join(QStringLiteral(", ")));
-        for (int i : it->lines) {
+        const QString message = QStringLiteral("Not moved: %1 (lines %2 of the plan together).")
+                                    .arg(AgentDo::noRoomWords(AgentDo::roomJson(drive)),
+                                         numbers.join(QStringLiteral(", ")));
+        for (int i : drive.lines) {
             if (refused.contains(i))
                 continue;
-            QSet<QString> there;
-            for (const QJsonValue &value : checks->at(i).value(QStringLiteral("room")).toArray()) {
-                const QJsonObject one = value.toObject();
-                if (one.value(QStringLiteral("drive")).toString() == it.key())
-                    for (const QJsonValue &hash : one.value(QStringLiteral("hashes")).toArray())
-                        there.insert(hash.toString());
-            }
             QJsonArray failed;
             for (const QJsonValue &value :
                  checks->at(i).value(QStringLiteral("torrents")).toArray()) {
                 const QJsonObject torrent = value.toObject();
-                if (!there.contains(torrent.value(QStringLiteral("hash")).toString()))
+                if (!drive.hashes.contains(torrent.value(QStringLiteral("hash")).toString()))
                     continue;
                 failed.append(
                     QJsonObject{{QStringLiteral("hash"), torrent.value(QStringLiteral("hash"))},
@@ -369,10 +352,92 @@ void nameSplitLines(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
     }
 }
 
+/// C56 RF5 (#341): each move line with a torrent that lands on another line's file (or its
+/// own's) refused, naming them (`refused`, from AgentDo::sameFileRefused).
+void refuseSameFile(const QJsonArray &refused, QList<QJsonObject> *checks)
+{
+    QMap<int, QJsonArray> byLine;
+    for (const QJsonValue &value : refused) {
+        const QJsonObject torrent = value.toObject();
+        byLine[torrent.value(QStringLiteral("line")).toInt() - 1].append(torrent);
+    }
+    for (auto it = byLine.cbegin(); it != byLine.cend(); ++it) {
+        if (it.key() < 0 || it.key() >= checks->size())
+            continue;
+        QStringList words;
+        for (const QJsonValue &value : it.value())
+            words << value.toObject().value(QStringLiteral("message")).toString();
+        QJsonObject check = checks->at(it.key());
+        check.insert(QStringLiteral("failed"), it.value());
+        check.insert(QStringLiteral("refused"), it.value());
+        check.insert(QStringLiteral("error"),
+                     QJsonObject{{QStringLiteral("code"), QStringLiteral("lands-on-same-file")},
+                                 {QStringLiteral("message"), AgentDo::sameFileMessage(words)}});
+        (*checks)[it.key()] = check;
+    }
+}
+
+/// C56 RF5: how many times a plan waits for the file lists its landings need (as a move waits
+/// for its sharers', kSharedTries).
+constexpr int kLandingWaits = 40;
+
 } // namespace
+
+bool AgentDo::planLanded(const std::shared_ptr<PlanRun> &run)
+{
+    // C56 RF5 (#341): every move line's torrents where they'd land, across the plan, before
+    // anything is asked: two that meet on one file are refused together, with both lines.
+    if (run->landed)
+        return true;
+    QList<core::LandingFiles::Landing> landings;
+    for (qsizetype i = 0; i < run->plan.lines.size(); ++i) {
+        const AgentPlan::Line &line = run->plan.lines.at(i);
+        const QJsonObject check = run->checks.value(i);
+        if (line.action != QLatin1String("move") || isFailure(check))
+            continue;
+        QStringList hashes;
+        for (const QJsonValue &value : resolved(check))
+            hashes << value.toObject().value(QStringLiteral("hash")).toString();
+        landings << landingsOf(hashes, line.to, int(i));
+    }
+    bool pending = false;
+    const core::LandingFiles::Result found = landingClashes(landings, &pending);
+    if (pending) {
+        if (run->landingWaits++ >= kLandingWaits) {
+            run->reply(AgentService::failure(
+                kCommand,
+                QStringLiteral("failed"),
+                core::AnnounceMask::maskText(
+                    QStringLiteral("omaseed couldn't read the file lists it needs from %1 to "
+                                   "know where the plan's moves would land: nothing done.")
+                        .arg(m_service->currentServer().name))));
+            return false;
+        }
+        QPointer<AgentDo> self(this);
+        auto connection = std::make_shared<QMetaObject::Connection>();
+        auto retried = std::make_shared<bool>(false);
+        const auto retry = [self, run, connection, retried]() {
+            if (*retried)
+                return;
+            *retried = true;
+            QObject::disconnect(*connection);
+            if (!self.isNull())
+                self->planChecked(run);
+        };
+        *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
+        QTimer::singleShot(500, this, retry);
+        return false;
+    }
+    run->landed = true;
+    if (!found.clashes.isEmpty())
+        refuseSameFile(sameFileRefused(landings, found.clashes), &run->checks);
+    return true;
+}
 
 void AgentDo::planChecked(const std::shared_ptr<PlanRun> &run)
 {
+    if (!planLanded(run))
+        return;
     refuseOverfilled(run->plan, &run->checks);
     nameSplitLines(run->plan, &run->checks);
     run->asks.clear();
@@ -558,6 +623,12 @@ QString AgentDo::planChecks(const std::shared_ptr<PlanRun> &run) const
         fields.append({QStringLiteral("dryRun"), true});
     fields.append({QStringLiteral("torrents"), torrents});
     fields.append({QStringLiteral("lines"), lines});
+    // C56 RF7: what the move lines take on each drive together, and what's left.
+    QJsonArray room;
+    for (const core::IncomingRoom::Drive &drive : planRoom(run->plan, run->checks))
+        room.append(roomJson(drive));
+    if (!room.isEmpty())
+        fields.append({QStringLiteral("room"), room});
     if (failing.isEmpty()) {
         QString said = askWords.isEmpty() ? QStringLiteral("Every line would run.")
                                           : QStringLiteral("Would ask once, for %1.")
@@ -933,6 +1004,7 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
     int done = 0;
     // #304: what the plan's one strip, journal and last line say.
     int rechecking = 0;
+    int leftOut = 0; ///< C56 RF5: torrents a move line left out at its turn, never done
     int acted = 0;
     int didnt = 0;
     QStringList actedOrder;
@@ -978,6 +1050,19 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
             const bool none = serverWide(line.action) ||
                               (line.action == QLatin1String("move-back") && lineDone.isEmpty());
             done += none && failed.isEmpty() ? 1 : int(lineDone.size());
+            if (line.action == QLatin1String("move")) {
+                // C56 RF5 (#341): what its turn left out counts in `of` and never as done (one
+                // its check had already left out wasn't counted there).
+                QSet<QString> counted;
+                for (const QJsonValue &value : resolved(check))
+                    counted.insert(value.toObject().value(QStringLiteral("hash")).toString());
+                for (const QJsonValue &value : answer.value(QStringLiteral("skipped")).toArray()) {
+                    ++leftOut;
+                    if (!counted.contains(
+                            value.toObject().value(QStringLiteral("hash")).toString()))
+                        ++of;
+                }
+            }
             for (const QString &key : {QStringLiteral("job"),
                                        QStringLiteral("queued"),
                                        QStringLiteral("count"),
@@ -1033,7 +1118,7 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
     fields.append({QStringLiteral("torrents"), of});
     fields.append({QStringLiteral("rechecking"), rechecking});
     fields.append({QStringLiteral("lines"), lines});
-    fields.append({QStringLiteral("outcome"), AgentPlan::outcome(done, of, rechecking)});
+    fields.append({QStringLiteral("outcome"), AgentPlan::outcome(done, of, rechecking, leftOut)});
     if (acted > 0) {
         QStringList by;
         for (const QString &action : std::as_const(actedOrder))
@@ -1046,7 +1131,7 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
                              QStringLiteral("%1 (%2)").arg(subject, by.join(QStringLiteral(", "))),
                              didnt > 0 ? QStringLiteral("%1 didn't").arg(didnt) : QString(),
                              torrentLines,
-                             AgentPlan::doneLine(done, of, rechecking));
+                             AgentPlan::doneLine(done, of, rechecking, leftOut));
     }
     run->reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
 }

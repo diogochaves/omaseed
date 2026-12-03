@@ -9,9 +9,11 @@
 // destination counts an incomplete torrent at its full size, per drive and across a plan's lines.
 // #320: a move that would take shared files from under a torrent left outside it is refused
 // (splits-shared), a plan's naming the line that moves the other; and a torrent whose files had
-// already left fails rather than landing with nothing moved.
+// already left fails rather than landing with nothing moved. C56 RF5 (#341): two torrents from
+// different folders whose moves land on one file are refused together, across a plan's lines.
 
 #include "core/ActionOutcome.hpp"
+#include "core/AgentText.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
 #include "core/MoveHistory.hpp"
@@ -63,6 +65,8 @@ struct Qbt
     QHash<QString, qint64> fullSize;
     /// The server's free_space_on_disk; -1 reads the temporary folder's drive.
     qint64 freeOnDisk = -1;
+    /// C56 RF7: preallocate_all in its preferences; -1 leaves it out.
+    int preallocate = -1;
     /// #320: Harbour Bells is the same release as Lantern Festival (another tracker's), so
     /// both name the same folder.
     bool twins = false;
@@ -80,9 +84,12 @@ struct Qbt
             return httpResponse(200, "OK", "v5.2.3");
         if (target.startsWith("/api/v2/app/webapiVersion"))
             return httpResponse(200, "OK", "2.15.1");
-        if (target.startsWith("/api/v2/app/preferences"))
-            return httpResponse(
-                200, "OK", QJsonDocument(QJsonObject{{QStringLiteral("save_path"), lib}}).toJson());
+        if (target.startsWith("/api/v2/app/preferences")) {
+            QJsonObject prefs{{QStringLiteral("save_path"), lib}};
+            if (preallocate >= 0)
+                prefs.insert(QStringLiteral("preallocate_all"), preallocate == 1);
+            return httpResponse(200, "OK", QJsonDocument(prefs).toJson());
+        }
         if (target.startsWith("/api/v2/sync/maindata")) {
             QJsonObject torrents;
             for (const QString &hash : {kLantern, kHarbour}) {
@@ -247,8 +254,10 @@ private slots:
     void aFolderInTheWayIsNamed();
     void noRoomAtFullSize();
     void noRoomAcrossAPlan();
+    void noRoomOnlyWherePreallocated();
     void aSharedPairSplitIsRefused();
     void aMoveWhoseFilesLeftFails();
+    void landingOnOneFileIsRefused();
 
 private:
     void start(const omaseed::core::StorageReader &reader = {});
@@ -621,16 +630,19 @@ void TestAppAgentMove::noRoomAtFullSize()
 {
     constexpr qint64 kGiB = 1024LL * 1024 * 1024;
     m_qbt.fullSize.insert(kLantern, 50 * kGiB);
+    m_qbt.preallocate = 1;
     startOnTwoDrives(10 * kGiB);
     m_app->setAgentMoves(QStringLiteral("ask"));
     const QString music = m_home->path() + QStringLiteral("/music");
     QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kLantern).size, 50 * kGiB, 5000);
+    bool known = false;
+    QTRY_VERIFY_WITH_TIMEOUT((m_app->preallocatesForMoves(&known), known), 5000);
 
     QJsonObject object = run(*m_service, dryRunOf(moveLine({kLantern, kHarbour}, music)));
     QCOMPARE(codeOf(object), QStringLiteral("no-room"));
     QVERIFY2(messageOf(object).startsWith(
                  QStringLiteral("Not moved: no room on %1: what lands there needs 50.0 GB (1 "
-                                "incomplete torrent counted at full size")
+                                "incomplete torrent counted at full size, pre-allocated")
                      .arg(music)),
              qPrintable(messageOf(object)));
     QVERIFY2(messageOf(object).contains(QStringLiteral("it has 10.0 GB free and you keep 2.00 GB "
@@ -642,6 +654,8 @@ void TestAppAgentMove::noRoomAtFullSize()
              50 * kGiB + kFileSize);
     QCOMPARE(room.first().toObject().value(QLatin1String("free")).toInteger(), 10 * kGiB);
     QCOMPARE(room.first().toObject().value(QLatin1String("keep")).toInteger(), 2 * kGiB);
+    QCOMPARE(room.first().toObject().value(QLatin1String("room")).toInteger(), 8 * kGiB);
+    QVERIFY(room.first().toObject().value(QLatin1String("preallocated")).toBool());
     QCOMPARE(object.value(QLatin1String("failed")).toArray().size(), 2);
 
     QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move")));
@@ -696,6 +710,71 @@ void TestAppAgentMove::noRoomAcrossAPlan()
                 .contains(QStringLiteral("(lines 1, 2 of the plan together)")),
             qPrintable(torrents.first().toObject().value(QLatin1String("message")).toString()));
     }
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
+// C56 RF7 (#325's Done when): a plan that overfills the music drive with an incomplete torrent
+// is refused in --dry-run while qBittorrent pre-allocates; with pre-allocation off it fits (the
+// torrent counts what it has on disk), and the dry run says each drive's take and what's left.
+// A move on the drive it is already on (a rename) adds nothing there.
+void TestAppAgentMove::noRoomOnlyWherePreallocated()
+{
+    constexpr qint64 kGiB = 1024LL * 1024 * 1024;
+    m_qbt.fullSize.insert(kLantern, 9 * kGiB);
+    m_qbt.preallocate = 0;
+    startOnTwoDrives(10 * kGiB);
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString music = m_home->path() + QStringLiteral("/music");
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kLantern).size, 9 * kGiB, 5000);
+    bool known = false;
+    QTRY_VERIFY_WITH_TIMEOUT((m_app->preallocatesForMoves(&known), known), 5000);
+    QVERIFY(!m_app->preallocatesForMoves());
+
+    // Off: 8 KB lands on music, which has 8 GiB of room beyond what is kept.
+    const QString plan = planOf({moveLine({kLantern}, music), moveLine({kHarbour}, music)});
+    QJsonObject object = run(*m_service, plan);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QJsonArray room = object.value(QLatin1String("room")).toArray();
+    QCOMPARE(room.size(), 1);
+    QJsonObject drive = room.first().toObject();
+    QCOMPARE(drive.value(QLatin1String("drive")).toString(), music);
+    QCOMPARE(drive.value(QLatin1String("needs")).toInteger(), 2 * kFileSize);
+    QCOMPARE(drive.value(QLatin1String("room")).toInteger(), 8 * kGiB);
+    QCOMPARE(drive.value(QLatin1String("keep")).toInteger(), 2 * kGiB);
+    QCOMPARE(drive.value(QLatin1String("lines")).toArray(), (QJsonArray{1, 2}));
+    QVERIFY(!drive.value(QLatin1String("preallocated")).toBool());
+    omaseed::core::AgentText::TextStyle wide;
+    wide.width = 1000;
+    const QString text = omaseed::core::AgentText::doPlan(object, wide);
+    QVERIFY2(text.contains(QStringLiteral("  %1: takes ").arg(music)) &&
+                 text.contains(QStringLiteral(" (1 incomplete as on disk: not pre-allocated), ")) &&
+                 text.contains(QStringLiteral(" left beyond the 2.00 GB you keep\n")),
+             qPrintable(text));
+
+    // A move on the drive it is on adds nothing there: no room line for the library's drive.
+    const QString other = m_home->path() + QStringLiteral("/other");
+    QVERIFY(QDir().mkpath(other));
+    object = run(*m_service, dryRunOf(moveLine({kLantern}, other)));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QVERIFY2(object.value(QLatin1String("room")).toArray().isEmpty(), qPrintable(compact(object)));
+
+    // On: the incomplete one counts its 9 GiB and the plan is refused before anything is asked.
+    m_qbt.preallocate = 1;
+    m_app->serverPrefs()->reload();
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->preallocatesForMoves(), 5000);
+    object = run(*m_service, plan);
+    QCOMPARE(codeOf(object), QStringLiteral("no-room"));
+    const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
+    QCOMPARE(lines.size(), 2);
+    QVERIFY2(lines.first()
+                 .toObject()
+                 .value(QLatin1String("error"))
+                 .toObject()
+                 .value(QLatin1String("message"))
+                 .toString()
+                 .contains(QStringLiteral("counted at full size, pre-allocated")),
+             qPrintable(compact(lines.first().toObject())));
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
 }
@@ -798,6 +877,71 @@ void TestAppAgentMove::aMoveWhoseFilesLeftFails()
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
     QVERIFY(m_app->move()->history().isEmpty());
     QCOMPARE(m_app->engine()->torrents()->torrent(kLantern).savePath, m_qbt.lib);
+}
+
+// C56 RF5 (#341): the same release from two folders (they share nothing where they are), moved
+// to one folder by two lines of a plan: both land on one file, so both lines are refused in the
+// dry run, each torrent named with the other's line and the path. One move of both is the same.
+// (The pair sharing its folder, moved together, would ask: aSharedPairSplitIsRefused.)
+void TestAppAgentMove::landingOnOneFileIsRefused()
+{
+    m_qbt.twins = true;
+    const QString far = m_home->path() + QStringLiteral("/far");
+    QVERIFY(QDir().mkpath(far + QStringLiteral("/Lantern Festival")));
+    QFile copy(far + QStringLiteral("/Lantern Festival/a.flac"));
+    QVERIFY(copy.open(QIODevice::WriteOnly));
+    copy.write(QByteArray(kFileSize, 'x'));
+    copy.close();
+    m_qbt.savePath.insert(kHarbour, far);
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString music = m_home->path() + QStringLiteral("/music");
+    const QString path = music + QStringLiteral("/Lantern Festival/a.flac");
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kHarbour).savePath, far, 5000);
+
+    QJsonObject object =
+        run(*m_service, planOf({moveLine({kLantern}, music), moveLine({kHarbour}, music)}));
+    QCOMPARE(codeOf(object), QStringLiteral("lands-on-same-file"));
+    const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
+    QCOMPARE(lines.size(), 2);
+    for (int i = 0; i < 2; ++i) {
+        const QJsonObject line = lines.at(i).toObject();
+        QCOMPARE(line.value(QLatin1String("would")).toString(), QStringLiteral("refused"));
+        const QJsonArray torrents = line.value(QLatin1String("torrents")).toArray();
+        QCOMPARE(torrents.size(), 1);
+        const QJsonObject torrent = torrents.first().toObject();
+        QCOMPARE(torrent.value(QLatin1String("hash")).toString(), i == 0 ? kLantern : kHarbour);
+        QCOMPARE(torrent.value(QLatin1String("code")).toString(),
+                 QStringLiteral("lands-on-same-file"));
+        QCOMPARE(torrent.value(QLatin1String("line")).toInt(), i + 1);
+        QCOMPARE(torrent.value(QLatin1String("path")).toString(), path);
+        const QJsonObject other = torrent.value(QLatin1String("with")).toArray().first().toObject();
+        QCOMPARE(other.value(QLatin1String("hash")).toString(), i == 0 ? kHarbour : kLantern);
+        QCOMPARE(other.value(QLatin1String("line")).toInt(), 2 - i);
+        QCOMPARE(other.value(QLatin1String("folder")).toString(), i == 0 ? far : m_qbt.lib);
+        QCOMPARE(torrent.value(QLatin1String("message")).toString(),
+                 QStringLiteral("Lantern Festival (line %1) would land on %2, where Lantern "
+                                "Festival (line %3) would land too")
+                     .arg(i + 1)
+                     .arg(path)
+                     .arg(2 - i));
+    }
+
+    // One move of both: refused the same, before any ask.
+    object = run(*m_service, dryRunOf(moveLine({kLantern, kHarbour}, music)));
+    QCOMPARE(codeOf(object), QStringLiteral("lands-on-same-file"));
+    QCOMPARE(object.value(QLatin1String("refused")).toArray().size(), 2);
+    QVERIFY2(messageOf(object).startsWith(
+                 QStringLiteral("Not moved: Lantern Festival would land on %1").arg(path)),
+             qPrintable(messageOf(object)));
+
+    // Each to its own folder: nothing meets.
+    const QString other = m_home->path() + QStringLiteral("/other");
+    QVERIFY(QDir().mkpath(other));
+    object = run(*m_service, planOf({moveLine({kLantern}, music), moveLine({kHarbour}, other)}));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentMove)
