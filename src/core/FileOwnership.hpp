@@ -1,0 +1,133 @@
+#pragma once
+
+// FileOwnership — which torrent owns which file on disk, and what no torrent owns (DECISIONS
+// C56 RF1, #327). `omaseed files` reads it; a delete that keeps files no torrent owns (RF2,
+// #346) asks it what under its torrents' roots is not theirs. Not #63's TorrentExtras (a
+// torrent's own NFO and samples): "not owned" is a file no torrent in the library lists.
+//
+// - A torrent's files are its file list (the engine's torrents/files names: relative to its
+//   save path, renamed ones as renamed), each with its size and the bytes done.
+// - Its roots are the folders directly in its save path that hold its files: its root folder,
+//   the subfolder a renamed single file sits in, each top folder of one added without a
+//   subfolder. A file directly in the save path is under no root; the save path itself is never
+//   walked for a torrent (the other torrents' and the person's files live there).
+// - sharesWith: board 26's rule (SharedData::find), from the server's paths.
+// - Not owned: a walk of folders on this machine (C14 E11: `localFor` is the probe's
+//   localPathFor, "" where this machine can't see the server's disks, and then `seen` is
+//   false). Every torrent whose content could lie in a walked folder must have its file list
+//   known (missingFilesFor); a torrent whose list is still unknown owns everything under its
+//   content path, so nothing is ever called not owned on a guess. The engine's own files
+//   count as the torrent's: `*.!qB` and `*.part` beside a file it owns, qBittorrent's
+//   `.*.parts`. Links are listed as files (never followed). The walk stops after `cap` files
+//   and says so (`capped`).
+//
+// Paths in and out are the server's, as it writes them ('/' separated, no trailing '/'): a
+// walked file is said under the server folder it was found in. Pure Qt Core.
+
+#include <QHash>
+#include <QList>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+
+namespace omaseed::core {
+
+/// One file of a torrent, as its engine lists it.
+struct OwnershipFile
+{
+    QString path;    ///< relative to the save path, '/' separated
+    qint64 size = 0; ///< bytes
+    qint64 done = 0; ///< bytes downloaded (size × progress)
+};
+
+/// One torrent of the library.
+struct OwnershipTorrent
+{
+    QString hash;
+    QString name;
+    QString savePath;    ///< as the server writes it
+    QString contentPath; ///< as the server writes it; "" falls back to savePath/name
+    qint64 size = 0;     ///< bytes of the selected files (SharedData's sums)
+    QList<OwnershipFile> files;
+    bool filesKnown = false; ///< `files` is the engine's list (it may be empty)
+};
+
+class FileOwnership
+{
+public:
+    /// The folder on this machine for a server folder, "" when this machine can't see it.
+    using LocalFor = std::function<QString(const QString &serverPath)>;
+
+    /// How many files a walk looks at before it stops.
+    static constexpr int kWalkCap = 100000;
+
+    /// A file and where it is.
+    struct File
+    {
+        QString path; ///< the server's absolute path
+        qint64 size = 0;
+        qint64 done = 0;
+    };
+
+    /// What a walk found.
+    struct Walk
+    {
+        QList<File> notOwned; ///< files no torrent owns, by path (done is 0)
+        bool seen = true;     ///< false: a folder this machine can't see (nothing walked there)
+        bool capped = false;  ///< true: stopped after `cap` files; more may be there
+    };
+
+    FileOwnership(const QList<OwnershipTorrent> &library, LocalFor localFor);
+
+    /// Whether `hash` is in the library.
+    bool contains(const QString &hash) const { return m_index.contains(hash); }
+    /// The content path the server says, or savePath/name when it says none.
+    QString contentPath(const QString &hash) const;
+    /// Each of its files with its absolute (server) path, in the engine's order; empty while
+    /// its list is unknown.
+    QList<File> filesOf(const QString &hash) const;
+    /// Its roots (see above), server paths, sorted; from its content path while its list is
+    /// unknown (the parent of a single file in a subfolder can't be told then).
+    QStringList rootsOf(const QString &hash) const;
+    /// The torrents whose files overlap its own (board 26), in library order.
+    QStringList sharesWith(const QString &hash) const;
+    /// The torrents whose file lists sharesWith needs to settle a pair and doesn't have
+    /// (SharedData's NeedsFiles: one added without a subfolder beside it).
+    QStringList missingFilesToShare(const QString &hash) const;
+
+    /// The torrents whose file lists a walk of `folders` (server paths) needs and doesn't
+    /// have, in library order: those whose content path lies under one of them, holds one, or
+    /// whose save path lies under one.
+    QStringList missingFilesFor(const QStringList &folders) const;
+
+    /// What no torrent owns under `folders` (server paths), each walked once.
+    Walk notOwnedUnder(const QStringList &folders, int cap = kWalkCap) const;
+    /// What no torrent owns under the roots of `hashes`: what a delete of them would leave
+    /// (RF2). Ask missingFilesFor(rootsOf each) first. Not `seen` when this machine can't see
+    /// one's save path, even with no root to walk.
+    Walk notOwnedInRoots(const QStringList &hashes, int cap = kWalkCap) const;
+
+    /// Whether the file at `local` (this machine's path) is a torrent's: one of its files, an
+    /// engine's working copy of one ("x.mkv.!qB", "x.mkv.part"), qBittorrent's `.*.parts`, or
+    /// anything under the content path of a torrent whose list is unknown.
+    bool owns(const QString &local) const;
+
+private:
+    const OwnershipTorrent *find(const QString &hash) const;
+    /// SharedData::find for `hash` alone, with every known file list.
+    QStringList sharing(const QString &hash, bool needed) const;
+    QString localOf(const QString &serverPath) const;
+    void buildOwned() const;
+
+    QList<OwnershipTorrent> m_library;
+    QHash<QString, qsizetype> m_index;
+    LocalFor m_localFor;
+    mutable QHash<QString, QString> m_localCache;
+    mutable bool m_ownedBuilt = false;
+    mutable QSet<QString> m_owned;    ///< local paths of every known file
+    mutable QStringList m_ownedWhole; ///< local content paths of unknown lists
+};
+
+} // namespace omaseed::core

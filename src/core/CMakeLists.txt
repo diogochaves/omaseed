@@ -48,6 +48,8 @@ qt_add_library(omaseed-core STATIC
     CertificatePin.hpp
     EmptyFolders.cpp
     EmptyFolders.hpp
+    FileOwnership.cpp
+    FileOwnership.hpp
     engines/AddOptions.hpp
     engines/DetailsData.hpp
     engines/EngineClient.cpp
