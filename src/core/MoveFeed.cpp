@@ -55,6 +55,19 @@ qint64 sizeOf(const QString &localPath)
     return bytes;
 }
 
+/// A file, or a folder with a file somewhere under it.
+bool holdsAFile(const QString &localPath)
+{
+    const QFileInfo info(localPath);
+    if (!info.exists())
+        return false;
+    if (!info.isDir())
+        return true;
+    QDirIterator it(
+        localPath, QDir::Files | QDir::Hidden | QDir::NoSymLinks, QDirIterator::Subdirectories);
+    return it.hasNext();
+}
+
 bool withServer(MoveJob::Step step)
 {
     return step == MoveJob::Step::Queued || step == MoveJob::Step::Moving;
@@ -102,6 +115,8 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
             client->releaseBusyMoving();
     });
     job->setRoomProbe([this](const QString &path) { return room(path); });
+    job->setSourceProbe(
+        [this](const QString &hash, const QString &from) { return filesLeft(hash, from); });
     job->setGrowthProbe(
         [this](const QString &hash, const QString &target) { return bytesAt(hash, target); });
     watch();
@@ -304,6 +319,46 @@ void MoveFeed::watch()
 bool MoveFeed::seesDisks() const
 {
     return m_probe != nullptr && m_probe->seesServerDisks();
+}
+
+QString MoveFeed::filesLeft(const QString &hash, const QString &from) const
+{
+    if (m_engine.isNull() || !seesDisks())
+        return QString();
+    const TorrentModel *torrents = m_engine->torrents();
+    if (torrents->indexOfHash(hash) < 0)
+        return QString();
+    const Torrent &torrent = torrents->torrent(hash);
+    // Nothing downloaded has nothing to move; a torrent without a folder or file of its own
+    // under its save path (no subfolder) can't be told from its neighbours.
+    const QString save = SharedData::normalize(torrent.savePath);
+    const QString content = SharedData::normalize(torrent.contentPath);
+    if (torrent.completed <= 0 || save != from || content.isEmpty() || content == save ||
+        !SharedData::isUnder(content, save))
+        return QString();
+    // Its folder must be there (a drive not mounted is another story, the error block's).
+    const QString localFrom = m_probe->localPathFor(from);
+    if (localFrom.isEmpty() || !QFileInfo(localFrom).isDir())
+        return QString();
+    const QString rel = content.mid(save == QLatin1String("/") ? 1 : save.size() + 1);
+    const QString local = m_probe->localPathFor(content);
+    if (local.isEmpty() || holdsAFile(local))
+        return QString();
+    // Where they are now: a torrent of the same content and size elsewhere, its files there
+    // (the one it shared them with, moved first).
+    for (int row = 0; row < torrents->count(); ++row) {
+        const Torrent &other = torrents->torrentAt(row);
+        const QString otherSave = SharedData::normalize(other.savePath);
+        if (other.hash == hash || other.size != torrent.size || otherSave == save ||
+            SharedData::normalize(other.contentPath) != FolderTree::join(otherSave, rel))
+            continue;
+        const QString there = m_probe->localPathFor(FolderTree::join(otherSave, rel));
+        if (!there.isEmpty() && holdsAFile(there))
+            return QStringLiteral("its files had already left %1: %2, which shares them, has "
+                                  "them in %3")
+                .arg(from, other.name, otherSave);
+    }
+    return QStringLiteral("its files had already left %1").arg(from);
 }
 
 qint64 MoveFeed::bytesAt(const QString &hash, const QString &target)

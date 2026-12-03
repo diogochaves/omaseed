@@ -173,6 +173,14 @@ public:
     {
         m_movingHint = std::move(hint);
     }
+    /// #320: why `hash` has none of its files left at `from`, its folder before the move
+    /// ("" when they are there, or when this machine can't tell). Read before its first send:
+    /// one whose files had left (a torrent sharing them took them elsewhere) fails, rather
+    /// than land with nothing moved, its save path pointing at a folder without its files.
+    void setSourceProbe(std::function<QString(const QString &hash, const QString &from)> probe)
+    {
+        m_sourceProbe = std::move(probe);
+    }
     void setLowDiskThreshold(qint64 bytes) { m_lowDiskThreshold = bytes; }
     /// The server's engine by name, for a torrent it didn't take ("Transmission didn't take
     /// it"); "" is qBittorrent.
@@ -367,6 +375,7 @@ private:
     std::function<qint64(const QString &)> m_roomProbe;
     std::function<qint64(const QString &, const QString &)> m_growthProbe;
     std::function<bool(const QString &)> m_movingHint;
+    std::function<QString(const QString &, const QString &)> m_sourceProbe;
     std::function<QJsonObject(const QJsonObject &)> m_replan;
     qint64 m_lowDiskThreshold = 2LL * 1024 * 1024 * 1024;
     QString m_engineName;

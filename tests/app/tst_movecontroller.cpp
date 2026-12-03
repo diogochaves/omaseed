@@ -1341,6 +1341,12 @@ private slots:
         const QString fast = disks.filePath(QStringLiteral("fast"));
         QDir().mkpath(archive + QStringLiteral("/games/handheld"));
         QDir().mkpath(fast);
+        // Their files where they are (C55 SF2: a torrent with none left isn't sent).
+        for (const QString &file : {archive + QStringLiteral("/games/Open Arena"),
+                                    archive + QStringLiteral("/games/handheld/Demo")}) {
+            QFile content(file);
+            QVERIFY(content.open(QIODevice::WriteOnly));
+        }
         omaseed::core::FreeSpaceProbe probe([&](const QString &path) {
             omaseed::core::StorageReading reading;
             reading.valid = true;
@@ -1416,6 +1422,11 @@ private slots:
         const QString fast = disks.filePath(QStringLiteral("fast"));
         QDir().mkpath(archive + QStringLiteral("/games"));
         QDir().mkpath(fast + QStringLiteral("/library"));
+        // Open Arena's file where it is (C55 SF2: a torrent with none left isn't sent).
+        {
+            QFile content(archive + QStringLiteral("/games/Open Arena"));
+            QVERIFY(content.open(QIODevice::WriteOnly));
+        }
         omaseed::core::FreeSpaceProbe probe([&](const QString &path) {
             omaseed::core::StorageReading reading;
             reading.valid = true;

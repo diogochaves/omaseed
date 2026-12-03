@@ -82,6 +82,9 @@ private:
     void readRoom();
     qint64 room(const QString &path) const;
     qint64 bytesAt(const QString &hash, const QString &target);
+    /// #320: MoveJob's source probe: why `hash` has none of its files at `from`, read on this
+    /// machine when it sees the server's disks; "" when they are there or it can't tell.
+    QString filesLeft(const QString &hash, const QString &from) const;
     bool seesDisks() const;
 
     QPointer<SyncEngine> m_engine;

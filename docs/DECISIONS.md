@@ -3407,3 +3407,21 @@ WebUI. Amends C45 V14 and C50 GT3.
   a time keeps a hard drive writing in long runs").
 - **QD6.** The guide: library.md's `do` lines, and how to give a set of torrents priority:
   queueing on, `top` in order, then `start`.
+
+## C55 — Shared files in an agent's move (#320; assumed 2026-12-02)
+
+**amends** C45 V15 and C53 DF3 (an agent's move had no shared-data guard; board 26's window asks
+"move both?", `SharedMoveConfirm`).
+
+- **SF1.** `do move` refuses, before anything is asked, a move whose torrent shares its files
+  (board 26: the same content path, one under the other, or a no-root torrent's files
+  overlapping) with a torrent left outside it: `splits-shared` (exit 5), `refused[]` and
+  `failed[]` each with `with[]` {hash, name, tracker, folder}, the message saying where each
+  would end up. Sharers go in one move, so to one folder; in a plan the check is per line, as a
+  delete's, and a sharer another move line takes is named with that line and its folder (`line`,
+  `to`). A move back splits nothing. The file lists the check needs are waited for as a delete's.
+- **SF2.** A move job doesn't send a torrent that has none of its files left where it is (read on
+  this machine when it sees the server's disks; a torrent with nothing downloaded, or with no
+  folder or file of its own, isn't judged): it fails, `its files had already left FOLDER`, naming
+  the torrent of the same content and size that has them elsewhere, and leaves the torrent where
+  it was. Sending it would only change its save path, and the move would read as landed.
