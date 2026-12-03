@@ -87,6 +87,25 @@ QJsonArray resolved(const QJsonObject &check)
     return check.value(QStringLiteral("torrents")).toArray();
 }
 
+/// A line's options; a remove line's also name every torrent the plan's remove and delete
+/// lines take (`planGoing`): a sharer among them doesn't stay to keep the files (C56 RF4).
+QJsonObject lineOptions(const AgentPlan::Plan &plan,
+                        const AgentPlan::Line &line,
+                        const QString &server,
+                        bool dryRun)
+{
+    QJsonObject options = AgentPlan::options(line, server, dryRun);
+    if (line.action != QLatin1String("remove"))
+        return options;
+    QJsonArray going;
+    for (const AgentPlan::Line &other : plan.lines)
+        if (other.action == QLatin1String("remove") || other.action == QLatin1String("delete"))
+            for (const QString &query : other.torrents)
+                going.append(query);
+    options.insert(QStringLiteral("planGoing"), going);
+    return options;
+}
+
 /// A line about the whole server, no torrents: pause, resume, and queueing (C54 QD3).
 bool serverWide(const QString &action)
 {
@@ -199,7 +218,7 @@ void AgentDo::planCheckNext(const std::shared_ptr<PlanRun> &run)
         planChecked(run);
         return;
     }
-    const QJsonObject options = AgentPlan::options(run->plan.lines.at(i), run->server, true);
+    const QJsonObject options = lineOptions(run->plan, run->plan.lines.at(i), run->server, true);
     QPointer<AgentDo> self(this);
     proceed(
         compact(options),
@@ -453,7 +472,7 @@ void AgentDo::planRefusalNext(const std::shared_ptr<PlanRun> &run)
     line.torrents = QStringList{query};
     QPointer<AgentDo> self(this);
     proceed(
-        compact(AgentPlan::options(line, run->server, true)),
+        compact(lineOptions(run->plan, line, run->server, true)),
         run->caller,
         [self, run, i, query, library, serverName](const QString &json) {
             const QJsonObject check = QJsonDocument::fromJson(json.toUtf8()).object();
@@ -586,7 +605,7 @@ void AgentDo::planProbeNext(const std::shared_ptr<PlanRun> &run)
         return;
     }
     const int i = run->next++;
-    QJsonObject options = AgentPlan::options(run->plan.lines.at(i), run->server, false);
+    QJsonObject options = lineOptions(run->plan, run->plan.lines.at(i), run->server, false);
     options.insert(QStringLiteral("probe"), true);
     QPointer<AgentDo> self(this);
     proceed(
@@ -893,7 +912,7 @@ void AgentDo::planRunNext(const std::shared_ptr<PlanRun> &run)
         for (const QJsonValue &value : torrents)
             line.torrents << value.toObject().value(QStringLiteral("hash")).toString();
     }
-    QJsonObject options = AgentPlan::options(line, run->server, false);
+    QJsonObject options = lineOptions(run->plan, line, run->server, false);
     options.insert(QStringLiteral("inPlan"), true);
     options.insert(QStringLiteral("planId"), run->planId);
     proceed(

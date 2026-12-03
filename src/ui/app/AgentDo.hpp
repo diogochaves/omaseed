@@ -213,28 +213,38 @@ private:
                       bool dryRun,
                       const QJsonObject &wanted,
                       const QString &error);
+    /// C56 RF4: board 26's sharers that stay (outside `hashes` and a plan's `planGoing`) are
+    /// read first (`tries`: how many times it waited for the file lists they need); a torrent
+    /// that doesn't say its files are gone goes on only when it has such a sharer.
     void proceedRemove(const QString &json,
                        const core::ProcParent::Caller &caller,
                        const Reply &reply,
                        bool asked,
                        bool dryRun,
-                       const QStringList &hashes);
-    /// Where omaseed sees the disk, none of the files at the save path (LocateCheck::present);
-    /// then the dry run's answer, the ask (always, GT1), or the keep (GT6) and the remove.
+                       const QStringList &hashes,
+                       int tries);
+    /// Where omaseed sees the disk, none of the files at the save path (LocateCheck::present)
+    /// but those another torrent downloads (RF3) or a sharer that stays seeds (RF4, `sharers`:
+    /// hash → its sharers; `leaving`: what goes with it); then the dry run's answer, the ask
+    /// (always, GT1), or the keep (GT6) and the remove.
     void removeChecked(const QString &json,
                        const core::ProcParent::Caller &caller,
                        const Reply &reply,
                        bool asked,
                        bool dryRun,
                        const QStringList &hashes,
-                       const QHash<QString, QList<core::ContentFile>> &files);
+                       const QHash<QString, QList<core::ContentFile>> &files,
+                       const QStringList &leaving,
+                       const QHash<QString, QStringList> &sharers);
     /// Keeps `hashes` one after another (App::keepRemoved), then removes them; the first keep
-    /// that fails refuses the whole remove, and what was kept for it goes.
+    /// that fails refuses the whole remove, and what was kept for it goes. `keptFor`: C56 RF4's
+    /// sharers of each torrent whose files stay, for the answer.
     void keepThenRemove(const core::ProcParent::Caller &caller,
                         const Reply &reply,
                         bool asked,
                         const QStringList &hashes,
-                        int plan);
+                        int plan,
+                        const QHash<QString, QJsonArray> &keptFor);
     struct KeepRun;
     void keepNext(const std::shared_ptr<KeepRun> &run);
     /// MoveController's plan (`make`), once it has every check in (`pending` false), or after

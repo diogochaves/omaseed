@@ -33,6 +33,7 @@
 #include <QSet>
 #include <QTime>
 #include <QTimer>
+#include <QUrl>
 
 #include <memory>
 
@@ -60,6 +61,9 @@ struct DoOptions
     bool probe = false;  ///< the app's own: answer the ask's map, open nothing (a plan's)
     bool inPlan = false; ///< the app's own: a plan's line, never asked on its own
     int planId = 0;      ///< the app's own: the plan it is a line of (#304, App::AgentAct::plan)
+    /// The app's own: the torrents the plan's remove and delete lines name, as given; a
+    /// sharer among them doesn't stay for a remove line (C56 RF4).
+    QStringList planGoing;
     /// C54 QD3: queueing's {on, downloads, uploads, torrents, ignoreSlow}; empty otherwise.
     QJsonObject queueing;
     QString usage; ///< "" when the options are good
@@ -91,6 +95,10 @@ DoOptions parseOptions(const QString &json)
         } else if (key == QLatin1String("planId")) {
             good = value.isDouble() && value.toInt() > 0;
             options.planId = value.toInt();
+        } else if (key == QLatin1String("planGoing")) {
+            good = value.isArray();
+            for (const QJsonValue &query : value.toArray())
+                options.planGoing << query.toString().toLower();
         } else if (key == QLatin1String("torrents")) {
             good = value.isArray();
             for (const QJsonValue &hash : value.toArray()) {
@@ -268,10 +276,13 @@ AgentDo::AgentDo(App *app, AgentService *service)
 
 void AgentDo::run(const QString &json, uint callerPid, const Reply &reply)
 {
-    // probe, inPlan and planId are the plan's own (AgentDoPlan.cpp): never from the bus.
+    // probe, inPlan, planId and planGoing are the plan's own (AgentDoPlan.cpp): never from
+    // the bus.
     const QJsonObject given = QJsonDocument::fromJson(json.toUtf8()).object();
-    for (const QString &key :
-         {QStringLiteral("probe"), QStringLiteral("inPlan"), QStringLiteral("planId")})
+    for (const QString &key : {QStringLiteral("probe"),
+                               QStringLiteral("inPlan"),
+                               QStringLiteral("planId"),
+                               QStringLiteral("planGoing")})
         if (given.contains(key)) {
             reply(AgentService::failure(
                 kCommand, QStringLiteral("usage"), AgentWords::doesNotTake(kCommand, key)));
@@ -516,7 +527,7 @@ void AgentDo::proceed(const QString &json,
 
     // Remove looks at the disk first (#295, C50 GT1).
     if (action == QLatin1String("remove")) {
-        proceedRemove(json, caller, reply, asked, options.dryRun, hashes);
+        proceedRemove(json, caller, reply, asked, options.dryRun, hashes, 0);
         return;
     }
 
@@ -1982,6 +1993,44 @@ QString downloadedByText(const QStringList &names)
         .arg(names.join(QStringLiteral(", ")));
 }
 
+/// C56 RF4: the torrent of `sharers` (board 26's, App::sharedData) seeding the file at
+/// `serverPath` (the server's own path): a rooted one whose content path holds it, a no-root
+/// one whose file list names it; complete and not missing its files. "" when none.
+QString seedingSharer(const core::TorrentModel *model,
+                      const App *app,
+                      const QStringList &sharers,
+                      const QString &serverPath)
+{
+    const QString wanted = core::SharedData::normalize(serverPath);
+    for (const QString &hash : sharers) {
+        const int row = model->indexOfHash(hash);
+        if (row < 0)
+            continue;
+        const core::Torrent &other = model->torrentAt(row);
+        if (!other.isComplete() || other.status.phase == core::TorrentPhase::Missing)
+            continue;
+        const core::SharedDataRow shape{other.hash, other.savePath, other.contentPath, other.size};
+        if (!core::SharedData::hasNoRoot(shape)) {
+            if (core::SharedData::isUnder(wanted, other.contentPath))
+                return hash;
+            continue;
+        }
+        const QString base = core::SharedData::normalize(other.savePath);
+        for (const QString &name : app->sharedFilesOf(hash))
+            if (core::SharedData::normalize(base + QLatin1Char('/') + name) == wanted)
+                return hash;
+    }
+    return QString();
+}
+
+/// "its files stay: B seeds them" (C56 RF4), the sharers by name.
+QString filesStayText(const QStringList &names)
+{
+    return QStringLiteral("its files stay: %1 %2 them")
+        .arg(names.join(QStringLiteral(", ")),
+             names.size() == 1 ? QStringLiteral("seeds") : QStringLiteral("seed"));
+}
+
 /// docs/67 §2's second line under a not-removable.
 const QString kOnlyGone =
     QStringLiteral("\nomaseed do removes only a torrent whose files are gone. Try recheck.");
@@ -1999,16 +2048,70 @@ void AgentDo::proceedRemove(const QString &json,
                             const Reply &reply,
                             bool asked,
                             bool dryRun,
-                            const QStringList &hashes)
+                            const QStringList &hashes,
+                            int tries)
 {
     const Answers::Server current = m_service->currentServer();
     const core::TorrentModel *model = m_app->engine()->torrents();
     const core::ProblemLog *problems = m_app->engine()->problems();
+
+    // C56 RF4: what leaves with this remove: its torrents and, in a plan, every torrent a
+    // remove or delete line names. A sharer outside that stays, and keeps the files.
+    QStringList leaving = hashes;
+    if (const QStringList going = parseOptions(json).planGoing; !going.isEmpty()) {
+        const Answers::TorrentIndex library(m_service->logLibrary());
+        for (const QString &query : going) {
+            const Answers::TorrentMatch match = library.match(query, current.name);
+            if (match.code.isEmpty() && !leaving.contains(match.torrent.hash))
+                leaving << match.torrent.hash;
+        }
+    }
+    // Board 26's guard, delete's own (App::sharedData): who else uses each torrent's files.
+    const QVariantMap shared = m_app->sharedData(leaving, tries == 0);
+    if (shared.value(QStringLiteral("pending")).toBool()) {
+        if (tries >= kSharedTries) {
+            reply(AgentService::failure(
+                kCommand,
+                QStringLiteral("failed"),
+                core::AnnounceMask::maskText(
+                    QStringLiteral("omaseed couldn't read the file lists it needs from %1 to "
+                                   "know whether another torrent uses these files: not removed.")
+                        .arg(current.name))));
+            return;
+        }
+        QPointer<AgentDo> self(this);
+        auto connection = std::make_shared<QMetaObject::Connection>();
+        auto retried = std::make_shared<bool>(false);
+        const auto retry =
+            [self, connection, retried, json, caller, reply, asked, dryRun, hashes, tries]() {
+                if (*retried)
+                    return;
+                *retried = true;
+                QObject::disconnect(*connection);
+                if (!self.isNull())
+                    self->proceedRemove(json, caller, reply, asked, dryRun, hashes, tries + 1);
+            };
+        *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
+        QTimer::singleShot(500, this, retry);
+        return;
+    }
+    QHash<QString, QStringList> sharers; ///< hash → the torrents that stay on its files
+    for (const QVariant &entry : shared.value(QStringLiteral("sharing")).toList()) {
+        const QVariantMap one = entry.toMap();
+        const QString hash = one.value(QStringLiteral("hash")).toString();
+        if (!hashes.contains(hash))
+            continue;
+        for (const QVariant &sharer : one.value(QStringLiteral("sharers")).toList())
+            sharers[hash] << sharer.toMap().value(QStringLiteral("hash")).toString();
+    }
+
     for (const QString &hash : hashes) {
         const core::Torrent &torrent = model->torrent(hash);
         const core::TorrentProblem problem =
             problems != nullptr ? problems->problem(hash) : core::TorrentProblem();
-        if (!goneByState(torrent, problem)) {
+        // C56 RF4: a torrent with its files is looked at too when another torrent that stays
+        // uses them; its files on disk (or their paths) then say whether all of them are.
+        if (!goneByState(torrent, problem) && !sharers.contains(hash)) {
             reply(AgentService::failure(
                 kCommand,
                 QStringLiteral("not-removable"),
@@ -2034,8 +2137,18 @@ void AgentDo::proceedRemove(const QString &json,
     for (const QString &hash : hashes) {
         m_app->client()->files(hash)->then(
             this,
-            [self, gather, hash, json, caller, reply, asked, dryRun, hashes, serverName](
-                const core::Result<QList<core::ContentFile>> &result) {
+            [self,
+             gather,
+             hash,
+             json,
+             caller,
+             reply,
+             asked,
+             dryRun,
+             hashes,
+             serverName,
+             leaving,
+             sharers](const core::Result<QList<core::ContentFile>> &result) {
                 if (result.isError()) {
                     if (gather->error.isEmpty())
                         gather->error = result.error().toString();
@@ -2053,7 +2166,8 @@ void AgentDo::proceedRemove(const QString &json,
                                 .arg(serverName, gather->error))));
                     return;
                 }
-                self->removeChecked(json, caller, reply, asked, dryRun, hashes, gather->files);
+                self->removeChecked(
+                    json, caller, reply, asked, dryRun, hashes, gather->files, leaving, sharers);
             });
     }
 }
@@ -2064,11 +2178,14 @@ void AgentDo::removeChecked(const QString &json,
                             bool asked,
                             bool dryRun,
                             const QStringList &hashes,
-                            const QHash<QString, QList<core::ContentFile>> &files)
+                            const QHash<QString, QList<core::ContentFile>> &files,
+                            const QStringList &leaving,
+                            const QHash<QString, QStringList> &sharers)
 {
     const Answers::Server current = m_service->currentServer();
     const core::TorrentModel *model = m_app->engine()->torrents();
     const core::FreeSpaceProbe &probe = m_app->freeSpaceProbe();
+    const core::ProblemLog *problems = m_app->engine()->problems();
 
     struct Look
     {
@@ -2076,6 +2193,7 @@ void AgentDo::removeChecked(const QString &json,
         QString name;
         bool seen = false;        ///< omaseed looked on the disk (else the server's word alone)
         QStringList downloadedBy; ///< C56 RF3: torrents downloading a file at its path
+        QStringList keptFor;      ///< C56 RF4: torrents that stay, seeding its files
     };
     QList<Look> looks;
     const core::LocateCheck::Mounts mounts = core::LocateCheck::readMounts();
@@ -2095,7 +2213,7 @@ void AgentDo::removeChecked(const QString &json,
         QStringList folders{torrent.savePath};
         if (!torrent.downloadPath.isEmpty() && !torrent.isComplete())
             folders << torrent.downloadPath;
-        Look look{hash, torrent.name, false, {}};
+        Look look{hash, torrent.name, false, {}, {}};
         for (const QString &folder : std::as_const(folders)) {
             const QString local = probe.localPathFor(folder);
             if (local.isEmpty())
@@ -2125,13 +2243,22 @@ void AgentDo::removeChecked(const QString &json,
             while (base.size() > 1 && base.endsWith(QLatin1Char('/')))
                 base.chop(1);
             const auto sharedBy = [&](const QString &path) {
-                const QString by = downloadingSharer(model, hashes, base + QLatin1Char('/') + path);
+                const QString by =
+                    downloadingSharer(model, leaving, base + QLatin1Char('/') + path);
                 if (!by.isEmpty() && !look.downloadedBy.contains(by))
                     look.downloadedBy << by;
                 return !by.isEmpty();
             };
+            // C56 RF4: a present file a torrent that stays seeds is that torrent's to keep.
+            const auto seededBy = [&](const QString &path) {
+                const QString by = seedingSharer(
+                    model, m_app, sharers.value(hash), base + QLatin1Char('/') + path);
+                if (!by.isEmpty() && !look.keptFor.contains(by))
+                    look.keptFor << by;
+                return !by.isEmpty();
+            };
             for (const QString &path : there.held)
-                if (sharedBy(path))
+                if (sharedBy(path) || seededBy(path))
                     --own;
             for (const QString &path : there.placeholders)
                 sharedBy(path);
@@ -2153,8 +2280,63 @@ void AgentDo::removeChecked(const QString &json,
                 return;
             }
         }
+        // C56 RF4: a torrent the server doesn't say lost its files goes only when torrents
+        // that stay seed them: those on disk where omaseed sees it, else every one by its
+        // path. Without that it is refused as before.
+        const core::TorrentProblem problem =
+            problems != nullptr ? problems->problem(hash) : core::TorrentProblem();
+        if (!goneByState(torrent, problem)) {
+            if (!look.seen) {
+                QString base = torrent.savePath;
+                while (base.size() > 1 && base.endsWith(QLatin1Char('/')))
+                    base.chop(1);
+                for (const core::ContentFile &file : list) {
+                    const QString by = seedingSharer(
+                        model, m_app, sharers.value(hash), base + QLatin1Char('/') + file.path);
+                    if (by.isEmpty()) {
+                        look.keptFor.clear();
+                        break;
+                    }
+                    if (!look.keptFor.contains(by))
+                        look.keptFor << by;
+                }
+            }
+            if (look.keptFor.isEmpty()) {
+                reply(AgentService::failure(
+                    kCommand,
+                    QStringLiteral("not-removable"),
+                    core::AnnounceMask::maskText(
+                        QStringLiteral("Not removed: %1 doesn't say %2's files are gone (it is "
+                                       "%3).")
+                            .arg(current.name, torrent.name, torrent.stateText().toLower()) +
+                        kOnlyGone)));
+                return;
+            }
+        }
         looks.append(look);
     }
+
+    // C56 RF4: the sharers by name (the ask, the outcome) and as the answer's keptFor.
+    const auto namesOf = [model](const QStringList &sharerHashes) {
+        QStringList names;
+        for (const QString &other : sharerHashes)
+            names << model->torrent(other).name;
+        return names;
+    };
+    const auto keptForJson = [model](const QStringList &sharerHashes) {
+        QJsonArray out;
+        for (const QString &other : sharerHashes) {
+            const core::Torrent &torrent = model->torrent(other);
+            const QString host = QUrl(torrent.tracker).host();
+            out.append(
+                QJsonObject{{QStringLiteral("hash"), other},
+                            {QStringLiteral("name"), torrent.name},
+                            {QStringLiteral("tracker"), host.isEmpty() ? torrent.tracker : host}});
+        }
+        return out;
+    };
+    const qsizetype stays = std::count_if(
+        looks.cbegin(), looks.cend(), [](const Look &l) { return !l.keptFor.isEmpty(); });
 
     const qsizetype unseen =
         std::count_if(looks.cbegin(), looks.cend(), [](const Look &l) { return !l.seen; });
@@ -2163,7 +2345,7 @@ void AgentDo::removeChecked(const QString &json,
             ? looks.constFirst().name
             : countOf(looks.size(), QStringLiteral("torrent"), QStringLiteral("torrents"));
     // The ask's and the dry run's word on how omaseed knows (GT1).
-    const QString how =
+    QString how =
         unseen == 0
             ? (looks.size() == 1 ? QStringLiteral("none of its files is on disk (checked)")
                                  : QStringLiteral("none of their files is on disk (checked)"))
@@ -2173,6 +2355,15 @@ void AgentDo::removeChecked(const QString &json,
             : QStringLiteral("none on disk where omaseed sees it; the server's word alone for "
                              "%1")
                   .arg(unseen);
+    if (stays > 0) {
+        // C56 RF4: "its files stay: B seeds them (checked)"; by the paths where omaseed
+        // can't see the disk.
+        const QString checked =
+            unseen == 0 ? QStringLiteral(" (checked)") : QStringLiteral(" (by the files' paths)");
+        how = looks.size() == 1
+                  ? filesStayText(namesOf(looks.constFirst().keptFor)) + checked
+                  : QStringLiteral("files gone, or seeded by a torrent that stays") + checked;
+    }
 
     if (dryRun) {
         // GT5: every check made, the disk's too; nothing asked, kept or removed. A remove
@@ -2186,6 +2377,8 @@ void AgentDo::removeChecked(const QString &json,
             if (!l.downloadedBy.isEmpty())
                 one.insert(QStringLiteral("downloadedBy"),
                            QJsonArray::fromStringList(l.downloadedBy));
+            if (!l.keptFor.isEmpty())
+                one.insert(QStringLiteral("keptFor"), keptForJson(l.keptFor));
             torrents.append(one);
             for (const QString &by : l.downloadedBy)
                 if (!downloading.contains(by))
@@ -2223,8 +2416,9 @@ void AgentDo::removeChecked(const QString &json,
             if (!torrent.savePath.isEmpty())
                 line << QStringLiteral("was in %1").arg(torrent.savePath);
             line << core::Format::size(torrent.size)
-                 << (l.seen ? QStringLiteral("files gone")
-                            : QStringLiteral("files gone, the server says"));
+                 << (!l.keptFor.isEmpty() ? filesStayText(namesOf(l.keptFor))
+                     : l.seen             ? QStringLiteral("files gone")
+                                          : QStringLiteral("files gone, the server says"));
             if (!l.downloadedBy.isEmpty())
                 line << downloadedByText(l.downloadedBy);
             torrents.append(
@@ -2253,9 +2447,13 @@ void AgentDo::removeChecked(const QString &json,
     }
 
     QStringList sending;
-    for (const Look &l : std::as_const(looks))
+    QHash<QString, QJsonArray> keptFor;
+    for (const Look &l : std::as_const(looks)) {
         sending << l.hash;
-    keepThenRemove(caller, reply, asked, sending, parseOptions(json).planId);
+        if (!l.keptFor.isEmpty())
+            keptFor.insert(l.hash, keptForJson(l.keptFor));
+    }
+    keepThenRemove(caller, reply, asked, sending, parseOptions(json).planId, keptFor);
 }
 
 /// One `do remove` on its way: what is left to keep, and what was kept (GT6).
@@ -2267,18 +2465,21 @@ struct AgentDo::KeepRun
     QStringList hashes;
     QString serverName;
     qsizetype next = 0;
-    QHash<QString, QString> kept; ///< hash → RemovedKeep id
-    int plan = 0;                 ///< the plan it is a line of (#304)
+    QHash<QString, QString> kept;       ///< hash → RemovedKeep id
+    int plan = 0;                       ///< the plan it is a line of (#304)
+    QHash<QString, QJsonArray> keptFor; ///< C56 RF4: hash → the torrents that keep its files
 };
 
 void AgentDo::keepThenRemove(const core::ProcParent::Caller &caller,
                              const Reply &reply,
                              bool asked,
                              const QStringList &hashes,
-                             int plan)
+                             int plan,
+                             const QHash<QString, QJsonArray> &keptFor)
 {
     auto run = std::make_shared<KeepRun>();
     run->plan = plan;
+    run->keptFor = keptFor;
     run->caller = caller;
     run->reply = reply;
     run->asked = asked;
@@ -2348,9 +2549,12 @@ void AgentDo::keepNext(const std::shared_ptr<KeepRun> &run)
         QJsonArray failed;
         for (const QString &hash : std::as_const(run->hashes)) {
             if (!outcome.failedHashes.contains(hash)) {
-                done.append(QJsonObject{{QStringLiteral("hash"), hash},
-                                        {QStringLiteral("name"), names.value(hash)},
-                                        {QStringLiteral("kept"), day}});
+                QJsonObject one{{QStringLiteral("hash"), hash},
+                                {QStringLiteral("name"), names.value(hash)},
+                                {QStringLiteral("kept"), day}};
+                if (run->keptFor.contains(hash))
+                    one.insert(QStringLiteral("keptFor"), run->keptFor.value(hash));
+                done.append(one);
                 continue;
             }
             failed.append(QJsonObject{{QStringLiteral("hash"), hash},
@@ -2360,20 +2564,37 @@ void AgentDo::keepNext(const std::shared_ptr<KeepRun> &run)
         }
         // docs/67 §2: "Removed from attic · Night Market Field Recordings · its files were
         // already gone".
+        // C56 RF4: "its files stay: B seeds them" where torrents that stay keep the files.
+        const auto staysText = [](const QJsonObject &one) {
+            QStringList by;
+            for (const QJsonValue &other : one.value(QLatin1String("keptFor")).toArray())
+                by << other.toObject().value(QLatin1String("name")).toString();
+            return by.isEmpty() ? QString() : filesStayText(by);
+        };
+        const bool anyStays = std::any_of(done.cbegin(), done.cend(), [](const QJsonValue &one) {
+            return one.toObject().contains(QLatin1String("keptFor"));
+        });
         QString said;
         if (done.isEmpty())
             said = QStringLiteral("Not removed: %1").arg(refusedBy);
-        else if (done.size() == 1)
-            said = QStringLiteral("Removed from %1 · %2 · its files were already gone. Kept until "
-                                  "%3 to add back in omaseed's window.")
+        else if (done.size() == 1) {
+            const QJsonObject one = done.first().toObject();
+            const QString stays = staysText(one);
+            said = QStringLiteral("Removed from %1 · %2 · %3. Kept until %4 to add back in "
+                                  "omaseed's window.")
                        .arg(serverName,
-                            done.first().toObject().value(QLatin1String("name")).toString(),
+                            one.value(QLatin1String("name")).toString(),
+                            stays.isEmpty() ? QStringLiteral("its files were already gone") : stays,
                             day);
-        else
-            said = QStringLiteral("Removed %1 torrents from %2 · their files were already gone. "
-                                  "Each kept until %3 to add back in omaseed's window.")
+        } else
+            said = QStringLiteral("Removed %1 torrents from %2 · %3. Each kept until %4 to add "
+                                  "back in omaseed's window.")
                        .arg(done.size())
-                       .arg(serverName, day);
+                       .arg(serverName,
+                            anyStays ? QStringLiteral("their files gone, or kept for the "
+                                                      "torrents that seed them")
+                                     : QStringLiteral("their files were already gone"),
+                            day);
         auto fields = envelope(QStringLiteral("remove"));
         fields.append({QStringLiteral("asked"), run->asked});
         fields.append({QStringLiteral("answer"), answered});

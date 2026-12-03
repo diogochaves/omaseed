@@ -295,6 +295,7 @@ private slots:
     void usageFromTheBus();
     void bigPlanKeepsTheWindowAnswering();
     void deleteCountsOnlyWhatRan();
+    void crossSeededRemoveLine();
 
 private:
     void start(bool viaEnv = true, int count = 2);
@@ -882,6 +883,63 @@ void TestAppAgentPlan::deleteCountsOnlyWhatRan()
              qPrintable(line.value(QLatin1String("outcome")).toString()));
     QCOMPARE(sent("/api/v2/torrents/delete"), 1);
     QVERIFY(m_qbt.items.contains(kSingle));
+}
+
+// C56 RF4 (#345): a plan's remove line takes one of a cross-seeded pair and leaves the files to
+// the other; with a delete line on the other too, the sharer doesn't stay and the remove is
+// refused.
+void TestAppAgentPlan::crossSeededRemoveLine()
+{
+    const QString twin = QString(40, QLatin1Char('d'));
+    Item item = m_qbt.items.value(kSingle);
+    item.fixture.clear();
+    m_qbt.items.insert(twin, item);
+    for (Item &each : m_qbt.items)
+        each.state = QStringLiteral("stalledUP");
+    const QString file = m_qbt.savePath + QStringLiteral("/Single.bin");
+    QVERIFY(writeFile(file, 50000));
+    start(true, 3);
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    m_app->setAgentDelete(QStringLiteral("ask"));
+
+    const QString both = QStringLiteral(R"({"lines":[{"action":"remove","torrents":["%1"]},)"
+                                        R"({"action":"delete","torrents":["%2"]}]})")
+                             .arg(kSingle.left(8), twin.left(8));
+    QJsonObject object = run(*m_service, planJson(both, true));
+    QCOMPARE(lineOf(object, 0).value(QLatin1String("would")).toString(), QStringLiteral("refused"));
+    QCOMPARE(lineOf(object, 0)
+                 .value(QLatin1String("error"))
+                 .toObject()
+                 .value(QLatin1String("code"))
+                 .toString(),
+             QStringLiteral("not-removable"));
+
+    const QString plan =
+        QStringLiteral(R"({"lines":[{"action":"remove","torrents":["%1"]}]})").arg(kSingle.left(8));
+    object = run(*m_service, planJson(plan, true));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(lineOf(object, 0).value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, planJson(plan));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^removed: .* kept for 30")));
+    ask->allow({QStringLiteral("0:") + kSingle});
+    object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    const QJsonObject done =
+        lineOf(object, 0).value(QLatin1String("done")).toArray().first().toObject();
+    QCOMPARE(done.value(QLatin1String("hash")).toString(), kSingle);
+    QCOMPARE(done.value(QLatin1String("keptFor"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("hash"))
+                 .toString(),
+             twin);
+    QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("false")});
+    QVERIFY(m_qbt.items.contains(twin));
+    QCOMPARE(QFileInfo(file).size(), 50000);
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentPlan)
