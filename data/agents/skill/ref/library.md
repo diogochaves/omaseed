@@ -13,9 +13,8 @@ Times UTC (ISO 8601); sizes, speeds: plain integers.
   4  not-current, unreachable, no-log, unknown-torrent, first-sync
   5  not done (do): not-allowed (their setting), never, refused,
      no-answer (the window, 2 min), not-removable, not-found,
-     shares-files, queueing-off, not-offered, no-room
-     not-written: a file omaseed would write can't be (or would
-     replace one that doesn't parse)
+     shares-files, splits-shared, queueing-off, not-offered, no-room
+     not-written: a file omaseed would write can't be
   6  failed: the server refused some of a do; done[] holds the rest
 
 A failure is {"error": {"code", "message"}}; message: for the person.
@@ -59,8 +58,9 @@ servers, quit.
 - remove HASH...: the torrent, never its files; only if its files are
   gone (server and disk), else not-removable. Kept 30 days to add back.
 - delete HASH...: torrents and their files, for good.
-  Another torrent on the same files: shares-files, refused[] {hash,
-  name, with[]}: delete those too in one call, or neither.
+- Torrents on the same files (one release, two trackers) go in one
+  delete or move line, else shares-files or splits-shared,
+  refused[] {hash, name, with[]}.
 - stop spares checking or moving torrents; start goes through the
   queue. top, bottom (in order given), up, down need queueing on,
   else queueing-off. A set first: queueing on, top in order, start.

@@ -101,6 +101,12 @@ public:
     static bool overfills(const QJsonObject &drive);
     /// #325: "no room on D: needs X at full size (…), has Y free and keeps Z free".
     static QString noRoomWords(const QJsonObject &drive);
+    /// #320: "A would go to F and its files with it, from under B (staying in G)": a move's
+    /// torrent and `with[]`, the ones sharing its files ({name, folder}, or {name, line, to}
+    /// for one another line of the plan moves).
+    static QString splitWords(const QString &name, const QString &to, const QJsonArray &with);
+    /// #320: the refusal's message, from each torrent's splitWords.
+    static QString splitMessage(const QStringList &words);
     /// #324: "3 left out: their folder is already there", from a move's `skipped`.
     static QString leftOutWords(const QJsonArray &skipped);
 
@@ -118,7 +124,9 @@ private:
                   const QString &action,
                   const QString &subject,
                   const QVariantMap &request);
-    /// A move or a move back (#293): planned, checked, asked, started.
+    /// A move or a move back (#293): planned, checked, asked, started. #320: a move of a
+    /// torrent whose files another torrent outside it uses is refused first (`splits-shared`),
+    /// as the window asks to move both; `tries` counts the waits for the file lists that needs.
     void proceedMove(const QString &json,
                      const core::ProcParent::Caller &caller,
                      const Reply &reply,
@@ -127,7 +135,12 @@ private:
                      const QString &action,
                      const QStringList &hashes,
                      const QString &to,
-                     const QString &moveId);
+                     const QString &moveId,
+                     int tries = 0);
+    /// #320: the failure of a move that would take shared files from under a torrent left
+    /// outside it (`splits-shared`, exit 5): `failed[]` and `refused[]` name each torrent with
+    /// `with[]`, the ones sharing its files, and where they are.
+    QString splitsShared(const QVariantList &sharing, const QString &to) const;
     /// A locate (#294, C50 GT2): the checks that need no disk, then every torrent's file list
     /// read from the server, then locateFound.
     void proceedLocate(const QString &json,

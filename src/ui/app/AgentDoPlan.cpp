@@ -298,11 +298,64 @@ void refuseOverfilled(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
         (*checks)[it.key()] = it.value();
 }
 
+/// #320: a move line refused for splitting torrents that share their files says, for a sharer
+/// another move line of the plan takes, that line and its folder rather than where it is now.
+/// Sharers go in one line (as a delete's, C53 DF3), so the line stays refused either way.
+void nameSplitLines(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
+{
+    QHash<QString, int> lineOf; // a hash some move line takes → its index
+    for (qsizetype i = 0; i < plan.lines.size(); ++i) {
+        if (plan.lines.at(i).action != QLatin1String("move"))
+            continue;
+        const QJsonObject check = checks->value(i);
+        for (const char *key : {"torrents", "failed"})
+            for (const QJsonValue &value : check.value(QLatin1String(key)).toArray()) {
+                const QString hash = value.toObject().value(QStringLiteral("hash")).toString();
+                if (!hash.isEmpty() && !lineOf.contains(hash))
+                    lineOf.insert(hash, int(i));
+            }
+    }
+    for (qsizetype i = 0; i < plan.lines.size(); ++i) {
+        QJsonObject check = checks->value(i);
+        if (codeOf(check) != QLatin1String("splits-shared"))
+            continue;
+        const QString to = plan.lines.at(i).to;
+        QJsonArray failed;
+        QStringList words;
+        for (const QJsonValue &value : check.value(QStringLiteral("failed")).toArray()) {
+            QJsonObject torrent = value.toObject();
+            QJsonArray with;
+            for (const QJsonValue &each : torrent.value(QStringLiteral("with")).toArray()) {
+                QJsonObject other = each.toObject();
+                const int j = lineOf.value(other.value(QStringLiteral("hash")).toString(), -1);
+                if (j >= 0 && j != i) {
+                    other.insert(QStringLiteral("line"), j + 1);
+                    other.insert(QStringLiteral("to"), plan.lines.at(j).to);
+                }
+                with.append(other);
+            }
+            torrent.insert(QStringLiteral("with"), with);
+            const QString message =
+                AgentDo::splitWords(torrent.value(QStringLiteral("name")).toString(), to, with);
+            torrent.insert(QStringLiteral("message"), message);
+            words << message;
+            failed.append(torrent);
+        }
+        check.insert(QStringLiteral("failed"), failed);
+        check.insert(QStringLiteral("refused"), failed);
+        check.insert(QStringLiteral("error"),
+                     QJsonObject{{QStringLiteral("code"), QStringLiteral("splits-shared")},
+                                 {QStringLiteral("message"), AgentDo::splitMessage(words)}});
+        (*checks)[i] = check;
+    }
+}
+
 } // namespace
 
 void AgentDo::planChecked(const std::shared_ptr<PlanRun> &run)
 {
     refuseOverfilled(run->plan, &run->checks);
+    nameSplitLines(run->plan, &run->checks);
     run->asks.clear();
     bool failing = false;
     bool asking = false;
