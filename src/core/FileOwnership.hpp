@@ -23,14 +23,26 @@
 //
 // Paths in and out are the server's, as it writes them ('/' separated, no trailing '/'): a
 // walked file is said under the server folder it was found in. Pure Qt Core.
+//
+// A walk reads up to `cap` files from disk, so the app never runs one on its main thread (#327:
+// a large folder froze the window, as #314 and #323 did): it calls the *Async forms, or run(),
+// which work on a copy in QThreadPool's global pool and answer on the main thread. A
+// FileOwnership is plain data, safe to copy to a worker; its `localFor` must then be safe to call
+// there too (a snapshot of the probe, never a QObject or a model).
 
+#include <QCoreApplication>
 #include <QHash>
 #include <QList>
+#include <QMetaObject>
+#include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 
 #include <functional>
+#include <utility>
 
 namespace omaseed::core {
 
@@ -108,6 +120,48 @@ public:
     /// (RF2). Ask missingFilesFor(rootsOf each) first. Not `seen` when this machine can't see
     /// one's save path, even with no root to walk.
     Walk notOwnedInRoots(const QStringList &hashes, int cap = kWalkCap) const;
+
+    /// What an async walk answers with, on the main thread.
+    using WalkDone = std::function<void(const Walk &)>;
+    /// notOwnedUnder off the main thread: `done` runs on the main thread afterwards, unless
+    /// `context` (a main-thread object) is gone by then.
+    void notOwnedUnderAsync(const QStringList &folders,
+                            QObject *context,
+                            WalkDone done,
+                            int cap = kWalkCap) const;
+    /// notOwnedInRoots off the main thread, as notOwnedUnderAsync. A delete's ask (RF2) calls
+    /// it after missingFilesFor (which reads no disk, so it stays a plain call).
+    void notOwnedInRootsAsync(const QStringList &hashes,
+                              QObject *context,
+                              WalkDone done,
+                              int cap = kWalkCap) const;
+
+    /// `work` on a copy of `ownership` in QThreadPool's global pool, then `done` with what it
+    /// returned on the main thread, unless `context` (a main-thread object) is gone by then.
+    /// `work` may walk, stat and build an answer; it must touch nothing but its arguments.
+    template<typename Result>
+    static void run(FileOwnership ownership,
+                    std::function<Result(const FileOwnership &)> work,
+                    QObject *context,
+                    std::function<void(Result)> done)
+    {
+        QPointer<QObject> guard(context);
+        QThreadPool::globalInstance()->start([ownership = std::move(ownership),
+                                              work = std::move(work),
+                                              guard,
+                                              done = std::move(done)]() mutable {
+            Result result = work(ownership);
+            // Posted to the application object, which lives on the main thread: `guard` is
+            // read there only, so a context deleted meanwhile drops the answer safely.
+            QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [guard, done = std::move(done), result = std::move(result)]() mutable {
+                    if (!guard.isNull())
+                        done(std::move(result));
+                },
+                Qt::QueuedConnection);
+        });
+    }
 
     /// Whether the file at `local` (this machine's path) is a torrent's: one of its files, an
     /// engine's working copy of one ("x.mkv.!qB", "x.mkv.part"), qBittorrent's `.*.parts`, or

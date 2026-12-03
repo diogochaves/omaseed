@@ -114,29 +114,39 @@ void AgentService::files(const QString &options, Reply reply)
     const auto answer = [self, read, asked, under, current, reply]() {
         if (self.isNull())
             return;
-        const core::FileOwnership ownership(read->library, self->localFor());
-        Answers::FilesInput input;
-        input.at = QDateTime::currentDateTimeUtc();
-        input.omaseed = core::version();
-        input.server = current;
-        input.under = under;
-        if (!under.isEmpty()) {
-            input.underWalk = ownership.notOwnedUnder({under});
-        } else {
-            for (const QString &hash : asked) {
-                const core::OwnershipTorrent &torrent = read->library.at(read->rowOf.value(hash));
-                Answers::FilesTorrent out;
-                out.hash = hash;
-                out.name = torrent.name;
-                out.contentPath = ownership.contentPath(hash);
-                out.files = ownership.filesOf(hash);
-                for (const QString &other : ownership.sharesWith(hash))
-                    out.sharesWith.append({other, read->library.at(read->rowOf.value(other)).name});
-                out.notOwned = ownership.notOwnedInRoots({hash});
-                input.torrents.append(out);
-            }
-        }
-        reply(QString::fromUtf8(Answers::files(input)));
+        // The walks read disk (up to FileOwnership::kWalkCap files each) and stat every file
+        // they find: never on the main thread (#327; a large library froze it, #314, #323). The
+        // worker gets plain copies: the library as read, the probe's snapshot in localFor.
+        const QList<core::OwnershipTorrent> library = read->library;
+        const QHash<QString, qsizetype> rowOf = read->rowOf;
+        core::FileOwnership::run<QByteArray>(
+            core::FileOwnership(library, self->localFor()),
+            [library, rowOf, asked, under, current](const core::FileOwnership &ownership) {
+                Answers::FilesInput input;
+                input.at = QDateTime::currentDateTimeUtc();
+                input.omaseed = core::version();
+                input.server = current;
+                input.under = under;
+                if (!under.isEmpty()) {
+                    input.underWalk = ownership.notOwnedUnder({under});
+                } else {
+                    for (const QString &hash : asked) {
+                        const core::OwnershipTorrent &torrent = library.at(rowOf.value(hash));
+                        Answers::FilesTorrent out;
+                        out.hash = hash;
+                        out.name = torrent.name;
+                        out.contentPath = ownership.contentPath(hash);
+                        out.files = ownership.filesOf(hash);
+                        for (const QString &other : ownership.sharesWith(hash))
+                            out.sharesWith.append({other, library.at(rowOf.value(other)).name});
+                        out.notOwned = ownership.notOwnedInRoots({hash});
+                        input.torrents.append(out);
+                    }
+                }
+                return Answers::files(input);
+            },
+            self.data(),
+            [reply](const QByteArray &json) { reply(QString::fromUtf8(json)); });
     };
 
     if (!under.isEmpty()) {
@@ -167,10 +177,11 @@ void AgentService::files(const QString &options, Reply reply)
 
 core::FileOwnership::LocalFor AgentService::localFor() const
 {
-    // C14 E11: "" where this machine can't see the server's disks.
-    const App *app = m_app;
-    return
-        [app](const QString &serverPath) { return app->freeSpaceProbe().localPathFor(serverPath); };
+    // C14 E11: "" where this machine can't see the server's disks. A copy of the probe as it is
+    // now, so a walk on a worker thread reads no App state.
+    return [probe = m_app->freeSpaceProbe()](const QString &serverPath) {
+        return probe.localPathFor(serverPath);
+    };
 }
 
 void AgentService::readFiles(const std::shared_ptr<FilesRead> &read,

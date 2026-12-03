@@ -6,8 +6,12 @@
 
 #include <QDir>
 #include <QFile>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
+#include <QThreadPool>
+#include <QTimer>
 
 #include <memory>
 
@@ -70,6 +74,8 @@ private slots:
     void pathMapSaysServerPaths();
     void capStopsTheWalk();
     void noRootTorrentsRoots();
+    void asyncWalkLeavesTheMainThread();
+    void asyncAnswerDroppedWithItsContext();
 
 private:
     QString at(const QString &relative) const
@@ -349,6 +355,74 @@ void TestFileOwnership::noRootTorrentsRoots()
         identity);
     QVERIFY(known.missingFilesToShare(QStringLiteral("4444")).isEmpty());
     QCOMPARE(known.sharesWith(QStringLiteral("4444")), QStringList({QStringLiteral("5555")}));
+}
+
+// #327: a walk never holds the main thread. Its localFor waits for the main thread to let it
+// go: a walk on the main thread would never be let go (the wait times out and says so), while
+// one on a worker finishes, the main loop runs a timer meanwhile, and the answer comes back on
+// the main thread.
+void TestFileOwnership::asyncWalkLeavesTheMainThread()
+{
+    write(at(QStringLiteral("dl/T/a.mkv")), 3);
+    write(at(QStringLiteral("dl/T/extra.srt")), 2);
+    auto gate = std::make_shared<QSemaphore>();
+    auto letGo = std::make_shared<bool>(true);
+    auto walkedOn = std::make_shared<QThread *>(nullptr);
+    const FileOwnership ownership({torrent(QStringLiteral("6666"),
+                                           QStringLiteral("T"),
+                                           at(QStringLiteral("dl")),
+                                           at(QStringLiteral("dl/T")),
+                                           {{QStringLiteral("T/a.mkv"), 3, 3}})},
+                                  [gate, letGo, walkedOn](const QString &path) {
+                                      if (*walkedOn == nullptr) {
+                                          *walkedOn = QThread::currentThread();
+                                          *letGo = gate->tryAcquire(1, 5000);
+                                      }
+                                      return path;
+                                  });
+    QObject context;
+    bool answered = false;
+    QThread *answeredOn = nullptr;
+    FileOwnership::Walk walk;
+    ownership.notOwnedInRootsAsync(
+        {QStringLiteral("6666")}, &context, [&](const FileOwnership::Walk &found) {
+            answered = true;
+            answeredOn = QThread::currentThread();
+            walk = found;
+        });
+    QVERIFY(!answered);
+    bool ticked = false;
+    QTimer::singleShot(0, &context, [&]() { ticked = true; });
+    QTRY_VERIFY(ticked);
+    gate->release();
+    QTRY_VERIFY(answered);
+    QVERIFY(*letGo);
+    QVERIFY(*walkedOn != QThread::currentThread());
+    QCOMPARE(answeredOn, QThread::currentThread());
+    QCOMPARE(pathsOf(walk.notOwned), QStringList({at(QStringLiteral("dl/T/extra.srt"))}));
+}
+
+// A context gone before the walk ends drops its answer (an agent's request whose service quit).
+void TestFileOwnership::asyncAnswerDroppedWithItsContext()
+{
+    write(at(QStringLiteral("dl/f")), 1);
+    const FileOwnership ownership({}, identity);
+    bool answered = false;
+    auto context = std::make_unique<QObject>();
+    ownership.notOwnedUnderAsync({at(QStringLiteral("dl"))},
+                                 context.get(),
+                                 [&](const FileOwnership::Walk &) { answered = true; });
+    context.reset();
+    QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+    QTest::qWait(50);
+    QVERIFY(!answered);
+
+    QObject alive;
+    ownership.notOwnedUnderAsync(
+        {at(QStringLiteral("dl"))}, &alive, [&](const FileOwnership::Walk &walk) {
+            answered = walk.notOwned.size() == 1;
+        });
+    QTRY_VERIFY(answered);
 }
 
 QTEST_GUILESS_MAIN(TestFileOwnership)

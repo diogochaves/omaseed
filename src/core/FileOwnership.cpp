@@ -268,4 +268,32 @@ FileOwnership::Walk FileOwnership::notOwnedInRoots(const QStringList &hashes, in
     return walk;
 }
 
+void FileOwnership::notOwnedUnderAsync(const QStringList &folders,
+                                       QObject *context,
+                                       WalkDone done,
+                                       int cap) const
+{
+    run<Walk>(
+        *this,
+        [folders, cap](const FileOwnership &ownership) {
+            return ownership.notOwnedUnder(folders, cap);
+        },
+        context,
+        [done = std::move(done)](const Walk &walk) { done(walk); });
+}
+
+void FileOwnership::notOwnedInRootsAsync(const QStringList &hashes,
+                                         QObject *context,
+                                         WalkDone done,
+                                         int cap) const
+{
+    run<Walk>(
+        *this,
+        [hashes, cap](const FileOwnership &ownership) {
+            return ownership.notOwnedInRoots(hashes, cap);
+        },
+        context,
+        [done = std::move(done)](const Walk &walk) { done(walk); });
+}
+
 } // namespace omaseed::core
