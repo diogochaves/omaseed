@@ -7,6 +7,7 @@
 #include "core/Format.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
+#include "core/LocateCheck.hpp"
 #include "core/MoveFeed.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/ScopeSentence.hpp"
@@ -738,6 +739,7 @@ void MoveController::recordFinished()
     record.hadAutoTmm = m_job->hadAutoTmm();
     record.replaced = m_job->spec().value(QStringLiteral("replaced")).toVariant().toStringList();
     record.by = m_job->spec().value(QStringLiteral("by")).toString(); // C45 V18
+    record.foldersRemoved = m_carryResult.foldersRemoved;             // C56 RF6
     if (m_carryDone && m_carryResult.carried > 0) {
         record.carried = m_carryResult.carried;
         record.carriedTo = m_job->newPath();
@@ -1609,6 +1611,11 @@ QVariantMap MoveController::band() const
                              tr("%1 added during the move is still at %2"),
                              tr("%1 added during the move are still at %2"))
                          .arg(job.root());
+        // C56 RF6 (#343): what a selection's move or a move back left empty at the source.
+        if (m_carryResult.foldersRemoved > 0)
+            parts << counted(m_carryResult.foldersRemoved,
+                             tr("%1 empty folder removed"),
+                             tr("%1 empty folders removed"));
         line = parts.join(QStringLiteral(" · "));
         failedText.clear();
         if (paused) {
@@ -1821,10 +1828,14 @@ void MoveController::onFinished()
                 if (entry.step == MoveJob::Step::Moved)
                     one = entry.name;
             }
-            Q_EMIT note(summary.moved == 1 ? tr("%1 %2").arg(one, where)
-                                           : tr("%1 %2").arg(summary.moved).arg(where),
-                        m_job->hashes(),
-                        false);
+            QString said = summary.moved == 1 ? tr("%1 %2").arg(one, where)
+                                              : tr("%1 %2").arg(summary.moved).arg(where);
+            // C56 RF6 (#343): and the folders it left empty at the source.
+            if (m_carryResult.foldersRemoved > 0)
+                said += QStringLiteral(" · ") + counted(m_carryResult.foldersRemoved,
+                                                        tr("%1 empty folder removed"),
+                                                        tr("%1 empty folders removed"));
+            Q_EMIT note(said, m_job->hashes(), false);
             Q_EMIT outcome(quietOutcome(summary, QString(), QString()));
         } else {
             const MoveJob::Entry *first = m_job->entry(summary.failedHashes.constFirst());
@@ -1876,6 +1887,10 @@ void MoveController::onFinished()
                                                                   tr("%1 loose files carried")));
     if (m_carryDone && m_carryResult.stayed > 0)
         parts << counted(m_carryResult.stayed, tr("%1 file stayed"), tr("%1 files stayed"));
+    if (m_carryResult.foldersRemoved > 0)
+        parts << counted(m_carryResult.foldersRemoved,
+                         tr("%1 empty folder removed"),
+                         tr("%1 empty folders removed"));
     m_hooks.notify(summary.endedEarly ? tr("The move of %1 ended early").arg(name)
                    : summary.kind == QLatin1String("back") ? tr("%1 moved back").arg(name)
                                                            : tr("%1 moved").arg(name),
@@ -2047,10 +2062,12 @@ void MoveController::removeEmptied()
     // M17 (#203): the folders the torrents' own move left empty at the source go, as the
     // carry's do. qBittorrent removes each torrent's own subfolders as it moves it, never the
     // save path it leaves (games/handheld, games). For a folder's move, whose folder goes with
-    // it once empty, and for a move back, from below the move's destination (that folder too
-    // when the move was a folder's); a selection's own move leaves its folders. On a disk this
-    // machine sees, empty folders only (rmdir), never a destination, a folder a torrent is
-    // saved in, qBittorrent's default save path, or a folder holding one.
+    // it once empty, and for a move back of one, from below the move's destination (that
+    // folder too). C56 RF6 (#343): a selection's move (the window's, an agent's `do move`, a
+    // plan's line) and any other move back, from each torrent's root folder and save path up
+    // to the drive's mount point or the home folder, never those. On a disk this machine
+    // sees, empty folders only (rmdir), never a destination, a folder a torrent is saved in,
+    // qBittorrent's default save path, or a folder holding one.
     if (m_job == nullptr || m_hooks.probe == nullptr || !m_hooks.probe->seesServerDisks())
         return;
     const QString kind = m_job->kind();
@@ -2059,13 +2076,15 @@ void MoveController::removeEmptied()
         return;
     QString root;
     bool withRoot = false;
+    bool toBounds = false;
     if (kind == QLatin1String("folder")) {
         root = m_job->root();
         withRoot = true;
-    } else if (kind == QLatin1String("back")) {
-        const QJsonObject spec = m_job->spec();
-        root = spec.value(QStringLiteral("backFrom")).toString();
-        withRoot = spec.value(QStringLiteral("backOfKind")).toString() == QLatin1String("folder");
+    } else if (kind == QLatin1String("back") &&
+               m_job->spec().value(QStringLiteral("backOfKind")).toString() ==
+                   QLatin1String("folder")) {
+        root = m_job->spec().value(QStringLiteral("backFrom")).toString();
+        withRoot = true;
         if (root.isEmpty()) {
             // Each kept its place below a new root: their deepest common folder bounds it,
             // and stays.
@@ -2073,16 +2092,33 @@ void MoveController::removeEmptied()
             withRoot = false;
         }
     } else {
-        return;
+        toBounds = true;
     }
-    const QString localRoot = m_hooks.probe->localPathFor(root);
-    if (localRoot.isEmpty())
-        return;
+    QString localRoot;
+    if (!toBounds) {
+        localRoot = m_hooks.probe->localPathFor(root);
+        if (localRoot.isEmpty())
+            return;
+    }
     QStringList emptied;
-    for (const QString &path : from) {
-        const QString local = m_hooks.probe->localPathFor(path);
-        if (!local.isEmpty())
-            emptied << local;
+    for (auto it = from.constBegin(); it != from.constEnd(); ++it) {
+        const QString local = m_hooks.probe->localPathFor(it.value());
+        if (local.isEmpty())
+            continue;
+        // RF6: the torrent's own root folder at the source, which an engine may leave.
+        if (m_hooks.engine != nullptr) {
+            const core::Torrent &torrent = m_hooks.engine->torrents()->torrent(it.key());
+            const QString save = QDir::cleanPath(torrent.savePath);
+            const QString content = QDir::cleanPath(torrent.contentPath);
+            if (!torrent.savePath.isEmpty() && !torrent.contentPath.isEmpty() && content != save &&
+                core::SharedData::isUnder(content, save)) {
+                const QString top = content.mid(save.size())
+                                        .section(QLatin1Char('/'), 0, 0, QString::SectionSkipEmpty);
+                if (!top.isEmpty())
+                    emptied << local + QLatin1Char('/') + top;
+            }
+        }
+        emptied << local;
     }
     QStringList keep;
     const auto keepPath = [this, &keep](const QString &serverPath) {
@@ -2098,7 +2134,19 @@ void MoveController::removeEmptied()
     keepPath(m_hooks.probe->defaultSavePath());
     for (const core::Torrent &torrent : library())
         keepPath(torrent.savePath);
-    m_carryResult.foldersRemoved += core::EmptyFolders::remove(localRoot, emptied, withRoot, keep);
+    if (!toBounds) {
+        m_carryResult.foldersRemoved +=
+            core::EmptyFolders::remove(localRoot, emptied, withRoot, keep);
+        return;
+    }
+    QStringList bounds;
+    if (m_hooks.sweepBounds) {
+        bounds = m_hooks.sweepBounds();
+    } else {
+        bounds = core::LocateCheck::readMounts().mounted;
+        bounds << QDir::homePath();
+    }
+    m_carryResult.foldersRemoved += core::EmptyFolders::removeBelowBounds(emptied, bounds, keep);
 }
 
 QString MoveController::carrySource() const

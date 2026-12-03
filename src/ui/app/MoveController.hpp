@@ -123,6 +123,9 @@ public:
         /// C18 D8: a server's finished moves, from state.json and back.
         std::function<QJsonArray(const QString &serverId)> loadHistory;
         std::function<void(const QString &serverId, const QJsonArray &moves)> saveHistory;
+        /// C56 RF6 (#343): where a selection's or a move back's sweep of empty folders stops,
+        /// never included; this machine's mount points and the home folder when unset.
+        std::function<QStringList()> sweepBounds;
     };
 
     explicit MoveController(QObject *parent = nullptr);

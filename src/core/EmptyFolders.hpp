@@ -27,6 +27,17 @@ public:
                       const QStringList &emptied,
                       bool withRoot,
                       const QStringList &keep = {});
+
+    /// DECISIONS C56 RF6 (#343): a selection's move and a move back. Each folder of `emptied`
+    /// and the ones above it while empty, up to the deepest of `bounds` above it (a drive's
+    /// mount point, the home folder), never that bound itself. A folder under no bound but
+    /// "/" stays. The same `keep` as remove(). Returns how many went.
+    static int removeBelowBounds(const QStringList &emptied,
+                                 const QStringList &bounds,
+                                 const QStringList &keep = {});
+
+    /// The deepest of `bounds` that `path` sits strictly below; "" for none.
+    static QString boundOf(const QString &path, const QStringList &bounds);
 };
 
 } // namespace omaseed::core

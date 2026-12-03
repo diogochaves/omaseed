@@ -336,6 +336,7 @@ struct LandedMove
     QDateTime finished;
     QList<MovedTorrent> torrents; ///< by name
     std::optional<MoveBack> back; ///< null for another server's (its library isn't here)
+    int foldersRemoved = 0;       ///< C56 RF6: empty folders it removed at its source
 };
 
 /// MoveJob::State's word; "" for Idle, Done and Ended (not under way).

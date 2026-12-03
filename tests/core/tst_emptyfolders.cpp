@@ -158,6 +158,47 @@ private Q_SLOTS:
         QCOMPARE(removed, 2);
         QVERIFY(!isDir(root));
     }
+
+    void aSelectionSweepsUpToTheDriveNeverPast()
+    {
+        // C56 RF6 (#343): two drives, a selection took everything off one; the other keeps a
+        // file someone put there. Each sweep stops at its own drive's mount point.
+        QTemporaryDir dir;
+        const QString sn = dir.path() + QStringLiteral("/mnt/sn");
+        const QString kn = dir.path() + QStringLiteral("/mnt/kn");
+        QVERIFY(QDir().mkpath(sn + QStringLiteral("/SERIES/Show/Season 1")));
+        QVERIFY(QDir().mkpath(kn + QStringLiteral("/BOOKS/Novels")));
+        touch(kn + QStringLiteral("/BOOKS/notes.txt"));
+        const QStringList bounds{QStringLiteral("/"), sn, kn, dir.path() + QStringLiteral("/home")};
+        const int removed = EmptyFolders::removeBelowBounds(
+            {sn + QStringLiteral("/SERIES/Show/Season 1"), kn + QStringLiteral("/BOOKS/Novels")},
+            bounds);
+        QCOMPARE(removed, 4); // Season 1, Show, SERIES; Novels
+        QVERIFY(isDir(sn));   // the mount point stays
+        QVERIFY(!isDir(sn + QStringLiteral("/SERIES")));
+        QVERIFY(isDir(kn + QStringLiteral("/BOOKS"))); // holds a file
+        QVERIFY(!isDir(kn + QStringLiteral("/BOOKS/Novels")));
+    }
+
+    void aSelectionSweepKeepsWhatItMustAndRootNeverBounds()
+    {
+        QTemporaryDir dir;
+        const QString drive = dir.path() + QStringLiteral("/drive");
+        QVERIFY(QDir().mkpath(drive + QStringLiteral("/dl/a")));
+        QVERIFY(QDir().mkpath(dir.path() + QStringLiteral("/loose/b")));
+        // The default save path's parent stays; a folder under "/" only is never swept.
+        const int removed = EmptyFolders::removeBelowBounds(
+            {drive + QStringLiteral("/dl/a"), dir.path() + QStringLiteral("/loose/b")},
+            {QStringLiteral("/"), drive},
+            {drive + QStringLiteral("/dl/default")});
+        QCOMPARE(removed, 1); // dl/a
+        QVERIFY(isDir(drive + QStringLiteral("/dl")));
+        QVERIFY(isDir(dir.path() + QStringLiteral("/loose/b")));
+        // A bound is never its own folder, and the deepest one wins.
+        QCOMPARE(EmptyFolders::boundOf(drive, {drive}), QString());
+        QCOMPARE(EmptyFolders::boundOf(drive + QStringLiteral("/x"), {QStringLiteral("/"), drive}),
+                 drive);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestEmptyFolders)

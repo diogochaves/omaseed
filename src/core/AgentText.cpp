@@ -604,9 +604,16 @@ QString moves(const QJsonObject &answer, const TextStyle &style)
         // The move's id, its first 8 characters (as a torrent's hash is named): what do
         // move-back takes, for an agent that reads the lines without --json (C45 V15).
         const QString id = move.value(QLatin1String("id")).toString().left(8);
+        // C56 RF6 (#343): the empty folders it removed at its source.
+        const int removed = move.value(QLatin1String("foldersRemoved")).toInt();
+        const QString emptied = removed > 0 ? count(removed,
+                                                    QStringLiteral("empty folder removed"),
+                                                    QStringLiteral("empty folders removed")) +
+                                                  QStringLiteral(" · ")
+                                            : QString();
         out +=
             wrap((id.isEmpty() ? QString() : QStringLiteral("id ") + id + QStringLiteral(" · ")) +
-                     QStringLiteral("move back: ") +
+                     emptied + QStringLiteral("move back: ") +
                      backWords(move.value(QLatin1String("back")).toObject(), name, style),
                  style.width,
                  kMoveIndent,

@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QSet>
 
 #include <algorithm>
@@ -78,6 +79,41 @@ int EmptyFolders::remove(const QString &rootIn,
         if (::rmdir(QFile::encodeName(folder).constData()) == 0)
             ++removed;
     }
+    return removed;
+}
+
+QString EmptyFolders::boundOf(const QString &pathIn, const QStringList &bounds)
+{
+    const QString path = clean(pathIn);
+    QString best;
+    for (const QString &boundIn : bounds) {
+        const QString bound = clean(boundIn);
+        if (bound.isEmpty() || bound == path || !SharedData::isUnder(path, bound))
+            continue;
+        if (bound.size() > best.size())
+            best = bound;
+    }
+    return best;
+}
+
+int EmptyFolders::removeBelowBounds(const QStringList &emptied,
+                                    const QStringList &bounds,
+                                    const QStringList &keep)
+{
+    // One sweep per bound, so a folder never climbs past the drive or the home it is on.
+    QHash<QString, QStringList> byBound;
+    QStringList order;
+    for (const QString &path : emptied) {
+        const QString bound = boundOf(path, bounds);
+        if (bound.isEmpty())
+            continue;
+        if (!byBound.contains(bound))
+            order << bound;
+        byBound[bound] << path;
+    }
+    int removed = 0;
+    for (const QString &bound : std::as_const(order))
+        removed += remove(bound, byBound.value(bound), false, keep);
     return removed;
 }
 

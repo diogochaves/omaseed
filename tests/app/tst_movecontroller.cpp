@@ -807,6 +807,117 @@ private slots:
                  QStringList({QStringLiteral("/mnt/fast/shooters")}));
     }
 
+    // DECISIONS C56 RF6 (#343): a selection that takes the last torrents out of folders removes
+    // the ones it leaves empty, up to the drive's mount point and never it; a folder holding a
+    // file someone put there stays; the summary and the record count them. Its move back does
+    // the same at the place it leaves.
+    void aSelectionRemovesTheFoldersItEmpties()
+    {
+        QTemporaryDir disks;
+        const QString sn = disks.filePath(QStringLiteral("sn"));     // a drive's mount point
+        const QString kn = disks.filePath(QStringLiteral("kn"));     // another
+        const QString home = disks.filePath(QStringLiteral("home")); // the home folder
+        const QString shows = sn + u"/SERIES/Shows";
+        const QString books = sn + u"/BOOKS";
+        QVERIFY(QDir().mkpath(home + u"/Downloads"));
+        const auto put = [](const QString &path, const QByteArray &bytes) {
+            QDir().mkpath(QFileInfo(path).path());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(bytes);
+        };
+        put(books + u"/notes.txt", "someone's");
+        put(shows + u"/Show One/e01.mkv", "torrent's own");
+        put(shows + u"/Film.mkv", "torrent's own");
+        put(books + u"/Novel.epub", "torrent's own");
+        QJsonObject list = library();
+        list.insert(QStringLiteral("s1"), torrent(QStringLiteral("Show One"), shows, 100));
+        list.insert(QStringLiteral("s2"), torrent(QStringLiteral("Film.mkv"), shows, 100));
+        list.insert(QStringLiteral("b1"), torrent(QStringLiteral("Novel.epub"), books, 10));
+        qbtfeed::full(*m_engine->torrents(), list);
+        omaseed::core::FreeSpaceProbe probe([](const QString &) {
+            omaseed::core::StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.bytesFree = 500LL << 30;
+            reading.bytesTotal = 1000LL << 30;
+            reading.rootPath = QStringLiteral("/");
+            return reading;
+        });
+        probe.setServer(home + u"/Downloads", 500LL << 30, omaseed::core::PathMap(), false);
+        QVERIFY(probe.seesServerDisks());
+        delete m_move;
+        m_move = new MoveController(this);
+        MoveController::Hooks hooks;
+        hooks.engine = m_engine;
+        hooks.probe = &probe;
+        hooks.lowDiskBytes = []() { return qint64(0); };
+        hooks.serverName = []() { return QStringLiteral("home"); };
+        hooks.saveHistory = [this](const QString &server, const QJsonArray &moves) {
+            m_history.insert(server, moves);
+        };
+        hooks.sweepBounds = [&]() { return QStringList{QStringLiteral("/"), sn, kn, home}; };
+        m_move->setHooks(std::move(hooks));
+        m_move->setServer(QStringLiteral("home"));
+        // The engine moves each sent torrent, its content path with it.
+        const auto land = [this]() {
+            QJsonObject partial;
+            for (const MoveJob::Entry &entry : m_move->job()->entries()) {
+                if (entry.step != MoveJob::Step::Queued && entry.step != MoveJob::Step::Moving)
+                    continue;
+                const QString name = m_engine->torrents()->torrent(entry.hash).name;
+                QDir().mkpath(entry.to);
+                QDir().rename(entry.from + QLatin1Char('/') + name,
+                              entry.to + QLatin1Char('/') + name);
+                // Like Transmission, it leaves the torrent's own root folder behind.
+                if (!name.contains(QLatin1Char('.')))
+                    QDir().mkpath(entry.from + QLatin1Char('/') + name);
+                partial.insert(entry.hash,
+                               QJsonObject{{QStringLiteral("save_path"), entry.to},
+                                           {QStringLiteral("content_path"),
+                                            entry.to + QLatin1Char('/') + name}});
+            }
+            qbtfeed::partial(*m_engine->torrents(), partial, {});
+            Q_EMIT m_engine->synced(false);
+        };
+
+        m_move->job()->setShowDelay(std::chrono::milliseconds(20));
+        QVERIFY(m_move->startSelection(
+            {QStringLiteral("s1"), QStringLiteral("s2"), QStringLiteral("b1")},
+            kn + u"/all",
+            QStringLiteral("oneFolder")));
+        QTRY_VERIFY(m_move->shown());
+        for (int poll = 0; poll < 6 && m_move->stateName() == QStringLiteral("running"); ++poll)
+            land();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        // Show One, Shows, SERIES; BOOKS holds a file and stays; the mount point stays.
+        QVERIFY(!QFileInfo::exists(sn + u"/SERIES"));
+        QVERIFY(QFileInfo(books).isDir());
+        QVERIFY(QFile::exists(books + u"/notes.txt"));
+        QVERIFY(QFileInfo(sn).isDir());
+        QVERIFY(QFileInfo(kn + u"/all").isDir()); // the destination
+        const QString line = m_move->band().value(QStringLiteral("line")).toString();
+        QVERIFY2(line.contains(QStringLiteral("3 empty folders removed")), qPrintable(line));
+        const QJsonArray records = m_history.value(QStringLiteral("home"));
+        QVERIFY(!records.isEmpty());
+        QCOMPARE(records.first().toObject().value(QStringLiteral("foldersRemoved")).toInt(), 3);
+
+        // The move back: the place it leaves (kn/all, and Show One's root folder there) goes,
+        // kn itself stays; where they went back to is kept.
+        QVERIFY(m_move->startBack());
+        QCOMPARE(m_move->job()->kind(), QStringLiteral("back"));
+        QTRY_VERIFY(m_move->job()->wasShown());
+        for (int poll = 0; poll < 6 && m_move->stateName() == QStringLiteral("running"); ++poll)
+            land();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QVERIFY(!QFileInfo::exists(kn + u"/all"));
+        QVERIFY(QFileInfo(kn).isDir());
+        QVERIFY(QFileInfo(shows).isDir());
+        const QString backLine = m_move->band().value(QStringLiteral("line")).toString();
+        QVERIFY2(backLine.contains(QStringLiteral("2 empty folders removed")),
+                 qPrintable(backLine));
+    }
+
     // DECISIONS C45 V18 (#293): who started a move rides in its job's spec into its record and
     // the strip's outcome; the next start forgets it.
     void anAgentsMoveSaysSoInItsRecord()
