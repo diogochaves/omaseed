@@ -5,6 +5,32 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.20.1 — 2026-12-03
+
+### Fixed
+
+- **Space no longer freezes the window on a large library.** Each poll redrew the whole map once
+  per changed torrent, so a library of a few thousand torrents held the window for seconds; it
+  now redraws once per poll, and opening Space builds its blocks in turns. (#314)
+- **A big agent plan stays responsive.** A plan's checks found each torrent by walking the whole
+  library, and its ask built every row before drawing; with 1,000+ torrents both now take a
+  fraction of the time. (#323)
+- **A move says what it leaves out.** A move or a plan's move line lists every torrent it leaves
+  out and why (its folder already at the destination, already there, …), instead of dropping it
+  silently. (#324)
+- **A move with no room is refused before it starts.** The dry run and the ask add up what lands
+  on each drive, an unfinished torrent at its full size, and refuse with `no-room` and each
+  drive's numbers. (#325, in part)
+- **Torrents sharing files stay together.** A move that would put two torrents sharing the same
+  files in different folders is refused (`splits-shared`), and a move whose files had already
+  left its folder fails and says so instead of reporting done. (#320, DECISIONS C55)
+- A plan's outcome size leaves out torrents the server refused to delete. (#319)
+- `omaseed space` no longer calls a complete torrent with 0 seeders "alone": it is `notCounted`,
+  with a hint. (#317)
+- A lost server no longer fills the journal with a line per failed request, and the details
+  pane stops polling it until it is back. (#321, #322)
+- A theme with no accent paints Omarchy's own (its `color4`), as Omarchy 4.6 does. (#332)
+
 ## v0.20.0 — 2026-12-02
 
 ### Added
