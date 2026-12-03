@@ -58,6 +58,7 @@
 // now, acting on nothing either way; `inPlan`: a line Settings allowed that
 // would ask now is refused, not asked); the bus refuses both.
 
+#include "core/LandingFiles.hpp"
 #include "core/ProcParent.hpp"
 #include "core/engines/DetailsData.hpp"
 
@@ -109,6 +110,20 @@ public:
     static QString splitMessage(const QStringList &words);
     /// #324: "3 left out: their folder is already there", from a move's `skipped`.
     static QString leftOutWords(const QJsonArray &skipped);
+    /// C56 RF5 (#341): the torrents a move (or a plan's moves) would land on one file, each
+    /// once: {hash, name, code `lands-on-same-file`, message, to, path, line (a plan's, from
+    /// 1), with[] {hash, name, tracker, folder, to, path, line}}.
+    QJsonArray sameFileRefused(const QList<core::LandingFiles::Landing> &landings,
+                               const QList<core::LandingFiles::Clash> &clashes) const;
+    /// C56 RF5: the refusal's message, from each torrent's own.
+    static QString sameFileMessage(const QStringList &words);
+    /// C56 RF5: `hashes` as a move to `to` (plan line `line`, -1 for none) lands them.
+    QList<core::LandingFiles::Landing>
+    landingsOf(const QStringList &hashes, const QString &to, int line) const;
+    /// C56 RF5: which of `landings` meet on a file, with the file lists fetched as the shared
+    /// files' check fetches them; `*pending` while one is awaited (sharedFilesLoaded).
+    core::LandingFiles::Result landingClashes(const QList<core::LandingFiles::Landing> &landings,
+                                              bool *pending) const;
 
 private:
     /// The checks and the act; `asked` once the person allowed it in the window.
@@ -141,6 +156,11 @@ private:
     /// outside it (`splits-shared`, exit 5): `failed[]` and `refused[]` name each torrent with
     /// `with[]`, the ones sharing its files, and where they are.
     QString splitsShared(const QVariantList &sharing, const QString &to) const;
+    /// C56 RF5 (#341): the failure of a move whose torrents would land on one file
+    /// (`lands-on-same-file`, exit 5), each named with the others and the path.
+    QString landsOnSameFile(const QList<core::LandingFiles::Landing> &landings,
+                            const QList<core::LandingFiles::Clash> &clashes,
+                            const QString &to) const;
     /// A locate (#294, C50 GT2): the checks that need no disk, then every torrent's file list
     /// read from the server, then locateFound.
     void proceedLocate(const QString &json,
@@ -267,6 +287,9 @@ private:
     int m_lastPlan = 0; ///< the last plan's id (#304, App::AgentAct::plan)
     void planCheckNext(const std::shared_ptr<PlanRun> &run);
     void planChecked(const std::shared_ptr<PlanRun> &run);
+    /// C56 RF5 (#341): the move lines' landings checked across the plan, refusing the lines
+    /// whose torrents meet on a file; false while it waits for file lists (planChecked again).
+    bool planLanded(const std::shared_ptr<PlanRun> &run);
     /// A refused line's every torrent and why (#303), before the plan's answer.
     void planRefusals(const std::shared_ptr<PlanRun> &run);
     void planRefusalNext(const std::shared_ptr<PlanRun> &run);

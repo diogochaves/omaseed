@@ -139,6 +139,8 @@ qt_add_library(omaseed-core STATIC
     GlobalState.cpp
     GlobalState.hpp
     HomeGuard.hpp
+    LandingFiles.cpp
+    LandingFiles.hpp
     LibraryCrossing.cpp
     LibraryCrossing.hpp
     LibraryDisplays.cpp
@@ -238,6 +240,8 @@ qt_add_library(omaseed-core STATIC
     SelectionHold.hpp
     SharedData.cpp
     SharedData.hpp
+    LandingFiles.cpp
+    LandingFiles.hpp
     SkippedJobs.cpp
     SkippedJobs.hpp
     SkippedOnDisk.cpp

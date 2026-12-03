@@ -2379,6 +2379,10 @@ public:
     /// `sharedFilesLoaded` says when a new call would answer differently. `fresh` forgets the
     /// file lists fetched before.
     Q_INVOKABLE QVariantMap sharedData(const QStringList &hashes, bool fresh = false);
+    /// C56 RF5 (#341): the file lists (hash → torrents/files names) of `hashes` known so far,
+    /// the same cache sharedData fills; the missing ones are fetched in the background and
+    /// `*pending` is set until `sharedFilesLoaded` brings them.
+    QHash<QString, QStringList> fileListsOf(const QStringList &hashes, bool *pending);
     /// Of `hashes`, the ones setting `category` would move on disk: automatic management on,
     /// and another category now.
     Q_INVOKABLE QStringList movedByCategory(const QStringList &hashes,
@@ -2413,6 +2417,8 @@ private:
     QHash<QString, QStringList> m_sharedFiles;
     QSet<QString> m_sharedFilesInFlight;
     QHash<QString, QStringList> m_demoSharedFiles;
+    /// Fetches the file lists of `hashes` not yet in m_sharedFiles; true while any is awaited.
+    bool fetchSharedFiles(const QStringList &hashes);
     // --- end #28 ----------------------------------------------------------------------------
 
     // --- #69, #72: servers in any state ------------------------------------------------------

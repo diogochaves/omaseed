@@ -71,9 +71,11 @@ QList<Group> groups(const QList<Line> &lines, const QList<bool> &asks);
 QString actionTitle(const QString &action);
 
 /// The plan's last line (board 67 §6): "Done: 34 of 35 · by an agent"; #304: with the
-/// rechecks its locates and rechecks started, "Done: 27 of 27 · 18 rechecking · by an agent".
-QString outcome(int done, int of, int rechecking = 0);
+/// rechecks its locates and rechecks started, "Done: 27 of 27 · 18 rechecking · by an agent";
+/// C56 RF5 (#341): with the torrents its moves left out at their turn, counted out of done,
+/// "Done: 821 of 822 · 1 left out · by an agent".
+QString outcome(int done, int of, int rechecking = 0, int leftOut = 0);
 /// The same without "by an agent", for the plan's strip, which says that itself.
-QString doneLine(int done, int of, int rechecking);
+QString doneLine(int done, int of, int rechecking, int leftOut = 0);
 
 } // namespace omaseed::core::AgentPlan

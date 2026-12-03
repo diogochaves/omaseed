@@ -838,10 +838,11 @@ QString wordPage(const QString &word)
                               "can't act\n"
                               "      now · 5 not done: not allowed, never, refused, not "
                               "answered, not\n"
-                              "      removable, shares files, splits shared files, not "
-                              "found,\n"
-                              "      queueing off or not offered, no room · 6 the server "
-                              "refused it\n"
+                              "      removable, shares files, splits shared files, lands on "
+                              "the same\n"
+                              "      file, not found, queueing off or not offered, no room · "
+                              "6 the\n"
+                              "      server refused it\n"
                               "Your agent's own settings are the wall: omaseed help agents.\n");
     if (word == QLatin1String("check"))
         return QStringLiteral(
@@ -953,6 +954,8 @@ int exitFor(const QString &code)
                                      QStringLiteral("shares-files"),
                                      // #320: a move that splits torrents sharing their files.
                                      QStringLiteral("splits-shared"),
+                                     // C56 RF5: a move's torrents landing on one file.
+                                     QStringLiteral("lands-on-same-file"),
                                      // C54 QD2: the queue's order while queueing is off.
                                      QStringLiteral("queueing-off"),
                                      // C54 QD3: queueing on an engine omaseed can't set it on.

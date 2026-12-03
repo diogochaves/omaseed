@@ -154,6 +154,11 @@ void TestAgentPlan::outcomeWords()
     QCOMPARE(AgentPlan::outcome(27, 27, 18),
              QStringLiteral("Done: 27 of 27 · 18 rechecking · by an agent"));
     QCOMPARE(AgentPlan::doneLine(27, 27, 18), QStringLiteral("Done: 27 of 27 · 18 rechecking"));
+    // C56 RF5 (#341): a torrent a move left out at its turn is said, and isn't done.
+    QCOMPARE(AgentPlan::outcome(821, 822, 0, 1),
+             QStringLiteral("Done: 821 of 822 · 1 left out · by an agent"));
+    QCOMPARE(AgentPlan::doneLine(821, 822, 3, 1),
+             QStringLiteral("Done: 821 of 822 · 1 left out · 3 rechecking"));
     QCOMPARE(AgentPlan::actionTitle(QStringLiteral("move-back")), QStringLiteral("Move back"));
     QCOMPARE(AgentPlan::actionTitle(QStringLiteral("recheck")), QStringLiteral("Recheck"));
 }

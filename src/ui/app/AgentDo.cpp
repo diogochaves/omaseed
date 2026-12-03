@@ -33,6 +33,7 @@
 #include <QSet>
 #include <QTime>
 #include <QTimer>
+#include <QUrl>
 
 #include <memory>
 
@@ -1051,6 +1052,132 @@ QString AgentDo::splitsShared(const QVariantList &sharing, const QString &to) co
     return QString::fromUtf8(QJsonDocument(answer).toJson(QJsonDocument::Compact));
 }
 
+QList<core::LandingFiles::Landing>
+AgentDo::landingsOf(const QStringList &hashes, const QString &to, int line) const
+{
+    const core::TorrentModel *model = m_app->engine()->torrents();
+    QList<core::LandingFiles::Landing> out;
+    out.reserve(hashes.size());
+    for (const QString &hash : hashes) {
+        const int row = model->indexOfHash(hash);
+        if (row < 0)
+            continue;
+        const core::Torrent &torrent = model->torrentAt(row);
+        core::LandingFiles::Landing landing;
+        landing.hash = torrent.hash;
+        landing.name = torrent.name;
+        landing.line = line;
+        landing.to = to;
+        landing.source = {torrent.hash, torrent.savePath, torrent.contentPath, torrent.size};
+        out << landing;
+    }
+    return out;
+}
+
+core::LandingFiles::Result
+AgentDo::landingClashes(const QList<core::LandingFiles::Landing> &landings, bool *pending) const
+{
+    // Without file lists every pair that could meet asks for both; with them, the answer.
+    core::LandingFiles::Result found = core::LandingFiles::find(landings, {});
+    if (found.needFiles.isEmpty())
+        return found;
+    bool waiting = false;
+    const QHash<QString, QStringList> files = m_app->fileListsOf(found.needFiles, &waiting);
+    if (waiting) {
+        *pending = true;
+        return {};
+    }
+    return core::LandingFiles::find(landings, files);
+}
+
+QString AgentDo::sameFileMessage(const QStringList &words)
+{
+    return QStringLiteral("Not moved: %1. Two torrents can't land on one file: leave one out, or "
+                          "move it elsewhere.")
+        .arg(words.join(QStringLiteral("; ")));
+}
+
+QJsonArray AgentDo::sameFileRefused(const QList<core::LandingFiles::Landing> &landings,
+                                    const QList<core::LandingFiles::Clash> &clashes) const
+{
+    // C56 RF5 (#341): both torrents of each pair, each with the others it meets and where.
+    const core::TorrentModel *model = m_app->engine()->torrents();
+    const auto trackerOf = [model](const QString &hash) {
+        const QString url = model->torrent(hash).tracker;
+        const QString host = QUrl(url).host();
+        return host.isEmpty() ? url : host;
+    };
+    const auto named = [](const core::LandingFiles::Landing &landing) {
+        return landing.line >= 0
+                   ? QStringLiteral("%1 (line %2)").arg(landing.name).arg(landing.line + 1)
+                   : landing.name;
+    };
+    QList<qsizetype> order;
+    QHash<qsizetype, QJsonArray> with;
+    QHash<qsizetype, QString> pathOf;
+    QHash<qsizetype, QStringList> others;
+    const auto add = [&](qsizetype i, qsizetype j, const QString &path) {
+        if (!with.contains(i)) {
+            order << i;
+            pathOf.insert(i, path);
+        }
+        const core::LandingFiles::Landing &other = landings.at(j);
+        QJsonObject entry{{QStringLiteral("hash"), other.hash},
+                          {QStringLiteral("name"), other.name},
+                          {QStringLiteral("tracker"), trackerOf(other.hash)},
+                          {QStringLiteral("folder"), other.source.savePath},
+                          {QStringLiteral("to"), other.to},
+                          {QStringLiteral("path"), path}};
+        if (other.line >= 0)
+            entry.insert(QStringLiteral("line"), other.line + 1);
+        with[i].append(entry);
+        others[i] << named(other);
+    };
+    for (const core::LandingFiles::Clash &clash : clashes) {
+        add(clash.a, clash.b, clash.path);
+        add(clash.b, clash.a, clash.path);
+    }
+    QJsonArray out;
+    for (qsizetype i : std::as_const(order)) {
+        const core::LandingFiles::Landing &one = landings.at(i);
+        const QString message = core::AnnounceMask::maskText(
+            QStringLiteral("%1 would land on %2, where %3 would land too")
+                .arg(named(one), pathOf.value(i), others.value(i).join(QStringLiteral(", "))));
+        QJsonObject entry{{QStringLiteral("hash"), one.hash},
+                          {QStringLiteral("name"), one.name},
+                          {QStringLiteral("code"), QStringLiteral("lands-on-same-file")},
+                          {QStringLiteral("message"), message},
+                          {QStringLiteral("to"), one.to},
+                          {QStringLiteral("path"), pathOf.value(i)},
+                          {QStringLiteral("with"), with.value(i)}};
+        if (one.line >= 0)
+            entry.insert(QStringLiteral("line"), one.line + 1);
+        out.append(entry);
+    }
+    return out;
+}
+
+QString AgentDo::landsOnSameFile(const QList<core::LandingFiles::Landing> &landings,
+                                 const QList<core::LandingFiles::Clash> &clashes,
+                                 const QString &to) const
+{
+    const QJsonArray refused = sameFileRefused(landings, clashes);
+    QStringList words;
+    for (const QJsonValue &value : refused)
+        words << value.toObject().value(QStringLiteral("message")).toString();
+    QJsonObject answer =
+        QJsonDocument::fromJson(AgentService::failure(kCommand,
+                                                      QStringLiteral("lands-on-same-file"),
+                                                      sameFileMessage(words))
+                                    .toUtf8())
+            .object();
+    answer.insert(QStringLiteral("to"), to);
+    answer.insert(QStringLiteral("done"), QJsonArray());
+    answer.insert(QStringLiteral("failed"), refused);
+    answer.insert(QStringLiteral("refused"), refused);
+    return QString::fromUtf8(QJsonDocument(answer).toJson(QJsonDocument::Compact));
+}
+
 void AgentDo::whenPlanned(const std::function<QVariantMap()> &make,
                           const std::function<void(const QVariantMap &)> &done)
 {
@@ -1111,9 +1238,17 @@ void AgentDo::proceedMove(const QString &json,
     // refused instead, before anything is asked: the sharers go in the same move, so to one folder.
     // In a plan the check is per line, as a delete's (C53 DF3). A move back sends each to where it
     // was, so it splits nothing.
+    // C56 RF5 (#341): torrents of the move that would land on one file (one torrent's copy would
+    // leave the other out at its turn) are refused together, as sharers are; a plan checks
+    // across its lines too (AgentDoPlan).
     if (!back) {
         const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
-        if (shared.value(QStringLiteral("pending")).toBool()) {
+        bool pending = shared.value(QStringLiteral("pending")).toBool();
+        const QList<core::LandingFiles::Landing> landings = landingsOf(hashes, to, -1);
+        core::LandingFiles::Result landing;
+        if (!pending)
+            landing = landingClashes(landings, &pending);
+        if (pending) {
             if (tries >= kSharedTries) {
                 fail(QStringLiteral("failed"),
                      core::AnnounceMask::maskText(
@@ -1172,6 +1307,16 @@ void AgentDo::proceedMove(const QString &json,
                                   QStringLiteral("torrent"),
                                   QStringLiteral("torrents")));
             reply(splitsShared(sharing, to));
+            return;
+        }
+        if (!landing.clashes.isEmpty()) {
+            if (!dryRun)
+                m_app->noteAgentRefusal(
+                    action,
+                    QStringLiteral("refused: torrents would land on the same file"),
+                    originOf(caller, asked),
+                    countOf(hashes.size(), QStringLiteral("torrent"), QStringLiteral("torrents")));
+            reply(landsOnSameFile(landings, landing.clashes, to));
             return;
         }
     }
