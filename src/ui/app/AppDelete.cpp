@@ -126,6 +126,14 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
         QStringList keeping;
         QStringList engine;
         QStringList unreadable;
+        // A torrent the list doesn't hold yet (added a moment ago, before the next sync) can't
+        // have its folder checked: the engine deletes it as it always did.
+        for (const QString &hash : hashes) {
+            if (model->indexOfHash(hash) < 0) {
+                present << hash;
+                engine << hash;
+            }
+        }
         for (const DeleteKeeps::Torrent &torrent : check.torrents) {
             if (model->indexOfHash(torrent.hash) < 0)
                 continue;
