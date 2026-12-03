@@ -7,6 +7,9 @@
 // of a landed one asked; a dry run asking nothing. #324: a torrent whose folder is already at
 // the destination is named with why, in the answer, a refusal and a plan. #325: the room at the
 // destination counts an incomplete torrent at its full size, per drive and across a plan's lines.
+// #320: a move that would take shared files from under a torrent left outside it is refused
+// (splits-shared), a plan's naming the line that moves the other; and a torrent whose files had
+// already left fails rather than landing with nothing moved.
 
 #include "core/ActionOutcome.hpp"
 #include "core/FreeSpace.hpp"
@@ -28,6 +31,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
@@ -59,6 +63,15 @@ struct Qbt
     QHash<QString, qint64> fullSize;
     /// The server's free_space_on_disk; -1 reads the temporary folder's drive.
     qint64 freeOnDisk = -1;
+    /// #320: Harbour Bells is the same release as Lantern Festival (another tracker's), so
+    /// both name the same folder.
+    bool twins = false;
+
+    QString nameOf(const QString &hash) const
+    {
+        return hash == kLantern || twins ? QStringLiteral("Lantern Festival")
+                                         : QStringLiteral("Harbour Bells");
+    }
 
     QByteArray answer(const Recorded &request)
     {
@@ -72,9 +85,8 @@ struct Qbt
                 200, "OK", QJsonDocument(QJsonObject{{QStringLiteral("save_path"), lib}}).toJson());
         if (target.startsWith("/api/v2/sync/maindata")) {
             QJsonObject torrents;
-            for (const auto &[hash, name] :
-                 {std::pair{kLantern, QStringLiteral("Lantern Festival")},
-                  std::pair{kHarbour, QStringLiteral("Harbour Bells")}}) {
+            for (const QString &hash : {kLantern, kHarbour}) {
+                const QString name = nameOf(hash);
                 const qint64 size = fullSize.value(hash, kFileSize);
                 torrents.insert(hash,
                                 QJsonObject{{QStringLiteral("name"), name},
@@ -104,8 +116,7 @@ struct Qbt
         if (target.startsWith("/api/v2/torrents/files")) {
             const QString hash =
                 QUrlQuery(QUrl(QString::fromUtf8(target)).query()).queryItemValue("hash");
-            const QString name = hash == kLantern ? QStringLiteral("Lantern Festival")
-                                                  : QStringLiteral("Harbour Bells");
+            const QString name = nameOf(hash);
             const QJsonArray files{
                 QJsonObject{{QStringLiteral("index"), 0},
                             {QStringLiteral("name"), name + QStringLiteral("/a.flac")},
@@ -122,8 +133,7 @@ struct Qbt
                 form.queryItemValue(QStringLiteral("location"), QUrl::FullyDecoded);
             for (const QString &hash :
                  form.queryItemValue(QStringLiteral("hashes")).split(QLatin1Char('|'))) {
-                const QString name = hash == kLantern ? QStringLiteral("Lantern Festival")
-                                                      : QStringLiteral("Harbour Bells");
+                const QString name = nameOf(hash);
                 QDir().rename(savePath.value(hash) + QLatin1Char('/') + name,
                               location + QLatin1Char('/') + name);
                 savePath.insert(hash, location);
@@ -237,6 +247,8 @@ private slots:
     void aFolderInTheWayIsNamed();
     void noRoomAtFullSize();
     void noRoomAcrossAPlan();
+    void aSharedPairSplitIsRefused();
+    void aMoveWhoseFilesLeftFails();
 
 private:
     void start(const omaseed::core::StorageReader &reader = {});
@@ -686,6 +698,106 @@ void TestAppAgentMove::noRoomAcrossAPlan()
     }
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
+// #320, board 26: a move of one torrent of a pair sharing its files refuses before any ask,
+// naming the other and where it stays; both in one move would ask. In a plan, a line taking the
+// other elsewhere is named with its folder, and the plan runs none.
+void TestAppAgentMove::aSharedPairSplitIsRefused()
+{
+    m_qbt.twins = true;
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString music = m_home->path() + QStringLiteral("/music");
+    const QString other = m_home->path() + QStringLiteral("/other");
+    QVERIFY(QDir().mkpath(other));
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kHarbour).name,
+                              QStringLiteral("Lantern Festival"),
+                              5000);
+
+    QJsonObject object = run(*m_service, dryRunOf(moveLine({kLantern}, music)));
+    QCOMPARE(codeOf(object), QStringLiteral("splits-shared"));
+    QVERIFY2(messageOf(object).startsWith(
+                 QStringLiteral("Not moved: Lantern Festival would go to %1 and its files with "
+                                "it, from under Lantern Festival (staying in %2).")
+                     .arg(music, m_qbt.lib)),
+             qPrintable(messageOf(object)));
+    const QJsonArray refused = object.value(QLatin1String("refused")).toArray();
+    QCOMPARE(refused.size(), 1);
+    QCOMPARE(refused.first().toObject().value(QLatin1String("hash")).toString(), kLantern);
+    const QJsonObject with =
+        refused.first().toObject().value(QLatin1String("with")).toArray().first().toObject();
+    QCOMPARE(with.value(QLatin1String("hash")).toString(), kHarbour);
+    QCOMPARE(with.value(QLatin1String("folder")).toString(), m_qbt.lib);
+
+    // The real run refuses the same, nothing asked.
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move")));
+    object = run(*m_service, compact(moveLine({kLantern}, music)));
+    QCOMPARE(codeOf(object), QStringLiteral("splits-shared"));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+
+    // Both in one move: they go together, so it would ask.
+    object = run(*m_service, dryRunOf(moveLine({kLantern, kHarbour}, music)));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+
+    // A plan sending them to two folders: each line refused, naming the other line.
+    object = run(*m_service, planOf({moveLine({kLantern}, music), moveLine({kHarbour}, other)}));
+    QCOMPARE(codeOf(object), QStringLiteral("splits-shared"));
+    const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
+    QCOMPARE(lines.size(), 2);
+    const QJsonObject first =
+        lines.at(0).toObject().value(QLatin1String("torrents")).toArray().first().toObject();
+    QCOMPARE(first.value(QLatin1String("hash")).toString(), kLantern);
+    QCOMPARE(first.value(QLatin1String("code")).toString(), QStringLiteral("splits-shared"));
+    const QJsonObject twin = first.value(QLatin1String("with")).toArray().first().toObject();
+    QCOMPARE(twin.value(QLatin1String("line")).toInt(), 2);
+    QCOMPARE(twin.value(QLatin1String("to")).toString(), other);
+    QVERIFY2(first.value(QLatin1String("message"))
+                 .toString()
+                 .endsWith(QStringLiteral("(line 2 moves it to %1)").arg(other)),
+             qPrintable(first.value(QLatin1String("message")).toString()));
+    QCOMPARE(lines.at(1).toObject().value(QLatin1String("would")).toString(),
+             QStringLiteral("refused"));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
+// #320: a torrent whose files had left its folder before its turn (the one sharing them took
+// them elsewhere) isn't sent: it fails, saying where they are, and no landed move is recorded.
+void TestAppAgentMove::aMoveWhoseFilesLeftFails()
+{
+    // The twin moved first, to music, with the files; Lantern still points at lib.
+    m_qbt.twins = true;
+    const QString music = m_home->path() + QStringLiteral("/music");
+    QVERIFY(QDir().rename(m_qbt.lib + QStringLiteral("/Lantern Festival"),
+                          music + QStringLiteral("/Lantern Festival")));
+    m_qbt.savePath.insert(kHarbour, music);
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString other = m_home->path() + QStringLiteral("/other");
+    QVERIFY(QDir().mkpath(other));
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kHarbour).savePath, music, 5000);
+
+    QSignalSpy notes(m_app->move(), &omaseed::app::MoveController::note);
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, compact(moveLine({kLantern}, other)));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move")));
+    ask->allow();
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+
+    QTRY_VERIFY_WITH_TIMEOUT(!notes.isEmpty(), 5000);
+    const QList<QVariant> note = notes.first();
+    QCOMPARE(note.at(0).toString(),
+             QStringLiteral("Lantern Festival didn't move: its files had already left %1: "
+                            "Lantern Festival, which shares them, has them in %2")
+                 .arg(m_qbt.lib, music));
+    QVERIFY(note.at(2).toBool());
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+    QVERIFY(m_app->move()->history().isEmpty());
+    QCOMPARE(m_app->engine()->torrents()->torrent(kLantern).savePath, m_qbt.lib);
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentMove)

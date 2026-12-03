@@ -572,11 +572,24 @@ void MoveJob::pump()
         if (::omaseed::core::withServer(entry.step))
             pending += entry.bytes;
     }
+    bool gone = false;
     for (Entry &entry : m_entries) {
         if (with >= limit || m_state != State::Running)
             break;
         if (entry.step != Step::Waiting)
             continue;
+        // C55 SF2 (#320): none of its files where it is; a send would only change its path.
+        if (entry.sends == 0 && m_sourceProbe) {
+            const QString why = m_sourceProbe(entry.hash, entry.from);
+            if (!why.isEmpty()) {
+                entry.step = Step::Failed;
+                entry.reason = why;
+                entry.causeKey = QStringLiteral("filesGone");
+                gone = true;
+                touch();
+                continue;
+            }
+        }
         if (!m_sameDrive && m_roomProbe) {
             const qint64 free = m_roomProbe(entry.to);
             if (free >= 0 && free - pending - entry.bytes < m_lowDiskThreshold) {
@@ -606,6 +619,9 @@ void MoveJob::pump()
         pump();
         return;
     }
+    // Every one left failed here: nothing with the server to wait for.
+    if (gone)
+        settle();
 }
 
 void MoveJob::onSendResult(const QStringList &hashes, const ApiError &error)

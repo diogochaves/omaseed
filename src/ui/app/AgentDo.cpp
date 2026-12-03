@@ -202,6 +202,10 @@ core::AgentOrigin originOf(const core::ProcParent::Caller &caller, bool asked)
 /// How long an agent's move waits for its plan's file lists, listings and room (#293).
 constexpr int kPlanWaitMs = 20000;
 
+/// C53 DF3, #320: how many times `do delete` and `do move` wait (half a second, or until the
+/// lists come) for the file lists the shared-data check needs: about 20 s.
+constexpr int kSharedTries = 40;
+
 /// A plan's probe of a line Settings allows now (its line turned to allow since the plan's
 /// check): nothing runs, the answer says it would (`{"runs": true}`), and the line shows dim in
 /// the plan's window and runs with the plan once the person allows it (C50 GT4), never before.
@@ -980,6 +984,73 @@ QString AgentDo::leftOutWords(const QJsonArray &skipped)
         .arg(parts.join(QStringLiteral(", ")));
 }
 
+QString AgentDo::splitWords(const QString &name, const QString &to, const QJsonArray &with)
+{
+    QStringList others;
+    for (const QJsonValue &value : with) {
+        const QJsonObject other = value.toObject();
+        const QString otherName = other.value(QStringLiteral("name")).toString();
+        others << (other.contains(QStringLiteral("line"))
+                       ? QStringLiteral("%1 (line %2 moves it to %3)")
+                             .arg(otherName)
+                             .arg(other.value(QStringLiteral("line")).toInt())
+                             .arg(other.value(QStringLiteral("to")).toString())
+                       : QStringLiteral("%1 (staying in %2)")
+                             .arg(otherName, other.value(QStringLiteral("folder")).toString()));
+    }
+    return core::AnnounceMask::maskText(
+        QStringLiteral("%1 would go to %2 and its files with it, from under %3")
+            .arg(name, to, others.join(QStringLiteral(", "))));
+}
+
+QString AgentDo::splitMessage(const QStringList &words)
+{
+    return QStringLiteral("Not moved: %1. Torrents that share their files move together, to one "
+                          "folder: put them in one move, or neither.")
+        .arg(words.join(QStringLiteral("; ")));
+}
+
+QString AgentDo::splitsShared(const QVariantList &sharing, const QString &to) const
+{
+    // #320: each torrent of the move with the ones outside it that use its files, and where
+    // each would end up: the move's folder, theirs where they are.
+    const core::TorrentModel *model = m_app->engine()->torrents();
+    QJsonArray refused;
+    QStringList words;
+    for (const QVariant &entry : sharing) {
+        const QVariantMap one = entry.toMap();
+        QJsonArray with;
+        for (const QVariant &sharer : one.value(QStringLiteral("sharers")).toList()) {
+            const QVariantMap other = sharer.toMap();
+            const QString hash = other.value(QStringLiteral("hash")).toString();
+            with.append(QJsonObject{
+                {QStringLiteral("hash"), hash},
+                {QStringLiteral("name"), other.value(QStringLiteral("name")).toString()},
+                {QStringLiteral("tracker"), other.value(QStringLiteral("tracker")).toString()},
+                {QStringLiteral("folder"), model->torrent(hash).savePath}});
+        }
+        const QString name = one.value(QStringLiteral("name")).toString();
+        const QString message = splitWords(name, to, with);
+        refused.append(
+            QJsonObject{{QStringLiteral("hash"), one.value(QStringLiteral("hash")).toString()},
+                        {QStringLiteral("name"), name},
+                        {QStringLiteral("code"), QStringLiteral("splits-shared")},
+                        {QStringLiteral("message"), message},
+                        {QStringLiteral("with"), with}});
+        words << message;
+    }
+    QJsonObject answer =
+        QJsonDocument::fromJson(
+            AgentService::failure(kCommand, QStringLiteral("splits-shared"), splitMessage(words))
+                .toUtf8())
+            .object();
+    answer.insert(QStringLiteral("to"), to);
+    answer.insert(QStringLiteral("done"), QJsonArray());
+    answer.insert(QStringLiteral("failed"), refused);
+    answer.insert(QStringLiteral("refused"), refused);
+    return QString::fromUtf8(QJsonDocument(answer).toJson(QJsonDocument::Compact));
+}
+
 void AgentDo::whenPlanned(const std::function<QVariantMap()> &make,
                           const std::function<void(const QVariantMap &)> &done)
 {
@@ -1019,7 +1090,8 @@ void AgentDo::proceedMove(const QString &json,
                           const QString &action,
                           const QStringList &hashes,
                           const QString &to,
-                          const QString &moveQuery)
+                          const QString &moveQuery,
+                          int tries)
 {
     MoveController *move = m_app->move();
     const QString serverName = m_service->currentServer().name;
@@ -1032,6 +1104,76 @@ void AgentDo::proceedMove(const QString &json,
              QStringLiteral("omaseed can't move on %1 now: it has no move job there.")
                  .arg(serverName));
         return;
+    }
+
+    // C55 SF1 (#320), board 26: a torrent whose files another torrent outside the move uses would
+    // take them from under it (the window asks to move both, SharedMoveConfirm). An agent's move is
+    // refused instead, before anything is asked: the sharers go in the same move, so to one folder.
+    // In a plan the check is per line, as a delete's (C53 DF3). A move back sends each to where it
+    // was, so it splits nothing.
+    if (!back) {
+        const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
+        if (shared.value(QStringLiteral("pending")).toBool()) {
+            if (tries >= kSharedTries) {
+                fail(QStringLiteral("failed"),
+                     core::AnnounceMask::maskText(
+                         QStringLiteral("omaseed couldn't read the file lists it needs from %1 "
+                                        "to know whether another torrent uses these files: not "
+                                        "moved.")
+                             .arg(serverName)));
+                return;
+            }
+            QPointer<AgentDo> self(this);
+            auto connection = std::make_shared<QMetaObject::Connection>();
+            auto retried = std::make_shared<bool>(false);
+            const auto retry = [self,
+                                connection,
+                                retried,
+                                json,
+                                caller,
+                                reply,
+                                asked,
+                                dryRun,
+                                action,
+                                hashes,
+                                to,
+                                moveQuery,
+                                tries]() {
+                if (*retried)
+                    return;
+                *retried = true;
+                QObject::disconnect(*connection);
+                if (!self.isNull())
+                    self->proceedMove(json,
+                                      caller,
+                                      reply,
+                                      asked,
+                                      dryRun,
+                                      action,
+                                      hashes,
+                                      to,
+                                      moveQuery,
+                                      tries + 1);
+            };
+            *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
+            QTimer::singleShot(500, this, retry);
+            return;
+        }
+        const QVariantList sharing = shared.value(QStringLiteral("sharing")).toList();
+        if (!sharing.isEmpty()) {
+            if (!dryRun)
+                m_app->noteAgentRefusal(
+                    action,
+                    QStringLiteral("refused: it would split torrents that share their files"),
+                    originOf(caller, asked),
+                    hashes.size() == 1
+                        ? m_app->engine()->torrents()->torrent(hashes.constFirst()).name
+                        : countOf(hashes.size(),
+                                  QStringLiteral("torrent"),
+                                  QStringLiteral("torrents")));
+            reply(splitsShared(sharing, to));
+            return;
+        }
     }
 
     // move-back: MOVE is a landed move's id as `omaseed moves --json` gives it, or 8 or more of
@@ -2190,13 +2332,6 @@ void AgentDo::keepNext(const std::shared_ptr<KeepRun> &run)
 
 // ---- delete (C53) ----------------------------------------------------------------------------
 
-namespace {
-
-/// C53 DF3: how long `do delete` waits for the file lists the shared-data check needs.
-constexpr int kSharedTries = 40;
-
-} // namespace
-
 void AgentDo::proceedDelete(const QString &json,
                             const core::ProcParent::Caller &caller,
                             const Reply &reply,
@@ -2369,12 +2504,18 @@ void AgentDo::proceedDelete(const QString &json,
     act.origin = originOf(caller, asked);
     act.plan = parseOptions(json).planId;
     QHash<QString, QString> names;
-    for (const QString &hash : hashes)
-        names.insert(hash, model->torrent(hash).name);
+    // #319: the bytes the outcome says are those of what was deleted, so the rows are kept to
+    // count again a part the server refused.
+    QList<core::SharedDataRow> rows;
+    for (const QString &hash : hashes) {
+        const core::Torrent &torrent = model->torrent(hash);
+        names.insert(hash, torrent.name);
+        rows.append({hash, torrent.savePath, torrent.contentPath, torrent.size});
+    }
     const QString serverName = current.name;
     const QStringList sent = hashes;
     QPointer<AgentDo> self(this);
-    act.answered = [self, reply, sent, names, serverName, sizeText, asked](
+    act.answered = [self, reply, sent, names, rows, serverName, sizeText, asked](
                        const core::ActionOutcome &outcome) {
         if (self.isNull())
             return;
@@ -2383,8 +2524,10 @@ void AgentDo::proceedDelete(const QString &json,
                                       : outcome.cause;
         QJsonArray done;
         QJsonArray failed;
+        QStringList deleted;
         for (const QString &hash : sent) {
             if (!outcome.failedHashes.contains(hash)) {
+                deleted << hash;
                 done.append(QJsonObject{{QStringLiteral("hash"), hash},
                                         {QStringLiteral("name"), names.value(hash)}});
                 continue;
@@ -2402,9 +2545,13 @@ void AgentDo::proceedDelete(const QString &json,
                        .arg(serverName,
                             done.first().toObject().value(QLatin1String("name")).toString());
         else
-            said = QStringLiteral("Deleted %1 torrents from %2 · with their files, %3")
-                       .arg(done.size())
-                       .arg(serverName, sizeText);
+            said =
+                QStringLiteral("Deleted %1 torrents from %2 · with their files, %3")
+                    .arg(done.size())
+                    .arg(serverName,
+                         deleted.size() == sent.size()
+                             ? sizeText
+                             : core::Format::size(core::SharedData::find(deleted, rows).diskSize));
         auto fields = envelope(QStringLiteral("delete"));
         fields.append({QStringLiteral("asked"), asked});
         fields.append({QStringLiteral("answer"),

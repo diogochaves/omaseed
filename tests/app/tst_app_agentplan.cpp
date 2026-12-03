@@ -6,6 +6,7 @@
 // the ask) fails alone; a refused ask runs none; a dry run asks and sends nothing; and the
 // app's own keys are refused from the bus.
 
+#include "core/Format.hpp"
 #include "core/GlobalState.hpp"
 #include "core/RemovedKeep.hpp"
 #include "core/Server.hpp"
@@ -293,6 +294,7 @@ private slots:
     void dryRunAsksAndSendsNothing();
     void usageFromTheBus();
     void bigPlanKeepsTheWindowAnswering();
+    void deleteCountsOnlyWhatRan();
 
 private:
     void start(bool viaEnv = true, int count = 2);
@@ -836,6 +838,42 @@ void TestAppAgentPlan::bigPlanKeepsTheWindowAnswering()
     QVERIFY2(askStall < kStall, qPrintable(QString::number(askStall)));
     QVERIFY2(runStall < kStall, qPrintable(QString::number(runStall)));
     QVERIFY2(syncStall < kStall, qPrintable(QString::number(syncStall)));
+}
+
+// #319: a delete line with a box left unticked says the bytes of what it deleted, not of the
+// line as checked before the ask.
+void TestAppAgentPlan::deleteCountsOnlyWhatRan()
+{
+    const QString third = QString(40, QLatin1Char('c'));
+    Item item;
+    item.name = QStringLiteral("Third.bin");
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = m_qbt.savePath;
+    item.files = {{QStringLiteral("Third.bin"), 70000}};
+    m_qbt.items.insert(third, item);
+    for (Item &each : m_qbt.items)
+        each.state = QStringLiteral("stalledUP");
+    start(true, 3);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QString plan =
+        QStringLiteral(R"({"lines":[{"action":"delete","torrents":["%1","%2","%3"]}]})")
+            .arg(kSingle.left(8), kPack.left(8), third.left(8));
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, planJson(plan));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    ask->allow({QStringLiteral("0:") + kPack, QStringLiteral("0:") + third});
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    const QJsonObject line = lineOf(object, 0);
+    QCOMPARE(line.value(QLatin1String("done")).toArray().size(), 2);
+    QCOMPARE(line.value(QLatin1String("unticked")).toArray().size(), 1);
+    QVERIFY2(line.value(QLatin1String("outcome"))
+                 .toString()
+                 .endsWith(QStringLiteral("with their files, %1")
+                               .arg(omaseed::core::Format::size(2000 + 2226 + 70000))),
+             qPrintable(line.value(QLatin1String("outcome")).toString()));
+    QCOMPARE(sent("/api/v2/torrents/delete"), 1);
+    QVERIFY(m_qbt.items.contains(kSingle));
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentPlan)
