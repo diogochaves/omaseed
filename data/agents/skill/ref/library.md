@@ -76,8 +76,8 @@ delete bytes, freed (on disk);
 move, stop to down skipped[] {hash, name, why}. A move's why:
 exists-at-destination (set it aside, move, merge),
 already-there, spans, moved-since, into-itself, no-place. room[]
-{drive, needs, free, keep}: incomplete at full size, summed over a
-plan; over free - keep: no-room.
+{drive, needs, room}: incomplete at full size if
+preallocated, summed per plan; over room: no-room.
 
 ## A plan: one ask for many
 

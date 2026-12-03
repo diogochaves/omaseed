@@ -906,48 +906,101 @@ void AgentDo::askFirst(const QString &json,
 
 // ---- moves (#293, C45 V14, V15, V17) ---------------------------------------------------------
 
-QJsonArray AgentDo::roomOf(const QVariantList &landing)
+QJsonArray AgentDo::roomOf(const QVariantList &landing) const
 {
-    QJsonArray out;
+    // C56 RF7 (#325): incomplete torrents at full size where the server pre-allocates (or
+    // doesn't say), else at what they have on disk; the room less what is promised there.
+    const bool preallocates = m_app->preallocatesForMoves();
+    QList<core::IncomingRoom::Incoming> incoming;
     for (const QVariant &value : landing) {
         const QVariantMap drive = value.toMap();
-        out.append(QJsonObject{
-            {QStringLiteral("drive"), drive.value(QStringLiteral("drive")).toString()},
-            {QStringLiteral("needs"), drive.value(QStringLiteral("fullBytes")).toLongLong()},
-            {QStringLiteral("onDisk"), drive.value(QStringLiteral("bytes")).toLongLong()},
-            {QStringLiteral("growing"), drive.value(QStringLiteral("growing")).toInt()},
-            {QStringLiteral("free"), drive.value(QStringLiteral("free")).toLongLong()},
-            {QStringLiteral("keep"), drive.value(QStringLiteral("keep")).toLongLong()},
-            {QStringLiteral("hashes"),
-             QJsonArray::fromStringList(drive.value(QStringLiteral("hashes")).toStringList())}});
+        core::IncomingRoom::Incoming one;
+        one.drive = drive.value(QStringLiteral("drive")).toString();
+        one.onDisk = drive.value(QStringLiteral("bytes")).toLongLong();
+        one.fullSize = drive.value(QStringLiteral("fullBytes")).toLongLong();
+        one.growing = drive.value(QStringLiteral("growing")).toInt();
+        one.free = drive.value(QStringLiteral("free")).toLongLong();
+        one.keep = drive.value(QStringLiteral("keep")).toLongLong();
+        one.promised = one.free >= 0 ? m_app->promisedRoomOn(one.drive, preallocates) : 0;
+        one.hashes = drive.value(QStringLiteral("hashes")).toStringList();
+        incoming << one;
     }
+    QJsonArray out;
+    for (const core::IncomingRoom::Drive &drive : core::IncomingRoom::sum(incoming, preallocates))
+        out.append(roomJson(drive));
     return out;
+}
+
+QJsonObject AgentDo::roomJson(const core::IncomingRoom::Drive &drive)
+{
+    QJsonArray lines;
+    for (int line : drive.lines)
+        lines.append(line + 1);
+    return QJsonObject{{QStringLiteral("drive"), drive.drive},
+                       {QStringLiteral("needs"), drive.needs},
+                       {QStringLiteral("room"), drive.room},
+                       {QStringLiteral("keep"), drive.keep},
+                       {QStringLiteral("lines"), lines},
+                       {QStringLiteral("free"), drive.free},
+                       {QStringLiteral("promised"), drive.promised},
+                       {QStringLiteral("onDisk"), drive.onDisk},
+                       {QStringLiteral("fullSize"), drive.fullSize},
+                       {QStringLiteral("growing"), drive.growing},
+                       {QStringLiteral("preallocated"), drive.preallocated},
+                       {QStringLiteral("seen"), drive.seen},
+                       {QStringLiteral("over"), drive.over},
+                       {QStringLiteral("hashes"), QJsonArray::fromStringList(drive.hashes)}};
+}
+
+core::IncomingRoom::Incoming AgentDo::incomingOf(const QJsonObject &drive, int line)
+{
+    core::IncomingRoom::Incoming one;
+    one.drive = drive.value(QStringLiteral("drive")).toString();
+    one.onDisk = drive.value(QStringLiteral("onDisk")).toInteger();
+    one.fullSize = drive.value(QStringLiteral("fullSize")).toInteger();
+    one.growing = drive.value(QStringLiteral("growing")).toInt();
+    one.free = drive.value(QStringLiteral("free")).toInteger(-1);
+    one.keep = drive.value(QStringLiteral("keep")).toInteger();
+    one.promised = drive.value(QStringLiteral("promised")).toInteger();
+    for (const QJsonValue &hash : drive.value(QStringLiteral("hashes")).toArray())
+        one.hashes << hash.toString();
+    one.line = line;
+    return one;
 }
 
 bool AgentDo::overfills(const QJsonObject &drive)
 {
-    // #325: unknown room (-1) is never "full": the move's own pause still guards it.
-    const qint64 free = drive.value(QStringLiteral("free")).toInteger(-1);
-    return free >= 0 && drive.value(QStringLiteral("needs")).toInteger() >
-                            free - drive.value(QStringLiteral("keep")).toInteger();
+    // #325: a drive this machine can't see is never "full": the move's own pause still guards
+    // it.
+    return drive.value(QStringLiteral("over")).toBool();
 }
 
 QString AgentDo::noRoomWords(const QJsonObject &drive)
 {
     const int growing = drive.value(QStringLiteral("growing")).toInt();
     QString needs = core::Format::size(drive.value(QStringLiteral("needs")).toInteger());
-    if (growing > 0)
-        needs += QStringLiteral(" (%1 counted at full size, %2 on disk now)")
-                     .arg(countOf(growing,
-                                  QStringLiteral("incomplete torrent"),
-                                  QStringLiteral("incomplete torrents")),
-                          core::Format::size(drive.value(QStringLiteral("onDisk")).toInteger()));
-    return QStringLiteral("no room on %1: what lands there needs %2, it has %3 free and you keep "
-                          "%4 free")
-        .arg(drive.value(QStringLiteral("drive")).toString(),
-             needs,
-             core::Format::size(drive.value(QStringLiteral("free")).toInteger()),
-             core::Format::size(drive.value(QStringLiteral("keep")).toInteger()));
+    if (growing > 0) {
+        const QString incomplete = countOf(
+            growing, QStringLiteral("incomplete torrent"), QStringLiteral("incomplete torrents"));
+        const QString onDisk =
+            core::Format::size(drive.value(QStringLiteral("onDisk")).toInteger());
+        needs += drive.value(QStringLiteral("preallocated")).toBool()
+                     ? QStringLiteral(" (%1 counted at full size, pre-allocated; %2 on disk now)")
+                           .arg(incomplete, onDisk)
+                     : QStringLiteral(" (%1 counted at what is on disk: not pre-allocated)")
+                           .arg(incomplete);
+    }
+    QString said =
+        QStringLiteral("no room on %1: what lands there needs %2, it has %3 free and you keep %4 "
+                       "free")
+            .arg(drive.value(QStringLiteral("drive")).toString(),
+                 needs,
+                 core::Format::size(drive.value(QStringLiteral("free")).toInteger()),
+                 core::Format::size(drive.value(QStringLiteral("keep")).toInteger()));
+    if (const qint64 promised = drive.value(QStringLiteral("promised")).toInteger(); promised > 0)
+        said += QStringLiteral(", and %1 is promised there to moves and downloads")
+                    .arg(core::Format::size(promised));
+    return said;
 }
 
 QString AgentDo::leftOutWords(const QJsonArray &skipped)
@@ -1434,10 +1487,10 @@ void AgentDo::proceedMove(const QString &json,
                 return;
             }
 
-            // #325: the room on each destination drive, an incomplete torrent at its full size
-            // (it grows there; pre-allocated at once where the engine allocates). One drive it
+            // #325, C56 RF7: the room on each destination drive, an incomplete torrent at its full
+            // size where the server pre-allocates, less what is promised there. One drive it
             // overfills refuses the move before anything is asked.
-            const QJsonArray room = roomOf(words.value(QStringLiteral("landing")).toList());
+            const QJsonArray room = self->roomOf(words.value(QStringLiteral("landing")).toList());
             for (const QJsonValue &value : room) {
                 const QJsonObject drive = value.toObject();
                 if (!overfills(drive))

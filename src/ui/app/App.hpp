@@ -1998,6 +1998,13 @@ public:
     bool queueingForAgent(const QVariantMap &changes, const QString &said, const AgentAct &act);
     /// What this machine sees of the server's disks (`localPathFor`), for `do locate`'s find.
     const omaseed::core::FreeSpaceProbe &freeSpaceProbe() const { return m_freeSpace; }
+    /// C56 RF7 (#325): whether the server takes an incomplete torrent's full size at once
+    /// (core::IncomingRoom::preallocates on its preferences); `known` false when they don't say.
+    bool preallocatesForMoves(bool *known = nullptr) const;
+    /// C56 RF7: the room already promised on `drive` (a mount point): what the running move and
+    /// the moves queued behind it still write there, and (unless the server pre-allocates)
+    /// what downloads in progress there still take (C47 I10).
+    qint64 promisedRoomOn(const QString &drive, bool preallocates) const;
     /// dismissFailure for each of `hashes`; answered at once (nothing goes to the server).
     bool dismissFailures(const QStringList &hashes, const AgentAct &act);
     /// C36 M10's hold, as the window's: answered when PauseHold says it ended, with action

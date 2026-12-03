@@ -139,6 +139,8 @@ qt_add_library(omaseed-core STATIC
     GlobalState.cpp
     GlobalState.hpp
     HomeGuard.hpp
+    IncomingRoom.cpp
+    IncomingRoom.hpp
     LandingFiles.cpp
     LandingFiles.hpp
     LibraryCrossing.cpp

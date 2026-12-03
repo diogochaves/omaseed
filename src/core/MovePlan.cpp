@@ -659,7 +659,10 @@ void MovePlan::landingsFor(const Input &input)
         FreeSpaceProbe::Answer there;
         if (probe != nullptr) {
             there = probe->answer(item.to);
-            if (m_seesDisks && FreeSpaceProbe::sameDrive(probe->answer(item.from), there))
+            // C56 RF7: read here on both sides, so the server's default folder (answered by its
+            // own figure) is a drive too.
+            if (m_seesDisks && FreeSpaceProbe::sameDrive(probe->answerLocal(item.from),
+                                                         probe->answerLocal(item.to)))
                 continue; // a rename: it grows where it already is
         }
         const bool known = there.source != FreeSpaceProbe::Source::Unknown;

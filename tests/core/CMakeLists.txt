@@ -114,6 +114,11 @@ omaseed_add_test(tst_landingfiles
     LIBRARIES omaseed::core
 )
 
+omaseed_add_test(tst_incomingroom
+    SOURCES tst_incomingroom.cpp
+    LIBRARIES omaseed::core
+)
+
 omaseed_add_test(tst_librarycrossing
     SOURCES tst_librarycrossing.cpp
     LIBRARIES omaseed::core

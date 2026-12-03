@@ -58,6 +58,7 @@
 // now, acting on nothing either way; `inPlan`: a line Settings allowed that
 // would ask now is refused, not asked); the bus refuses both.
 
+#include "core/IncomingRoom.hpp"
 #include "core/LandingFiles.hpp"
 #include "core/ProcParent.hpp"
 #include "core/engines/DetailsData.hpp"
@@ -95,10 +96,16 @@ public:
     /// The folder standing for /proc, where the caller's parent is read (V17); a test's own.
     void setProcRoot(const QString &root) { m_procRoot = root; }
 
-    /// #325: a move's room per destination drive, from its plan's `landing`: [{drive, needs
-    /// (at full size), onDisk, growing, free, keep, hashes}], free -1 unknown.
-    static QJsonArray roomOf(const QVariantList &landing);
-    /// #325: whether what lands on `drive` overfills it (needs more than free less keep).
+    /// #325, C56 RF7: a move's room per destination drive, from its plan's `landing`, summed
+    /// by core::IncomingRoom with the server's pre-allocation and what is promised there.
+    QJsonArray roomOf(const QVariantList &landing) const;
+    /// C56 RF7: one summed drive as JSON: {drive, needs, room, keep, lines (a plan's, from 1),
+    /// free, promised, onDisk, fullSize, growing, preallocated, seen, over, hashes}; room and
+    /// free -1 where this machine can't see the drive.
+    static QJsonObject roomJson(const core::IncomingRoom::Drive &drive);
+    /// C56 RF7: roomJson's fields back as one landing (line `line`), for a plan's sum.
+    static core::IncomingRoom::Incoming incomingOf(const QJsonObject &drive, int line);
+    /// #325: whether what lands on `drive` overfills it (needs more than its room).
     static bool overfills(const QJsonObject &drive);
     /// #325: "no room on D: needs X at full size (…), has Y free and keeps Z free".
     static QString noRoomWords(const QJsonObject &drive);

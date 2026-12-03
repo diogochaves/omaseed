@@ -5,6 +5,8 @@
 // App.hpp.
 #include "ui/app/App.hpp"
 
+#include "core/IncomingRoom.hpp"
+#include "core/MoveJob.hpp"
 #include "core/PromisedRoom.hpp"
 #include "core/TempFolder.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
@@ -97,6 +99,41 @@ void App::applyTempFolder(AddOptions &options, const QVariantMap &request) const
         return; // the session's three values already end in its move_completed_path
     options.useDownloadPath = true;
     options.downloadPath = temp.path;
+}
+
+bool App::preallocatesForMoves(bool *known) const
+{
+    return IncomingRoom::preallocates(m_prefs->values(), addEngine(), known);
+}
+
+qint64 App::promisedRoomOn(const QString &drive, bool preallocates) const
+{
+    const auto onDrive = [this, &drive](const QString &path) {
+        return m_freeSpace.answer(path).where == drive;
+    };
+    qint64 promised = 0;
+    if (const MoveJob *job = m_move->job(); job != nullptr) {
+        for (const auto &[to, bytes] : job->promisedMoves())
+            if (onDrive(to))
+                promised += bytes;
+    }
+    if (!preallocates) {
+        const quint64 device = m_freeSpace.answerLocal(drive).device;
+        if (device != 0) {
+            QList<Torrent> torrents;
+            const TorrentModel *model = m_engine->torrents();
+            torrents.reserve(model->rowCount());
+            for (int row = 0; row < model->rowCount(); ++row)
+                torrents.append(model->torrentAt(row));
+            promised += PromisedRoom::byDevice(torrents,
+                                               [this](const QString &path) {
+                                                   return m_freeSpace.answerLocal(path).device;
+                                               })
+                            .value(device)
+                            .bytes;
+        }
+    }
+    return promised;
 }
 
 QVariantMap
