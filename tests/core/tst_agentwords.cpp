@@ -55,7 +55,7 @@ private slots:
 void TestAgentWords::aWordIsAWordOnlyFirst()
 {
     for (const char *word :
-         {"help", "status", "errors", "log", "moves", "space", "do", "check", "skin"})
+         {"help", "status", "errors", "log", "moves", "space", "files", "do", "check", "skin"})
         QVERIFY2(AgentWords::isWord(QString::fromLatin1(word)), word);
     // Only the first argument is ever asked (main.cpp); a word anywhere else is a link.
     QVERIFY(!AgentWords::isWord(QStringLiteral("--hidden")));

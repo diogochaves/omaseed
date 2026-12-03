@@ -21,6 +21,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 
@@ -40,6 +41,8 @@ struct Options
     int seeders = 0;   ///< space: well seeded from this many seeders on
     QString group;     ///< space: the first-level group whose torrents are listed; "" none
     int top = 0;       ///< space: that group's first N torrents
+    QStringList torrents; ///< files: hashes or prefixes, lower case (C56 RF1)
+    QString under;        ///< files: a folder as the server writes it; "" none
 };
 
 /// The options JSON a method was called with, read for `command`, or the usage words.

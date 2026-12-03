@@ -61,6 +61,12 @@ public Q_SLOTS:
         return QString();
     }
 
+    QString Files(const QString &options, const QDBusMessage &message)
+    {
+        m_handler->files(options, delayedReply(message));
+        return QString();
+    }
+
     QString UseSkin(const QString &options, const QDBusMessage &message)
     {
         m_handler->useSkin(options, delayedReply(message));

@@ -286,6 +286,7 @@ QJsonArray AgentGate::listLines() const
                                          QStringLiteral("log"),
                                          QStringLiteral("moves"),
                                          QStringLiteral("space"),
+                                         QStringLiteral("files"),
                                          QStringLiteral("do")}}});
     for (const Kind kind : {Kind::Fixes, Kind::Moves, Kind::Remove, Kind::Delete, Kind::Queueing})
         lines.append(

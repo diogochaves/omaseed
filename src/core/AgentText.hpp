@@ -44,6 +44,10 @@ QString moves(const QJsonObject &answer, const TextStyle &style);
 /// space's lines (DECISIONS C52): the drives, then each group and its health.
 QString space(const QJsonObject &answer, const TextStyle &style);
 
+/// files' lines (DECISIONS C56 RF1): each torrent's content path, its files, its sharers and
+/// what no torrent owns in its folders; or what no torrent owns under --under's folder.
+QString files(const QJsonObject &answer, const TextStyle &style);
+
 /// do's answer (C45 V15, docs/62 §5's mock): "Allowed." when it asked, the outcome strip's
 /// words, and a line per torrent the server refused (red).
 QString doAnswer(const QJsonObject &answer, const TextStyle &style);

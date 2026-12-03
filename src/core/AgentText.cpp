@@ -1042,6 +1042,103 @@ QString space(const QJsonObject &answer, const TextStyle &style)
     return out;
 }
 
+namespace {
+
+/// How many files and not-owned paths files' lines show before "… N more".
+constexpr qsizetype kFilesShown = 10;
+constexpr qsizetype kNotOwnedShown = 20;
+
+/// "  3.1 KiB  /path", up to `shown`, then "… N more (--json)".
+QString pathLines(const QJsonArray &files, qsizetype shown, const QString &indent)
+{
+    QString out;
+    for (qsizetype i = 0; i < files.size() && i < shown; ++i) {
+        const QJsonObject file = files.at(i).toObject();
+        out += QStringLiteral("%1%2  %3\n")
+                   .arg(indent,
+                        Format::size(file.value(QLatin1String("size")).toInteger()),
+                        file.value(QLatin1String("path")).toString());
+    }
+    if (files.size() > shown)
+        out += QStringLiteral("%1… %2 more (--json)\n").arg(indent).arg(files.size() - shown);
+    return out;
+}
+
+qint64 bytesOf(const QJsonArray &files, const char *key)
+{
+    qint64 total = 0;
+    for (const QJsonValue &file : files)
+        total += file.toObject().value(QLatin1String(key)).toInteger();
+    return total;
+}
+
+/// What a walk said: its files no torrent owns, or why there is no list.
+QString notOwnedLines(const QJsonObject &walk, const QString &where, const QString &indent)
+{
+    const QJsonArray notOwned = walk.value(QLatin1String("notOwned")).toArray();
+    QString out;
+    if (!walk.value(QLatin1String("seen")).toBool(true))
+        out += indent + QStringLiteral("omaseed can't see the server's disks from here: what no "
+                                       "torrent owns %1 is unknown\n")
+                            .arg(where);
+    if (!notOwned.isEmpty()) {
+        out += indent +
+               QStringLiteral("no torrent owns %1 %2, %3:\n")
+                   .arg(count(notOwned.size(), QStringLiteral("file"), QStringLiteral("files")),
+                        where,
+                        Format::size(bytesOf(notOwned, "size")));
+        out += pathLines(notOwned, kNotOwnedShown, indent + QStringLiteral("  "));
+    } else if (walk.value(QLatin1String("seen")).toBool(true)) {
+        out += indent + QStringLiteral("every file %1 is a torrent's\n").arg(where);
+    }
+    if (walk.value(QLatin1String("capped")).toBool())
+        out += indent + QStringLiteral("stopped after so many files: there may be more\n");
+    return out;
+}
+
+} // namespace
+
+QString files(const QJsonObject &answer, const TextStyle &style)
+{
+    const QString under = answer.value(QLatin1String("under")).toString();
+    if (!under.isEmpty())
+        return paint(under, Colour::Bold, style) + QLatin1Char('\n') +
+               notOwnedLines(answer, QStringLiteral("here"), QStringLiteral("  "));
+    QString out;
+    for (const QJsonValue &value : answer.value(QLatin1String("torrents")).toArray()) {
+        const QJsonObject torrent = value.toObject();
+        if (!out.isEmpty())
+            out += QLatin1Char('\n');
+        out +=
+            paint(torrent.value(QLatin1String("name")).toString(), Colour::Bold, style) +
+            QStringLiteral(" (%1)\n").arg(torrent.value(QLatin1String("hash")).toString().left(8));
+        out += QStringLiteral("  ") + torrent.value(QLatin1String("contentPath")).toString() +
+               QLatin1Char('\n');
+        const QJsonArray list = torrent.value(QLatin1String("files")).toArray();
+        const qint64 size = bytesOf(list, "size");
+        const qint64 done = bytesOf(list, "done");
+        out += QStringLiteral("  %1, %2%3\n")
+                   .arg(count(list.size(), QStringLiteral("file"), QStringLiteral("files")),
+                        Format::size(size),
+                        done >= size ? QString()
+                                     : QStringLiteral(", %1 done").arg(Format::size(done)));
+        out += pathLines(list, kFilesShown, QStringLiteral("    "));
+        QStringList sharers;
+        for (const QJsonValue &sharer : torrent.value(QLatin1String("sharesWith")).toArray())
+            sharers << QStringLiteral("%1 (%2)").arg(
+                sharer.toObject().value(QLatin1String("name")).toString(),
+                sharer.toObject().value(QLatin1String("hash")).toString().left(8));
+        if (!sharers.isEmpty())
+            out += wrap(paint(QStringLiteral("shares its files with"), Colour::Yellow, style) +
+                            QLatin1Char(' ') + sharers.join(QStringLiteral(", ")),
+                        style.width,
+                        QStringLiteral("  "),
+                        QStringLiteral("    "));
+        out += notOwnedLines(torrent, QStringLiteral("in its folders"), QStringLiteral("  "));
+    }
+    return out;
+}
+
 QString lines(const QJsonObject &answer, const TextStyle &style)
 {
     const QString command = answer.value(QLatin1String("command")).toString();
@@ -1055,6 +1152,8 @@ QString lines(const QJsonObject &answer, const TextStyle &style)
         return moves(answer, style);
     if (command == QLatin1String("space"))
         return space(answer, style);
+    if (command == QLatin1String("files"))
+        return files(answer, style);
     if (command == QLatin1String("do")) {
         if (answer.value(QLatin1String("list")).toBool())
             return doList(answer, style);

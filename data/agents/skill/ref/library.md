@@ -9,13 +9,13 @@ Times UTC (ISO 8601); sizes, speeds: plain integers.
   1  unreadable: that skin doesn't read; it is drawn as Omarchy's
   2  usage, unknown-server, ambiguous: fix the command; omaseed help <word>
      unknown-skin, bad-name, skin-exists, no-theme: the same, for skins
-  3  not-running, too-old, no-bus, no-reply: omaseed can't be asked now
+  3  not-running, too-old, no-bus, no-reply: can't be asked now
   4  not-current, unreachable, no-log, unknown-torrent, first-sync
   5  not done (do): not-allowed (their setting), never, refused,
      no-answer (the window, 2 min), not-removable, not-found,
      shares-files, splits-shared, queueing-off, not-offered, no-room
      not-written: a file omaseed would write can't be
-  6  failed: the server refused some of a do; done[] holds the rest
+  6  failed: the server refused some of a do; done[]: the rest
 
 A failure is {"error": {"code", "message"}}; message: for the person.
 
@@ -26,15 +26,16 @@ A failure is {"error": {"code", "message"}}; message: for the person.
   landedToday, givingBack, resting}, moves, paused, queueing {on,
   downloads, uploads, torrents, ignoreSlow}, servers[] as last seen.
 - errors: torrents[] with kind, cause, fact, sentence, since, state, savePath,
-  fix {words, do, needs} and up to 3 log lines; fix.do: its do action.
+  fix {words, do (a do action), needs} and up to 3 log lines.
   errors and log: only the server omaseed is on (else exit 4).
 - log: qBittorrent only (else no-log). lines[] oldest first, each
-  {id, at, level, message, torrent}; --since <next>: what came after.
+  {id, at, level, message, torrent}; --since <next>: what's new.
   fromStart (null: can't tell), oldest: how far back it reaches.
 - moves: running[] (state, pausedFor, headline, line, torrents {of, there,
   failed, leftOut}, bytes) and landed[], each with back: what a move back
   would do (goBack, movedAgain, movedOutside, gone), null for a server
   omaseed isn't on. Any server's: --server.
+- files, space: ref: space.md
 
 ## do: acting
 

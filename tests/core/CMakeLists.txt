@@ -890,6 +890,12 @@ omaseed_add_test(tst_fileownership
     LIBRARIES omaseed::core
 )
 
+# DECISIONS C56 RF1 (#327): files, its word, its JSON and its lines.
+omaseed_add_test(tst_agentfiles
+    SOURCES tst_agentfiles.cpp
+    LIBRARIES omaseed::core
+)
+
 # DECISIONS C45 V8, V12 (#163): the reads' JSON as a terminal shows it.
 omaseed_add_test(tst_agenttext
     SOURCES tst_agenttext.cpp

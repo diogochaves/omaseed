@@ -27,11 +27,27 @@ reads do (ref: library.md): 4 for not-current or first-sync.
 - group: null, or with --group KEY (a first-level key) {key, found,
   torrents[], more}: its torrents the biggest first, up to --top (50),
   each {hash, name, size, onDisk, seeders, health, private, seedingTime
-  (seconds), ratio, tracker, folder, drive, hint}. hint is null, except
+  (seconds), ratio, tracker, folder, contentPath, drive, hint}. hint is null, except
   on notCounted: "replaced?" when private, "no count" when public.
 
 Sums carry no torrent names; ask --group only for the group the question
 needs.
+
+## Whose files
+
+  omaseed files HASH... [--server NAME] --json
+  omaseed files --under FOLDER [--server NAME] --json
+
+Paths as the server writes them. torrents[]: {hash, name, contentPath,
+files[] {path, size, done}, sharesWith[] {hash, name}, seen, capped,
+notOwned[] {path, size}}. contentPath is where its files are: a renamed
+file, or one file in a folder of its own, isn't folder/name. sharesWith:
+torrents whose files overlap (one release, two trackers). notOwned: what
+no torrent lists in its folders (subtitles, screenshots, a stray video).
+--under FOLDER: {under, seen, capped, notOwned[]}. seen false: this
+machine can't see the server's disks, so nothing was read. capped: the
+walk stopped at 100,000 files; there may be more.
+Copying or emptying a drive: notOwned is what no torrent brings back.
 
 ## Before suggesting a delete
 
