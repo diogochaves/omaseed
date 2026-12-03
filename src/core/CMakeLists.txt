@@ -48,6 +48,8 @@ qt_add_library(omaseed-core STATIC
     CategoryModel.hpp
     CertificatePin.cpp
     CertificatePin.hpp
+    DeleteKeeps.cpp
+    DeleteKeeps.hpp
     EmptyFolders.cpp
     EmptyFolders.hpp
     FileOwnership.cpp

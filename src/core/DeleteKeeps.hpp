@@ -1,0 +1,84 @@
+#pragma once
+
+// DeleteKeeps — a delete with files that keeps what isn't its torrents' (DECISIONS C56 RF2,
+// #346). An engine's delete with files may take a torrent's whole root folder (qBittorrent 5
+// removed a subtitle copied back beside the film), so before a delete omaseed looks under each
+// torrent's roots (FileOwnership::notOwnedInRoots). A torrent whose roots hold a file that
+// isn't its own (no torrent's, or a torrent's outside the delete) is removed without its files,
+// and omaseed deletes those files itself: only the paths of its file list, at this machine's
+// paths, never a file another torrent still owns, then `rmdir`s the folders that leaves empty
+// (C15 M17, EmptyFolders). Every other torrent goes to the engine's delete as before, and so
+// does one whose folder this machine can't check (`unchecked`: unseen, a walk stopped at its
+// cap, or its files in the incomplete folder). Pure Qt Core; check() and deleteOwn() read the
+// disk, so the app runs them on a worker (FileOwnership::run).
+
+#include "core/FileOwnership.hpp"
+
+#include <QList>
+#include <QPair>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+
+namespace omaseed::core {
+
+struct DeleteKeeps
+{
+    /// One torrent of the delete, as its roots were found.
+    struct Torrent
+    {
+        QString hash;
+        QString name;
+        QList<FileOwnership::File> kept; ///< files under its roots that no torrent owns
+        bool seen = true;                ///< this machine sees its save path
+        bool capped = false;             ///< the walk stopped at its cap
+        bool elsewhere = false;     ///< incomplete, its files in the incomplete folder (not walked)
+        bool othersInRoots = false; ///< a torrent outside the delete has files under its roots
+        /// Its folder wasn't checked: what else is in it isn't known.
+        bool unchecked() const { return !seen || capped || elsewhere; }
+        /// omaseed deletes its files itself (the engine removes the torrent only).
+        bool keeping() const { return seen && !elsewhere && (!kept.isEmpty() || othersInRoots); }
+    };
+    QList<Torrent> torrents; ///< in the delete's order
+    /// The library the check read (each list it needed known), for deleteOwn.
+    QList<OwnershipTorrent> library;
+
+    /// Whether any torrent's folder wasn't checked.
+    bool unchecked() const;
+    /// The torrents omaseed deletes the files of itself, in the delete's order.
+    QStringList keeping() const;
+    /// Every kept file, each once.
+    QList<FileOwnership::File> kept() const;
+
+    /// The check of `hashes` against `ownership` (built from `library`, every list a walk of
+    /// their roots needs already read). `elsewhere`: the ones whose files are in the
+    /// incomplete folder.
+    static DeleteKeeps check(const FileOwnership &ownership,
+                             const QList<OwnershipTorrent> &library,
+                             const QStringList &hashes,
+                             const QSet<QString> &elsewhere);
+
+    /// What deleteOwn removed.
+    struct Deleted
+    {
+        qint64 freed = 0;                      ///< allocated bytes of the files removed
+        int files = 0;                         ///< files removed
+        int folders = 0;                       ///< empty folders removed
+        QSet<QString> paths;                   ///< this machine's paths of the files removed
+        QList<QPair<QString, QString>> failed; ///< a file left, and why
+    };
+    /// Deletes the files of `hashes` (their lists in `library`) at this machine's paths: each
+    /// file, the engine's working copy beside it ("x.!qB", "x.part") and qBittorrent's
+    /// `.<hash>.parts` in the save path; never a path outside its save path, a folder, nor a
+    /// file a torrent outside `hashes` owns. Then the folders below each save path that leaves
+    /// empty, `rmdir` only. A file that can't be deleted is in `failed` and the rest goes on.
+    static Deleted deleteOwn(const QList<OwnershipTorrent> &library,
+                             const QStringList &hashes,
+                             const FileOwnership::LocalFor &localFor);
+
+    /// "1 file not in any torrent (x.srt, 112 KB)", "3 files not in any torrent (a.srt,
+    /// b.nfo…, 1.2 MB)"; "" for none.
+    static QString keptText(const QList<FileOwnership::File> &kept);
+};
+
+} // namespace omaseed::core

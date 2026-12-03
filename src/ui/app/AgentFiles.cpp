@@ -14,6 +14,7 @@
 #include "core/engines/EngineClient.hpp"
 #include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
+#include "ui/app/OwnershipRead.hpp"
 
 #include <QPointer>
 
@@ -24,23 +25,6 @@
 namespace omaseed::app {
 
 namespace Answers = core::AgentAnswers;
-
-namespace {
-
-/// How many file lists are asked of the server at once.
-constexpr int kFilesInFlight = 8;
-
-} // namespace
-
-/// One files read as it gathers the file lists.
-struct AgentService::FilesRead
-{
-    QList<core::OwnershipTorrent> library;
-    QHash<QString, qsizetype> rowOf;
-    QStringList queue;
-    int inFlight = 0;
-    std::function<void()> then;
-};
 
 void AgentService::files(const QString &options, Reply reply)
 {
@@ -94,20 +78,7 @@ void AgentService::files(const QString &options, Reply reply)
         }
     }
 
-    auto read = std::make_shared<FilesRead>();
-    const core::TorrentModel *torrents = m_app->engine()->torrents();
-    read->library.reserve(torrents->count());
-    for (int row = 0; row < torrents->count(); ++row) {
-        const core::Torrent &torrent = torrents->torrentAt(row);
-        core::OwnershipTorrent out;
-        out.hash = torrent.hash;
-        out.name = torrent.name;
-        out.savePath = torrent.savePath;
-        out.contentPath = torrent.contentPath;
-        out.size = torrent.size;
-        read->rowOf.insert(out.hash, read->library.size());
-        read->library.append(out);
-    }
+    auto read = std::make_shared<OwnershipRead>(m_app->engine()->torrents());
 
     const QString under = core::SharedData::normalize(parsed.options.under);
     QPointer<AgentService> self(this);
@@ -151,12 +122,13 @@ void AgentService::files(const QString &options, Reply reply)
 
     if (!under.isEmpty()) {
         const core::FileOwnership ownership(read->library, localFor());
-        readFiles(read, ownership.missingFilesFor({under}), answer);
+        OwnershipRead::fill(
+            read, m_app->client(), this, ownership.missingFilesFor({under}), answer);
         return;
     }
     // The asked torrents' own lists first: their roots come from them. Then every list a walk
     // of those roots, or board 26's check, needs.
-    readFiles(read, asked, [self, read, asked, answer]() {
+    OwnershipRead::fill(read, m_app->client(), this, asked, [self, read, asked, answer]() {
         if (self.isNull())
             return;
         const core::FileOwnership ownership(read->library, self->localFor());
@@ -171,73 +143,13 @@ void AgentService::files(const QString &options, Reply reply)
         for (const QString &other : ownership.missingFilesFor(roots))
             if (!more.contains(other))
                 more.append(other);
-        self->readFiles(read, more, answer);
+        OwnershipRead::fill(read, self->m_app->client(), self.data(), more, answer);
     });
 }
 
 core::FileOwnership::LocalFor AgentService::localFor() const
 {
-    // C14 E11: "" where this machine can't see the server's disks. A copy of the probe as it is
-    // now, so a walk on a worker thread reads no App state.
-    return [probe = m_app->freeSpaceProbe()](const QString &serverPath) {
-        return probe.localPathFor(serverPath);
-    };
-}
-
-void AgentService::readFiles(const std::shared_ptr<FilesRead> &read,
-                             const QStringList &hashes,
-                             std::function<void()> then)
-{
-    core::EngineClient *client = m_app->client();
-    read->queue.clear();
-    for (const QString &hash : hashes)
-        if (read->rowOf.contains(hash) && !read->library.at(read->rowOf.value(hash)).filesKnown)
-            read->queue.append(hash);
-    if (read->queue.isEmpty() || client == nullptr) {
-        // No server to ask: every list stays unknown, and FileOwnership owns their content.
-        then();
-        return;
-    }
-    read->then = std::move(then);
-    pumpFiles(read);
-}
-
-void AgentService::pumpFiles(const std::shared_ptr<FilesRead> &read)
-{
-    core::EngineClient *client = m_app->client();
-    QPointer<AgentService> self(this);
-    while (client != nullptr && read->inFlight < kFilesInFlight && !read->queue.isEmpty()) {
-        const QString hash = read->queue.takeFirst();
-        ++read->inFlight;
-        client->files(hash)->then(
-            this, [self, read, hash](const core::Result<QList<core::ContentFile>> &result) {
-                --read->inFlight;
-                // A refusal (the torrent went away) leaves its list unknown: it owns its
-                // content path, so nothing of it is called not owned.
-                if (!result.isError()) {
-                    core::OwnershipTorrent &torrent = read->library[read->rowOf.value(hash)];
-                    torrent.filesKnown = true;
-                    for (const core::ContentFile &file : result.value()) {
-                        const double progress = std::clamp(file.progress, 0.0, 1.0);
-                        torrent.files.append(
-                            {file.path,
-                             file.size,
-                             progress >= 1.0 ? file.size
-                                             : qint64(std::floor(double(file.size) * progress))});
-                    }
-                }
-                if (self.isNull())
-                    return;
-                if (read->queue.isEmpty() && read->inFlight == 0) {
-                    const std::function<void()> then = std::move(read->then);
-                    read->then = nullptr;
-                    if (then)
-                        then();
-                    return;
-                }
-                self->pumpFiles(read);
-            });
-    }
+    return m_app->ownershipLocalFor();
 }
 
 } // namespace omaseed::app

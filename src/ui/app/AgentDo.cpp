@@ -2713,6 +2713,36 @@ void AgentDo::proceedDelete(const QString &json,
 
     const qint64 bytes = shared.value(QStringLiteral("diskSize")).toLongLong();
 
+    // C56 RF2 (#346): what else is in their folders, kept, before the ask (App::checkDelete).
+    QPointer<AgentDo> self(this);
+    m_app->checkDelete(
+        hashes,
+        this,
+        [self, json, caller, reply, asked, dryRun, hashes, bytes](const core::DeleteKeeps &check) {
+            if (!self.isNull())
+                self->deleteChecked(json, caller, reply, asked, dryRun, hashes, bytes, check);
+        });
+}
+
+void AgentDo::deleteChecked(const QString &json,
+                            const core::ProcParent::Caller &caller,
+                            const Reply &reply,
+                            bool asked,
+                            bool dryRun,
+                            const QStringList &hashes,
+                            qint64 bytes,
+                            const core::DeleteKeeps &check)
+{
+    const core::TorrentModel *model = m_app->engine()->torrents();
+    for (const QString &hash : hashes) {
+        if (model->indexOfHash(hash) < 0) {
+            reply(AgentService::failure(kCommand,
+                                        QStringLiteral("unknown-torrent"),
+                                        QStringLiteral("%1 has no torrent %2 any more.")
+                                            .arg(m_service->currentServer().name, hash)));
+            return;
+        }
+    }
     // C56 RF3: what the delete frees is measured on the disk, from each torrent's file list;
     // where omaseed doesn't see a torrent's folder, the files' size stays the word.
     const core::FreeSpaceProbe &probe = m_app->freeSpaceProbe();
@@ -2720,7 +2750,7 @@ void AgentDo::proceedDelete(const QString &json,
         return !probe.localPathFor(model->torrent(hash).savePath).isEmpty();
     });
     if (!seen) {
-        deleteMeasured(json, caller, reply, asked, dryRun, hashes, bytes, {});
+        deleteMeasured(json, caller, reply, asked, dryRun, hashes, bytes, {}, check);
         return;
     }
     struct Gather
@@ -2735,7 +2765,7 @@ void AgentDo::proceedDelete(const QString &json,
     for (const QString &hash : hashes) {
         m_app->client()->files(hash)->then(
             this,
-            [self, gather, hash, json, caller, reply, asked, dryRun, hashes, bytes](
+            [self, gather, hash, json, caller, reply, asked, dryRun, hashes, bytes, check](
                 const core::Result<QList<core::ContentFile>> &result) {
                 if (result.isError())
                     gather->failed = true;
@@ -2752,7 +2782,8 @@ void AgentDo::proceedDelete(const QString &json,
                                      hashes,
                                      bytes,
                                      gather->failed ? QHash<QString, QList<core::ContentFile>>()
-                                                    : gather->files);
+                                                    : gather->files,
+                                     check);
             });
     }
 }
@@ -2764,7 +2795,8 @@ void AgentDo::deleteMeasured(const QString &json,
                              bool dryRun,
                              const QStringList &hashes,
                              qint64 bytes,
-                             const QHash<QString, QList<core::ContentFile>> &files)
+                             const QHash<QString, QList<core::ContentFile>> &files,
+                             const core::DeleteKeeps &check)
 {
     const Answers::Server current = m_service->currentServer();
     const core::TorrentModel *model = m_app->engine()->torrents();
@@ -2832,13 +2864,47 @@ void AgentDo::deleteMeasured(const QString &json,
                       : QStringLiteral("%1 of files deleted for good (%2 by their size)")
                             .arg(core::Format::size(*freed), core::Format::size(bytes));
 
+    // C56 RF2 (#346): what else is in their folders is named and kept; a folder this machine
+    // can't check is said, and the engine deletes it as before.
+    QHash<QString, QList<core::FileOwnership::File>> keptOf;
+    int unchecked = 0;
+    for (const core::DeleteKeeps::Torrent &torrent : check.torrents) {
+        keptOf.insert(torrent.hash, torrent.kept);
+        if (torrent.unchecked())
+            ++unchecked;
+    }
+    const auto keptJson = [](const QList<core::FileOwnership::File> &kept) {
+        QJsonArray out;
+        for (const core::FileOwnership::File &file : kept)
+            out.append(QJsonObject{{QStringLiteral("path"), file.path},
+                                   {QStringLiteral("size"), file.size}});
+        return out;
+    };
+    QStringList foldersSaid;
+    if (const QString kept = core::DeleteKeeps::keptText(check.kept()); !kept.isEmpty())
+        foldersSaid << QStringLiteral("also in %1: %2: kept")
+                           .arg(hashes.size() == 1 ? QStringLiteral("its folder")
+                                                   : QStringLiteral("their folders"),
+                                kept);
+    if (unchecked > 0)
+        foldersSaid << (hashes.size() == 1
+                            ? QStringLiteral("its folder isn't checked for other files: "
+                                             "anything else in it goes too")
+                            : QStringLiteral("%1 of their folders aren't checked for other "
+                                             "files: anything else in them goes too")
+                                  .arg(unchecked));
+    const QString foldersText =
+        foldersSaid.isEmpty() ? QString()
+                              : QStringLiteral(" · ") + foldersSaid.join(QStringLiteral(" · "));
+
     QJsonArray torrents;
     for (const QString &hash : hashes) {
         const core::Torrent &torrent = model->torrent(hash);
         torrents.append(QJsonObject{{QStringLiteral("hash"), hash},
                                     {QStringLiteral("name"), torrent.name},
                                     {QStringLiteral("folder"), torrent.savePath},
-                                    {QStringLiteral("size"), torrent.size}});
+                                    {QStringLiteral("size"), torrent.size},
+                                    {QStringLiteral("kept"), keptJson(keptOf.value(hash))}});
     }
     const QString subject =
         hashes.size() == 1
@@ -2853,11 +2919,13 @@ void AgentDo::deleteMeasured(const QString &json,
         fields.append({QStringLiteral("bytes"), bytes});
         if (freed)
             fields.append({QStringLiteral("freed"), *freed});
+        if (unchecked > 0)
+            fields.append({QStringLiteral("foldersUnchecked"), true});
         fields.append({QStringLiteral("torrents"), torrents});
         fields.append({QStringLiteral("outcome"),
                        core::AnnounceMask::maskText(
-                           QStringLiteral("delete would ask in omaseed's window · %1 · %2")
-                               .arg(subject, goneText))});
+                           QStringLiteral("delete would ask in omaseed's window · %1 · %2%3")
+                               .arg(subject, goneText, foldersText))});
         reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
         return;
     }
@@ -2881,6 +2949,10 @@ void AgentDo::deleteMeasured(const QString &json,
             if (!torrent.savePath.isEmpty())
                 line << QStringLiteral("in %1").arg(torrent.savePath);
             line << core::Format::size(torrent.size);
+            // C56 RF2: "also in its folder: 1 file not in any torrent (x.srt, 112 KB): kept".
+            if (const QString kept = core::DeleteKeeps::keptText(keptOf.value(hash));
+                !kept.isEmpty())
+                line << QStringLiteral("also in its folder: %1: kept").arg(kept);
             shown.append(QVariantMap{{QStringLiteral("name"), torrent.name},
                                      {QStringLiteral("line"), line.join(QStringLiteral(" · "))}});
         }
@@ -2892,10 +2964,21 @@ void AgentDo::deleteMeasured(const QString &json,
         request.insert(
             QStringLiteral("where"),
             QStringLiteral("%1 · no torrent outside this delete uses them").arg(goneText));
-        request.insert(QStringLiteral("note"),
-                       QStringLiteral("omaseed takes the torrents off %1's list and deletes their "
+        QString note = QStringLiteral("omaseed takes the torrents off %1's list and deletes their "
                                       "files. Nothing is kept to add back.")
-                           .arg(current.name));
+                           .arg(current.name);
+        // C56 RF2: what the lines above may not show: a kept file of a torrent past the ones
+        // shown, a folder this machine can't check.
+        if (!check.kept().isEmpty())
+            note += QStringLiteral(" Files in their folders that no torrent has stay.");
+        if (unchecked > 0)
+            note += unchecked == 1 && hashes.size() == 1
+                        ? QStringLiteral(" omaseed can't check its folder for other files: "
+                                         "anything else in it goes too.")
+                        : QStringLiteral(" omaseed can't check %1 of their folders for other "
+                                         "files: anything else in them goes too.")
+                              .arg(unchecked);
+        request.insert(QStringLiteral("note"), note);
         addCaller(&request, caller);
         request.insert(QStringLiteral("allowText"), QStringLiteral("delete them for good"));
         askFirst(json, caller, reply, QStringLiteral("delete"), subject, request);
@@ -2917,69 +3000,130 @@ void AgentDo::deleteMeasured(const QString &json,
     }
     const QString serverName = current.name;
     const QStringList sent = hashes;
+    // C56 RF2: what omaseed deleted itself, for the torrents whose folders held other files
+    // (App::deleteWithFiles checks them again and says it before the answer).
+    struct Own
+    {
+        bool ran = false;
+        QStringList hashes;
+        core::DeleteKeeps check;
+        core::DeleteKeeps::Deleted deleted;
+    };
+    auto own = std::make_shared<Own>();
     QPointer<AgentDo> self(this);
-    act.answered =
-        [self, reply, sent, names, rows, serverName, bytes, freed, freedOf, differs, asked](
-            const core::ActionOutcome &outcome) {
-            if (self.isNull())
-                return;
-            const QString refusedBy = outcome.cause.isEmpty()
-                                          ? QStringLiteral("%1 refused it").arg(serverName)
-                                          : outcome.cause;
-            QJsonArray done;
-            QJsonArray failed;
-            QStringList deleted;
-            for (const QString &hash : sent) {
-                if (!outcome.failedHashes.contains(hash)) {
-                    deleted << hash;
-                    done.append(QJsonObject{{QStringLiteral("hash"), hash},
-                                            {QStringLiteral("name"), names.value(hash)}});
-                    continue;
-                }
-                failed.append(QJsonObject{{QStringLiteral("hash"), hash},
-                                          {QStringLiteral("name"), names.value(hash)},
-                                          {QStringLiteral("code"), QStringLiteral("failed")},
-                                          {QStringLiteral("message"), refusedBy}});
+    act.answered = [self,
+                    reply,
+                    sent,
+                    names,
+                    rows,
+                    serverName,
+                    bytes,
+                    freed,
+                    pathsOf,
+                    allocated,
+                    differs,
+                    asked,
+                    unchecked,
+                    keptJson,
+                    own](const core::ActionOutcome &outcome) {
+        if (self.isNull())
+            return;
+        const QString refusedBy = outcome.cause.isEmpty()
+                                      ? QStringLiteral("%1 refused it").arg(serverName)
+                                      : outcome.cause;
+        QJsonArray done;
+        QJsonArray failed;
+        QStringList deleted;
+        for (const QString &hash : sent) {
+            if (!outcome.failedHashes.contains(hash)) {
+                deleted << hash;
+                done.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                        {QStringLiteral("name"), names.value(hash)}});
+                continue;
             }
-            // #319: what was deleted, a part the server refused left out; C56 RF3: freed by the
-            // bytes the disk held.
-            const qint64 size = deleted.size() == sent.size()
-                                    ? bytes
-                                    : core::SharedData::find(deleted, rows).diskSize;
-            const std::optional<qint64> held =
-                freed ? std::optional<qint64>(freedOf(deleted)) : std::nullopt;
-            const QString heldText =
-                !differs(size, held) ? core::Format::size(size)
-                : *held == 0 ? QStringLiteral("nothing freed (%1 by their size)")
-                                   .arg(core::Format::size(size))
-                             : QStringLiteral("%1 freed (%2 by their size)")
-                                   .arg(core::Format::size(*held), core::Format::size(size));
-            QString said;
-            if (done.isEmpty())
-                said = QStringLiteral("Not deleted: %1").arg(refusedBy);
-            else if (done.size() == 1)
-                said = QStringLiteral("Deleted from %1 · %2 · with its files%3")
-                           .arg(serverName,
-                                done.first().toObject().value(QLatin1String("name")).toString(),
-                                differs(size, held) ? QStringLiteral(", ") + heldText : QString());
-            else
-                said = QStringLiteral("Deleted %1 torrents from %2 · with their files, %3")
-                           .arg(done.size())
-                           .arg(serverName, heldText);
-            auto fields = envelope(QStringLiteral("delete"));
-            fields.append({QStringLiteral("asked"), asked});
-            fields.append({QStringLiteral("answer"),
-                           asked ? QStringLiteral("allowed") : QStringLiteral("not-asked")});
-            fields.append({QStringLiteral("done"), done});
-            fields.append({QStringLiteral("failed"), failed});
-            if (held && !done.isEmpty()) {
-                fields.append({QStringLiteral("bytes"), size});
-                fields.append({QStringLiteral("freed"), *held});
-            }
-            fields.append({QStringLiteral("outcome"), core::AnnounceMask::maskText(said)});
-            reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
-        };
-    if (!m_app->deleteForAgent(hashes, act))
+            failed.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                      {QStringLiteral("name"), names.value(hash)},
+                                      {QStringLiteral("code"), QStringLiteral("failed")},
+                                      {QStringLiteral("message"), refusedBy}});
+        }
+        // #319: what was deleted, a part the server refused left out; C56 RF3: freed by the
+        // bytes the disk held.
+        const qint64 size =
+            deleted.size() == sent.size() ? bytes : core::SharedData::find(deleted, rows).diskSize;
+        // C56 RF3: freed by the bytes the disk held; RF2: what omaseed deleted itself
+        // counted as it went, each file once.
+        std::optional<qint64> held;
+        if (freed) {
+            QSet<QString> counted = own->deleted.paths;
+            qint64 sum = own->deleted.freed;
+            for (const QString &hash : std::as_const(deleted))
+                if (!own->hashes.contains(hash))
+                    for (const QString &path : pathsOf.value(hash))
+                        if (!counted.contains(path)) {
+                            counted.insert(path);
+                            sum += allocated.value(path);
+                        }
+            held = sum;
+        }
+        for (const auto &[path, why] : std::as_const(own->deleted.failed))
+            failed.append(QJsonObject{{QStringLiteral("path"), path},
+                                      {QStringLiteral("name"), path},
+                                      {QStringLiteral("code"), QStringLiteral("failed")},
+                                      {QStringLiteral("message"),
+                                       QStringLiteral("omaseed couldn't delete it: %1").arg(why)}});
+        const QString heldText =
+            !differs(size, held) ? core::Format::size(size)
+            : *held == 0
+                ? QStringLiteral("nothing freed (%1 by their size)").arg(core::Format::size(size))
+                : QStringLiteral("%1 freed (%2 by their size)")
+                      .arg(core::Format::size(*held), core::Format::size(size));
+        QString said;
+        if (done.isEmpty())
+            said = QStringLiteral("Not deleted: %1").arg(refusedBy);
+        else if (done.size() == 1)
+            said = QStringLiteral("Deleted from %1 · %2 · with its files%3")
+                       .arg(serverName,
+                            done.first().toObject().value(QLatin1String("name")).toString(),
+                            differs(size, held) ? QStringLiteral(", ") + heldText : QString());
+        else
+            said = QStringLiteral("Deleted %1 torrents from %2 · with their files, %3")
+                       .arg(done.size())
+                       .arg(serverName, heldText);
+        auto fields = envelope(QStringLiteral("delete"));
+        fields.append({QStringLiteral("asked"), asked});
+        fields.append({QStringLiteral("answer"),
+                       asked ? QStringLiteral("allowed") : QStringLiteral("not-asked")});
+        fields.append({QStringLiteral("done"), done});
+        fields.append({QStringLiteral("failed"), failed});
+        if (held && !done.isEmpty()) {
+            fields.append({QStringLiteral("bytes"), size});
+            fields.append({QStringLiteral("freed"), *held});
+        }
+        if (own->ran) {
+            QJsonArray kept;
+            for (const core::DeleteKeeps::Torrent &torrent : own->check.torrents)
+                if (!torrent.kept.isEmpty())
+                    kept.append(QJsonObject{{QStringLiteral("hash"), torrent.hash},
+                                            {QStringLiteral("name"), torrent.name},
+                                            {QStringLiteral("kept"), keptJson(torrent.kept)}});
+            fields.append({QStringLiteral("kept"), kept});
+            if (const QString text = core::DeleteKeeps::keptText(own->check.kept());
+                !text.isEmpty() && !done.isEmpty())
+                said += QStringLiteral(" · kept %1").arg(text);
+        }
+        if (unchecked > 0)
+            fields.append({QStringLiteral("foldersUnchecked"), true});
+        fields.append({QStringLiteral("outcome"), core::AnnounceMask::maskText(said)});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+    };
+    const auto ownDone = [own](const core::DeleteKeeps &again,
+                               const core::DeleteKeeps::Deleted &deleted) {
+        own->ran = true;
+        own->hashes = again.keeping();
+        own->check = again;
+        own->deleted = deleted;
+    };
+    if (!m_app->deleteForAgent(hashes, act, ownDone))
         reply(AgentService::failure(
             kCommand,
             QStringLiteral("failed"),

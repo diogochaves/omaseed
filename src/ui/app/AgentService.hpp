@@ -92,16 +92,8 @@ private:
     /// The library as log lines name it (C3 D13).
     QList<core::AgentAnswers::LogTorrent> logLibrary() const;
 
-    /// files' gathering (AgentFiles.cpp): the library, the lists still to read, what follows.
-    struct FilesRead;
     /// The probe's localPathFor (C14 E11), for FileOwnership.
     core::FileOwnership::LocalFor localFor() const;
-    /// Reads the file lists of `hashes` not yet known into `read`, a few at a time, then calls
-    /// `then` (at once when there is none to read or no server).
-    void readFiles(const std::shared_ptr<FilesRead> &read,
-                   const QStringList &hashes,
-                   std::function<void()> then);
-    void pumpFiles(const std::shared_ptr<FilesRead> &read);
 
     App *m_app;
     AgentDo *m_do = nullptr;

@@ -245,9 +245,12 @@ private slots:
     void bothInOneDeleteAskThenDeleteWithFiles();
     void dryRunSendsNothing();
     void freedBesideTheSize();
+    void otherFilesInTheFolderAreKept();
+    void anUnseenFolderIsSaid();
 
 private:
-    void start();
+    void start(const omaseed::core::StorageReader &reader = nullptr);
+    void write(const QString &path, qint64 size);
     int sent(const QByteArray &path) const;
     QString path(const QString &rel) const { return m_home->path() + QLatin1Char('/') + rel; }
 
@@ -306,11 +309,21 @@ void TestAppAgentDelete::cleanup()
     m_home.reset();
 }
 
-void TestAppAgentDelete::start()
+void TestAppAgentDelete::write(const QString &path, qint64 size)
+{
+    QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QByteArray(size, 'x'));
+}
+
+void TestAppAgentDelete::start(const omaseed::core::StorageReader &reader)
 {
     using namespace std::chrono_literals;
     qputenv("OMASEED_SERVER_URL", m_server->url().toString().toUtf8());
     m_app = std::make_unique<App>();
+    if (reader)
+        m_app->setStorageReaderForTests(reader);
     m_service = std::make_unique<AgentService>(m_app.get());
     m_app->engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
     m_proc = std::make_unique<QTemporaryDir>();
@@ -467,6 +480,131 @@ void TestAppAgentDelete::freedBesideTheSize()
                  .endsWith(QStringLiteral("with their files, %1 freed (%2 by their size)")
                                .arg(Format::size(held), Format::size(50000 + 4226))),
              qPrintable(object.value(QLatin1String("outcome")).toString()));
+}
+
+// C56 RF2 (#346): a file no torrent has, in the folder of a torrent being deleted (a subtitle
+// copied back beside the film). The dry run and the ask name it, kept; allowed, the torrents
+// whose folder holds it go without their files (deleteFiles=false) and omaseed deletes their
+// own files itself: the file stays, and so does the folder that holds it. A torrent with
+// nothing else in its folder goes to the engine's delete with files, as before.
+void TestAppAgentDelete::otherFilesInTheFolderAreKept()
+{
+    const QString single = m_qbt.savePath + QStringLiteral("/Single.bin");
+    write(single, 50000);
+    for (const auto &[name, size] : m_qbt.items.value(kPack).files)
+        write(m_qbt.savePath + QLatin1Char('/') + name, size);
+    const QString folder = m_qbt.savePath + QStringLiteral("/Unicode Pack");
+    const QString extra = folder + QStringLiteral("/extra.srt");
+    write(extra, 300);
+    qint64 held = LocateCheck::statSpaceLocal(single)->allocated;
+    for (const auto &[name, size] : m_qbt.items.value(kPack).files)
+        held += LocateCheck::statSpaceLocal(m_qbt.savePath + QLatin1Char('/') + name)->allocated;
+    start();
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+
+    const QJsonObject dry = run(*m_service, deleteJson({kPack, kTwin, kSingle}, true));
+    QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
+    QVERIFY(!dry.contains(QLatin1String("foldersUnchecked")));
+    for (const QJsonValue &value : dry.value(QLatin1String("torrents")).toArray()) {
+        const QJsonObject torrent = value.toObject();
+        const QJsonArray kept = torrent.value(QLatin1String("kept")).toArray();
+        if (torrent.value(QLatin1String("hash")).toString() == kSingle) {
+            QVERIFY(kept.isEmpty());
+            continue;
+        }
+        QCOMPARE(kept.size(), 1);
+        QCOMPARE(kept.first().toObject().value(QLatin1String("path")).toString(), extra);
+        QCOMPARE(kept.first().toObject().value(QLatin1String("size")).toInteger(), 300);
+    }
+    const QString keptText =
+        QStringLiteral("1 file not in any torrent (extra.srt, %1)").arg(Format::size(300));
+    QVERIFY2(dry.value(QLatin1String("outcome"))
+                 .toString()
+                 .endsWith(QStringLiteral(" · also in their folders: %1: kept").arg(keptText)),
+             qPrintable(dry.value(QLatin1String("outcome")).toString()));
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, deleteJson({kPack, kTwin, kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    bool named = false;
+    for (const QVariant &shown : ask->request().value(QStringLiteral("torrents")).toList())
+        named =
+            named || shown.toMap()
+                         .value(QStringLiteral("line"))
+                         .toString()
+                         .endsWith(QStringLiteral(" · also in its folder: %1: kept").arg(keptText));
+    QVERIFY(named);
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: delete")));
+    ask->allow();
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("done")).toArray().size(), 3);
+    QVERIFY(object.value(QLatin1String("failed")).toArray().isEmpty());
+    // The pack and its twin without their files, the single with them.
+    QStringList flags = m_qbt.deleteFiles;
+    flags.sort();
+    QCOMPARE(flags, (QStringList{QStringLiteral("false"), QStringLiteral("true")}));
+    for (const auto &[name, size] : m_qbt.items.value(kPack).files)
+        QVERIFY(!QFile::exists(m_qbt.savePath + QLatin1Char('/') + name));
+    QVERIFY(QFile::exists(extra));
+    QVERIFY(QFileInfo(folder).isDir());
+    QCOMPARE(object.value(QLatin1String("freed")).toInteger(), held);
+    const QJsonArray kept = object.value(QLatin1String("kept")).toArray();
+    QCOMPARE(kept.size(), 2);
+    QCOMPARE(kept.first()
+                 .toObject()
+                 .value(QLatin1String("kept"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("path"))
+                 .toString(),
+             extra);
+    QVERIFY2(object.value(QLatin1String("outcome")).toString().endsWith(" · kept " + keptText),
+             qPrintable(object.value(QLatin1String("outcome")).toString()));
+}
+
+// C56 RF2: where this machine can't see the server's disks nothing can be checked: the dry run
+// and the ask say so (foldersUnchecked), and the engine deletes with the files, as before.
+void TestAppAgentDelete::anUnseenFolderIsSaid()
+{
+    // The free space never agrees with the server's: the disks aren't this machine's.
+    start([](const QString &) {
+        omaseed::core::StorageReading reading;
+        reading.valid = true;
+        reading.exists = true;
+        reading.bytesFree = 1;
+        reading.bytesTotal = 2;
+        return reading;
+    });
+    QVERIFY(!m_app->freeSpaceProbe().seesServerDisks());
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QJsonObject dry = run(*m_service, deleteJson({kSingle}, true));
+    QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
+    QCOMPARE(dry.value(QLatin1String("foldersUnchecked")).toBool(), true);
+    QVERIFY2(dry.value(QLatin1String("outcome"))
+                 .toString()
+                 .endsWith(QStringLiteral(" · its folder isn't checked for other files: anything "
+                                          "else in it goes too")),
+             qPrintable(dry.value(QLatin1String("outcome")).toString()));
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, deleteJson({kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QVERIFY2(ask->request()
+                 .value(QStringLiteral("note"))
+                 .toString()
+                 .endsWith(QStringLiteral(" omaseed can't check its folder for other files: "
+                                          "anything else in it goes too.")),
+             qPrintable(ask->request().value(QStringLiteral("note")).toString()));
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: delete")));
+    ask->allow();
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("foldersUnchecked")).toBool(), true);
+    QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("true")});
 }
 
 QTEST_MAIN(TestAppAgentDelete)

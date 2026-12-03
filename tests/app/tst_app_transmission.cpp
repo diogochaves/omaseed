@@ -5,6 +5,7 @@
 // and offers none of what Transmission lacks (the feature record, the search and the creator).
 
 #include "FakeTransmission.hpp"
+#include "SeesDisks.hpp"
 
 #include "core/AltPresets.hpp"
 #include "core/AltSpeed.hpp"
@@ -199,6 +200,8 @@ private Q_SLOTS:
     void anErrorInPlaceReadsItsCauseAndItsNotice();
     void aTrackerErrorIsTrackerTrouble();
     void omaseedsBackupHoldsNoTransmissionSettings();
+    void aDeleteKeepsWhatIsntTheTorrents();
+    void aDeleteWithNothingElseIsTransmissions();
 
 private:
     /// Starts `app` on `daemon` through the environment, polling every 100 ms, and waits for
@@ -1031,6 +1034,69 @@ void TestAppTransmission::anOldTransmissionIsRefusedInK8sWords()
         QVERIFY(call.method != QLatin1String("torrent_get"));
     const QString guard = app.guardNote(QStringLiteral("p"));
     QVERIFY2(guard.contains(QStringLiteral("too old")), qPrintable(guard));
+}
+
+// C56 RF2 (#346): the window's delete with files, on Transmission, when the torrent's folder
+// holds a file that is no torrent's: Transmission removes the torrent only, omaseed deletes its
+// files and the subfolder that leaves empty; the other file, and its folder, stay.
+void TestAppTransmission::aDeleteKeepsWhatIsntTheTorrents()
+{
+    QTemporaryDir disk;
+    Daemon daemon;
+    const QString data = disk.path() + QStringLiteral("/data");
+    daemon.library.byHash(kPack).insert(QStringLiteral("download_dir"), data);
+    const QStringList own{QStringLiteral("Fixture Pack/disc 1/track-01.bin"),
+                          QStringLiteral("Fixture Pack/notes.txt"),
+                          QStringLiteral("Fixture Pack/track-02.bin")};
+    for (const QString &file : own)
+        QVERIFY(seesdisks::writeFile(data + QLatin1Char('/') + file, 100));
+    const QString extra = data + QStringLiteral("/Fixture Pack/cover.jpg");
+    QVERIFY(seesdisks::writeFile(extra, 100));
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QVERIFY(seesdisks::seeTheDisks(app));
+
+    QSignalSpy checked(&app, &App::deleteFoldersChecked);
+    app.checkDeleteFolders({kPack});
+    QTRY_COMPARE_WITH_TIMEOUT(checked.size(), 1, 5000);
+    QVERIFY2(checked.first().at(1).toString().startsWith(
+                 QStringLiteral("Also in its folder: 1 file not in any torrent (cover.jpg, ")),
+             qPrintable(checked.first().at(1).toString()));
+
+    app.remove({kPack}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(daemon.lastOf(QStringLiteral("torrent_remove")) != nullptr, 5000);
+    QCOMPARE(daemon.lastOf(QStringLiteral("torrent_remove"))
+                 ->params.value(QStringLiteral("delete_local_data"))
+                 .toBool(),
+             false);
+    QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data + QLatin1Char('/') + own.first()), 5000);
+    for (const QString &file : own)
+        QVERIFY(!QFile::exists(data + QLatin1Char('/') + file));
+    QVERIFY(!QFileInfo::exists(data + QStringLiteral("/Fixture Pack/disc 1")));
+    QVERIFY(QFile::exists(extra));
+}
+
+// C56 RF2: nothing in the folder but the torrent's own files: Transmission deletes them, as
+// before.
+void TestAppTransmission::aDeleteWithNothingElseIsTransmissions()
+{
+    QTemporaryDir disk;
+    Daemon daemon;
+    const QString data = disk.path() + QStringLiteral("/data");
+    daemon.library.byHash(kPack).insert(QStringLiteral("download_dir"), data);
+    for (const char *file : {"Fixture Pack/disc 1/track-01.bin",
+                             "Fixture Pack/notes.txt",
+                             "Fixture Pack/track-02.bin"})
+        QVERIFY(seesdisks::writeFile(data + QLatin1Char('/') + QLatin1String(file), 100));
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QVERIFY(seesdisks::seeTheDisks(app));
+    app.remove({kPack}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(daemon.lastOf(QStringLiteral("torrent_remove")) != nullptr, 5000);
+    QCOMPARE(daemon.lastOf(QStringLiteral("torrent_remove"))
+                 ->params.value(QStringLiteral("delete_local_data"))
+                 .toBool(),
+             true);
 }
 
 QTEST_MAIN(TestAppTransmission)

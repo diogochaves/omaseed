@@ -12,6 +12,9 @@ import Omaseed.Kit
 // once a delete with it flipped is confirmed: a flip and a cancel leave the default alone. `d`
 // opens with the toggle as remembered; `D` opens it forced on.
 //
+// C56 RF2 (#346): with the files toggle on, a dim line names what else is in their folders,
+// kept (`App.checkDeleteFolders`), or says a folder can't be checked.
+//
 // #28 (docs/26): with the files toggle on, torrents outside the selection that use the same
 // data (`App.sharedData`, a cross-seed over the same folder) are named in a yellow line, and
 // two rows ask what to do: keep the files (picked every time) or delete them along with those
@@ -33,6 +36,9 @@ ConfirmDialog {
     /// #28: `App.sharedData(hashes)` at `openFor()`, again when a file list it waited for
     /// comes in.
     property var _shared: ({})
+    /// C56 RF2 (#346): `App.deleteFoldersChecked`'s line for `hashes`: what else is in their
+    /// folders, kept, or that one can't be checked; "" for nothing to say.
+    property string _foldersLine: ""
 
     /// The files question is asked: files on, and torrents outside the selection share them.
     readonly property bool asking: alsoDelete.checked && (root._shared.outside ?? []).length > 0
@@ -103,6 +109,8 @@ ConfirmDialog {
         root._totalSize = totalSize;
         root._rarity = App.console.rarity(hashes);
         root._shared = App.sharedData(hashes, true);
+        root._foldersLine = "";
+        App.checkDeleteFolders(hashes);
         // "Keep the files" is picked every time, whatever was picked before.
         sharedChoice.choice = 0;
         alsoDelete.checked = filesOn;
@@ -192,7 +200,22 @@ ConfirmDialog {
         wrapMode: Text.WordWrap
     }
 
+    // C56 RF2: what else is in their folders stays.
+    Label {
+        Layout.fillWidth: true
+        dim: true
+        size: "small"
+        text: root._foldersLine
+        visible: alsoDelete.checked && root._foldersLine !== ""
+        wrapMode: Text.WordWrap
+    }
+
     Connections {
+        function onDeleteFoldersChecked(hashes: list<string>, line: string): void {
+            if (JSON.stringify(hashes) === JSON.stringify(root.hashes))
+                root._foldersLine = line;
+        }
+
         function onSharedFilesLoaded(): void {
             if (root.opened)
                 root._shared = App.sharedData(root.hashes);
