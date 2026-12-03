@@ -3431,3 +3431,44 @@ WebUI. Amends C45 V14 and C50 GT3.
   folder or file of its own, isn't judged): it fails, `its files had already left FOLDER`, naming
   the torrent of the same content and size that has them elsewhere, and leaves the torrent where
   it was. Sending it would only change its save path, and the move would read as landed.
+
+## C56 — The reformat's fixes: files that aren't the torrent's, placeholders, sharers (#341–#346, #325, #327; assumed 2026-12-03)
+
+**amends** C50 GT1 (remove only when the files are gone), C53 (delete), C55 SF1 (sharing checked
+at the source only) and C15 M17 (empty folders after a folder's move only).
+
+- **RF1 (#327).** A new read word, `omaseed files <hash...> [--json]`: each torrent's
+  `contentPath`, its `files[]` (path, size, done bytes), `sharesWith[]` (torrents whose files
+  overlap, board 26's rule) and `notOwned[]`: files under the torrent's root folder that no
+  torrent in the library owns (path, size), read on this machine when it sees the server's disks
+  (C14 E11), else `seen: false`. `omaseed files --under FOLDER` lists what no torrent owns under
+  a folder. "Not owned" is not #63's "extras" (a torrent's own NFO and samples). `space --group`
+  rows gain `contentPath`.
+- **RF2 (#346).** A delete (agent or window) whose torrent's root folder holds files no torrent
+  owns doesn't hand the files to the engine: omaseed removes the torrent without its files, then
+  deletes the torrent's own files itself and removes the folders that leaves empty (`rmdir` only,
+  C15 M17). The ask names those files, "kept". Where omaseed can't see the disk it can't check,
+  and the ask says so (`foldersUnchecked`); the engine deletes as before.
+- **RF3 (#344).** A file counts as present for remove when its allocated bytes are at least half
+  its length: a pre-allocated placeholder doesn't. When that path is another torrent's live
+  download, the refusal or the ask names it. A delete reports the bytes it frees (allocated),
+  with the files' size beside them when they differ.
+- **RF4 (#345).** `remove` also takes a torrent whose present files are all used by another
+  torrent that stays: the torrent goes, the files stay, the other named ("its files stay: NAME
+  seeds them"). Always asks, kept 30 days, in a plan too; the window's remove the same. A sole
+  owner of its files is refused as before.
+- **RF5 (#341).** A plan (and a single `do move`) computes every moved torrent's destination
+  file paths across all its lines, before the ask: two torrents landing on one path are refused
+  together, `lands-on-same-file` (exit 5), both named with their lines and the path. A plan's
+  result never says `Done: N of N` when a torrent was left out at its turn.
+- **RF6 (#343).** A selection move (an agent's `do move`, a plan's line, the window's move of
+  picked rows) and a move back remove the folders they leave empty at the source, M17's rule:
+  each torrent's root folder, then its save folder and the parents above while empty, up to and
+  never including the drive's mount point or the home folder. The summary counts them.
+- **RF7 (#325).** `--dry-run` and the ask sum each destination drive's incoming bytes across
+  the plan against its free room less what the person keeps free; an incomplete torrent counts
+  its full size when the engine pre-allocates (and says so). A line that won't fit is refused,
+  `no-room`, naming the drive, need and room. A move paused for room can be ended through `do`,
+  with the window's own choices on that band, always asked.
+- **RF8 (#342).** A queue-order word refused for queueing off names the way: `omaseed do
+  queueing on` when the Agents row allows Queueing, else that the person can allow it.
