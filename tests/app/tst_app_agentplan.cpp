@@ -853,6 +853,14 @@ void TestAppAgentPlan::deleteCountsOnlyWhatRan()
     m_qbt.items.insert(third, item);
     for (Item &each : m_qbt.items)
         each.state = QStringLiteral("stalledUP");
+    // On disk, so what the delete frees is the files' size (C56 RF3).
+    for (const QString &name : {QStringLiteral("Unicode Pack/a.txt"),
+                                QStringLiteral("Unicode Pack/b.txt"),
+                                QStringLiteral("Third.bin")})
+        QVERIFY(writeFile(m_qbt.savePath + QLatin1Char('/') + name,
+                          name.endsWith(QLatin1String("a.txt"))   ? 2000
+                          : name.endsWith(QLatin1String("b.txt")) ? 2226
+                                                                  : 70000));
     start(true, 3);
     m_app->setAgentDelete(QStringLiteral("ask"));
     const QString plan =

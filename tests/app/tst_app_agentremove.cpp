@@ -7,6 +7,7 @@
 // a dry run sends nothing; and the kept torrent added back, stopped, at the save path it had.
 
 #include "core/GlobalState.hpp"
+#include "core/LocateCheck.hpp"
 #include "core/RemovedKeep.hpp"
 #include "core/Server.hpp"
 #include "core/ServerStore.hpp"
@@ -40,12 +41,15 @@ using fakehttp::Recorded;
 using omaseed::app::AgentService;
 using omaseed::app::App;
 using omaseed::core::RemovedKeep;
+namespace LocateCheck = omaseed::core::LocateCheck;
 
 namespace {
 
 // tests/fixtures/fixtures.json: single_file_v1.torrent and multi_file_v1_unicode.torrent.
 const QString kSingle = QStringLiteral("857ddb9df19f876e5a5e3f5b9c4f3991cbce1b04");
 const QString kPack = QStringLiteral("6f04b6c7642d15dc5cfa6cd2478e7f128a0e556f");
+/// C56 RF3: a torrent downloading a path another one lists.
+const QString kSharer = QStringLiteral("aa11bb22cc33dd44ee55ff6677889900aabbccdd");
 
 QByteArray fixture(const QString &name)
 {
@@ -61,6 +65,8 @@ struct Item
     QString savePath;
     QString fixture; ///< its .torrent in tests/fixtures; "" fails its export
     QList<std::pair<QString, qint64>> files; ///< relative to the save path
+    double progress = 1.0;
+    QString content; ///< its content path under the save path; "" for its name
 };
 
 /// Just enough qBittorrent 5 for a remove: the list, file lists, the export Backup reads, the
@@ -84,13 +90,15 @@ struct Qbt
             {QStringLiteral("infohash_v1"), hash},
             {QStringLiteral("name"), item.name},
             {QStringLiteral("state"), item.state},
-            {QStringLiteral("progress"), 1.0},
+            {QStringLiteral("progress"), item.progress},
             {QStringLiteral("size"), size},
             {QStringLiteral("total_size"), size},
             {QStringLiteral("save_path"), item.savePath},
             {QStringLiteral("download_path"), QString()},
             {QStringLiteral("has_metadata"), true},
-            {QStringLiteral("content_path"), item.savePath + QLatin1Char('/') + item.name},
+            {QStringLiteral("content_path"),
+             item.savePath + QLatin1Char('/') +
+                 (item.content.isEmpty() ? item.name : item.content)},
             {QStringLiteral("added_on"), 1700000000}};
     }
 
@@ -230,6 +238,27 @@ QString removeJson(const QStringList &hashes, bool dryRun = false)
     return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
+/// A file at `size` with no byte written: sparse, as qBittorrent's pre-allocation leaves it.
+bool sparseFile(const QString &path, qint64 size)
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.resize(size);
+}
+
+/// A sharer downloading `content` beside the others, for C56 RF3.
+Item downloading(const QString &savePath, const QString &content, qint64 size)
+{
+    Item item;
+    item.name = QStringLiteral("Getting It Again");
+    item.state = QStringLiteral("downloading");
+    item.savePath = savePath;
+    item.content = content;
+    item.progress = 0.1;
+    item.files = {{content, size}};
+    return item;
+}
+
 bool writeFile(const QString &path, qint64 size)
 {
     QDir().mkpath(QFileInfo(path).path());
@@ -260,6 +289,9 @@ private slots:
     void errorsSaysTheDriveIsNotMounted();
     void keepFailureRefusesTheRemove();
     void dryRunSendsNothing();
+    void aPlaceholderIsNotItsFiles();
+    void aFileBeingDownloadedIsNamed();
+    void aRefusalNamesTheDownload();
     void addBackAddsItStoppedWhereItWas();
 
 private:
@@ -334,7 +366,7 @@ void TestAppAgentRemove::start(bool viaEnv)
     m_service->agentDo()->setProcRoot(m_proc->path());
     m_app->start();
     QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
-                                 m_app->engine()->torrents()->count() == 2,
+                                 m_app->engine()->torrents()->count() == m_qbt.items.size(),
                              5000);
     if (viaEnv)
         QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
@@ -584,6 +616,86 @@ void TestAppAgentRemove::dryRunSendsNothing()
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/export"), 0);
     QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// C56 RF3 (#344): a file pre-allocated at its full length holds none of its bytes: the torrent's
+// files are gone, and the remove asks.
+void TestAppAgentRemove::aPlaceholderIsNotItsFiles()
+{
+    const QString path = m_qbt.savePath + QStringLiteral("/Single.bin");
+    QVERIFY(sparseFile(path, 50000));
+    const auto space = LocateCheck::statSpaceLocal(path);
+    QVERIFY(space);
+    if (LocateCheck::holdsData(*space))
+        QSKIP("this filesystem doesn't make sparse files");
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, removeJson({kSingle}, true));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("outcome")).toString(),
+             QStringLiteral("remove would ask in omaseed's window · Single.bin · none of its "
+                            "files is on disk (checked)"));
+}
+
+// C56 RF3: a file another torrent is downloading is that download's: the remove asks, and
+// the ask names it.
+void TestAppAgentRemove::aFileBeingDownloadedIsNamed()
+{
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Single.bin"), 50000));
+    m_qbt.items.insert(kSharer,
+                       downloading(m_qbt.savePath, QStringLiteral("Single.bin"), 50000));
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    const QString named = QStringLiteral(
+        "its file is being downloaded by Getting It Again: remove leaves that file alone");
+    const QJsonObject dry = run(*m_service, removeJson({kSingle}, true));
+    QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
+    QVERIFY2(dry.value(QLatin1String("outcome")).toString().endsWith(QStringLiteral(" · ") + named),
+             qPrintable(dry.value(QLatin1String("outcome")).toString()));
+    QCOMPARE(dry.value(QLatin1String("torrents"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("downloadedBy"))
+                 .toArray(),
+             QJsonArray{QStringLiteral("Getting It Again")});
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, removeJson({kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    const QString line = ask->request()
+                             .value(QStringLiteral("torrents"))
+                             .toList()
+                             .first()
+                             .toMap()
+                             .value(QStringLiteral("line"))
+                             .toString();
+    QVERIFY2(line.endsWith(QStringLiteral(" · files gone · ") + named), qPrintable(line));
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: remove")));
+    ask->refuse();
+    finish(pending);
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// C56 RF3: a torrent that still has a file of its own is refused, and the file another torrent
+// is downloading is named in the refusal.
+void TestAppAgentRemove::aRefusalNamesTheDownload()
+{
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Unicode Pack/a.txt"), 2000));
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Unicode Pack/b.txt"), 2226));
+    m_qbt.items.insert(kSharer,
+                       downloading(m_qbt.savePath, QStringLiteral("Unicode Pack/b.txt"), 2226));
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, removeJson({kPack}));
+    QCOMPARE(codeOf(object), QStringLiteral("not-removable"));
+    QCOMPARE(messageOf(object),
+             QStringLiteral("Not removed: Unicode Pack has its files (1 of 2 at %1).\nIts file "
+                            "is being downloaded by Getting It Again: remove leaves that file "
+                            "alone.\nomaseed do removes only a torrent whose files are gone. Try "
+                            "recheck.")
+                 .arg(m_qbt.savePath));
+    QVERIFY(!m_app->agentAsk()->isOpen());
 }
 
 // GT6: the kept torrent goes back stopped, at the save path it had, and is forgotten.

@@ -4,26 +4,25 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 
+#include <sys/stat.h>
+
 namespace omaseed::core::LocateCheck {
 
-namespace {
-
-/// The one walk both share: `any` counts a file there at any size, skipped ones included.
-Result walk(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat, bool any)
+Result check(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat)
 {
     Result result;
     QString folder = localFolder;
     while (folder.size() > 1 && folder.endsWith(QLatin1Char('/')))
         folder.chop(1);
     for (const ContentFile &file : files) {
-        if (!any && file.priority && *file.priority == 0)
+        if (file.priority && *file.priority == 0)
             continue; // Q9: a skipped file isn't required
         ++result.files;
         const std::optional<qint64> size =
             stat ? stat(folder + QLatin1Char('/') + file.path) : std::nullopt;
         const bool complete = file.progress >= 1.0;
         const bool fits =
-            size.has_value() && (any || (complete ? *size == file.size : *size <= file.size));
+            size.has_value() && (complete ? *size == file.size : *size <= file.size);
         if (fits) {
             ++result.found;
             result.bytes += *size;
@@ -34,16 +33,33 @@ Result walk(const QList<ContentFile> &files, const QString &localFolder, const S
     return result;
 }
 
-} // namespace
-
-Result check(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat)
+bool holdsData(const Space &space)
 {
-    return walk(files, localFolder, stat, false);
+    return space.allocated * 2 >= space.size;
 }
 
-Result present(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat)
+Result present(const QList<ContentFile> &files, const QString &localFolder, const StatSpace &stat)
 {
-    return walk(files, localFolder, stat, true);
+    Result result;
+    QString folder = localFolder;
+    while (folder.size() > 1 && folder.endsWith(QLatin1Char('/')))
+        folder.chop(1);
+    for (const ContentFile &file : files) {
+        ++result.files;
+        const std::optional<Space> space =
+            stat ? stat(folder + QLatin1Char('/') + file.path) : std::nullopt;
+        if (space.has_value() && holdsData(*space)) {
+            ++result.found;
+            result.bytes += space->allocated;
+            result.held << file.path;
+            continue;
+        }
+        if (space.has_value())
+            result.placeholders << file.path;
+        if (result.firstMissing.isEmpty())
+            result.firstMissing = file.path;
+    }
+    return result;
 }
 
 namespace {
@@ -164,6 +180,16 @@ std::optional<qint64> statLocal(const QString &localPath)
     if (!info.exists() || !info.isFile())
         return std::nullopt;
     return info.size();
+}
+
+std::optional<Space> statSpaceLocal(const QString &localPath)
+{
+    struct stat info
+    {
+    };
+    if (::stat(QFile::encodeName(localPath).constData(), &info) != 0 || !S_ISREG(info.st_mode))
+        return std::nullopt;
+    return Space{qint64(info.st_size), qint64(info.st_blocks) * 512};
 }
 
 QString shownName(const QList<ContentFile> &files, const QString &path)

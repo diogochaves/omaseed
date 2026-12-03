@@ -1,5 +1,6 @@
 // DECISIONS C50 GT2 (#294): `do locate`'s find, each wanted file's relative path and size in
-// a folder, over a table standing for the disk (PLAN Q9); and do remove's look for any file.
+// a folder, over a table standing for the disk (PLAN Q9); and do remove's look for any file
+// holding its bytes (C56 RF3).
 
 #include "core/LocateCheck.hpp"
 
@@ -30,6 +31,16 @@ LocateCheck::Stat disk(const QHash<QString, qint64> &table)
         if (!table.contains(path))
             return std::nullopt;
         return table.value(path);
+    };
+}
+
+/// A disk of files at their allocated bytes: a file is as long as its first, holding its second.
+LocateCheck::StatSpace spaces(const QHash<QString, std::pair<qint64, qint64>> &table)
+{
+    return [table](const QString &path) -> std::optional<LocateCheck::Space> {
+        if (!table.contains(path))
+            return std::nullopt;
+        return LocateCheck::Space{table.value(path).first, table.value(path).second};
     };
 }
 
@@ -122,15 +133,37 @@ private slots:
         const QList<ContentFile> files{file(QStringLiteral("Rec/01.flac"), 100),
                                        file(QStringLiteral("Rec/02.flac"), 200, 0.5),
                                        file(QStringLiteral("Rec/extra.nfo"), 10, 0.0, 0)};
-        auto result = LocateCheck::present(files, QStringLiteral("/d"), disk({}));
+        auto result = LocateCheck::present(files, QStringLiteral("/d"), spaces({}));
         QCOMPARE(result.found, 0);
         QCOMPARE(result.files, 3);
         result = LocateCheck::present(files,
                                       QStringLiteral("/d"),
-                                      disk({{QStringLiteral("/d/Rec/01.flac"), 7},
-                                            {QStringLiteral("/d/Rec/extra.nfo"), 10}}));
+                                      spaces({{QStringLiteral("/d/Rec/01.flac"), {7, 4096}},
+                                              {QStringLiteral("/d/Rec/extra.nfo"), {10, 4096}}}));
         QCOMPARE(result.found, 2);
+        QCOMPARE(result.held,
+                 QStringList({QStringLiteral("Rec/01.flac"), QStringLiteral("Rec/extra.nfo")}));
         QCOMPARE(result.firstMissing, QStringLiteral("Rec/02.flac"));
+    }
+
+    // C56 RF3 (#344): a file at its full length the disk holds less than half of is a
+    // pre-allocated placeholder, not the torrent's data.
+    void presentSkipsPlaceholders()
+    {
+        const QList<ContentFile> files{file(QStringLiteral("Film.mkv"), 19'420'000'000),
+                                       file(QStringLiteral("Half.bin"), 1000)};
+        const auto result = LocateCheck::present(
+            files,
+            QStringLiteral("/d/"),
+            spaces({{QStringLiteral("/d/Film.mkv"), {19'420'000'000, 8'409'088}},
+                    {QStringLiteral("/d/Half.bin"), {1000, 500}}}));
+        QCOMPARE(result.found, 1); // half its length held counts
+        QCOMPARE(result.held, QStringList{QStringLiteral("Half.bin")});
+        QCOMPARE(result.placeholders, QStringList{QStringLiteral("Film.mkv")});
+        QCOMPARE(result.firstMissing, QStringLiteral("Film.mkv"));
+        QCOMPARE(result.bytes, qint64(500));
+        QVERIFY(!LocateCheck::holdsData({1000, 499}));
+        QVERIFY(LocateCheck::holdsData({0, 0})); // an empty file is all there
     }
 
     void noWantedFile()
@@ -215,6 +248,34 @@ private slots:
     {
         QVERIFY(!LocateCheck::statLocal(QStringLiteral("/nonexistent/omaseed/x")).has_value());
         QVERIFY(!LocateCheck::statLocal(QStringLiteral("/")).has_value()); // a folder
+    }
+
+    // C56 RF3: stat(2)'s allocated bytes. A file grown by resize is sparse on the
+    // filesystems that allow it; one written holds every byte.
+    void statSpaceLocal()
+    {
+        QVERIFY(!LocateCheck::statSpaceLocal(QStringLiteral("/nonexistent/omaseed/x")));
+        QVERIFY(!LocateCheck::statSpaceLocal(QStringLiteral("/")));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile written(dir.filePath(QStringLiteral("written")));
+        QVERIFY(written.open(QIODevice::WriteOnly));
+        written.write(QByteArray(64 * 1024, 'x'));
+        written.close();
+        const auto full = LocateCheck::statSpaceLocal(written.fileName());
+        QVERIFY(full);
+        QCOMPARE(full->size, qint64(64 * 1024));
+        QVERIFY(LocateCheck::holdsData(*full));
+        QFile sparse(dir.filePath(QStringLiteral("sparse")));
+        QVERIFY(sparse.open(QIODevice::WriteOnly));
+        QVERIFY(sparse.resize(64 * 1024 * 1024));
+        sparse.close();
+        const auto placeholder = LocateCheck::statSpaceLocal(sparse.fileName());
+        QVERIFY(placeholder);
+        QCOMPARE(placeholder->size, qint64(64 * 1024 * 1024));
+        if (placeholder->allocated == placeholder->size)
+            QSKIP("this filesystem doesn't make sparse files");
+        QVERIFY(!LocateCheck::holdsData(*placeholder));
     }
 };
 

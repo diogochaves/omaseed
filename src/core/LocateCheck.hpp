@@ -28,7 +28,11 @@ struct Result
     int found = 0;        ///< wanted files there, at a size that fits
     int files = 0;        ///< wanted files
     QString firstMissing; ///< the first one not found, as the torrent lists it; "" when none
-    qint64 bytes = 0;     ///< the found files' sizes on disk
+    qint64 bytes = 0;     ///< the found files' sizes on disk (`present`: their allocated bytes)
+    /// `present` only, as the torrent lists them: the files in `found`, and the files there
+    /// without their bytes (C56 RF3: placeholders), not in `found`.
+    QStringList held;
+    QStringList placeholders;
 
     bool all() const { return files > 0 && found == files; }
 };
@@ -36,10 +40,27 @@ struct Result
 /// `files` looked for under `localFolder` (no trailing '/' needed).
 Result check(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat);
 
-/// `do remove`'s guard (C50 GT1): which of `files` are under `localFolder` at all, whatever
-/// their size, skipped ones too (`found` of `files`; `firstMissing` stays the first absent).
-/// Any found means the torrent still has files there.
-Result present(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat);
+/// A file's length and the bytes the disk gives it (`st_blocks` × 512).
+struct Space
+{
+    qint64 size = 0;
+    qint64 allocated = 0;
+};
+
+/// The space of the regular file at a local path; nullopt when nothing (or a folder) is there.
+using StatSpace = std::function<std::optional<Space>(const QString &localPath)>;
+
+/// C56 RF3: a file holds its data when the disk gives it at least half its length. A file
+/// pre-allocated at its full length (sparse: qBittorrent's placeholder) doesn't.
+bool holdsData(const Space &space);
+
+/// `do remove`'s guard (C50 GT1, C56 RF3): which of `files` are under `localFolder` holding
+/// their data, whatever their size, skipped ones too (`found` of `files`; `firstMissing` stays
+/// the first not found). A placeholder goes in `placeholders`, not in `found`. Any found
+/// means the torrent still has files there.
+Result present(const QList<ContentFile> &files,
+               const QString &localFolder,
+               const StatSpace &stat);
 
 /// The mount points this machine has now (/proc/self/mountinfo) and the ones /etc/fstab
 /// names, for `unmountedDrive`.
@@ -75,6 +96,9 @@ QString unmountedDrive(const QString &localFolder,
 
 /// QFileInfo on this machine's disk.
 std::optional<qint64> statLocal(const QString &localPath);
+
+/// stat(2) on this machine's disk: the length and the allocated bytes.
+std::optional<Space> statSpaceLocal(const QString &localPath);
 
 /// A file as the person reads it: its path without the torrent's own top folder, when every
 /// file of it sits under that one folder ("Lecture 08.mkv" for "Lectures/Lecture 08.mkv").

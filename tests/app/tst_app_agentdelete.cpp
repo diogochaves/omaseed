@@ -3,7 +3,9 @@
 // refused shares-files, naming that torrent; both in one delete asks, and allowed, the server's
 // delete carries deleteFiles=true; it always asks; a dry run sends nothing and says the bytes.
 
+#include "core/Format.hpp"
 #include "core/GlobalState.hpp"
+#include "core/LocateCheck.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "ui/app/AgentAsk.hpp"
@@ -33,6 +35,8 @@ using fakehttp::httpResponse;
 using fakehttp::Recorded;
 using omaseed::app::AgentService;
 using omaseed::app::App;
+namespace Format = omaseed::core::Format;
+namespace LocateCheck = omaseed::core::LocateCheck;
 
 namespace {
 
@@ -240,6 +244,7 @@ private slots:
     void sharedFilesAreRefused();
     void bothInOneDeleteAskThenDeleteWithFiles();
     void dryRunSendsNothing();
+    void freedBesideTheSize();
 
 private:
     void start();
@@ -363,6 +368,14 @@ void TestAppAgentDelete::sharedFilesAreRefused()
 // bytes once, and allowed, the server's delete carries deleteFiles=true.
 void TestAppAgentDelete::bothInOneDeleteAskThenDeleteWithFiles()
 {
+    for (const auto &item : {m_qbt.items.value(kSingle), m_qbt.items.value(kPack)})
+        for (const auto &[name, size] : item.files) {
+            const QString path = m_qbt.savePath + QLatin1Char('/') + name;
+            QDir().mkpath(QFileInfo(path).path());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(size, 'x'));
+        }
     start();
     m_app->setAgentDelete(QStringLiteral("allow")); // read as ask
     QCOMPARE(m_app->agentDelete(), QStringLiteral("ask"));
@@ -399,6 +412,60 @@ void TestAppAgentDelete::dryRunSendsNothing()
     QCOMPARE(object.value(QLatin1String("bytes")).toInteger(), 50000 + 4226);
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// C56 RF3 (#344): a delete says the bytes it frees, as the disk holds them, beside the files'
+// size when that is less: a pre-allocated placeholder frees almost nothing.
+void TestAppAgentDelete::freedBesideTheSize()
+{
+    const QString single = m_qbt.savePath + QStringLiteral("/Single.bin");
+    {
+        QFile file(single);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(50000)); // sparse: no byte written
+    }
+    const auto placeholder = LocateCheck::statSpaceLocal(single);
+    QVERIFY(placeholder);
+    if (LocateCheck::holdsData(*placeholder))
+        QSKIP("this filesystem doesn't make sparse files");
+    qint64 held = placeholder->allocated;
+    for (const auto &[name, size] : m_qbt.items.value(kPack).files) {
+        const QString path = m_qbt.savePath + QLatin1Char('/') + name;
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(size, 'x'));
+        file.close();
+        held += LocateCheck::statSpaceLocal(path)->allocated; // kTwin's are the same: once
+    }
+    start();
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QString beside = QStringLiteral("%1 of files deleted for good (%2 by their size)")
+                               .arg(Format::size(held), Format::size(50000 + 4226));
+    const QJsonObject dry = run(*m_service, deleteJson({kSingle, kPack, kTwin}, true));
+    QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
+    QCOMPARE(dry.value(QLatin1String("bytes")).toInteger(), 50000 + 4226);
+    QCOMPARE(dry.value(QLatin1String("freed")).toInteger(), held);
+    QVERIFY2(dry.value(QLatin1String("outcome")).toString().endsWith(QStringLiteral(" · ") + beside),
+             qPrintable(dry.value(QLatin1String("outcome")).toString()));
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, deleteJson({kSingle, kPack, kTwin}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QCOMPARE(ask->request().value(QStringLiteral("where")).toString(),
+             beside + QStringLiteral(" · no torrent outside this delete uses them"));
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: delete")));
+    ask->allow();
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("freed")).toInteger(), held);
+    QCOMPARE(object.value(QLatin1String("bytes")).toInteger(), 50000 + 4226);
+    QVERIFY2(object.value(QLatin1String("outcome"))
+                 .toString()
+                 .endsWith(QStringLiteral("with their files, %1 freed (%2 by their size)")
+                               .arg(Format::size(held), Format::size(50000 + 4226))),
+             qPrintable(object.value(QLatin1String("outcome")).toString()));
 }
 
 QTEST_MAIN(TestAppAgentDelete)
