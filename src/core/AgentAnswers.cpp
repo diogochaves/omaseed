@@ -605,6 +605,7 @@ landedOf(const MoveHistory &history, int count, const QHash<QString, QString> *s
         move.to = record.newPath;
         move.started = record.startedAt;
         move.finished = record.finishedAt;
+        move.foldersRemoved = record.foldersRemoved;
         for (auto it = record.from.constBegin(); it != record.from.constEnd(); ++it)
             move.torrents.append(
                 {it.key(), record.names.value(it.key()), it.value(), record.to.value(it.key())});
@@ -701,6 +702,7 @@ QByteArray moves(const MovesInput &input)
             {QStringLiteral("started"), isoUtc(move.started)},
             {QStringLiteral("finished"), isoUtc(move.finished)},
             {QStringLiteral("torrents"), torrents},
+            {QStringLiteral("foldersRemoved"), move.foldersRemoved},
             {QStringLiteral("back"), back},
         });
     }

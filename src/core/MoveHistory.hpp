@@ -58,6 +58,9 @@ struct MoveRecord
     /// (the story's move line says "by an agent"), "" for the window's own. Empty in a record
     /// from before.
     QString by;
+    /// DECISIONS C56 RF6 (#343), M17: the empty folders the move removed at its source
+    /// (`omaseed moves` says how many). 0 in a record from before.
+    int foldersRemoved = 0;
 
     QJsonObject toJson() const;
     static MoveRecord fromJson(const QJsonObject &object);

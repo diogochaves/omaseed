@@ -57,6 +57,8 @@ QJsonObject MoveRecord::toJson() const
         out.insert(QStringLiteral("replaced"), QJsonArray::fromStringList(replaced));
     if (!by.isEmpty())
         out.insert(QStringLiteral("by"), by);
+    if (foldersRemoved > 0)
+        out.insert(QStringLiteral("foldersRemoved"), foldersRemoved);
     return out;
 }
 
@@ -82,6 +84,7 @@ MoveRecord MoveRecord::fromJson(const QJsonObject &object)
         LooseCarry::fromJson(object.value(QStringLiteral("carriedFiles")).toArray());
     record.replaced = object.value(QStringLiteral("replaced")).toVariant().toStringList();
     record.by = object.value(QStringLiteral("by")).toString();
+    record.foldersRemoved = object.value(QStringLiteral("foldersRemoved")).toInt();
     return record;
 }
 

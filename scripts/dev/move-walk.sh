@@ -779,6 +779,18 @@ no_tree "…and show went (F11)" 'button "show"'
 keys Escape
 no_text "esc closed the strip" "Handheld Pack 040 moved to $SEL/one"
 
+step "Moved on, its folder goes" "Handheld Pack 040 again, m, ~/sel/one-on, enter: ~/sel/one, which it leaves empty, goes; ~/sel, holding ~/sel/one-on, stays (C56 RF6, #343)."
+table_on "Handheld Pack 040"
+keys m
+expect_text "the Move… sheet is open" "Move Handheld Pack 040" 10
+keys ctrl+a -t "$SEL/one-on"
+expect_text "one green line" "access are fine" 20
+keys_now Return
+expect_at "Handheld Pack 040 saves at ~/sel/one-on" "Handheld Pack 040" "$SEL/one-on"
+expect_disk "sel/one, left empty, is gone" ! "$SEL/one" 20
+expect_disk "sel stays" -d "$SEL" 1
+keys Escape
+
 step "A quick move qBittorrent can't do" "The box's ~/locked/quick exists, read-only. Handheld Pack 039, m, that folder, enter: qBittorrent answers OK and logs that it can't write there. The strip turns red and stays: Handheld Pack 039 didn't move, why, details and move…; the row reads ✕ didn't move (C18 D1, D3). details opens the band above the strip; esc closes the band, esc again the strip."
 mkdir -p "$home/locked/quick"
 chmod 0555 "$home/locked/quick"
