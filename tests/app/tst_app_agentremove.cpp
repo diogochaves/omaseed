@@ -85,21 +85,20 @@ struct Qbt
         qint64 size = 0;
         for (const auto &file : item.files)
             size += file.second;
-        return QJsonObject{
-            {QStringLiteral("hash"), hash},
-            {QStringLiteral("infohash_v1"), hash},
-            {QStringLiteral("name"), item.name},
-            {QStringLiteral("state"), item.state},
-            {QStringLiteral("progress"), item.progress},
-            {QStringLiteral("size"), size},
-            {QStringLiteral("total_size"), size},
-            {QStringLiteral("save_path"), item.savePath},
-            {QStringLiteral("download_path"), QString()},
-            {QStringLiteral("has_metadata"), true},
-            {QStringLiteral("content_path"),
-             item.savePath + QLatin1Char('/') +
-                 (item.content.isEmpty() ? item.name : item.content)},
-            {QStringLiteral("added_on"), 1700000000}};
+        return QJsonObject{{QStringLiteral("hash"), hash},
+                           {QStringLiteral("infohash_v1"), hash},
+                           {QStringLiteral("name"), item.name},
+                           {QStringLiteral("state"), item.state},
+                           {QStringLiteral("progress"), item.progress},
+                           {QStringLiteral("size"), size},
+                           {QStringLiteral("total_size"), size},
+                           {QStringLiteral("save_path"), item.savePath},
+                           {QStringLiteral("download_path"), QString()},
+                           {QStringLiteral("has_metadata"), true},
+                           {QStringLiteral("content_path"),
+                            item.savePath + QLatin1Char('/') +
+                                (item.content.isEmpty() ? item.name : item.content)},
+                           {QStringLiteral("added_on"), 1700000000}};
     }
 
     QByteArray answer(const Recorded &request)
@@ -642,8 +641,7 @@ void TestAppAgentRemove::aPlaceholderIsNotItsFiles()
 void TestAppAgentRemove::aFileBeingDownloadedIsNamed()
 {
     QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Single.bin"), 50000));
-    m_qbt.items.insert(kSharer,
-                       downloading(m_qbt.savePath, QStringLiteral("Single.bin"), 50000));
+    m_qbt.items.insert(kSharer, downloading(m_qbt.savePath, QStringLiteral("Single.bin"), 50000));
     start();
     m_app->setAgentRemove(QStringLiteral("ask"));
     const QString named = QStringLiteral(

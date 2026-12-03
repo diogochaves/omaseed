@@ -21,8 +21,7 @@ Result check(const QList<ContentFile> &files, const QString &localFolder, const 
         const std::optional<qint64> size =
             stat ? stat(folder + QLatin1Char('/') + file.path) : std::nullopt;
         const bool complete = file.progress >= 1.0;
-        const bool fits =
-            size.has_value() && (complete ? *size == file.size : *size <= file.size);
+        const bool fits = size.has_value() && (complete ? *size == file.size : *size <= file.size);
         if (fits) {
             ++result.found;
             result.bytes += *size;
@@ -184,9 +183,7 @@ std::optional<qint64> statLocal(const QString &localPath)
 
 std::optional<Space> statSpaceLocal(const QString &localPath)
 {
-    struct stat info
-    {
-    };
+    struct stat info{};
     if (::stat(QFile::encodeName(localPath).constData(), &info) != 0 || !S_ISREG(info.st_mode))
         return std::nullopt;
     return Space{qint64(info.st_size), qint64(info.st_blocks) * 512};

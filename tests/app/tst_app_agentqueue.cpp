@@ -420,13 +420,12 @@ void TestAppAgentQueue::queueingOffNamesTheWay()
     m_qbt.queueing = false;
     start();
     m_app->setAgentFixes(QStringLiteral("allow"));
-    const QString planJson =
-        QString::fromUtf8(QJsonDocument(QJsonObject{
-                                            {QStringLiteral("plan"),
-                                             QStringLiteral(R"({"v":1,"lines":[{"action":"top",)"
-                                                            R"("torrents":["%1"]}]})")
-                                                 .arg(kStopped.left(8))}})
-                              .toJson(QJsonDocument::Compact));
+    const QString planJson = QString::fromUtf8(
+        QJsonDocument(QJsonObject{{QStringLiteral("plan"),
+                                   QStringLiteral(R"({"v":1,"lines":[{"action":"top",)"
+                                                  R"("torrents":["%1"]}]})")
+                                       .arg(kStopped.left(8))}})
+            .toJson(QJsonDocument::Compact));
     const auto check = [&](const QString &level, const QString &words, const QString &not_) {
         m_app->setAgentQueueing(level);
         for (const QString &action : {QStringLiteral("top"),

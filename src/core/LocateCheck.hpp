@@ -58,9 +58,7 @@ bool holdsData(const Space &space);
 /// their data, whatever their size, skipped ones too (`found` of `files`; `firstMissing` stays
 /// the first not found). A placeholder goes in `placeholders`, not in `found`. Any found
 /// means the torrent still has files there.
-Result present(const QList<ContentFile> &files,
-               const QString &localFolder,
-               const StatSpace &stat);
+Result present(const QList<ContentFile> &files, const QString &localFolder, const StatSpace &stat);
 
 /// The mount points this machine has now (/proc/self/mountinfo) and the ones /etc/fstab
 /// names, for `unmountedDrive`.

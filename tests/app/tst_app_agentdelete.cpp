@@ -447,8 +447,9 @@ void TestAppAgentDelete::freedBesideTheSize()
     QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
     QCOMPARE(dry.value(QLatin1String("bytes")).toInteger(), 50000 + 4226);
     QCOMPARE(dry.value(QLatin1String("freed")).toInteger(), held);
-    QVERIFY2(dry.value(QLatin1String("outcome")).toString().endsWith(QStringLiteral(" · ") + beside),
-             qPrintable(dry.value(QLatin1String("outcome")).toString()));
+    QVERIFY2(
+        dry.value(QLatin1String("outcome")).toString().endsWith(QStringLiteral(" · ") + beside),
+        qPrintable(dry.value(QLatin1String("outcome")).toString()));
 
     omaseed::app::AgentAsk *ask = m_app->agentAsk();
     const auto pending = begin(*m_service, deleteJson({kSingle, kPack, kTwin}));
