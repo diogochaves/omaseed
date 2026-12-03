@@ -1048,8 +1048,11 @@ void TestAppTransmission::aDeleteKeepsWhatIsntTheTorrents()
     const QStringList own{QStringLiteral("Fixture Pack/disc 1/track-01.bin"),
                           QStringLiteral("Fixture Pack/notes.txt"),
                           QStringLiteral("Fixture Pack/track-02.bin")};
-    for (const QString &file : own)
-        QVERIFY(seesdisks::writeFile(data + QLatin1Char('/') + file, 100));
+    // Each at its size in the fixture's list: omaseed deletes a file only when its size is
+    // the torrent's (#346).
+    const QList<qint64> sizes{40960, 3000, 20480};
+    for (qsizetype i = 0; i < own.size(); ++i)
+        QVERIFY(seesdisks::writeFile(data + QLatin1Char('/') + own.at(i), sizes.at(i)));
     const QString extra = data + QStringLiteral("/Fixture Pack/cover.jpg");
     QVERIFY(seesdisks::writeFile(extra, 100));
     App app;

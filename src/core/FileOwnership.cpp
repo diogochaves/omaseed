@@ -230,18 +230,24 @@ FileOwnership::Walk FileOwnership::notOwnedUnder(const QStringList &folders, int
         }
         if (!QFileInfo(local).isDir())
             continue;
+        // Folders are listed too, for the links among them; none is followed (#346): a link
+        // is never a torrent's file, whatever it points at, so it counts as not owned and a
+        // delete keeps it.
         QDirIterator it(local,
-                        QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                        QDir::Files | QDir::Dirs | QDir::Hidden | QDir::System |
+                            QDir::NoDotAndDotDot,
                         QDirIterator::Subdirectories);
         while (it.hasNext()) {
             const QString path = it.next();
+            const QFileInfo info = it.fileInfo();
+            if (info.isDir() && !info.isSymLink())
+                continue;
             if (++looked > cap) {
                 walk.capped = true;
                 break;
             }
-            if (owns(path))
+            if (!info.isSymLink() && owns(path))
                 continue;
-            const QFileInfo info = it.fileInfo();
             walk.notOwned.append({joined(folder, relativeOf(path.mid(local.size()))),
                                   info.isSymLink() ? 0 : info.size(),
                                   0});

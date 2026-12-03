@@ -6,6 +6,7 @@
 #include "core/DeleteKeeps.hpp"
 #include "core/FileOwnership.hpp"
 #include "core/ProblemLog.hpp"
+#include "core/RemovedKeep.hpp"
 #include "core/Reply.hpp"
 #include "core/SharedData.hpp"
 #include "core/SyncEngine.hpp"
@@ -47,10 +48,20 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
     QPointer<QObject> guard(context);
     // Their own lists first: their roots come from them. Then every list a look under those
     // roots needs (a torrent whose content could lie there).
+    // #346: the client gone mid-read says so; nothing is deleted on lists never read.
+    const auto gone = [done]() {
+        DeleteKeeps failed;
+        failed.failure = DeleteKeeps::serverGoneReason();
+        done(failed);
+    };
     OwnershipRead::fill(
-        read, m_client, this, hashes, [self, guard, read, hashes, elsewhere, done]() {
+        read, m_client, this, hashes, [self, guard, read, hashes, elsewhere, done, gone](bool ok) {
             if (self.isNull() || guard.isNull())
                 return;
+            if (!ok) {
+                gone();
+                return;
+            }
             const FileOwnership ownership(read->library, self->ownershipLocalFor());
             QStringList roots;
             for (const QString &hash : hashes)
@@ -60,9 +71,13 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                 self->m_client,
                 self.data(),
                 ownership.missingFilesFor(roots),
-                [self, guard, read, hashes, elsewhere, done]() {
+                [self, guard, read, hashes, elsewhere, done, gone](bool ok) {
                     if (self.isNull() || guard.isNull())
                         return;
+                    if (!ok) {
+                        gone();
+                        return;
+                    }
                     const QList<OwnershipTorrent> library = read->library;
                     // The walk reads disk: never on the main thread (#327).
                     FileOwnership::run<DeleteKeeps>(
@@ -86,7 +101,13 @@ void App::checkDeleteFolders(const QStringList &hashes)
         const QString where = hashes.size() == 1 ? tr("its folder") : tr("their folders");
         const QString kept = DeleteKeeps::keptText(check.kept());
         QString line;
-        if (!kept.isEmpty())
+        if (!check.failure.isEmpty())
+            line = tr("omaseed couldn't check %1: %2.").arg(where, check.failure);
+        else if (!check.unreadable().isEmpty())
+            line = tr("Other torrents' files are in %1 and omaseed couldn't read its own file "
+                      "list: nothing done to it.")
+                       .arg(where);
+        else if (!kept.isEmpty())
             line = tr("Also in %1: %2: kept.").arg(where, kept);
         else if (check.unchecked())
             line = tr("omaseed can't check %1 for other files: whatever else is there goes too.")
@@ -104,21 +125,70 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
         QStringList present;
         QStringList keeping;
         QStringList engine;
+        QStringList unreadable;
         for (const DeleteKeeps::Torrent &torrent : check.torrents) {
             if (model->indexOfHash(torrent.hash) < 0)
                 continue;
+            // #346: its folder holds others' files and its own list couldn't be read: neither
+            // the engine's delete nor omaseed's own may run, so it isn't removed at all.
+            if (torrent.unreadable()) {
+                unreadable << torrent.hash;
+                continue;
+            }
             present << torrent.hash;
             (torrent.keeping() ? keeping : engine) << torrent.hash;
         }
-        if (present.isEmpty() || !m_hasServer || m_client == nullptr) {
+        const auto failAll = [this, &hashes, &act](const QString &cause, bool toWindow) {
+            if (!act && toWindow)
+                Q_EMIT actionFailed(QStringLiteral("deleteWithFiles"),
+                                    tr("Not deleted: %1").arg(cause));
             if (act && act->answered) {
                 ActionOutcome outcome;
                 outcome.action = QStringLiteral("deleteWithFiles");
                 outcome.hashes = hashes;
                 outcome.failedHashes = hashes;
-                outcome.cause = tr("the torrents went away before the delete");
+                outcome.cause = cause;
                 act->answered(outcome);
             }
+        };
+        if (!check.failure.isEmpty()) {
+            failAll(check.failure, true);
+            return;
+        }
+        if (!unreadable.isEmpty()) {
+            QStringList names;
+            for (const QString &hash : std::as_const(unreadable))
+                names << model->torrent(hash).name;
+            qWarning().noquote() << QStringLiteral("delete: %1 left: %2")
+                                        .arg(names.join(QStringLiteral(", ")),
+                                             DeleteKeeps::unreadableReason());
+            if (!act)
+                Q_EMIT actionFailed(
+                    QStringLiteral("deleteWithFiles"),
+                    tr("Not deleted: %1: %2")
+                        .arg(names.join(QStringLiteral(", ")), DeleteKeeps::unreadableReason()));
+            // Not removed: the copy kept for an agent's add back has nothing to bring back.
+            if (act)
+                for (const QString &hash : std::as_const(unreadable))
+                    if (const QString id = act->kept.value(hash); !id.isEmpty())
+                        RemovedKeep::forget(id);
+            // The agent's answer reads them from the check (AgentDo's delete).
+            if (own && keeping.isEmpty())
+                own(check, {});
+        }
+        if (present.isEmpty() && !unreadable.isEmpty()) {
+            if (act && act->answered) {
+                ActionOutcome outcome;
+                outcome.action = QStringLiteral("deleteWithFiles");
+                outcome.hashes = hashes;
+                outcome.failedHashes = hashes;
+                outcome.cause = DeleteKeeps::unreadableReason();
+                act->answered(outcome);
+            }
+            return;
+        }
+        if (present.isEmpty() || !m_hasServer || m_client == nullptr) {
+            failAll(tr("the torrents went away before the delete"), false);
             return;
         }
         // docs/32 D2: tableAnswer reads the names now, while the torrents are still listed.

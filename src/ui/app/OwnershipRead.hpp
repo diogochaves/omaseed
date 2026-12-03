@@ -30,22 +30,30 @@ public:
     QList<core::OwnershipTorrent> library;
     QHash<QString, qsizetype> rowOf; ///< hash → its index in `library`
 
+    /// What `then` gets: true once every list asked was answered (a refusal included), false
+    /// when the client went away first (#346: the caller answers "the server went away").
+    using Then = std::function<void(bool ok)>;
+
     /// Reads the file lists of `hashes` not yet known into `read`, a few at a time, then calls
-    /// `then` on the main thread (at once when there is none to read or no client). A list the
-    /// server refuses stays unknown: its torrent then owns everything under its content path.
-    /// Nothing more is called once `context` is gone.
+    /// `then` on the main thread (at once when there is none to read; with false at once when
+    /// there is no client, or when it goes away while lists are in flight). A list the server
+    /// refuses stays unknown: its torrent then owns everything under its content path. Nothing
+    /// more is called once `context` is gone.
     static void fill(const std::shared_ptr<OwnershipRead> &read,
                      core::EngineClient *client,
                      QObject *context,
                      const QStringList &hashes,
-                     std::function<void()> then);
+                     Then then);
 
 private:
     static void pump(const std::shared_ptr<OwnershipRead> &read);
+    /// Calls `m_then` once, with `ok`, and stops listening for the client going away.
+    static void finish(const std::shared_ptr<OwnershipRead> &read, bool ok);
 
     QStringList m_queue;
     int m_inFlight = 0;
-    std::function<void()> m_then;
+    Then m_then;
+    QMetaObject::Connection m_gone;
     QPointer<core::EngineClient> m_client;
     QPointer<QObject> m_context;
 };

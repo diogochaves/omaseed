@@ -82,9 +82,16 @@ void AgentService::files(const QString &options, Reply reply)
 
     const QString under = core::SharedData::normalize(parsed.options.under);
     QPointer<AgentService> self(this);
-    const auto answer = [self, read, asked, under, current, reply]() {
+    const auto answer = [self, read, asked, under, current, reply, command](bool ok) {
         if (self.isNull())
             return;
+        if (!ok) {
+            reply(failure(
+                command,
+                QStringLiteral("failed"),
+                QStringLiteral("%1 went away before its file lists were read.").arg(current.name)));
+            return;
+        }
         // The walks read disk (up to FileOwnership::kWalkCap files each) and stat every file
         // they find: never on the main thread (#327; a large library froze it, #314, #323). The
         // worker gets plain copies: the library as read, the probe's snapshot in localFor.
@@ -128,9 +135,13 @@ void AgentService::files(const QString &options, Reply reply)
     }
     // The asked torrents' own lists first: their roots come from them. Then every list a walk
     // of those roots, or board 26's check, needs.
-    OwnershipRead::fill(read, m_app->client(), this, asked, [self, read, asked, answer]() {
+    OwnershipRead::fill(read, m_app->client(), this, asked, [self, read, asked, answer](bool ok) {
         if (self.isNull())
             return;
+        if (!ok) {
+            answer(false);
+            return;
+        }
         const core::FileOwnership ownership(read->library, self->localFor());
         QStringList roots;
         QStringList more;

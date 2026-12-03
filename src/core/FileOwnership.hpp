@@ -114,7 +114,8 @@ public:
     /// whose save path lies under one.
     QStringList missingFilesFor(const QStringList &folders) const;
 
-    /// What no torrent owns under `folders` (server paths), each walked once.
+    /// What no torrent owns under `folders` (server paths), each walked once. A symlink there
+    /// (to a file or a folder) is never followed and never owned.
     Walk notOwnedUnder(const QStringList &folders, int cap = kWalkCap) const;
     /// What no torrent owns under the roots of `hashes`: what a delete of them would leave
     /// (RF2). Ask missingFilesFor(rootsOf each) first. Not `seen` when this machine can't see

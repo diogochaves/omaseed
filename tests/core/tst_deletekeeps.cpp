@@ -58,6 +58,10 @@ private slots:
     void anotherTorrentsFileIsNeverTouched();
     void anUnseenFolderIsUnchecked();
     void nothingElseIsTheEnginesDelete();
+    void anUnreadableListIsLeftAlone();
+    void aFileOfAnotherSizeStays();
+    void aFileAlreadyGoneIsNoFailure();
+    void aLinkInTheFolderStays();
 };
 
 // The film's folder holds a subtitle no torrent has: kept, named; the film, its part file and
@@ -155,6 +159,104 @@ void TestDeleteKeeps::nothingElseIsTheEnginesDelete()
         DeleteKeeps::check(ownership, library, {QStringLiteral("a")}, {QStringLiteral("a")});
     QVERIFY(elsewhere.unchecked());
     QVERIFY(elsewhere.keeping().isEmpty());
+}
+
+// #346: a cross-seed lives in the pack's folder, and the pack's own list couldn't be read: the
+// engine mustn't take the folder, and omaseed can't tell its files, so it isn't removed at all.
+void TestDeleteKeeps::anUnreadableListIsLeftAlone()
+{
+    QTemporaryDir dir;
+    const QString save = dir.path();
+    write(save + QStringLiteral("/Pack/a.bin"), 100);
+    write(save + QStringLiteral("/Pack/b.bin"), 100);
+    OwnershipTorrent pack = torrent(QStringLiteral("pack"), QStringLiteral("Pack"), save, {});
+    pack.filesKnown = false;
+    const QList<OwnershipTorrent> library{pack,
+                                          torrent(QStringLiteral("cross"),
+                                                  QStringLiteral("b.bin"),
+                                                  save + QStringLiteral("/Pack"),
+                                                  {{QStringLiteral("b.bin"), 100, 100}})};
+    const FileOwnership ownership(library, same());
+    const DeleteKeeps check = DeleteKeeps::check(ownership, library, {QStringLiteral("pack")}, {});
+    QVERIFY(check.torrents.first().othersInRoots);
+    QVERIFY(check.keeping().isEmpty());
+    QCOMPARE(check.unreadable(), QStringList{QStringLiteral("pack")});
+    QCOMPARE(DeleteKeeps::unreadableReason(),
+             QStringLiteral("couldn't read its file list: nothing done"));
+    const DeleteKeeps::Deleted deleted =
+        DeleteKeeps::deleteOwn(check.library, {QStringLiteral("pack")}, same());
+    QCOMPARE(deleted.files, 0);
+    QVERIFY(QFile::exists(save + QStringLiteral("/Pack/a.bin")));
+    QVERIFY(QFile::exists(save + QStringLiteral("/Pack/b.bin")));
+}
+
+// #346: a file whose size isn't the one in the torrent's list isn't the torrent's (a wrong
+// guess at this machine's path): it stays, said in failed.
+void TestDeleteKeeps::aFileOfAnotherSizeStays()
+{
+    QTemporaryDir dir;
+    const QString save = dir.path();
+    write(save + QStringLiteral("/Film/film.mkv"), 999);
+    write(save + QStringLiteral("/Film/extra.mkv"), 50);
+    write(save + QStringLiteral("/Film/film.srt"), 112);
+    const QList<OwnershipTorrent> library{torrent(QStringLiteral("a"),
+                                                  QStringLiteral("Film"),
+                                                  save,
+                                                  {{QStringLiteral("Film/film.mkv"), 1000, 1000},
+                                                   {QStringLiteral("Film/extra.mkv"), 50, 20}})};
+    const DeleteKeeps::Deleted deleted =
+        DeleteKeeps::deleteOwn(library, {QStringLiteral("a")}, same());
+    QCOMPARE(deleted.files, 1); // extra.mkv: its size is the list's, partial or not
+    QCOMPARE(deleted.failed.size(), 1);
+    QCOMPARE(deleted.failed.first().first, save + QStringLiteral("/Film/film.mkv"));
+    QCOMPARE(deleted.failed.first().second,
+             QStringLiteral("not deleted: its size isn't the torrent's"));
+    QVERIFY(QFile::exists(save + QStringLiteral("/Film/film.mkv")));
+    QVERIFY(!QFile::exists(save + QStringLiteral("/Film/extra.mkv")));
+}
+
+// #346: a file of the list already gone from the disk is no failure.
+void TestDeleteKeeps::aFileAlreadyGoneIsNoFailure()
+{
+    QTemporaryDir dir;
+    const QString save = dir.path();
+    write(save + QStringLiteral("/Pack/a.bin"), 10);
+    const QList<OwnershipTorrent> library{torrent(
+        QStringLiteral("a"),
+        QStringLiteral("Pack"),
+        save,
+        {{QStringLiteral("Pack/a.bin"), 10, 10}, {QStringLiteral("Pack/gone.bin"), 10, 10}})};
+    const DeleteKeeps::Deleted deleted =
+        DeleteKeeps::deleteOwn(library, {QStringLiteral("a")}, same());
+    QCOMPARE(deleted.files, 1);
+    QVERIFY(deleted.failed.isEmpty());
+}
+
+// #346: a link in the folder, even at one of the torrent's paths, is kept from the engine and
+// never unlinked; what it points at is untouched.
+void TestDeleteKeeps::aLinkInTheFolderStays()
+{
+    QTemporaryDir dir;
+    const QString save = dir.path();
+    write(save + QStringLiteral("/Pack/a.bin"), 10);
+    write(save + QStringLiteral("/far/b.bin"), 20);
+    QVERIFY(QFile::link(save + QStringLiteral("/far/b.bin"), save + QStringLiteral("/Pack/b.bin")));
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"),
+                QStringLiteral("Pack"),
+                save,
+                {{QStringLiteral("Pack/a.bin"), 10, 10}, {QStringLiteral("Pack/b.bin"), 20, 20}})};
+    const FileOwnership ownership(library, same());
+    const DeleteKeeps check = DeleteKeeps::check(ownership, library, {QStringLiteral("a")}, {});
+    QCOMPARE(check.kept().size(), 1);
+    QCOMPARE(check.keeping(), QStringList{QStringLiteral("a")});
+    const DeleteKeeps::Deleted deleted =
+        DeleteKeeps::deleteOwn(check.library, check.keeping(), same());
+    QCOMPARE(deleted.files, 1);
+    QVERIFY(deleted.failed.isEmpty());
+    QVERIFY(!QFile::exists(save + QStringLiteral("/Pack/a.bin")));
+    QVERIFY(QFileInfo(save + QStringLiteral("/Pack/b.bin")).isSymLink());
+    QVERIFY(QFile::exists(save + QStringLiteral("/far/b.bin")));
 }
 
 QTEST_GUILESS_MAIN(TestDeleteKeeps)

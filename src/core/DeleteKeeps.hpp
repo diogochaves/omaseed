@@ -34,12 +34,24 @@ struct DeleteKeeps
         bool capped = false;             ///< the walk stopped at its cap
         bool elsewhere = false;     ///< incomplete, its files in the incomplete folder (not walked)
         bool othersInRoots = false; ///< a torrent outside the delete has files under its roots
+        bool filesKnown = true;     ///< the server gave its file list
         /// Its folder wasn't checked: what else is in it isn't known.
         bool unchecked() const { return !seen || capped || elsewhere; }
+        /// Its folder holds what isn't its own: the engine mustn't delete its files.
+        bool holdsOthers() const
+        {
+            return seen && !elsewhere && (!kept.isEmpty() || othersInRoots);
+        }
         /// omaseed deletes its files itself (the engine removes the torrent only).
-        bool keeping() const { return seen && !elsewhere && (!kept.isEmpty() || othersInRoots); }
+        bool keeping() const { return filesKnown && holdsOthers(); }
+        /// It would be kept from the engine's delete but its own files aren't known, so omaseed
+        /// can't delete them itself: it isn't removed at all (#346).
+        bool unreadable() const { return !filesKnown && holdsOthers(); }
     };
     QList<Torrent> torrents; ///< in the delete's order
+    /// Not "": the check couldn't be made (the server went away while lists were read), and
+    /// nothing may be deleted. checkDelete's callers answer with it.
+    QString failure;
     /// The library the check read (each list it needed known), for deleteOwn.
     QList<OwnershipTorrent> library;
 
@@ -47,6 +59,12 @@ struct DeleteKeeps
     bool unchecked() const;
     /// The torrents omaseed deletes the files of itself, in the delete's order.
     QStringList keeping() const;
+    /// The torrents left alone because their file lists couldn't be read (Torrent::unreadable).
+    QStringList unreadable() const;
+    /// Why an unreadable torrent was left: "couldn't read its file list: nothing done".
+    static QString unreadableReason();
+    /// checkDelete's failure when the client goes away mid-read.
+    static QString serverGoneReason();
     /// Every kept file, each once.
     QList<FileOwnership::File> kept() const;
 
@@ -69,8 +87,10 @@ struct DeleteKeeps
     };
     /// Deletes the files of `hashes` (their lists in `library`) at this machine's paths: each
     /// file, the engine's working copy beside it ("x.!qB", "x.part") and qBittorrent's
-    /// `.<hash>.parts` in the save path; never a path outside its save path, a folder, nor a
-    /// file a torrent outside `hashes` owns. Then the folders below each save path that leaves
+    /// `.<hash>.parts` in the save path; never a path outside its save path, a folder, a
+    /// symlink, nor a file a torrent outside `hashes` owns. A file (or working copy) whose size
+    /// on disk isn't the size in its torrent's list isn't the torrent's: it stays, in `failed`.
+    /// One already gone is no failure. Then the folders below each save path that leaves
     /// empty, `rmdir` only. A file that can't be deleted is in `failed` and the rest goes on.
     static Deleted deleteOwn(const QList<OwnershipTorrent> &library,
                              const QStringList &hashes,

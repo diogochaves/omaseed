@@ -37,26 +37,50 @@ void OwnershipRead::fill(const std::shared_ptr<OwnershipRead> &read,
                          core::EngineClient *client,
                          QObject *context,
                          const QStringList &hashes,
-                         std::function<void()> then)
+                         Then then)
 {
     read->m_queue.clear();
     for (const QString &hash : hashes)
         if (read->rowOf.contains(hash) && !read->library.at(read->rowOf.value(hash)).filesKnown &&
             !read->m_queue.contains(hash))
             read->m_queue.append(hash);
-    if (read->m_queue.isEmpty() || client == nullptr) {
-        // No server to ask: every list stays unknown, and FileOwnership owns their content.
-        then();
+    if (read->m_queue.isEmpty()) {
+        then(true);
+        return;
+    }
+    if (client == nullptr) {
+        // #346: no server to ask. The caller must not act on lists it never read.
+        then(false);
         return;
     }
     read->m_client = client;
     read->m_context = context;
     read->m_then = std::move(then);
+    // #346: a client that goes away drops its replies unanswered; without this `then` would
+    // never be called, and an agent's delete would never hear back.
+    QObject::disconnect(read->m_gone);
+    read->m_gone =
+        QObject::connect(client, &QObject::destroyed, context, [read]() { finish(read, false); });
     pump(read);
+}
+
+void OwnershipRead::finish(const std::shared_ptr<OwnershipRead> &read, bool ok)
+{
+    QObject::disconnect(read->m_gone);
+    read->m_gone = {};
+    read->m_queue.clear();
+    const Then then = std::move(read->m_then);
+    read->m_then = nullptr;
+    if (then && !read->m_context.isNull())
+        then(ok);
 }
 
 void OwnershipRead::pump(const std::shared_ptr<OwnershipRead> &read)
 {
+    if (read->m_client.isNull()) {
+        finish(read, false);
+        return;
+    }
     while (!read->m_client.isNull() && !read->m_context.isNull() &&
            read->m_inFlight < kFilesInFlight && !read->m_queue.isEmpty()) {
         const QString hash = read->m_queue.takeFirst();
@@ -79,13 +103,10 @@ void OwnershipRead::pump(const std::shared_ptr<OwnershipRead> &read)
                                              : qint64(std::floor(double(file.size) * progress))});
                     }
                 }
-                if (read->m_context.isNull())
-                    return;
+                if (read->m_context.isNull() || !read->m_then)
+                    return; // gone, or already answered (the client went away)
                 if (read->m_queue.isEmpty() && read->m_inFlight == 0) {
-                    const std::function<void()> then = std::move(read->m_then);
-                    read->m_then = nullptr;
-                    if (then)
-                        then();
+                    finish(read, true);
                     return;
                 }
                 pump(read);

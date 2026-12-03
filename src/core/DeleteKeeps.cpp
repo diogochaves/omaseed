@@ -52,6 +52,25 @@ QStringList DeleteKeeps::keeping() const
     return out;
 }
 
+QStringList DeleteKeeps::unreadable() const
+{
+    QStringList out;
+    for (const Torrent &torrent : torrents)
+        if (torrent.unreadable())
+            out << torrent.hash;
+    return out;
+}
+
+QString DeleteKeeps::unreadableReason()
+{
+    return QStringLiteral("couldn't read its file list: nothing done");
+}
+
+QString DeleteKeeps::serverGoneReason()
+{
+    return QStringLiteral("the server went away: nothing deleted");
+}
+
 QList<FileOwnership::File> DeleteKeeps::kept() const
 {
     QList<FileOwnership::File> out;
@@ -79,8 +98,10 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
         Torrent torrent;
         torrent.hash = hash;
         for (const OwnershipTorrent &one : library)
-            if (one.hash == hash)
+            if (one.hash == hash) {
                 torrent.name = one.name;
+                torrent.filesKnown = one.filesKnown;
+            }
         torrent.elsewhere = elsewhere.contains(hash);
         const FileOwnership::Walk walk = ownership.notOwnedInRoots({hash});
         torrent.kept = walk.notOwned;
@@ -131,15 +152,33 @@ DeleteKeeps::Deleted DeleteKeeps::deleteOwn(const QList<OwnershipTorrent> &libra
             rest << torrent;
     const FileOwnership others(rest, localFor);
 
-    const auto removeOne = [&out](const QString &path) -> bool {
+    // `size`: the size its torrent's list gives, checked against the file's own before it
+    // goes (-1: none to check, qBittorrent's `.parts`).
+    const auto removeOne = [&out](const QString &path, qint64 size) -> bool {
+        const QByteArray encoded = QFile::encodeName(path);
         struct stat info{};
-        if (::lstat(QFile::encodeName(path).constData(), &info) != 0)
-            return false; // not there: nothing to delete
-        if (S_ISDIR(info.st_mode))
-            return false; // never a folder
+        if (::lstat(encoded.constData(), &info) != 0) {
+            if (errno != ENOENT) // not there: nothing to delete
+                out.failed.append({path, QString::fromLocal8Bit(std::strerror(errno))});
+            return false;
+        }
+        if (S_ISDIR(info.st_mode) || S_ISLNK(info.st_mode))
+            return false; // never a folder, never a link (FileOwnership counts it kept)
+        if (!S_ISREG(info.st_mode)) {
+            out.failed.append({path, QStringLiteral("not deleted: not a plain file")});
+            return false;
+        }
+        // Not the torrent's if its size isn't: a guess at this machine's path gone wrong
+        // (FreeSpace's) must never take someone else's file. Its blocks may be fewer (a
+        // partial or sparse file); its size may not differ.
+        if (size >= 0 && qint64(info.st_size) != size) {
+            out.failed.append({path, QStringLiteral("not deleted: its size isn't the torrent's")});
+            return false;
+        }
         const std::optional<LocateCheck::Space> space = LocateCheck::statSpaceLocal(path);
-        if (::unlink(QFile::encodeName(path).constData()) != 0) {
-            out.failed.append({path, QString::fromLocal8Bit(std::strerror(errno))});
+        if (::unlink(encoded.constData()) != 0) {
+            if (errno != ENOENT) // gone meanwhile: nothing left to delete
+                out.failed.append({path, QString::fromLocal8Bit(std::strerror(errno))});
             return false;
         }
         out.paths.insert(path);
@@ -169,11 +208,11 @@ DeleteKeeps::Deleted DeleteKeeps::deleteOwn(const QList<OwnershipTorrent> &libra
                 continue;
             for (const QString &path :
                  {local, local + QStringLiteral(".!qB"), local + QStringLiteral(".part")})
-                removeOne(path);
+                removeOne(path, file.size);
             emptied[save] << parentOf(local);
         }
         // libtorrent's part file for pieces of skipped files, in the save path.
-        removeOne(save + QStringLiteral("/.") + hash.toLower() + QStringLiteral(".parts"));
+        removeOne(save + QStringLiteral("/.") + hash.toLower() + QStringLiteral(".parts"), -1);
     }
     for (auto it = emptied.cbegin(); it != emptied.cend(); ++it)
         out.folders += EmptyFolders::remove(it.key(), it.value(), false);

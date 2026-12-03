@@ -2733,6 +2733,13 @@ void AgentDo::deleteChecked(const QString &json,
                             qint64 bytes,
                             const core::DeleteKeeps &check)
 {
+    if (!check.failure.isEmpty()) {
+        // #346: the lists weren't read, so nothing is asked or deleted.
+        reply(AgentService::failure(kCommand,
+                                    QStringLiteral("failed"),
+                                    QStringLiteral("Not deleted: %1.").arg(check.failure)));
+        return;
+    }
     const core::TorrentModel *model = m_app->engine()->torrents();
     for (const QString &hash : hashes) {
         if (model->indexOfHash(hash) < 0) {
@@ -2886,6 +2893,11 @@ void AgentDo::deleteMeasured(const QString &json,
                            .arg(hashes.size() == 1 ? QStringLiteral("its folder")
                                                    : QStringLiteral("their folders"),
                                 kept);
+    if (const qsizetype left = check.unreadable().size(); left > 0)
+        foldersSaid << QStringLiteral("%1 left alone: %2")
+                           .arg(left == 1 ? QStringLiteral("1 torrent")
+                                          : QStringLiteral("%1 torrents").arg(left),
+                                core::DeleteKeeps::unreadableReason());
     if (unchecked > 0)
         foldersSaid << (hashes.size() == 1
                             ? QStringLiteral("its folder isn't checked for other files: "
@@ -3034,7 +3046,17 @@ void AgentDo::deleteMeasured(const QString &json,
         QJsonArray done;
         QJsonArray failed;
         QStringList deleted;
+        // #346: a torrent whose list couldn't be read was left alone (App::deleteWithFiles).
+        const QStringList unreadable = own->check.unreadable();
         for (const QString &hash : sent) {
+            if (unreadable.contains(hash)) {
+                failed.append(QJsonObject{
+                    {QStringLiteral("hash"), hash},
+                    {QStringLiteral("name"), names.value(hash)},
+                    {QStringLiteral("code"), QStringLiteral("failed")},
+                    {QStringLiteral("message"), core::DeleteKeeps::unreadableReason()}});
+                continue;
+            }
             if (!outcome.failedHashes.contains(hash)) {
                 deleted << hash;
                 done.append(QJsonObject{{QStringLiteral("hash"), hash},
@@ -3066,11 +3088,14 @@ void AgentDo::deleteMeasured(const QString &json,
             held = sum;
         }
         for (const auto &[path, why] : std::as_const(own->deleted.failed))
-            failed.append(QJsonObject{{QStringLiteral("path"), path},
-                                      {QStringLiteral("name"), path},
-                                      {QStringLiteral("code"), QStringLiteral("failed")},
-                                      {QStringLiteral("message"),
-                                       QStringLiteral("omaseed couldn't delete it: %1").arg(why)}});
+            failed.append(
+                QJsonObject{{QStringLiteral("path"), path},
+                            {QStringLiteral("name"), path},
+                            {QStringLiteral("code"), QStringLiteral("failed")},
+                            {QStringLiteral("message"),
+                             why.startsWith(QLatin1String("not deleted"))
+                                 ? why
+                                 : QStringLiteral("omaseed couldn't delete it: %1").arg(why)}});
         const QString heldText =
             !differs(size, held) ? core::Format::size(size)
             : *held == 0
