@@ -63,6 +63,8 @@ void TestAgentGate::kindsOfActions()
         QCOMPARE(AgentGate::kindOf(QString::fromLatin1(fix)), Kind::Fixes);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move")), Kind::Moves);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("move-back")), Kind::Moves);
+    QCOMPARE(AgentGate::kindOf(QStringLiteral("move-resume")), Kind::Moves); // C56 RF7
+    QCOMPARE(AgentGate::kindOf(QStringLiteral("move-end")), Kind::Moves);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("remove")), Kind::Remove);
     QCOMPARE(AgentGate::kindOf(QStringLiteral("delete")), Kind::Delete);     // C53 DF1
     QCOMPARE(AgentGate::kindOf(QStringLiteral("queueing")), Kind::Queueing); // C54 QD3

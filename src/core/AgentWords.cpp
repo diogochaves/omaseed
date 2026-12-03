@@ -408,8 +408,11 @@ Request parseDo(const QStringList &rest, bool json)
                                    QStringLiteral("down")};
     static const QStringList serverWide{QStringLiteral("pause"), QStringLiteral("resume")};
     static const QStringList withFolder{QStringLiteral("move"), QStringLiteral("locate")};
+    // C18: a move back names a landed move; C56 RF7: move-resume and move-end the running one.
+    static const QStringList byMove{
+        QStringLiteral("move-back"), QStringLiteral("move-resume"), QStringLiteral("move-end")};
     const bool known = fixes.contains(action) || serverWide.contains(action) ||
-                       withFolder.contains(action) || action == QLatin1String("move-back") ||
+                       withFolder.contains(action) || byMove.contains(action) ||
                        action == QLatin1String("remove") || action == QLatin1String("delete");
     if (!known)
         return usage(word, json, doesNotTake(word, action));
@@ -430,13 +433,14 @@ Request parseDo(const QStringList &rest, bool json)
                          QStringLiteral("omaseed: do %1 takes no torrents: it holds the whole "
                                         "server, as the window's %1 does.")
                              .arg(action));
-    } else if (action == QLatin1String("move-back")) {
+    } else if (byMove.contains(action)) {
         // C18: a move back names the move (omaseed moves gives its id), never torrents.
         if (torrents.size() != 1)
             return usage(word,
                          json,
-                         QStringLiteral("omaseed: do move-back takes one move's id: omaseed "
-                                        "moves lists them."));
+                         QStringLiteral("omaseed: do %1 takes one move's id: omaseed "
+                                        "moves lists them.")
+                             .arg(action));
         options.insert(QStringLiteral("move"), positionals.first());
         torrents.clear();
     } else if (torrents.isEmpty()) {
@@ -814,7 +818,9 @@ QString wordPage(const QString &word)
                    "  locate          locate <hash...> --to FOLDER: a torrent whose files are\n"
                    "                  missing, pointed at the folder that holds them, nothing\n"
                    "                  moved, then rechecked (a fix)\n"
-                   "  moves           move <hash...> --to FOLDER, move-back <move>: always ask\n"
+                   "  moves           move <hash...> --to FOLDER, move-back <move>; a move\n"
+                   "                  paused for room: move-resume, move-end <move>, the\n"
+                   "                  window's choices on it: always ask\n"
                    "  remove          remove <hash...>: only a torrent whose files are gone,\n"
                    "                  never its files; kept 30 days to add back: always asks\n"
                    "  delete          delete <hash...> (or remove --delete-files): a torrent and\n"
@@ -824,8 +830,8 @@ QString wordPage(const QString &word)
                    "                  N] [--ignore-slow|--count-slow]: qBittorrent's queue, N\n"
                    "                  or none; no hashes: always asks\n"
                    "  <hash>          a torrent's hash, or 8 or more of its first characters\n"
-                   "  <move>          a landed move's id (omaseed moves), or 8 or more of its\n"
-                   "                  first characters\n"
+                   "  <move>          a move's id (omaseed moves); a landed one's, or 8 or\n"
+                   "                  more of its first characters\n"
                    "  --plan FILE|-   a JSON plan of lines, each an action and its torrents:\n"
                    "                  every line checked first, one ask for the lot\n"
                    "  --dry-run       every check, nothing asked, nothing done\n"

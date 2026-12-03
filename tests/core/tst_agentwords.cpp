@@ -154,6 +154,11 @@ void TestAgentWords::doParses_data()
         << R"({"action":"locate","to":"/data/shelf-b","torrents":["3f9a1c0e"]})" << false;
     QTest::newRow("move-back") << QStringList{"move-back", "j-5e02"}
                                << R"({"action":"move-back","move":"j-5e02"})" << false;
+    // C56 RF7: a move paused for room, by the running move's id.
+    QTest::newRow("move-end") << QStringList{"move-end", "j-t5abcd"}
+                              << R"({"action":"move-end","move":"j-t5abcd"})" << false;
+    QTest::newRow("move-resume") << QStringList{"move-resume", "j-t5abcd"}
+                                 << R"({"action":"move-resume","move":"j-t5abcd"})" << false;
     QTest::newRow("--list") << QStringList{"--list"} << R"({"list":true})" << false;
     QTest::newRow("--list --json") << QStringList{"--list", "--json"} << R"({"list":true})" << true;
     // C50 GT4: the CLI reads the file (or stdin) and sends its text (PLAN Q13).

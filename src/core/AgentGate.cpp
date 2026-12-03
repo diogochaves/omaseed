@@ -42,7 +42,11 @@ QStringList AgentGate::actionsOf(Kind kind)
                 QStringLiteral("up"),
                 QStringLiteral("down")};
     case Kind::Moves:
-        return {QStringLiteral("move"), QStringLiteral("move-back")};
+        // C56 RF7: a move paused for room, gone on with or ended as its band does.
+        return {QStringLiteral("move"),
+                QStringLiteral("move-back"),
+                QStringLiteral("move-resume"),
+                QStringLiteral("move-end")};
     case Kind::Remove:
         return {QStringLiteral("remove")};
     case Kind::Delete:

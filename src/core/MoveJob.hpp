@@ -326,6 +326,13 @@ public:
     /// T3: what the paused "nearly full" was about.
     QString nearlyFullTorrent() const { return m_nearlyFullHash; }
     qint64 nearlyFullFreeAfter() const { return m_nearlyFullFreeAfter; }
+    /// #325 (C56 RF7): free bytes at `serverPath` as the job reads them before a send, -1
+    /// unknown; and what the person keeps free there.
+    qint64 roomAt(const QString &serverPath) const
+    {
+        return m_roomProbe ? m_roomProbe(serverPath) : -1;
+    }
+    qint64 lowDiskThreshold() const { return m_lowDiskThreshold; }
     Summary summary() const;
     /// The torrents saved under the folder now that the job doesn't know and that qBittorrent
     /// added after it started (#164): added during it.

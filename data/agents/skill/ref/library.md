@@ -27,30 +27,29 @@ A failure: {"error": {"code", "message"}}; message: for the person.
   downloads, uploads, torrents, ignoreSlow}, servers[] as last seen.
 - errors: torrents[] with kind, cause, fact, sentence, since, state, savePath,
   fix {words, do, needs} and up to 3 log lines; fix.do: a do action.
-  errors and log: only the server omaseed is on.
+  errors, log: only omaseed's server.
 - log: qBittorrent only (else no-log). lines[] oldest first, each
   {id, at, level, message, torrent}; --since <next>: what came after.
   fromStart (null: unknown), oldest: how far back.
 - moves: running[] (state, pausedFor, headline, line, torrents {of, there,
-  failed, leftOut}, bytes) and landed[], each with back: what a move back
-  would do (goBack, movedAgain, movedOutside, gone), null for a server
-  omaseed isn't on. Any server's: --server.
+  failed, leftOut}, bytes; paused for room: room {drive, free, keep,
+  waiting {hash, name, needs}, choices}), landed[] with back (goBack,
+  movedAgain, movedOutside, gone; null off omaseed's server). --server.
 
 ## do: acting
 
-The person sets it in Settings › General › Agents; binds only
-omaseed's words (omaseed help agents).
+Settings › General › Agents (omaseed help agents).
 do --list --json: lines[] {kind, level, actions}.
   fixes   retry, start-here, recheck, reannounce, dismiss, locate,
           stop, start, top, bottom, up, down;
           pause, resume (whole server, no hashes)       off, ask, allow
   moves   move HASH... --to FOLDER, move-back MOVE      off, ask
+          move-resume, move-end MOVE: paused for room
   remove  remove HASH...                                off, ask
   delete  delete HASH... (remove --delete-files)        off, ask
   queueing on|off, --downloads etc. N|none             off, ask
 HASH: errors' hash or its first 8+ chars. MOVE: moves' id.
-Never through do: rename, categories, tags, adds, other settings,
-servers, quit.
+Never: rename, categories, tags, adds, other settings, servers, quit.
 
 - locate HASH... --to FOLDER: for missing files. FOLDER holds its own
   folder or file (its name); nothing moves, then a recheck. Every
@@ -59,7 +58,7 @@ servers, quit.
 - remove HASH...: the torrent, never its files; only if its files are
   gone (server and disk, placeholders aside), else not-removable.
   Kept 30 days to add back.
-- delete HASH...: torrents and their files, for good.
+- delete HASH...: torrents and files, for good.
 - Torrents on the same files go in one delete or move line, else
   shares-files or splits-shared, refused[] {hash, name, with[]}.
 - stop spares checking or moving torrents; start goes through the
