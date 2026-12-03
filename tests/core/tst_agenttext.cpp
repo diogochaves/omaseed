@@ -522,6 +522,25 @@ void TestAgentText::pausedSaysTheBand()
     QVERIFY(lines(input, true)
                 .startsWith(QStringLiteral(
                     "\x1b[1mattic\x1b[0m · 1 running · none landed\n\n\x1b[33mpaused \x1b[0m")));
+
+    // C56 RF7: paused for room, what waits, the room, and do's words for the band's choices.
+    Answers::RoomPause room;
+    room.hash = QStringLiteral("c41e09aa");
+    room.name = QStringLiteral("Quake");
+    room.needs = 3LL * 1024 * 1024 * 1024;
+    room.drive = QStringLiteral("/mnt/fast");
+    room.free = 4LL * 1024 * 1024 * 1024;
+    room.keep = 5LL * 1024 * 1024 * 1024;
+    room.choices = {QStringLiteral("move-resume"), QStringLiteral("move-end")};
+    input.running[0].room = room;
+    const QString text = lines(input);
+    QVERIFY2(text.contains(QStringLiteral("         Quake needs 3.00 GB · 4.00 GB free · keeps "
+                                          "5.00 GB\n")),
+             qPrintable(text));
+    QVERIFY2(text.contains(
+                 QStringLiteral("do move-resume or move-end %1 (asks)").arg(input.running[0].id)),
+             qPrintable(text));
+    QVERIFY(!text.contains(QStringLiteral("the window can go on")));
 }
 
 namespace {
@@ -630,7 +649,8 @@ void TestAgentText::doListSaysTheLines()
             "                 dismiss · locate --to FOLDER · stop · start · top · bottom · up\n"
             "                 · down\n"
             "  Moves    ask   ask each time\n"
-            "                 move --to FOLDER · move-back MOVE\n"
+            "                 move --to FOLDER · move-back MOVE · move-resume MOVE · move-end\n"
+            "                 MOVE\n"
             "  Remove   off   not allowed\n"
             "                 remove\n"
             "  Delete   off   not allowed\n"

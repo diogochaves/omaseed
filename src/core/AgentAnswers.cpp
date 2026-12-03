@@ -607,6 +607,27 @@ RunningMove runningOf(const MoveJob &job, const QString &headline, const QString
     if (const MoveJob::Entry *entry = move.nowHash.isEmpty() ? nullptr : job.entry(move.nowHash))
         move.nowName = entry->name;
     move.queued = job.queuedTitles();
+    const MoveJob::PauseReason reason = job.pauseReason();
+    if (job.state() == MoveJob::State::Paused &&
+        (reason == MoveJob::PauseReason::NearlyFull || reason == MoveJob::PauseReason::NoSpace)) {
+        // C56 RF7: the band's T3 choices, which `do` takes too (always asked).
+        RoomPause room;
+        room.drive = job.newPath();
+        QString at = room.drive;
+        if (reason == MoveJob::PauseReason::NearlyFull) {
+            room.hash = job.nearlyFullTorrent();
+            if (const MoveJob::Entry *entry =
+                    room.hash.isEmpty() ? nullptr : job.entry(room.hash)) {
+                room.name = entry->name;
+                room.needs = entry->bytes;
+                at = entry->to;
+            }
+        }
+        room.free = job.roomAt(at);
+        room.keep = job.lowDiskThreshold();
+        room.choices = {QStringLiteral("move-resume"), QStringLiteral("move-end")};
+        move.room = room;
+    }
     return move;
 }
 
@@ -651,6 +672,28 @@ landedOf(const MoveHistory &history, int count, const QHash<QString, QString> *s
     return landed;
 }
 
+namespace {
+
+/// #325 (C56 RF7): a room pause's facts and choices; null for any other state.
+QJsonValue roomJson(const std::optional<RoomPause> &room)
+{
+    if (!room)
+        return QJsonValue();
+    return QJsonObject{
+        {QStringLiteral("drive"), room->drive},
+        {QStringLiteral("free"), room->free >= 0 ? QJsonValue(room->free) : QJsonValue()},
+        {QStringLiteral("keep"), room->keep},
+        {QStringLiteral("waiting"),
+         room->hash.isEmpty() ? QJsonValue()
+                              : QJsonValue(QJsonObject{{QStringLiteral("hash"), room->hash},
+                                                       {QStringLiteral("name"), room->name},
+                                                       {QStringLiteral("needs"), room->needs}})},
+        {QStringLiteral("choices"), QJsonArray::fromStringList(room->choices)},
+    };
+}
+
+} // namespace
+
 QByteArray moves(const MovesInput &input)
 {
     QJsonArray running;
@@ -685,6 +728,7 @@ QByteArray moves(const MovesInput &input)
                                           {QStringLiteral("name"), move.nowName},
                                       })},
             {QStringLiteral("queued"), QJsonArray::fromStringList(move.queued)},
+            {QStringLiteral("room"), roomJson(move.room)},
         });
     }
     QJsonArray landed;

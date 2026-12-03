@@ -575,7 +575,29 @@ QString moves(const QJsonObject &answer, const TextStyle &style)
             const QString line = move.value(QLatin1String("line")).toString();
             if (!line.isEmpty())
                 out += wrap(line, style.width, kMoveIndent, kMoveIndent);
-            figures << QStringLiteral("the window can go on or end it");
+            const QJsonObject room = move.value(QLatin1String("room")).toObject();
+            if (room.isEmpty()) {
+                figures << QStringLiteral("the window can go on or end it");
+            } else {
+                // C56 RF7: paused for room, do takes the band's choices too (always asked).
+                const QJsonObject waiting = room.value(QLatin1String("waiting")).toObject();
+                QStringList facts;
+                if (!waiting.isEmpty())
+                    facts << QStringLiteral("%1 needs %2")
+                                 .arg(waiting.value(QLatin1String("name")).toString(),
+                                      Format::size(
+                                          waiting.value(QLatin1String("needs")).toInteger()));
+                const QJsonValue free = room.value(QLatin1String("free"));
+                facts << (free.isNull()
+                              ? QStringLiteral("free room unknown")
+                              : QStringLiteral("%1 free").arg(Format::size(free.toInteger())))
+                      << QStringLiteral("keeps %1")
+                             .arg(Format::size(room.value(QLatin1String("keep")).toInteger()));
+                out +=
+                    wrap(facts.join(QStringLiteral(" · ")), style.width, kMoveIndent, kMoveIndent);
+                const QString id = move.value(QLatin1String("id")).toString();
+                figures << QStringLiteral("do move-resume or move-end %1 (asks)").arg(id);
+            }
         } else {
             const QJsonObject bytes = move.value(QLatin1String("bytes")).toObject();
             const qint64 of = bytes.value(QLatin1String("of")).toInteger();
@@ -759,8 +781,9 @@ QString doList(const QJsonObject &answer, const TextStyle &style)
     const auto spelled = [](const QString &action) {
         if (action == QLatin1String("move"))
             return QStringLiteral("move --to FOLDER");
-        if (action == QLatin1String("move-back"))
-            return QStringLiteral("move-back MOVE");
+        if (action == QLatin1String("move-back") || action == QLatin1String("move-resume") ||
+            action == QLatin1String("move-end"))
+            return action + QStringLiteral(" MOVE");
         if (action == QLatin1String("locate"))
             return QStringLiteral("locate --to FOLDER");
         if (action == QLatin1String("queueing"))

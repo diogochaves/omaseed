@@ -167,6 +167,12 @@ Plan parse(const QString &text)
         const bool serverWide = line.action == QLatin1String("pause") ||
                                 line.action == QLatin1String("resume") || isQueueing;
         const bool back = line.action == QLatin1String("move-back");
+        // C56 RF7: the band's choices on a running move paused for room answer it alone.
+        if (line.action == QLatin1String("move-resume") || line.action == QLatin1String("move-end"))
+            return usage(
+                lineUsage(i,
+                          QStringLiteral("%1 is not a plan's line: run it as a do of its own.")
+                              .arg(line.action)));
         if (!withTorrents && !serverWide && !back)
             return usage(lineUsage(i, QStringLiteral("do doesn't take \"%1\".").arg(line.action)));
         const bool withFolder =

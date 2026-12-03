@@ -22,6 +22,10 @@
 // where to, how much and the room. Allowed, the job starts (or queues, L12) and the word
 // answers at its start with the job's id; the job, its record and the story say "by an agent".
 //
+// A move paused for room (#325, C56 RF7): `move-resume MOVE` and `move-end MOVE`, the band's
+// own resume and end (MoveController), on the running move whose id `omaseed moves` gives, only
+// while it is paused for room; under the Moves line, always asked.
+//
 // Locate (#294, C50 GT2), a fix: `locate --to FOLDER` re-points torrents whose files are
 // missing at a folder this machine sees, once each wanted file is found there by its relative
 // path and size (LocateCheck), then rechecks them; a short find is not-found, nothing run.
@@ -159,6 +163,15 @@ private:
                      const QString &to,
                      const QString &moveId,
                      int tries = 0);
+    /// #325 (C56 RF7): move-resume and move-end on the running move `moveQuery` paused for room
+    /// (T3), as its band's resume and end: checked, always asked, then MoveController's own.
+    void proceedRoomChoice(const QString &json,
+                           const core::ProcParent::Caller &caller,
+                           const Reply &reply,
+                           bool asked,
+                           bool dryRun,
+                           const QString &action,
+                           const QString &moveQuery);
     /// #320: the failure of a move that would take shared files from under a torrent left
     /// outside it (`splits-shared`, exit 5): `failed[]` and `refused[]` name each torrent with
     /// `with[]`, the ones sharing its files, and where they are.

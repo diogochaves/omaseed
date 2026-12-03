@@ -78,6 +78,9 @@ void TestAgentPlan::usage_data()
         << R"({"lines":[{"action":"pause","torrents":["3f9a1c0e"]}]})" << "pause takes no torrents";
     QTest::newRow("move-back without move") << R"({"lines":[{"action":"move-back"}]})"
                                             << "move-back takes \"move\"";
+    // C56 RF7: the running move's choices answer alone.
+    QTest::newRow("move-end in a plan") << R"({"lines":[{"action":"move-end","move":"j-t5abcd"}]})"
+                                        << "move-end is not a plan's line";
     QTest::newRow("delete-files key")
         << R"({"lines":[{"action":"remove","torrents":["3f9a1c0e"],"deleteFiles":true}]})"
         << "a line doesn't take \"deleteFiles\"";

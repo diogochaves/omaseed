@@ -281,6 +281,20 @@ struct LogInput
 /// first. `next` is the newest id + 1, or `since` when the log is empty.
 QByteArray log(const LogInput &input);
 
+/// #325 (C56 RF7): a move paused for room (T3), as its band says it: the torrent that waits
+/// (none when the engine found the drive full), the drive's room, and the window's choices
+/// as the `do` words that take them.
+struct RoomPause
+{
+    QString hash; ///< "" when the engine said "No space left on device"
+    QString name;
+    qint64 needs = 0;    ///< the waiting torrent's bytes
+    QString drive;       ///< the destination
+    qint64 free = -1;    ///< free there now, -1 unknown
+    qint64 keep = 0;     ///< what the person keeps free (Settings' low-disk threshold)
+    QStringList choices; ///< move-resume, move-end
+};
+
 /// A move under way (C45 V11, design 14), as MoveJob says it.
 struct RunningMove
 {
@@ -302,7 +316,8 @@ struct RunningMove
     qint64 bytesThere = 0;
     QString nowHash; ///< the one moving now, "" for none
     QString nowName;
-    QStringList queued; ///< the titles waiting behind it
+    QStringList queued;            ///< the titles waiting behind it
+    std::optional<RoomPause> room; ///< paused for room (nearly-full, no-space) only
 };
 
 /// One torrent a landed move took: its save path before and after.

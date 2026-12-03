@@ -364,25 +364,14 @@ void AgentDo::proceed(const QString &json,
         return;
     }
 
-    static const QStringList built{QStringLiteral("retry"),
-                                   QStringLiteral("start-here"),
-                                   QStringLiteral("recheck"),
-                                   QStringLiteral("reannounce"),
-                                   QStringLiteral("dismiss"),
-                                   QStringLiteral("pause"),
-                                   QStringLiteral("resume"),
-                                   QStringLiteral("move"),
-                                   QStringLiteral("move-back"),
-                                   QStringLiteral("locate"),
-                                   QStringLiteral("remove"),
-                                   QStringLiteral("delete"),
-                                   QStringLiteral("stop"),
-                                   QStringLiteral("start"),
-                                   QStringLiteral("top"),
-                                   QStringLiteral("bottom"),
-                                   QStringLiteral("up"),
-                                   QStringLiteral("down"),
-                                   QStringLiteral("queueing")};
+    static const QStringList built{
+        QStringLiteral("retry"),       QStringLiteral("start-here"), QStringLiteral("recheck"),
+        QStringLiteral("reannounce"),  QStringLiteral("dismiss"),    QStringLiteral("pause"),
+        QStringLiteral("resume"),      QStringLiteral("move"),       QStringLiteral("move-back"),
+        QStringLiteral("move-resume"), QStringLiteral("move-end"),   QStringLiteral("locate"),
+        QStringLiteral("remove"),      QStringLiteral("delete"),     QStringLiteral("stop"),
+        QStringLiteral("start"),       QStringLiteral("top"),        QStringLiteral("bottom"),
+        QStringLiteral("up"),          QStringLiteral("down"),       QStringLiteral("queueing")};
     if (!built.contains(action)) {
         fail(QStringLiteral("usage"), AgentWords::notYet(QStringLiteral("do ") + action));
         return;
@@ -390,6 +379,9 @@ void AgentDo::proceed(const QString &json,
     const bool serverWide = action == QLatin1String("pause") || action == QLatin1String("resume");
     const bool isMove = action == QLatin1String("move");
     const bool isBack = action == QLatin1String("move-back");
+    // C56 RF7: the band's choices on a move paused for room.
+    const bool isRoomChoice =
+        action == QLatin1String("move-resume") || action == QLatin1String("move-end");
     const bool isLocate = action == QLatin1String("locate");
     const bool isQueueing = action == QLatin1String("queueing");
     if (isQueueing != !options.queueing.isEmpty() ||
@@ -418,14 +410,15 @@ void AgentDo::proceed(const QString &json,
                             "omaseed do move 3f9a1c0e --to /data/music."));
         return;
     }
-    if (isBack && (options.move.trimmed().isEmpty() || !options.to.isEmpty() ||
-                   !options.torrents.isEmpty())) {
+    if ((isBack || isRoomChoice) && (options.move.trimmed().isEmpty() || !options.to.isEmpty() ||
+                                     !options.torrents.isEmpty())) {
         fail(QStringLiteral("usage"),
-             QStringLiteral("omaseed: do move-back takes one move's id: omaseed moves --json "
-                            "gives them."));
+             QStringLiteral("omaseed: do %1 takes one move's id: omaseed moves --json "
+                            "gives them.")
+                 .arg(action));
         return;
     }
-    if (!isMove && !isBack && !isLocate && !isQueueing &&
+    if (!isMove && !isBack && !isRoomChoice && !isLocate && !isQueueing &&
         (!options.to.isEmpty() || !options.move.isEmpty() ||
          serverWide != options.torrents.isEmpty())) {
         // The CLI never sends these (AgentWords::parse); busctl might.
@@ -509,6 +502,19 @@ void AgentDo::proceed(const QString &json,
                     hashes,
                     options.to.trimmed(),
                     options.move.trimmed());
+        return;
+    }
+
+    // C56 RF7: a running move paused for room, resumed or ended as its band does.
+    if (isRoomChoice) {
+        if (options.inPlan) {
+            fail(QStringLiteral("usage"),
+                 QStringLiteral("omaseed: %1 is not a plan's line: run it as a do of its own.")
+                     .arg(action));
+            return;
+        }
+        proceedRoomChoice(
+            json, caller, reply, asked, options.dryRun, action, options.move.trimmed());
         return;
     }
 
@@ -889,9 +895,10 @@ void AgentDo::askFirst(const QString &json,
     if (opened) {
         // docs/62 §5, docs/67 §2: the CLI says so on stderr before it waits; moves and
         // removes add that they always ask (C50 GT3).
-        const bool always = action == QLatin1String("move") ||
-                            action == QLatin1String("move-back") ||
-                            action == QLatin1String("remove") || action == QLatin1String("delete");
+        const bool always =
+            action == QLatin1String("move") || action == QLatin1String("move-back") ||
+            action == QLatin1String("move-resume") || action == QLatin1String("move-end") ||
+            action == QLatin1String("remove") || action == QLatin1String("delete");
         const QString kind = action == QLatin1String("remove")   ? QStringLiteral("removes")
                              : action == QLatin1String("delete") ? QStringLiteral("deletes")
                                                                  : QStringLiteral("moves");
@@ -1731,6 +1738,141 @@ QVariantMap AgentDo::moveRequest(const QString &action,
     request.insert(QStringLiteral("allowText"),
                    back ? QStringLiteral("allow the move back") : QStringLiteral("allow the move"));
     return request;
+}
+
+// ---- a move paused for room (#325, C56 RF7) --------------------------------------------------
+
+void AgentDo::proceedRoomChoice(const QString &json,
+                                const core::ProcParent::Caller &caller,
+                                const Reply &reply,
+                                bool asked,
+                                bool dryRun,
+                                const QString &action,
+                                const QString &moveQuery)
+{
+    MoveController *controller = m_app->move();
+    const QString serverName = m_service->currentServer().name;
+    const bool end = action == QLatin1String("move-end");
+    const auto fail = [reply](const QString &code, const QString &message) {
+        reply(AgentService::failure(kCommand, code, message));
+    };
+    // MOVE is the running move's id as `omaseed moves` gives it (only one runs at a time).
+    const core::MoveJob *job = controller == nullptr ? nullptr : controller->job();
+    if (job == nullptr || !job->isActive() ||
+        moveQuery.compare(Answers::runningMoveId(job->startedAt()), Qt::CaseInsensitive) != 0) {
+        fail(QStringLiteral("refused"),
+             QStringLiteral("Not done: %1 has no running move %2. omaseed moves gives the "
+                            "running move's id.")
+                 .arg(serverName, moveQuery));
+        return;
+    }
+    // Only the band T3 draws (nearly full, or the engine found the drive full) offers these
+    // choices to an agent; any other pause stays the window's (docs/62 §7).
+    const Answers::RunningMove running =
+        Answers::runningOf(*job,
+                           controller->band().value(QStringLiteral("headline")).toString(),
+                           controller->band().value(QStringLiteral("line")).toString());
+    if (!running.room) {
+        fail(QStringLiteral("refused"),
+             QStringLiteral("Not done: the move of %1 isn't paused for room, and only that pause "
+                            "is an agent's to resume or end. The window has the rest.")
+                 .arg(job->title()));
+        return;
+    }
+    const Answers::RoomPause &room = *running.room;
+    QJsonObject roomJson{
+        {QStringLiteral("drive"), room.drive},
+        {QStringLiteral("free"), room.free >= 0 ? QJsonValue(room.free) : QJsonValue()},
+        {QStringLiteral("keep"), room.keep}};
+    if (!room.hash.isEmpty())
+        roomJson.insert(QStringLiteral("waiting"),
+                        QJsonObject{{QStringLiteral("hash"), room.hash},
+                                    {QStringLiteral("name"), room.name},
+                                    {QStringLiteral("needs"), room.needs}});
+    const QString what = end ? QStringLiteral("end the move of %1").arg(job->title())
+                             : QStringLiteral("resume the move of %1").arg(job->title());
+
+    if (dryRun) {
+        // GT5: every check made, nothing asked; moves always ask.
+        auto fields = envelope(action);
+        fields.append({QStringLiteral("dryRun"), true});
+        fields.append({QStringLiteral("would"), QStringLiteral("ask")});
+        fields.append({QStringLiteral("move"), running.id});
+        fields.append({QStringLiteral("room"), roomJson});
+        fields.append(
+            {QStringLiteral("outcome"),
+             core::AnnounceMask::maskText(
+                 QStringLiteral("%1 would ask in omaseed's window · %2").arg(action, what))});
+        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+        return;
+    }
+    if (!asked) {
+        // C50 GT3: a move's words always ask, whatever the Moves line says.
+        QVariantMap request;
+        request.insert(QStringLiteral("action"), action);
+        request.insert(QStringLiteral("head"),
+                       end ? QStringLiteral("An agent asks to end a move paused for room")
+                           : QStringLiteral("An agent asks to resume a move paused for room"));
+        QVariantList torrents;
+        if (!room.hash.isEmpty())
+            torrents.append(QVariantMap{
+                {QStringLiteral("name"), room.name},
+                {QStringLiteral("line"),
+                 QStringLiteral("waits · needs %1").arg(core::Format::size(room.needs))}});
+        request.insert(QStringLiteral("torrents"), torrents);
+        request.insert(QStringLiteral("more"), QString());
+        QStringList where{QStringLiteral("the move of %1 to %2").arg(job->title(), room.drive)};
+        where << (room.free >= 0
+                      ? QStringLiteral("%1 free there").arg(core::Format::size(room.free))
+                      : QStringLiteral("room there unknown"))
+              << QStringLiteral("keeps %1 free").arg(core::Format::size(room.keep));
+        request.insert(QStringLiteral("where"), where.join(QStringLiteral(" · ")));
+        request.insert(QStringLiteral("checks"), QStringList{running.line});
+        request.insert(
+            QStringLiteral("note"),
+            end ? QStringLiteral("The window's end the move: nothing more is sent; what the "
+                                 "server is moving now finishes. Moves always ask.")
+                : QStringLiteral("The window's resume: the move goes on, and pauses again if "
+                                 "the drive still lacks room. Moves always ask."));
+        addCaller(&request, caller);
+        request.insert(QStringLiteral("allowText"),
+                       end ? QStringLiteral("end the move") : QStringLiteral("resume the move"));
+        askFirst(json, caller, reply, action, job->title(), request);
+        return;
+    }
+
+    // Allowed in the window, checked again just now: the band's own button (MainView's
+    // "resume" and "end" call these).
+    if (end)
+        controller->end();
+    else
+        controller->resume();
+    App::AgentAct act;
+    act.word = action;
+    act.origin = originOf(caller, true);
+    core::ActionOutcome outcome;
+    outcome.action = end ? QStringLiteral("moveEnd") : QStringLiteral("moveResume");
+    outcome.target = running.id;
+    m_app->noteAgentAct(act, job->title(), outcome);
+
+    auto fields = envelope(action);
+    fields.append({QStringLiteral("asked"), true});
+    fields.append({QStringLiteral("answer"), QStringLiteral("allowed")});
+    fields.append({QStringLiteral("move"), running.id});
+    fields.append({QStringLiteral("state"), Answers::moveStateName(job->state())});
+    fields.append({QStringLiteral("done"), QJsonArray()});
+    fields.append({QStringLiteral("failed"), QJsonArray()});
+    const QString said =
+        end ? (job->isActive() ? QStringLiteral("Ending the move of %1: nothing more is sent, "
+                                                "omaseed moves follows it")
+                                     .arg(job->title())
+                               : QStringLiteral("Ended the move of %1").arg(job->title()))
+        : job->state() == core::MoveJob::State::Paused
+            ? QStringLiteral("Resumed the move of %1, and it paused again: %2")
+                  .arg(job->title(), controller->band().value(QStringLiteral("line")).toString())
+            : QStringLiteral("Resumed the move of %1: omaseed moves follows it").arg(job->title());
+    fields.append({QStringLiteral("outcome"), core::AnnounceMask::maskText(said)});
+    reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
 }
 
 // ---- locate (#294, C50 GT2) ------------------------------------------------------------------

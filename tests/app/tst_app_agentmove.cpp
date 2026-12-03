@@ -11,12 +11,17 @@
 // (splits-shared), a plan's naming the line that moves the other; and a torrent whose files had
 // already left fails rather than landing with nothing moved. C56 RF5 (#341): two torrents from
 // different folders whose moves land on one file are refused together, across a plan's lines.
+// C56 RF7: a move paused for room shows what waits and the room in moves, and do's
+// move-resume and move-end take the band's choices, under the Moves line, always asked; a dry
+// run changes nothing.
 
 #include "core/ActionOutcome.hpp"
+#include "core/AgentAnswers.hpp"
 #include "core/AgentText.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
 #include "core/MoveHistory.hpp"
+#include "core/MoveJob.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "ui/app/AgentAsk.hpp"
@@ -258,6 +263,7 @@ private slots:
     void aSharedPairSplitIsRefused();
     void aMoveWhoseFilesLeftFails();
     void landingOnOneFileIsRefused();
+    void aMovePausedForRoomEndedByAnAgent();
 
 private:
     void start(const omaseed::core::StorageReader &reader = {});
@@ -942,6 +948,159 @@ void TestAppAgentMove::landingOnOneFileIsRefused()
     QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+// C56 RF7 (#325): the window's own move pauses before a send that would leave the drive under
+// what the person keeps free; moves says what waits and the room, and an agent takes the band's
+// choices through do, always asked.
+void TestAppAgentMove::aMovePausedForRoomEndedByAnAgent()
+{
+    constexpr qint64 kGiB = 1024LL * 1024 * 1024;
+    // The music drive has room when the move starts; once the first torrent is sent it is down
+    // to 1 GiB, under the 2 GiB the person keeps free, so the second waits.
+    auto musicFree = std::make_shared<qint64>(10 * kGiB);
+    m_qbt.freeOnDisk = 1500 * kGiB;
+    const QString home = m_home->path();
+    const QString music = home + QStringLiteral("/music");
+    m_server->setHandler([this, musicFree](const Recorded &request, int) {
+        if (request.target.startsWith("/api/v2/torrents/setLocation"))
+            *musicFree = 1024LL * 1024 * 1024;
+        return m_qbt.answer(request);
+    });
+    start([home, music, musicFree](const QString &path) {
+        omaseed::core::StorageReading reading;
+        reading.valid = true;
+        reading.exists = true;
+        reading.fileSystem = QStringLiteral("ext4");
+        if (path.startsWith(music)) {
+            reading.rootPath = music;
+            reading.bytesFree = *musicFree;
+            reading.device = 2;
+        } else if (path.startsWith(home)) {
+            reading.rootPath = home;
+            reading.bytesFree = 1500 * kGiB;
+            reading.device = 1;
+        } else {
+            reading.valid = false;
+        }
+        reading.bytesTotal = reading.bytesFree * 2;
+        return reading;
+    });
+    QVERIFY(
+        m_app->move()->startSelection({kLantern, kHarbour}, music, QStringLiteral("oneFolder")));
+    const omaseed::core::MoveJob *job = m_app->move()->job();
+    QTRY_VERIFY_WITH_TIMEOUT(job->state() == omaseed::core::MoveJob::State::Paused &&
+                                 job->pauseReason() ==
+                                     omaseed::core::MoveJob::PauseReason::NearlyFull,
+                             5000);
+    const QString id = omaseed::core::AgentAnswers::runningMoveId(job->startedAt());
+
+    // moves: which torrent waits, what it needs, the drive's room and the choices.
+    QJsonObject object;
+    {
+        auto pending = std::make_shared<Pending>();
+        m_service->moves(QString(), [pending](const QString &reply) {
+            pending->json = reply;
+            ++pending->replies;
+        });
+        object = finish(pending);
+    }
+    const QJsonObject running = object.value(QLatin1String("running")).toArray().first().toObject();
+    QCOMPARE(running.value(QLatin1String("id")).toString(), id);
+    QCOMPARE(running.value(QLatin1String("pausedFor")).toString(), QStringLiteral("nearly-full"));
+    const QJsonObject room = running.value(QLatin1String("room")).toObject();
+    QCOMPARE(room.value(QLatin1String("drive")).toString(), music);
+    QCOMPARE(room.value(QLatin1String("free")).toInteger(), 1 * kGiB);
+    QCOMPARE(room.value(QLatin1String("keep")).toInteger(), 2 * kGiB);
+    const QJsonObject waiting = room.value(QLatin1String("waiting")).toObject();
+    const QString waits = waiting.value(QLatin1String("hash")).toString();
+    QVERIFY2(waits == kLantern || waits == kHarbour, qPrintable(compact(room)));
+    QCOMPARE(waiting.value(QLatin1String("name")).toString(), m_qbt.nameOf(waits));
+    QCOMPARE(waiting.value(QLatin1String("needs")).toInteger(), kFileSize);
+    QCOMPARE(room.value(QLatin1String("choices")).toArray(),
+             (QJsonArray{QStringLiteral("move-resume"), QStringLiteral("move-end")}));
+
+    const QString endJson = QStringLiteral(R"({"action":"move-end","move":"%1"})").arg(id);
+    const QString resumeJson = QStringLiteral(R"({"action":"move-resume","move":"%1"})").arg(id);
+    const auto stillPaused = [job]() {
+        return job->state() == omaseed::core::MoveJob::State::Paused &&
+               job->pauseReason() == omaseed::core::MoveJob::PauseReason::NearlyFull;
+    };
+
+    // The Moves line off (its default) refuses.
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move-end")));
+    object = run(*m_service, endJson);
+    QCOMPARE(codeOf(object), QStringLiteral("not-allowed"));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QVERIFY(stillPaused());
+
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    // A dry run asks nothing and changes nothing.
+    object = run(*m_service, dryRunOf(QJsonDocument::fromJson(endJson.toUtf8()).object()));
+    QCOMPARE(object.value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+    QCOMPARE(object.value(QLatin1String("move")).toString(), id);
+    QCOMPARE(
+        object.value(QLatin1String("room")).toObject().value(QLatin1String("keep")).toInteger(),
+        2 * kGiB);
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QVERIFY(stillPaused());
+
+    // Another id is refused before anything is asked.
+    object = run(*m_service, QStringLiteral(R"({"action":"move-end","move":"j-nosuch"})"));
+    QCOMPARE(codeOf(object), QStringLiteral("refused"));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+
+    // Asked and refused: still paused.
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    QTest::ignoreMessage(QtInfoMsg,
+                         QRegularExpression(QStringLiteral("^agent: move-end on .*refused in the "
+                                                           "window")));
+    auto pending = begin(*m_service, endJson);
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QCOMPARE(ask->request().value(QStringLiteral("head")).toString(),
+             QStringLiteral("An agent asks to end a move paused for room"));
+    QCOMPARE(ask->request()
+                 .value(QStringLiteral("torrents"))
+                 .toList()
+                 .first()
+                 .toMap()
+                 .value(QStringLiteral("name"))
+                 .toString(),
+             m_qbt.nameOf(waits));
+    ask->refuse();
+    object = finish(pending);
+    QCOMPARE(object.value(QLatin1String("answer")).toString(), QStringLiteral("refused"));
+    QVERIFY(stillPaused());
+
+    // Resume allowed: the band's resume, and with no more room it pauses again.
+    QTest::ignoreMessage(QtInfoMsg,
+                         QRegularExpression(QStringLiteral("^agent: move-resume on .*allowed in "
+                                                           "the window")));
+    pending = begin(*m_service, resumeJson);
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    ask->allow();
+    object = finish(pending);
+    QCOMPARE(object.value(QLatin1String("answer")).toString(), QStringLiteral("allowed"));
+    QVERIFY2(
+        object.value(QLatin1String("outcome")).toString().contains(QStringLiteral("paused again")),
+        qPrintable(compact(object)));
+    QVERIFY(stillPaused());
+
+    // End allowed: the band's end; the waiting one was never sent.
+    QTest::ignoreMessage(QtInfoMsg,
+                         QRegularExpression(QStringLiteral("^agent: move-end on .*allowed in the "
+                                                           "window")));
+    pending = begin(*m_service, endJson);
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    ask->allow();
+    object = finish(pending);
+    QCOMPARE(object.value(QLatin1String("answer")).toString(), QStringLiteral("allowed"));
+    QVERIFY(!job->isActive());
+    QCOMPARE(job->state(), omaseed::core::MoveJob::State::Ended);
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 1);
+    QCOMPARE(m_qbt.savePath.value(waits), m_qbt.lib);
+
+    // Ended, the id names no running move.
+    object = run(*m_service, endJson);
+    QCOMPARE(codeOf(object), QStringLiteral("refused"));
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentMove)
