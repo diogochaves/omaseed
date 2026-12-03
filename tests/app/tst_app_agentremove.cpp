@@ -67,6 +67,7 @@ struct Item
     QList<std::pair<QString, qint64>> files; ///< relative to the save path
     double progress = 1.0;
     QString content; ///< its content path under the save path; "" for its name
+    QString tracker; ///< its tracker's URL; "" for none
 };
 
 /// Just enough qBittorrent 5 for a remove: the list, file lists, the export Backup reads, the
@@ -98,6 +99,7 @@ struct Qbt
                            {QStringLiteral("content_path"),
                             item.savePath + QLatin1Char('/') +
                                 (item.content.isEmpty() ? item.name : item.content)},
+                           {QStringLiteral("tracker"), item.tracker},
                            {QStringLiteral("added_on"), 1700000000}};
     }
 
@@ -258,6 +260,19 @@ Item downloading(const QString &savePath, const QString &content, qint64 size)
     return item;
 }
 
+/// A cross-seed of `content`, complete and seeding from another tracker, for C56 RF4.
+Item twin(const QString &savePath, const QString &content, qint64 size)
+{
+    Item item;
+    item.name = QStringLiteral("The Twin");
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = savePath;
+    item.content = content;
+    item.tracker = QStringLiteral("https://tracker.twin.example/announce");
+    item.files = {{content, size}};
+    return item;
+}
+
 bool writeFile(const QString &path, qint64 size)
 {
     QDir().mkpath(QFileInfo(path).path());
@@ -292,6 +307,9 @@ private slots:
     void aFileBeingDownloadedIsNamed();
     void aRefusalNamesTheDownload();
     void addBackAddsItStoppedWhereItWas();
+    void crossSeededPairRemovesOne();
+    void aFileOfItsOwnBesideASharerIsRefused();
+    void unseenCrossSeedGoesByThePaths();
 
 private:
     void start(bool viaEnv = true);
@@ -723,6 +741,122 @@ void TestAppAgentRemove::addBackAddsItStoppedWhereItWas()
     QVERIFY(m_qbt.lastAdd.contains("stopped"));
     QVERIFY(RemovedKeep::list().isEmpty());
     QVERIFY(m_app->removedKept().isEmpty());
+}
+
+// C56 RF4 (#345): one of a cross-seeded pair, its files present and seeded by the other: the
+// dry run and the ask name the sharer, the remove takes the torrent and leaves the files, and
+// the other stays.
+void TestAppAgentRemove::crossSeededPairRemovesOne()
+{
+    const QString file = m_qbt.savePath + QStringLiteral("/Single.bin");
+    QVERIFY(writeFile(file, 50000));
+    m_qbt.items[kSingle].state = QStringLiteral("stalledUP");
+    m_qbt.items.insert(kSharer, twin(m_qbt.savePath, QStringLiteral("Single.bin"), 50000));
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    const QString stays = QStringLiteral("its files stay: The Twin seeds them");
+
+    const QJsonObject dry = run(*m_service, removeJson({kSingle}, true));
+    QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
+    QCOMPARE(dry.value(QLatin1String("outcome")).toString(),
+             QStringLiteral("remove would ask in omaseed's window · Single.bin · ") + stays +
+                 QStringLiteral(" (checked)"));
+    const QJsonArray keptFor = dry.value(QLatin1String("torrents"))
+                                   .toArray()
+                                   .first()
+                                   .toObject()
+                                   .value(QLatin1String("keptFor"))
+                                   .toArray();
+    QCOMPARE(keptFor.size(), 1);
+    QCOMPARE(keptFor.first().toObject().value(QLatin1String("hash")).toString(), kSharer);
+    QCOMPARE(keptFor.first().toObject().value(QLatin1String("tracker")).toString(),
+             QStringLiteral("tracker.twin.example"));
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, removeJson({kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    const QString line = ask->request()
+                             .value(QStringLiteral("torrents"))
+                             .toList()
+                             .first()
+                             .toMap()
+                             .value(QStringLiteral("line"))
+                             .toString();
+    QVERIFY2(line.endsWith(QStringLiteral(" · ") + stays), qPrintable(line));
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^removed: .* kept for 30")));
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: remove")));
+    ask->allow();
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    const QJsonObject done = object.value(QLatin1String("done")).toArray().first().toObject();
+    QCOMPARE(done.value(QLatin1String("hash")).toString(), kSingle);
+    QCOMPARE(done.value(QLatin1String("keptFor"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("name"))
+                 .toString(),
+             QStringLiteral("The Twin"));
+    QVERIFY2(object.value(QLatin1String("outcome")).toString().contains(stays),
+             qPrintable(object.value(QLatin1String("outcome")).toString()));
+    QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("false")});
+    QVERIFY(m_qbt.items.contains(kSharer));
+    QVERIFY(!m_qbt.items.contains(kSingle));
+    QCOMPARE(QFileInfo(file).size(), 50000);
+    QCOMPARE(RemovedKeep::list().size(), 1);
+}
+
+// C56 RF4: a torrent with a file of its own beside the one a sharer seeds is refused, as a
+// sole owner always was.
+void TestAppAgentRemove::aFileOfItsOwnBesideASharerIsRefused()
+{
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Unicode Pack/a.txt"), 2000));
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Unicode Pack/b.txt"), 2226));
+    m_qbt.items[kPack].state = QStringLiteral("stalledUP");
+    m_qbt.items.insert(kSharer, twin(m_qbt.savePath, QStringLiteral("Unicode Pack/b.txt"), 2226));
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, removeJson({kPack}));
+    QCOMPARE(codeOf(object), QStringLiteral("not-removable"));
+    QCOMPARE(messageOf(object),
+             QStringLiteral("Not removed: Unicode Pack has its files (1 of 2 at %1).\nomaseed do "
+                            "removes only a torrent whose files are gone. Try recheck.")
+                 .arg(m_qbt.savePath));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// C56 RF4: where omaseed can't see the disk, a healthy torrent goes when a sharer that stays
+// holds every one of its files by path, and the dry run says how it knows.
+void TestAppAgentRemove::unseenCrossSeedGoesByThePaths()
+{
+    m_qbt.savePath = QStringLiteral("/srv/attic/lib");
+    for (Item &item : m_qbt.items) {
+        item.savePath = m_qbt.savePath;
+        item.state = QStringLiteral("stalledUP");
+    }
+    m_qbt.items.insert(kSharer, twin(m_qbt.savePath, QStringLiteral("Single.bin"), 50000));
+    {
+        omaseed::core::Server server;
+        server.id = QStringLiteral("attic");
+        server.name = QStringLiteral("attic");
+        server.url = m_server->url();
+        omaseed::core::ServerStore store;
+        QVERIFY(store.add(server));
+    }
+    start(false);
+    QVERIFY(m_app->freeSpaceProbe().localPathFor(m_qbt.savePath).isEmpty());
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    const QJsonObject dry = run(*m_service, removeJson({kSingle}, true));
+    QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
+    QCOMPARE(dry.value(QLatin1String("outcome")).toString(),
+             QStringLiteral("remove would ask in omaseed's window · Single.bin · its files stay: "
+                            "The Twin seeds them (by the files' paths)"));
+    // The pack has no sharer: refused as before.
+    const QJsonObject pack = run(*m_service, removeJson({kPack}, true));
+    QCOMPARE(codeOf(pack), QStringLiteral("not-removable"));
+    QVERIFY2(messageOf(pack).contains(QStringLiteral("doesn't say Unicode Pack's files are gone")),
+             qPrintable(messageOf(pack)));
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentRemove)

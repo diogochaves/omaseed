@@ -57,9 +57,9 @@ servers, quit.
   folder or file (its name); nothing moves, then a recheck. Every
   wanted file must be there at its size, else not-found. Partial:
   the rest is the person's set location, in the window.
-- remove HASH...: the torrent, never its files; only if its files are
-  gone (server and disk, placeholders aside), else not-removable.
-  Kept 30 days to add back.
+- remove HASH...: never its files; if they're gone (placeholders
+  too) or all seeded by one that stays (keptFor[] as with[]), else
+  not-removable. Kept 30 days.
 - delete HASH...: torrents and their files, for good.
 - Torrents on the same files go in one delete or move line, else
   shares-files or splits-shared, refused[] {hash, name, with[]}.

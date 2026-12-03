@@ -2379,6 +2379,9 @@ public:
     /// `sharedFilesLoaded` says when a new call would answer differently. `fresh` forgets the
     /// file lists fetched before.
     Q_INVOKABLE QVariantMap sharedData(const QStringList &hashes, bool fresh = false);
+    /// The file list (torrents/files names) a `sharedData` call read for `hash`, "" when it
+    /// read none: a no-root sharer's, for C56 RF4's per-file look.
+    QStringList sharedFilesOf(const QString &hash) const { return m_sharedFiles.value(hash); }
     /// Of `hashes`, the ones setting `category` would move on disk: automatic management on,
     /// and another category now.
     Q_INVOKABLE QStringList movedByCategory(const QStringList &hashes,
