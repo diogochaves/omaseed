@@ -6,7 +6,7 @@ Times: UTC ISO 8601; sizes, speeds: integers.
 ## Exit codes
 
   0  answered (status: even when the server doesn't)
-  1  unreadable: that skin doesn't read; it is drawn as Omarchy's
+  1  unreadable: that skin doesn't read; drawn as Omarchy's
   2  usage, unknown-server, ambiguous: fix the command; omaseed help <word>
      unknown-skin, bad-name, skin-exists, no-theme: the same, for skins
   3  not-running, too-old, no-bus, no-reply: can't be asked now
@@ -29,7 +29,7 @@ A failure: {"error": {"code", "message"}}; message: for the person.
   fix {words, do, needs} and up to 3 log lines; fix.do: a do action.
   errors and log: only the server omaseed is on.
 - log: qBittorrent only (else no-log). lines[] oldest first, each
-  {id, at, level, message, torrent}; --since <next>: what came after.
+  {id, at, level, message, torrent}; --since <next>: what's new.
   fromStart (null: unknown), oldest: how far back.
 - moves: running[] (state, pausedFor, headline, line, torrents {of, there,
   failed, leftOut}, bytes) and landed[], each with back: what a move back
@@ -39,8 +39,8 @@ A failure: {"error": {"code", "message"}}; message: for the person.
 
 ## do: acting
 
-The person sets it in Settings › General › Agents; binds only
-omaseed's words (omaseed help agents).
+Set in Settings › General › Agents; binds only omaseed's words
+(omaseed help agents).
 do --list --json: lines[] {kind, level, actions}.
   fixes   retry, start-here, recheck, reannounce, dismiss, locate,
           stop, start, top, bottom, up, down;
