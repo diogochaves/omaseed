@@ -2369,12 +2369,18 @@ void AgentDo::proceedDelete(const QString &json,
     act.origin = originOf(caller, asked);
     act.plan = parseOptions(json).planId;
     QHash<QString, QString> names;
-    for (const QString &hash : hashes)
-        names.insert(hash, model->torrent(hash).name);
+    // #319: the bytes the outcome says are those of what was deleted, so the rows are kept to
+    // count again a part the server refused.
+    QList<core::SharedDataRow> rows;
+    for (const QString &hash : hashes) {
+        const core::Torrent &torrent = model->torrent(hash);
+        names.insert(hash, torrent.name);
+        rows.append({hash, torrent.savePath, torrent.contentPath, torrent.size});
+    }
     const QString serverName = current.name;
     const QStringList sent = hashes;
     QPointer<AgentDo> self(this);
-    act.answered = [self, reply, sent, names, serverName, sizeText, asked](
+    act.answered = [self, reply, sent, names, rows, serverName, sizeText, asked](
                        const core::ActionOutcome &outcome) {
         if (self.isNull())
             return;
@@ -2383,8 +2389,10 @@ void AgentDo::proceedDelete(const QString &json,
                                       : outcome.cause;
         QJsonArray done;
         QJsonArray failed;
+        QStringList deleted;
         for (const QString &hash : sent) {
             if (!outcome.failedHashes.contains(hash)) {
+                deleted << hash;
                 done.append(QJsonObject{{QStringLiteral("hash"), hash},
                                         {QStringLiteral("name"), names.value(hash)}});
                 continue;
@@ -2402,9 +2410,13 @@ void AgentDo::proceedDelete(const QString &json,
                        .arg(serverName,
                             done.first().toObject().value(QLatin1String("name")).toString());
         else
-            said = QStringLiteral("Deleted %1 torrents from %2 · with their files, %3")
-                       .arg(done.size())
-                       .arg(serverName, sizeText);
+            said =
+                QStringLiteral("Deleted %1 torrents from %2 · with their files, %3")
+                    .arg(done.size())
+                    .arg(serverName,
+                         deleted.size() == sent.size()
+                             ? sizeText
+                             : core::Format::size(core::SharedData::find(deleted, rows).diskSize));
         auto fields = envelope(QStringLiteral("delete"));
         fields.append({QStringLiteral("asked"), asked});
         fields.append({QStringLiteral("answer"),
