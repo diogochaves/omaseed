@@ -24,7 +24,7 @@ A failure: {"error": {"code", "message"}}.
 - status: server {name, engine, address, reachable, connection, problem},
   speed {down, up}, questions {all, needsYou, arriving,
   landedToday, givingBack, resting}, moves, paused, queueing {on,
-  downloads, uploads, torrents, ignoreSlow}, servers[] as last seen.
+  downloads, uploads, torrents, ignoreSlow}, servers[].
 - errors: torrents[]: kind, cause, fact, sentence, since, state, savePath,
   fix {words, do, needs} and up to 3 log lines.
   errors, log: only omaseed's server.
@@ -59,7 +59,7 @@ Never: rename, categories, tags, adds, other settings, servers, quit.
 - remove HASH...: never its files; if they're gone (placeholders
   too) or all seeded by one that stays (keptFor[] as with[]), else
   not-removable. Kept 30 days.
-- delete HASH...: torrents and their files, for good; other files
+- delete HASH...: torrents and files, for good; other files
   there stay (kept[] {path, size}), unless foldersUnchecked.
 - Torrents on the same files go in one delete or move line, else
   shares-files or splits-shared; two landing on one file:
