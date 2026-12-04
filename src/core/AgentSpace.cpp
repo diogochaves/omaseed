@@ -14,63 +14,9 @@ namespace omaseed::core::AgentAnswers {
 
 namespace {
 
-const QStringList &healths()
-{
-    static const QStringList words{QStringLiteral("wellSeeded"),
-                                   QStringLiteral("thin"),
-                                   QStringLiteral("alone"),
-                                   QStringLiteral("notCounted"),
-                                   QStringLiteral("unknown"),
-                                   QStringLiteral("incomplete")};
-    return words;
-}
-
-/// A group's sums as they build up: bytes and counts, whole and by health.
-struct Sums
-{
-    int count = 0;
-    qint64 bytes = 0;
-    qint64 onDisk = 0;
-    int privateCount = 0;
-    QHash<QString, std::pair<int, qint64>> byHealth;
-
-    void add(const SpaceTorrent &torrent, const QString &health)
-    {
-        ++count;
-        bytes += torrent.size;
-        onDisk += torrent.completed;
-        if (torrent.isPrivate)
-            ++privateCount;
-        auto &slot = byHealth[health];
-        ++slot.first;
-        slot.second += torrent.size;
-    }
-
-    QJsonObject json() const
-    {
-        QJsonObject health;
-        for (const QString &word : healths()) {
-            const auto slot = byHealth.value(word);
-            health.insert(word,
-                          QJsonObject{{QStringLiteral("count"), slot.first},
-                                      {QStringLiteral("bytes"), slot.second}});
-        }
-        return QJsonObject{{QStringLiteral("count"), count},
-                           {QStringLiteral("bytes"), bytes},
-                           {QStringLiteral("onDisk"), onDisk},
-                           {QStringLiteral("private"), privateCount},
-                           {QStringLiteral("health"), health}};
-    }
-};
-
-QString keyOf(const SpaceTorrent &torrent, const QString &by)
-{
-    if (by == QLatin1String("folder"))
-        return torrent.folder;
-    if (by == QLatin1String("tracker"))
-        return torrent.tracker;
-    return torrent.drive;
-}
+using core::SpaceSums::contentKey;
+using core::SpaceSums::keyOf;
+using core::SpaceSums::Sums;
 
 /// The groups of `sums`, the biggest first, then by key.
 QStringList biggestFirst(const QHash<QString, Sums> &sums)
@@ -84,17 +30,6 @@ QStringList biggestFirst(const QHash<QString, Sums> &sums)
     return keys;
 }
 
-/// Where a torrent's files are, as a key that two torrents seeding the same files share.
-QString contentKey(const SpaceTorrent &torrent)
-{
-    if (!torrent.contentPath.isEmpty())
-        return torrent.contentPath;
-    QString folder = torrent.folder;
-    if (!folder.endsWith(QLatin1Char('/')))
-        folder += QLatin1Char('/');
-    return folder + torrent.name;
-}
-
 QJsonValue ratioJson(double ratio)
 {
     return std::isfinite(ratio) ? QJsonValue(std::round(ratio * 1000.0) / 1000.0)
@@ -102,30 +37,6 @@ QJsonValue ratioJson(double ratio)
 }
 
 } // namespace
-
-QString hintOf(const SpaceTorrent &torrent, const QString &health)
-{
-    if (health != QLatin1String("notCounted"))
-        return {};
-    return torrent.isPrivate ? QStringLiteral("replaced?") : QStringLiteral("no count");
-}
-
-QString healthOf(const SpaceTorrent &torrent, int seeders)
-{
-    if (torrent.progress < 1.0)
-        return QStringLiteral("incomplete");
-    if (torrent.seeders < 0)
-        return QStringLiteral("unknown");
-    // #317: 0 on a whole torrent means the tracker isn't counting them, who have it all: a
-    // private tracker that dropped it, or a public one that gives no count. 1 is only them.
-    if (torrent.seeders == 0)
-        return QStringLiteral("notCounted");
-    if (torrent.seeders == 1)
-        return QStringLiteral("alone");
-    if (torrent.seeders < seeders)
-        return QStringLiteral("thin");
-    return QStringLiteral("wellSeeded");
-}
 
 QByteArray space(const SpaceInput &input)
 {

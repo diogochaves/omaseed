@@ -14,6 +14,7 @@
 #include "core/Reply.hpp"
 #include "core/ServerListModel.hpp"
 #include "core/ServerLog.hpp"
+#include "core/SpaceSums.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentFilterModel.hpp"
 #include "core/TorrentModel.hpp"
@@ -435,21 +436,12 @@ Answers::SpaceInput AgentService::spaceInput(const Answers::Options &options) co
     input.server = currentServer();
     input.options = options;
 
-    // C52: a torrent without a current tracker goes under a host it announces to, the first
+    // C52 S3: a torrent without a current tracker goes under a host it announces to, the first
     // real one (not DHT, PeX or LSD) in the rail's order; else trackerless.
     const core::SyncEngine *engine = m_app->engine();
-    QHash<QString, QString> hostOf;
-    if (const core::TrackerModel *trackers = engine->trackers()) {
-        for (const QString &host : trackers->hosts()) {
-            if (host == QLatin1String("DHT") || host == QLatin1String("PeX") ||
-                host == QLatin1String("LSD") || host == core::trackerlessKey())
-                continue;
-            for (const QString &hash : trackers->hashesFor(host)) {
-                if (!hostOf.contains(hash))
-                    hostOf.insert(hash, host);
-            }
-        }
-    }
+    const QHash<QString, QString> hostOf = engine->trackers() != nullptr
+                                               ? core::SpaceSums::fallbackHosts(*engine->trackers())
+                                               : QHash<QString, QString>();
 
     // Each folder read once: the drive under it, only when the folder itself is here (a
     // container's /downloads with no path map would read as the root drive otherwise).
@@ -487,9 +479,7 @@ Answers::SpaceInput AgentService::spaceInput(const Answers::Options &options) co
         while (out.folder.size() > 1 && out.folder.endsWith(QLatin1Char('/')))
             out.folder.chop(1);
         out.contentPath = torrent.contentPath;
-        out.tracker = !torrent.tracker.trimmed().isEmpty()
-                          ? torrent.trackerHostKey()
-                          : hostOf.value(torrent.hash, core::trackerlessKey());
+        out.tracker = core::SpaceSums::trackerOf(torrent, hostOf);
         out.drive = driveFor(out.folder);
         out.size = torrent.size;
         out.completed = torrent.completed;
