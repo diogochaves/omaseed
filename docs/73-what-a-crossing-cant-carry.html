@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board 73 · What a crossing can't carry</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ------------------------------------------------------------------
+   docs/73: What a crossing can't carry (2026-12-03, #257, #259).
+   A proposal after board 57 / C40. Board 57's page kit, every colour
+   a Theme role, base size 14 for the sheet's title. The sheet is a
+   mock that follows the switches above it. The engine facts in §1
+   were measured on the playgrounds (Transmission 4.1.4, Deluge 2.2.0
+   with libtorrent 2.0.14) with invented fixture torrents; names and
+   folders here are invented.
+   ------------------------------------------------------------------ */
+:root {
+  --accent:#5492f8; --bg:#11111b; --bg-dark:#0d0d14; --bg-light:#1b1b2b;
+  --fg:#b9c5ef; --fg-dark:#8b94b3; --fg-bright:#cbd4f3;
+  --green:#7dd676; --red:#ee5681; --yellow:#f6d58c; --cyan:#7cd6e8;
+  --f4: color-mix(in srgb, var(--fg) 4%, transparent);
+  --f8: color-mix(in srgb, var(--fg) 8%, transparent);
+  --f18: color-mix(in srgb, var(--fg) 18%, transparent);
+  --f22: color-mix(in srgb, var(--fg) 22%, transparent);
+  --b40: color-mix(in srgb, var(--fg) 40%, transparent);
+  --hairline: color-mix(in srgb, var(--fg) 12%, transparent);
+  --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { background:var(--bg-dark); }
+body { margin:0; background:var(--bg-dark); color:var(--fg); font:400 13px/1.6 var(--mono); -webkit-font-smoothing:antialiased; }
+main { max-width:1180px; margin:0 auto; padding-block:32px 72px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); display:grid; gap:32px; }
+main > * { min-width:0; }
+h1,h2,h3 { margin:0; font-weight:600; color:var(--fg-bright); text-wrap:balance; }
+h1 { font-size:26px; } h2 { font-size:17px; } h3 { font-size:13px; }
+p, li { max-width:88ch; }
+p { margin:0; }
+ul, ol { margin:0; padding-left:20px; display:grid; gap:4px; }
+code, kbd { font:inherit; color:var(--fg-bright); background:var(--f4); padding:0 4px; overflow-wrap:anywhere; }
+b { color:var(--fg-bright); font-weight:600; }
+a { color:var(--accent); }
+.eyebrow { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); }
+.dim { color:var(--fg-dark); }
+.lead { font-size:14px; color:var(--fg); max-width:90ch; }
+section { display:grid; gap:14px; border-top:1px solid var(--hairline); padding-top:22px; min-width:0; }
+.sec-head { display:grid; gap:4px; }
+figure { margin:0; display:grid; gap:6px; align-content:start; min-width:0; }
+figcaption { font-size:11.5px; color:var(--fg-dark); max-width:100ch; }
+figcaption b { color:var(--fg); font-weight:500; }
+.src { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid var(--hairline); color:var(--fg-dark); margin-right:6px; }
+.src.mock { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.note { border-left:2px solid var(--accent); padding:6px 12px; background:var(--f4); font-size:12px; max-width:100ch; }
+.note.warn { border-color:var(--yellow); }
+.facts li::marker { color:var(--accent); }
+.flags { display:flex; flex-wrap:wrap; gap:8px; }
+.flag { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); border:1px solid var(--hairline); padding:2px 9px; }
+.flag.hot { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.flag.ok { color:var(--green); border-color:color-mix(in srgb, var(--green) 45%, transparent); }
+.item { display:grid; gap:10px; min-width:0; }
+.item h3 .id { color:var(--accent); margin-right:6px; }
+.recl { font-size:12.4px; border-left:2px solid var(--green); padding:6px 12px; background:var(--f4); max-width:100ch; }
+.recl b { color:var(--green); }
+.rec-tag { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid color-mix(in srgb, var(--green) 40%, transparent); color:var(--green); margin-left:8px; vertical-align:2px; }
+.scroll { overflow-x:auto; max-width:100%; }
+table.t { border-collapse:collapse; width:100%; font-size:12px; min-width:760px; color:var(--fg); }
+.t th, .t td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--hairline); vertical-align:top; }
+.t th { font-weight:500; color:var(--fg-dark); font-size:10px; letter-spacing:.1em; text-transform:uppercase; white-space:nowrap; background:var(--bg-dark); }
+.t td:first-child { color:var(--fg-bright); }
+.t .y { color:var(--green); } .t .n { color:var(--red); } .t .m { color:var(--yellow); }
+.block { margin:0; padding:10px 12px; background:var(--bg); border:1px solid var(--hairline); font:inherit; font-size:11.5px; line-height:1.55; color:var(--fg); white-space:pre-wrap; }
+.opts { display:grid; gap:6px; padding-left:0; list-style:none; }
+.opts li { display:grid; grid-template-columns:22px 1fr; gap:6px; }
+.opts li > b:first-child { color:var(--accent); }
+.opts li.rec > b:first-child { color:var(--green); }
+
+/* ---------- the switches over the mocks ---------- */
+.ctl { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:12px; }
+.ctl .lab { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); margin-right:4px; }
+.ctl .grp { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.ctl button { font:inherit; font-size:12px; padding:1px 9px; border:1px solid var(--hairline); color:var(--fg); background:transparent; cursor:pointer; }
+.ctl button[aria-pressed="true"] { background:var(--f18); border-color:transparent; color:var(--fg-bright); }
+
+/* ---------- the import sheet (mock), board 57's ---------- */
+.mocks { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap:22px; align-items:start; }
+.sheet { background:var(--bg); border:1px solid var(--hairline); min-width:0; max-width:580px; font-size:12px; }
+.sheet .ph { display:flex; justify-content:space-between; gap:12px; padding:12px 16px 8px; }
+.sheet .ph b { font-size:14px; color:var(--fg-bright); font-weight:600; }
+.sheet .ph span { color:var(--fg-dark); font-size:11px; }
+.sheet .btn { border:1px solid var(--hairline); padding:3px 10px; color:var(--fg); white-space:nowrap; }
+.sheet .btn.pri { border-color:var(--accent); color:var(--accent); }
+.newtag { font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--yellow); border:1px solid color-mix(in srgb, var(--yellow) 45%, transparent); padding:0 4px; margin-left:8px; vertical-align:1px; }
+.sheet .sb { padding:0 16px 12px; display:grid; gap:12px; }
+.sheet h5 { margin:0 0 4px; font-weight:500; font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); }
+.sheet .kv { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:2px 16px; }
+.sheet .kv span:nth-child(3n+2), .sheet .kv span:nth-child(3n) { text-align:right; color:var(--fg-dark); font-variant-numeric:tabular-nums; }
+.sheet .map { display:grid; grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr); gap:4px 8px; align-items:center; }
+.sheet .map .f { border:1px solid var(--hairline); padding:2px 8px; overflow-wrap:anywhere; }
+.sheet .map .ar { color:var(--fg-dark); }
+.sheet .lost { display:grid; gap:3px; }
+.sheet .lost > div { display:grid; grid-template-columns:16px minmax(0,1fr); gap:6px; }
+.sheet .lost .mk { color:var(--yellow); }
+.sheet .lost .mk.r { color:var(--red); }
+.sheet .sw { display:flex; gap:8px; align-items:center; margin-top:3px; color:var(--fg-dark); }
+.sheet .sw .tg { width:26px; height:14px; border:1px solid var(--b40); position:relative; flex:none; }
+.sheet .sw .tg::after { content:""; position:absolute; top:2px; left:2px; width:8px; height:8px; background:var(--fg-dark); }
+.sheet .sw .tg.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 22%, transparent); }
+.sheet .sw .tg.on::after { left:14px; background:var(--accent); }
+.sheet .then { display:grid; gap:3px; }
+.sheet .then .on { color:var(--fg-bright); }
+.sheet .foot { display:flex; justify-content:flex-end; gap:8px; padding:10px 16px 14px; border-top:1px solid var(--hairline); }
+
+/* ---------- the decision sheet (board 52's) ---------- */
+.dec { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap:14px; }
+.q { display:grid; gap:8px; border:1px solid var(--hairline); padding:14px; min-width:0; align-content:start; }
+.q fieldset { border:0; margin:0; padding:0; display:grid; gap:6px; min-width:0; }
+.q legend { padding:0; color:var(--fg-bright); font-weight:500; margin-bottom:4px; }
+.q .id { color:var(--accent); font-weight:600; }
+.opt { display:grid; grid-template-columns:18px 1fr; gap:8px; align-items:start; font-size:12.4px; cursor:pointer; }
+.opt input { margin:3px 0 0; accent-color:var(--accent); }
+.opt .rec { color:var(--green); font-size:10px; letter-spacing:.1em; text-transform:uppercase; margin-left:6px; }
+.out { display:grid; gap:8px; }
+.out textarea { width:100%; min-height:150px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:10px; resize:vertical; }
+.out button { font:inherit; justify-self:start; color:var(--bg); background:var(--accent); border:0; padding:6px 14px; cursor:pointer; }
+.out .ok { color:var(--green); font-size:12px; }
+#free { width:100%; min-height:70px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:8px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:12px">
+    <div class="eyebrow">omaseed · board 73 · 2026-12-03 · a proposal · #257, #259 · after board 57 / C40</div>
+    <h1>What a crossing can't carry</h1>
+    <p class="lead">Board 57 (C40) shipped: a library goes from one engine to another through the torrents file. Two things still get across badly, and both only into <b>Transmission</b>: torrents in the newer BitTorrent format (v2, and some hybrids) are refused or check short, and a torrent saved without its top folder can't be laid out. Today the sheet says nothing of either beforehand; the result names them afterwards. This board measures both, and asks <b>five calls, XC1 to XC5</b>. The rest of #259 is work and is listed in §5.</p>
+    <div class="flags"><span class="flag hot">a proposal · amends C40 X5, C9 D7</span><span class="flag">the import sheet's can't-be-kept block</span><span class="flag ok">Deluge takes them all</span><span class="flag hot">XC2 b writes files on disk</span><span class="flag ok">nothing else on disk changes</span></div>
+  </header>
+
+  <!-- 1 -->
+  <section id="facts">
+    <div class="sec-head"><div class="eyebrow">1 · measured on the playgrounds, 2026-12-03</div><h2>Transmission refuses v2 and checks hybrids short; Deluge takes everything</h2></div>
+    <p>Seven invented torrents of 16 KiB pieces, their data laid on disk the way qBittorrent leaves it: the real files, <b>no padding files</b>. A hybrid torrent (v1 and v2 in one) lines each file up on a piece boundary with a <b>padding file</b> after it, named <code>.pad/&lt;size&gt;</code>, all zeros. qBittorrent and Deluge (libtorrent) never write those; Transmission counts them as files.</p>
+    <div class="scroll"><table class="t">
+      <thead><tr><th>torrent</th><th>padding files</th><th>Transmission 4.1.4</th><th>Deluge 2.2.0 · libtorrent 2.0.14</th></tr></thead>
+      <tbody>
+        <tr><td>v1, three files</td><td class="dim">none</td><td class="y">added · 100 %</td><td class="y">added · 100 %</td></tr>
+        <tr><td>hybrid, one file</td><td class="dim">none</td><td class="y">added · 100 %</td><td class="y">added · 100 %</td></tr>
+        <tr><td>hybrid, three files, every padding a different size</td><td>3, all different</td><td class="m">added · <b>81 %</b> (pieces that touch a padding file fail)<br>with zero-filled <code>.pad/</code> files written: <b>100 %</b></td><td class="y">added · 100 %</td></tr>
+        <tr><td>hybrid, three files, two paddings of one size</td><td>3, two named alike</td><td class="n">refused · <q>unrecognized info</q></td><td class="y">added · 100 %</td></tr>
+        <tr><td>v2 only, three files</td><td class="dim">(v2 has none)</td><td class="n">refused · <q>unrecognized info</q></td><td class="y">added · 100 %</td></tr>
+      </tbody>
+    </table></div>
+    <ul class="facts">
+      <li>A padding file's name is its size, so <b>two of one size share a name</b>, and Transmission refuses the whole torrent (the swarm's <q>Nested Library Sampler</q> in the crossing walk, #257). Two files whose sizes leave the same remainder in a piece get paddings of one size: two files of one size do, and the libtorrent that made these fixtures pads after the last file too, so it is not rare.</li>
+      <li>A refused torrent comes back from <code>torrent_add</code> as an error; the import names it under <q>Not done</q> and goes on (today).</li>
+      <li>A short hybrid, if started, would fetch the pieces it counts as missing from peers and write the padding itself. With no peers it stays short for ever.</li>
+      <li>All of it can be known <b>before</b> the import: the file holds every torrent's .torrent, which says v1, v2 or both, how many files, and every padding file's name.</li>
+      <li><b>Deluge needs nothing:</b> no can't-be-kept line for these on Deluge, and #257's <q>check Deluge</q> is answered.</li>
+    </ul>
+  </section>
+
+  <!-- 2 -->
+  <section id="v2">
+    <div class="sec-head"><div class="eyebrow">2 · XC1 and XC2 · v2 and hybrid torrents into Transmission</div><h2>Say it on the sheet, and decide what to do with the short ones</h2></div>
+    <div class="ctl" role="group" aria-label="The sheet's switches">
+      <span class="grp"><span class="lab">into</span><button type="button" data-to="tr" aria-pressed="true">Transmission</button><button type="button" data-to="de" aria-pressed="false">Deluge</button></span>
+      <span class="grp"><span class="lab">XC2</span><button type="button" data-pad="a" aria-pressed="false">a · stopped</button><button type="button" data-pad="b" aria-pressed="true">b · write padding</button><button type="button" data-pad="c" aria-pressed="false">c · a switch</button></span>
+      <span class="grp"><span class="lab">XC3 order</span><button type="button" data-order="a" aria-pressed="true">a · by weight</button><button type="button" data-order="b" aria-pressed="false">b · code's</button><button type="button" data-order="c" aria-pressed="false">c · names first</button></span>
+    </div>
+    <div class="mocks">
+      <figure><div class="sheet" id="mock-sheet"></div><figcaption><span class="src mock">mock</span><b>Import torrents into NAME</b>, a file from a qBittorrent. Lines marked <span style="color:var(--yellow)">new</span> are this board's; the others are C40 X5's, in today's words. Into Deluge only C40's lines are left.</figcaption></figure>
+      <figure><pre class="block" id="mock-result"></pre><figcaption><span class="src mock">mock</span><b>The result</b>, its lines for the same file. Today the refused ones read as <q>Not done: … unrecognized info</q> and the short ones say nothing.</figcaption></figure>
+    </div>
+
+    <div class="item"><h3><span class="id">XC1</span>Saying it before the import<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Two new can't-be-kept lines, counted from each .torrent, and the refused ones left out of the add.</b> <q>N can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a name</q> (red mark: they stay on the source only, and the <q>to import</q> count drops them); <q>N are hybrids of several files…</q> (yellow, its words per XC2). The result repeats both, by name, never as <q>Not done</q> errors. <code>LibraryCrossing::losses</code> gains the two kinds; the .torrent parse gains the padding names.</span></li>
+        <li><b>b</b><span>The same two lines, but the refused ones are still sent and come back as <q>Not done</q> errors, as today. One less code path, a result that reads like something failed when nothing did.</span></li>
+        <li><b>c</b><span>Nothing new before the import; the result names them afterwards.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">XC2</span>A hybrid short only by its padding<span class="rec-tag">recommended b</span></h3>
+      <ul class="opts">
+        <li><b>a</b><span><b>Left stopped, said why.</b> Added and checked as any torrent; it stays stopped short of 100 %, and the sheet and result say why and the way out: start it, and Transmission fetches the few pieces from peers. Nothing written; with no peers it never completes.</span></li>
+        <li class="rec"><b>b</b><span><b>omaseed writes the padding files, then the check passes.</b> Only where omaseed sees the torrent's folder (local, or a path map, C14 E11), only the files the .torrent names under its own top folder's <code>.pad/</code>, each the size its name says, all zeros, <b>sparse</b> so they take no room where the file system allows. Never overwrites: a <code>.pad/</code> file already there of another size or with data leaves that torrent as in a. Written before its check, said on the sheet beforehand with their total size. Where omaseed can't see the folder, a.</span></li>
+        <li><b>c</b><span>b, but only when the person turns it on: a switch on the sheet's line, off by default. Off, a.</span></li>
+      </ul>
+      <p class="dim">C56's care about files, held to: the files written are the torrent's own on Transmission (they're in its file list, so a delete there removes them), never another torrent's, never an existing file. The one cost: if the library goes back to a qBittorrent, its <code>.pad/</code> folders are files that no torrent there owns (C56 RF1 lists them; RF2's delete keeps them).</p>
+    </div>
+    <p class="recl"><b>Recommended: XC1 a, XC2 b.</b> The sheet already knows, so it says so, and doesn't send what can't be taken. Padding is zeros the torrent itself names; writing it is the only way a hybrid with no peers left ever seeds on Transmission, and the person sees it on the sheet before pressing import.</p>
+  </section>
+
+  <!-- 3 -->
+  <section id="order">
+    <div class="sec-head"><div class="eyebrow">3 · XC3 · the order of the lines</div><h2>The code lists limits first; board 57's mock listed names first</h2></div>
+    <p>Today <code>LibraryCrossing::LossKind</code> orders the lines seeding-time limit, idle limit, the limit's action, automatic management, incomplete folder, then names (#259). Board 57's mock drew the names line first. With XC1 there are now lines about whole torrents too. Use the switch in §2 to read each.</p>
+    <div class="item"><h3><span class="id">XC3</span>Which line comes first<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>By weight:</b> torrents that can't be added, then torrents that will stay stopped (or get padding), then names left behind, then the settings with no counterpart in today's order. What costs most is read first; the names line sits right under the names block it explains.</span></li>
+        <li><b>b</b><span>The code's order, the new kinds appended at the end. The lines that matter most land last.</span></li>
+        <li><b>c</b><span>Board 57's mock: names first, then the rest as the code has them, the new kinds after names.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section id="flat">
+    <div class="sec-head"><div class="eyebrow">4 · XC4 · a torrent saved without its top folder</div><h2>Transmission always keeps a torrent's top folder</h2></div>
+    <p>qBittorrent can save a torrent of several files straight into its save folder, without the folder the torrent names (its content layout). Deluge can rename that away; Transmission can't: <code>torrent_rename_path</code> renames one part of a path and never moves a file up a level. Today such a torrent is added, left stopped and named in the result (<q>not where the file says</q>). The way #259 offers: add it into the <b>parent</b> folder and rename the top folder to the save folder's name. Tried on the playground (Transmission 4.1.4), a torrent of two files saved flat in <code>shelf/</code> beside a file of someone else's:</p>
+    <div class="scroll"><table class="t">
+      <thead><tr><th>step</th><th>what happened</th></tr></thead>
+      <tbody>
+        <tr><td>add into the parent, rename its top folder to <q>shelf</q></td><td class="y">checks 100 %, nothing moved on disk</td></tr>
+        <tr><td>the torrent's name</td><td class="m">becomes <b>shelf</b>: on Transmission a torrent's name is its top folder's. It shows as <q>shelf</q> in every list, omaseed's included; two such torrents in one folder both read <q>shelf</q>.</td></tr>
+        <tr><td>a move to <code>dest/</code></td><td class="m">its files go to <code>dest/shelf/</code>; the other file stays behind</td></tr>
+        <tr><td>a remove with its files</td><td class="y">its files go, the other file and the folder stay</td></tr>
+        <tr><td>a rename of the torrent later</td><td class="m">not tried: it renames the save folder on disk, as one, so whatever else is in it goes along</td></tr>
+      </tbody>
+    </table></div>
+    <div class="item"><h3><span class="id">XC4</span>What to do with one<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Leave it stopped and named, as now, and say it on the sheet first:</b> a can't-be-kept line, <q>N are saved without their top folder: Transmission keeps one, so they stay stopped</q> (counted from the record's layout and the .torrent). The way out stays the person's: put the files in a folder named as the torrent, then <b>locate</b> it there (C50).</span></li>
+        <li><b>b</b><span>Add into the parent and rename the top folder, as tried above. It seeds at once, under its folder's name, and its later renames and moves act on the whole folder's name.</span></li>
+        <li><b>c</b><span>b only when the save folder holds that torrent's files and nothing else; a otherwise. The name still becomes the folder's.</span></li>
+      </ul>
+    </div>
+    <p class="recl"><b>Recommended: XC4 a.</b> A torrent called by its folder's name, in a folder it then renames and moves, is a worse surprise than one stopped torrent the sheet warned about.</p>
+  </section>
+
+  <!-- 5 -->
+  <section id="rest">
+    <div class="sec-head"><div class="eyebrow">5 · the rest of #259</div><h2>One more call, and the work that needs none</h2></div>
+    <div class="item"><h3><span class="id">XC5</span>The first save-path row when no torrent uses the default<span class="rec-tag">recommended a</span></h3>
+      <p>C9 D7: with no path map to start from, the sheet shows one row from the file's <b>default</b> save path, its <q>to</q> left to fill. A file from a Deluge often has a default that none of its torrents is in, so the row offers a folder that changes nothing (#259).</p>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>From the folder most of the file's torrents are in</b>, when no torrent is under the default; the default when some are. The one row is then always one that moves torrents. Every engine, not only Deluge.</span></li>
+        <li><b>b</b><span>C9 as it is: the default, whatever uses it.</span></li>
+      </ul>
+    </div>
+    <div class="scroll"><table class="t">
+      <thead><tr><th>item in #259</th><th>no decision needed</th></tr></thead>
+      <tbody>
+        <tr><td>the podman Transmission (:8087), export with <q>their folder…</q></td><td>work: a step in <code>OMASEED_TRANSMISSION_WALK_FROM=podman</code></td></tr>
+        <tr><td>no visual baseline for the crossing's screens</td><td>work: the two engine panes and the sheet's crossing blocks in <code>visual-check.sh</code></td></tr>
+        <tr><td>no manual-test page for moving a library</td><td>work: a page in <code>docs/manual-tests/</code></td></tr>
+        <tr><td>a hybrid case in the crossing walk (#257)</td><td>work, once XC2 is ruled: a short hybrid (and one refused) into the Transmission playground</td></tr>
+        <tr><td>a file by 0.9.1+ read by 0.9.0 (low priority written as 2)</td><td>left as it is, as #259 says: one error line on one torrent, on an old version, untested; nothing built unless someone meets it</td></tr>
+        <tr><td>Deluge 2.2 with v2 and hybrid torrents</td><td>answered in §1: it takes them all, no line</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- 6 -->
+  <section id="amends">
+    <div class="sec-head"><div class="eyebrow">6 · what it changes</div><h2>Two rulings amended</h2></div>
+    <ul class="facts">
+      <li><b>C40 X5</b> (XC1, XC2, XC3, XC4): three new can't-be-kept kinds, Transmission only (can't be added; hybrids with padding; saved without the top folder), and the block's order. The refused ones are left out of the add. X5's <q>never a blocker</q> stands: nothing here stops an import.</li>
+      <li><b>C40</b>, board 57's <q>nothing on disk moves</q> (XC2 b): still true of the data; an import into Transmission may now <b>add</b> zero-filled padding files a torrent names, said on the sheet first. X8 stands: the source is never changed.</li>
+      <li><b>C9 D7</b> (XC5): the one row with no map comes from the folder most torrents use when none uses the default.</li>
+    </ul>
+  </section>
+
+  <!-- 7 -->
+  <section id="decisions">
+    <div class="sec-head"><div class="eyebrow">7 · your calls</div><h2>XC1 to XC5</h2></div>
+    <p class="recl"><b>Recommended: XC1 a, XC2 b, XC3 a, XC4 a, XC5 a.</b> The sheet says beforehand what Transmission can't take and leaves it out; hybrids get their zeros and seed; the heaviest lines come first; flat torrents stay stopped, warned; the first save-path row is one that matters.</p>
+    <p>Recommended options are preselected. Change what you disagree with and paste the block back into a session, or answer "all as recommended".</p>
+    <div class="dec" id="dec"></div>
+    <div class="out">
+      <textarea id="answers" readonly aria-label="Your answers"></textarea>
+      <div style="display:flex;gap:12px;align-items:center"><button type="button" id="copy">Copy answers</button><span class="ok" id="copied" hidden>Copied</span></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---------- the sheet (mock) ---------- */
+const S = { to: "tr", pad: "b", order: "a" };
+const ENG = { tr: "Transmission", de: "Deluge" };
+const SRV = { tr: "shed", de: "cellar" };
+const NEW = `<span class="newtag">new</span>`;
+
+// kind, weight group (a), code position (b), names-first position (c)
+function lines() {
+  const t = S.to, E = ENG[t], out = [];
+  const add = (key, n, words, opts = {}) => out.push({ key, n, words, ...opts });
+  if (t === "tr") {
+    add("refused", 3, "can't be added: Transmission reads no v2-only torrent (2), nor a hybrid whose padding repeats a name (1). They stay on attic only.", { red: true, isNew: true });
+    const pw = {
+      a: "are hybrids of several files: Transmission counts their padding, which qBittorrent never writes. They stay stopped short of 100 %; started, they fetch it from peers.",
+      b: "are hybrids of several files: Transmission counts their padding, which qBittorrent never writes. omaseed writes it beside their files (zeros, 21 MB, sparse) so their check passes.",
+      c: "are hybrids of several files: Transmission counts their padding, which qBittorrent never writes.",
+    }[S.pad];
+    add("padding", 5, pw, { isNew: true, sw: S.pad === "c" });
+    add("flat", 2, "are saved without their top folder: Transmission keeps one, so they stay stopped.", { isNew: true });
+  } else {
+    add("names", 31, "have tags or labels Deluge can't keep: it keeps one label");
+    add("idle", 9, "have an idle limit: Deluge has none");
+  }
+  add("seeding", 14, `have a seeding-time limit: ${E} has none`);
+  add("action", 6, `do something other than stop at their limit: ${E} ${t === "tr" ? "only stops" : "stops or removes"}`);
+  add("auto", 120, "are managed automatically by their category's folder: they keep the folder they are in");
+  add("incomplete", 4, `have an incomplete folder of their own: ${E} has none`);
+  const ORDERS = {
+    a: ["refused", "padding", "flat", "names", "seeding", "idle", "action", "auto", "incomplete"],
+    b: ["seeding", "idle", "action", "auto", "incomplete", "names", "refused", "padding", "flat"],
+    c: ["names", "refused", "padding", "flat", "seeding", "idle", "action", "auto", "incomplete"],
+  };
+  const o = ORDERS[S.order];
+  return out.sort((x, y) => o.indexOf(x.key) - o.indexOf(y.key));
+}
+function lost() {
+  return lines().map(l => {
+    const sw = l.sw ? `<div class="sw"><span class="tg"></span><span>write their padding (zeros, 21 MB, sparse) so the check passes</span></div>` : "";
+    return `<div><span class="mk${l.red ? " r" : ""}">${l.red ? "×" : "!"}</span><span><b>${l.n}</b> ${esc(l.words)}${l.isNew ? NEW : ""}${sw}</span></div>`;
+  }).join("");
+}
+function sheet() {
+  const t = S.to, n = SRV[t];
+  const leftOut = t === "tr" ? `<span>left out, see below</span><span>3</span><span>2.4 GB</span>` : "";
+  return `<div class="ph"><b>Import torrents into ${esc(n)}</b><span>attic-2026-12-03.omaseed-torrents · qBittorrent</span></div>
+    <div class="sb">
+      <div><h5>torrents</h5><div class="kv"><span>to import</span><span>${t === "tr" ? 203 : 206}</span><span>${t === "tr" ? "409 GB" : "412 GB"}</span>${leftOut}<span>already on ${esc(n)}</span><span>8</span><span>21 GB</span></div></div>
+      <div><h5>save paths</h5><div class="map"><span class="f">/downloads</span><span class="ar">→</span><span class="f">/srv/torrents</span></div></div>
+      <div><h5>labels</h5><div class="map"><span class="f">music <span class="dim">category</span></span><span class="ar">→</span><span class="f">label ${t === "tr" ? "music" : "music"}</span><span class="f">flac <span class="dim">tag</span></span><span class="ar">→</span>${t === "tr" ? `<span class="f">label flac</span>` : `<span class="dim">left behind</span>`}</div></div>
+      <div><h5>can't be kept on ${esc(ENG[t])}</h5><div class="lost">${lost()}</div></div>
+      <div><h5>then</h5><div class="then"><span class="on">● check files, start the complete ones</span><span>○ leave them stopped</span></div></div>
+    </div>
+    <div class="foot"><span class="btn">cancel</span><span class="btn pri">import ${t === "tr" ? 203 : 206}</span></div>`;
+}
+function result() {
+  const t = S.to, out = [];
+  if (t === "tr") {
+    out.push("Imported 203 into shed: 190 checked and seeding, 13 stopped as they were.");
+    out.push("3 weren't sent: Transmission can't add them (v2-only or a hybrid whose padding repeats a name): Harbour Bells at Dawn, Public Domain Reel 03, Coastal Birdsong Vol. 2. They are still on attic.");
+    if (S.pad === "a" || S.pad === "c")
+      out.push("5 hybrids stay stopped short of 100 %: their padding isn't on disk. Start them to fetch it from peers: Lantern Festival Field Recordings, Rain on Tin Roofs, and 3 more.");
+    else
+      out.push("5 hybrids got their padding written (zeros, 21 MB, sparse) and checked whole.");
+    out.push("2 are saved without their top folder: Transmission keeps one, so they stay stopped: Night Market Sketches, Lecture Notes 2019.");
+  } else {
+    out.push("Imported 206 into cellar: 193 checked and seeding, 13 stopped as they were.");
+  }
+  out.push("…the can't-be-kept lines again, in the same order…");
+  out.push("They are still on attic. Unfinished ones stay stopped here until you stop or remove them there.");
+  return out.join("\n");
+}
+function press(attr, val) { document.querySelectorAll(`[data-${attr}]`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[attr] === val))); }
+function draw() {
+  $("#mock-sheet").innerHTML = sheet();
+  $("#mock-result").textContent = result();
+  press("to", S.to); press("pad", S.pad); press("order", S.order);
+}
+document.querySelectorAll("[data-to]").forEach(b => b.addEventListener("click", () => { S.to = b.dataset.to; draw(); }));
+document.querySelectorAll("[data-pad]").forEach(b => b.addEventListener("click", () => { S.pad = b.dataset.pad; draw(); }));
+document.querySelectorAll("[data-order]").forEach(b => b.addEventListener("click", () => { S.order = b.dataset.order; draw(); }));
+draw();
+
+/* ---------- the calls ---------- */
+const DEC = [
+  { id: "XC1", s: "§2", q: "v2 and hybrid torrents into Transmission, said before the import", opts: [
+    ["a", "Two new can't-be-kept lines counted from each .torrent (can't be added; hybrids with padding); the refused ones left out of the add and named in the result", true],
+    ["b", "The same two lines; the refused ones still sent and reported as Not done"],
+    ["c", "Nothing before; the result names them (today)"]] },
+  { id: "XC2", s: "§2", q: "A hybrid short only by its padding", opts: [
+    ["a", "Left stopped, the sheet and result say why: start it to fetch the padding from peers"],
+    ["b", "omaseed writes the zero-filled padding files the .torrent names (sparse, new files only, where it sees the folder), said on the sheet first; else a", true],
+    ["c", "b only when a switch on the sheet's line is on; off by default"]] },
+  { id: "XC3", s: "§3", q: "The order of the can't-be-kept lines", opts: [
+    ["a", "By weight: can't be added, stays stopped or gets padding, names left behind, then the settings in today's order", true],
+    ["b", "The code's order, new kinds at the end"],
+    ["c", "Board 57's mock: names first"]] },
+  { id: "XC4", s: "§4", q: "A torrent saved without its top folder, into Transmission", opts: [
+    ["a", "Stopped and named as now, plus a can't-be-kept line before the import; the way out is the person's (a folder, then locate)", true],
+    ["b", "Add into the parent and rename the top folder to the save folder's name (the torrent takes the folder's name)"],
+    ["c", "b only when the save folder holds nothing but its files"]] },
+  { id: "XC5", s: "§5", q: "The first save-path row when no torrent uses the file's default", opts: [
+    ["a", "From the folder most of the file's torrents are in; the default when some use it", true],
+    ["b", "C9 as it is: the default"]] },
+];
+const dec = $("#dec");
+for (const d of DEC) {
+  const box = document.createElement("div"); box.className = "q";
+  const inputs = d.opts.map(([v, label, rec]) => {
+    const id = `${d.id}-${v}`;
+    return `<label class="opt" for="${id}"><input id="${id}" type="radio" name="${d.id}" value="${v}" ${rec ? "checked" : ""}><span><b>${v}</b> · ${esc(label)}${rec ? `<span class="rec">recommended</span>` : ""}</span></label>`;
+  }).join("");
+  box.innerHTML = `<fieldset><legend><span class="id">${d.id}</span> · ${esc(d.q)} <span class="dim">${d.s}</span></legend>${inputs}</fieldset>`;
+  dec.append(box);
+}
+const notes = document.createElement("div"); notes.className = "q";
+notes.innerHTML = `<label for="free" style="color:var(--fg-bright);font-weight:500">Anything else</label><textarea id="free"></textarea>`;
+dec.append(notes);
+function answers() {
+  const out = ["docs/73 What a crossing can't carry (2026-12-03, #257, #259):"];
+  for (const d of DEC) { const c = document.querySelector(`input[name="${d.id}"]:checked`); out.push(`${d.id} ${c ? c.value : "-"}`); }
+  const f = $("#free").value.trim(); if (f) out.push("notes: " + f);
+  $("#answers").value = out.join("\n");
+}
+dec.addEventListener("input", answers); notes.addEventListener("input", answers); answers();
+$("#copy").addEventListener("click", () => {
+  const ta = $("#answers");
+  const done = () => { $("#copied").hidden = false; setTimeout(() => $("#copied").hidden = true, 1600); };
+  try {
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(ta.value).then(done, () => ta.select()); else ta.select();
+  } catch { ta.select(); }
+});
+})();
+</script>
+</body>
+</html>
