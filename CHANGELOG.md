@@ -5,6 +5,18 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **Space can paint its blocks by swarm health.** "paint state · health" in the map's line, or
+  `B`, switches the blocks from their state's colours to how well each torrent is seeded: green
+  for well seeded, yellow for thin, red for alone, red and striped for no count, plain for not
+  asked yet, blue for still downloading. Each block then says "4.2 GB · 38 seeders", "only you",
+  "replaced?" (a private tracker no longer counts it), "no count", "not asked yet" or "62 %",
+  and the line over the map says how what you see splits: "well seeded 42 % · thin 20 % · …".
+  omaseed remembers the paint. (#315)
+
 ## v0.25.0 — 2026-12-04
 
 ### Added

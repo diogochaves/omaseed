@@ -3733,6 +3733,22 @@ line only by drive, so folder and tracker draw as before. A group no reading nam
 says "omaseed can't see this drive", with no bar. `omaseed space` reads the same reading (C52's
 step 3 note).
 
+*Built (#315), step 4 (2026-12-04): the health paint (SB3, SB5).* Calls made in the build:
+
+- `spacePaint` is kept in state.json's `displays` beside `spaceBy` (`"spacePaint": "state"`),
+  one for the window; missing or unknown reads state. `OMASEED_DISPLAY` keeps it, as it keeps
+  `spaceBy`.
+- "· paint state · health" sits in the map's line after the grouping, a click each; `B` flips it
+  in space only (its own row in the `?` sheet, after `b`). Not in the display menu.
+- A block's health and its fact are the proxy's roles (`SpaceHealthRole`, `SpaceFactRole`), from
+  SpaceSums::healthOf at 10 seeders, the health its group's split counts it under; the words are
+  RowWords::spaceFact ("%n seeders" through C41). Incomplete says the percent done floored, so
+  never "100 %". The private hint reads the torrent's own private flag, as `--group`'s does.
+- In the health paint the legend's line becomes the scope's split: each health that holds bytes
+  with its share rounded, "under 1 %" for a sliver, then "thin: under 10"; summed over the
+  groups' splits (C++), so the line never moves the map. The strips are unchanged.
+- No count's stripes are the board's: red at 22 %, 2 px, 7 px apart, over the red ground.
+
 ## C59 — New placements: the rail on the right, the status line on top (board 70, ruled 2026-12-03)
 
 Board [70](70-new-placements.html), #289, PL1–PL10 all as recommended. Two placements become
