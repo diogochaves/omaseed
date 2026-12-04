@@ -96,6 +96,43 @@ struct DeleteKeeps
                              const QStringList &hashes,
                              const FileOwnership::LocalFor &localFor);
 
+    /// What deleteSource did: nothing when `refused` isn't "".
+    struct SourceDeleted
+    {
+        QString refused;  ///< why nothing was deleted; "" when it ran
+        int files = 0;    ///< files removed
+        qint64 bytes = 0; ///< their sizes, as noted (the summary's "deleted from FROM")
+        qint64 freed = 0; ///< allocated bytes of the files removed
+        int gone = 0;     ///< files of the list already gone from the disk: no failure
+        int folders = 0;  ///< empty folders removed
+        QSet<QString> paths;                   ///< this machine's paths of the files removed
+        QList<QPair<QString, QString>> stayed; ///< a file of the list left, and why
+        QStringList sharedWith; ///< torrents still owning files there (FT6: "NAME seeds it")
+        QList<FileOwnership::File> kept; ///< files no torrent owns under its roots there (RF2)
+    };
+    /// DECISIONS C61 FT3, FT4, FT6: a copy already at the destination has passed its recheck,
+    /// and the torrent's source copy goes. `files` is its list with each size noted when the
+    /// move was checked; `sourceSave` the save path it left (the server's; the library says
+    /// the destination by now). Each file goes only if it is still a plain file at its noted
+    /// size and no torrent of `library` (read again, FileOwnership built from it) owns that
+    /// path at the source; a link, a changed size or an error stays, in `stayed`. Nothing of
+    /// the engines' working copies. Then the folders left empty, up to `bounds` (a drive's
+    /// mount point, the home folder) never past nor the bound itself, never one of `keep`
+    /// (RF6). No trash. `waiting`: sharers in the same move whose own copies haven't passed
+    /// yet; while there is one, nothing is deleted (`refused`). Reads the disk: on a worker.
+    static SourceDeleted deleteSource(const QString &hash,
+                                      const QString &sourceSave,
+                                      const QList<OwnershipFile> &files,
+                                      const QList<OwnershipTorrent> &library,
+                                      const FileOwnership::LocalFor &localFor,
+                                      const QStringList &waiting,
+                                      const QStringList &bounds,
+                                      const QStringList &keep = {});
+    /// deleteSource's refusal while sharers in the move are still checking.
+    static QString waitingReason(const QStringList &names);
+    /// deleteSource's refusal where this machine can't see the source folder.
+    static QString unseenSourceReason();
+
     /// "1 file not in any torrent (x.srt, 112 KB)", "3 files not in any torrent (a.srt,
     /// b.nfo…, 1.2 MB)"; "" for none.
     static QString keptText(const QList<FileOwnership::File> &kept);

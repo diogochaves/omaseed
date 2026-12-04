@@ -219,6 +219,157 @@ DeleteKeeps::Deleted DeleteKeeps::deleteOwn(const QList<OwnershipTorrent> &libra
     return out;
 }
 
+QString DeleteKeeps::waitingReason(const QStringList &names)
+{
+    return QStringLiteral("waiting for %1 to check: nothing deleted yet")
+        .arg(names.join(QStringLiteral(", ")));
+}
+
+QString DeleteKeeps::unseenSourceReason()
+{
+    return QStringLiteral("this machine can't see the source folder: nothing deleted");
+}
+
+DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
+                                                     const QString &sourceSave,
+                                                     const QList<OwnershipFile> &files,
+                                                     const QList<OwnershipTorrent> &library,
+                                                     const FileOwnership::LocalFor &localFor,
+                                                     const QStringList &waiting,
+                                                     const QStringList &bounds,
+                                                     const QStringList &keep)
+{
+    SourceDeleted out;
+    // DECISIONS C61 FT6: sharers in the same move each find the copy, and the source goes only
+    // once all of them have passed; a sharer still checking may yet be pointed back at it (FT5).
+    if (!waiting.isEmpty()) {
+        QStringList names;
+        for (const QString &other : waiting) {
+            const auto it = std::find_if(library.cbegin(), library.cend(), [&other](const auto &t) {
+                return t.hash == other;
+            });
+            names << (it != library.cend() && !it->name.isEmpty() ? it->name : other);
+        }
+        out.refused = waitingReason(names);
+        return out;
+    }
+    const QString serverSave = SharedData::normalize(sourceSave);
+    const QString save = localFor ? SharedData::normalize(localFor(serverSave)) : QString();
+    if (save.isEmpty() || save == QLatin1String("/")) {
+        out.refused = unseenSourceReason();
+        return out;
+    }
+
+    // C61 FT3: who owns what, read again now: the library as it is after the re-point. A torrent
+    // still at the source (an outside sharer, or this one pointed back) owns its paths there.
+    const FileOwnership ownership(library, localFor);
+    // Who, by name, for FT6's "its copy in FROM stays: NAME seeds it".
+    const auto ownersOf = [&](const QString &local) {
+        QStringList names;
+        for (const OwnershipTorrent &other : library) {
+            if (other.hash == hash)
+                continue;
+            const QString otherSave = SharedData::normalize(
+                localFor(SharedData::normalize(other.savePath)));
+            if (otherSave.isEmpty())
+                continue;
+            if (!other.filesKnown) {
+                const QString content =
+                    other.contentPath.isEmpty()
+                        ? otherSave + QLatin1Char('/') + other.name
+                        : SharedData::normalize(localFor(SharedData::normalize(other.contentPath)));
+                if (!content.isEmpty() && (local == content || SharedData::isUnder(local, content)))
+                    names << other.name;
+                continue;
+            }
+            for (const OwnershipFile &file : other.files)
+                if (QDir::cleanPath(otherSave + QLatin1Char('/') + relativeOf(file.path)) == local) {
+                    names << other.name;
+                    break;
+                }
+        }
+        return names;
+    };
+
+    QStringList emptied;
+    QSet<QString> stayedServer; // the torrent's own files left, never also said as kept
+    QStringList roots;          // its top folders at the source, server paths
+    const auto stay = [&](const QString &local, const QString &server, const QString &why) {
+        out.stayed.append({local, why});
+        stayedServer.insert(server);
+    };
+    for (const OwnershipFile &file : files) {
+        const QString relative = relativeOf(file.path);
+        const QString local = QDir::cleanPath(save + QLatin1Char('/') + relative);
+        const QString server = QDir::cleanPath(serverSave + QLatin1Char('/') + relative);
+        // Only inside the source save path, never the save path itself.
+        if (local == save || !SharedData::isUnder(local, save))
+            continue;
+        const qsizetype slash = relative.indexOf(QLatin1Char('/'));
+        if (slash > 0) {
+            const QString root = serverSave + QLatin1Char('/') + relative.left(slash);
+            if (!roots.contains(root))
+                roots << root;
+        }
+        if (ownership.owns(local)) {
+            for (const QString &name : ownersOf(local))
+                if (!out.sharedWith.contains(name))
+                    out.sharedWith << name;
+            continue; // C61 FT6: a torrent still uses it; it stays
+        }
+        const QByteArray encoded = QFile::encodeName(local);
+        struct stat info{};
+        if (::lstat(encoded.constData(), &info) != 0) {
+            if (errno == ENOENT)
+                ++out.gone; // already gone: nothing to delete, no failure
+            else
+                stay(local, server, QString::fromLocal8Bit(std::strerror(errno)));
+            continue;
+        }
+        if (S_ISLNK(info.st_mode)) {
+            stay(local, server, QStringLiteral("not deleted: a link"));
+            continue;
+        }
+        if (!S_ISREG(info.st_mode)) {
+            stay(local, server, QStringLiteral("not deleted: not a plain file"));
+            continue;
+        }
+        // C61 FT3: only the copy the move checked: a file whose size changed since is not it.
+        if (qint64(info.st_size) != file.size) {
+            stay(local,
+                 server,
+                 QStringLiteral("not deleted: its size changed since the move was checked"));
+            continue;
+        }
+        const std::optional<LocateCheck::Space> space = LocateCheck::statSpaceLocal(local);
+        if (::unlink(encoded.constData()) != 0) {
+            if (errno == ENOENT)
+                ++out.gone;
+            else
+                stay(local, server, QString::fromLocal8Bit(std::strerror(errno)));
+            continue;
+        }
+        out.paths.insert(local);
+        ++out.files;
+        out.bytes += file.size;
+        if (space)
+            out.freed += space->allocated;
+        if (!emptied.contains(parentOf(local)))
+            emptied << parentOf(local);
+    }
+
+    // RF2: what no torrent owns under its folders there stays, named (keptText).
+    if (!roots.isEmpty()) {
+        const FileOwnership::Walk walk = ownership.notOwnedUnder(roots);
+        for (const FileOwnership::File &file : walk.notOwned)
+            if (!stayedServer.contains(file.path))
+                out.kept << file;
+    }
+    // RF6 (C15 M17): the folders that leaves empty, `rmdir` only, never a bound nor past one.
+    out.folders = EmptyFolders::removeBelowBounds(emptied, bounds, keep);
+    return out;
+}
+
 QString DeleteKeeps::keptText(const QList<FileOwnership::File> &kept)
 {
     if (kept.isEmpty())
