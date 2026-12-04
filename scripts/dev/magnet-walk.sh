@@ -19,7 +19,11 @@
 # each row on top as soon as it shows. Then board 64's add window (DECISIONS C47, #172): two
 # columns for a pack (kind chips, the toolbar, tree and flat, About this torrent), a one-file
 # torrent's one-row list (its file renamed there and read back from qBittorrent), a magnet's
-# wait on the right, and one column on a screen under 1200 px.
+# wait on the right, and one column on a screen under 1200 px. Then board 68's program check
+# (DECISIONS C57 AX3, AX4, AX11, #172): "Night Train (1959)", a film with Codec/codec_pack.exe
+# that nobody seeds (scripts/dev/program-torrent.py), in the add window: the yellow chip and line,
+# skip it and undo, and in a batch its row's "a program inside"; closed, never added.
+# OMASEED_MAGNET_WALK_FROM=program runs that step alone, on a box with its own qBittorrent.
 #
 #   scripts/dev/magnet-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                               # OUT_DIR/index.md says what to look for in each
@@ -355,6 +359,10 @@ check() {
 # unicode torrent gets the swarm's category and folder back.
 cleanup() {
     [ -z "$OUT" ] || "$repo/scripts/dev/look.sh" "$OUT" || true  # copies to Read (#251)
+    if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ]; then
+        [ "$INTERACTIVE" = 1 ] || omabox down -b "$BOX" >/dev/null 2>&1 || true
+        return 0
+    fi
     local hash
     release_others 2>/dev/null || true
     take_off "$TINY" 2>/dev/null || true
@@ -378,6 +386,27 @@ cleanup() {
     [ "$INTERACTIVE" = 1 ] || omabox down -b "$BOX" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+
+# OMASEED_MAGNET_WALK_FROM=program: board 68's step alone, on a box with its own qBittorrent
+# (app-box.sh --qbt --handlers); the playground is left as it is.
+if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ]; then
+    BOX="${OMASEED_MAGNET_BOX:-magnet-walk}-qbt"
+    omabox down -b "$BOX" >/dev/null 2>&1 || true
+    if [ "$INTERACTIVE" = 0 ]; then
+        mkdir -p "$OUT"
+        # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
+        printf '# Magnet walk, from the program check, %s\n\nBuild `%s`. Each shot: what should be on screen.\n\n' \
+            "$(date '+%Y-%m-%d %H:%M')" "$(git rev-parse --short HEAD)" >"$OUT/index.md"
+    fi
+    program_args=(up -b "$BOX" --qbt --handlers)
+    [ "$INTERACTIVE" = 1 ] && program_args+=(--interactive)
+    "$repo/scripts/dev/app-box.sh" "${program_args[@]}" >/dev/null
+    # shellcheck disable=SC2016 # the box's $HOME, expanded inside the box
+    HOME_IN_BOX="$(omabox run -b "$BOX" -- sh -c 'printf %s "$HOME"')"
+    program_step
+    finish_walk
+    exit 0
+fi
 
 echo "preparing the swarm (tiny-notes.txt and the unicode torrent come off the playground)"
 "$SWARM" start >/dev/null
@@ -433,6 +462,113 @@ WALK_HASH="$(make_torrent "$home/Downloads/$WALK_FILE.torrent" "$WALK_FILE" "$WA
 # shellcheck disable=SC2016 # the box's $HOME, expanded inside the box
 omabox run -b "$BOX" -d -- sh -c \
     'exec dbus-monitor --session "interface=org.freedesktop.Notifications" >"$HOME/bus.log" 2>&1' >/dev/null
+
+# Board 64 (DECISIONS C47 I2): where the add sheet puts its files. files_place WIN TARGET: where
+# TARGET (the file list, `files`, or a node whose name starts with TARGET, as a magnet's
+# "Asking qBittorrent …" wait) sits against the form's Download limit field in window WIN:
+# "right" (two columns), "under" (one column), "" while either is missing.
+files_place() {
+    omabox tree -b "$BOX" --window "$1" --json 2>/dev/null | python3 -c '
+import json, sys
+want = sys.argv[1]
+nodes = [n for n in json.load(sys.stdin) if n.get("w", 0) > 0]
+form = next((n for n in nodes if n.get("name") == "Download limit"), None)
+def hit(n):
+    name = n.get("name") or ""
+    return name == want if want == "files" else name.startswith(want)
+target = next((n for n in nodes if hit(n)), None)
+if form and target:
+    if target["x"] >= form["x"] + form["w"]:
+        print("right")
+    elif target["y"] >= form["y"] + form["h"]:
+        print("under")' "$2"
+}
+# placed WIN TARGET WHERE: until files_place says WHERE (10 s at most).
+placed() {
+    for _ in $(seq 1 20); do
+        [ "$(files_place "$1" "$2")" = "$3" ] && return 0
+        sleep 0.5
+    done
+    echo "    $2 is \"$(files_place "$1" "$2")\", not $3" >&2
+    return 1
+}
+# add_click NAME [ROLE]: a click in the middle of the add window's node named NAME exactly (and
+# of ROLE, when given: "list item" for a file's row).
+add_click() {
+    local at
+    at="$(omabox tree -b "$BOX" --window "$ADD_WIN" --json 2>/dev/null | python3 -c '
+import json, sys
+for n in json.load(sys.stdin):
+    if n.get("name") == sys.argv[1] and n.get("w", 0) > 0 and (not sys.argv[2] or n.get("role") == sys.argv[2]):
+        print(n["x"] + n["w"] // 2, n["y"] + n["h"] // 2)
+        break' "$1" "${2:-}")"
+    [ -n "$at" ] || return 1
+    # shellcheck disable=SC2086 # "X Y"
+    omabox click -b "$BOX" --window "$ADD_WIN" $at >/dev/null
+}
+
+MOVIE="Open Movie Night (2026)"
+# Board 68 (DECISIONS C57 AX3, AX4, AX11, #172): a program in a film's torrent, in the add
+# window on a box with its own qBittorrent. Never added: the window is closed each time.
+PROGRAM_FILM="Night Train (1959)"
+# program_added: whether the box's qBittorrent holds the film (it never should).
+program_added() {
+    omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/torrents/info" | python3 -c '
+import json, sys
+sys.exit(0 if any(t["name"] == sys.argv[1] for t in json.load(sys.stdin)) else 1)' "$PROGRAM_FILM"
+}
+program_not_added() { ! program_added; }
+program_step() {
+    local box_home
+    box_home="$(omabox path -b "$BOX")/home"
+    mkdir -p "$box_home/Downloads"
+    python3 "$repo/scripts/dev/program-torrent.py" "$box_home/Downloads/$PROGRAM_FILM.torrent" >/dev/null
+    close_window main || true
+    sleep 1
+    open_in_box "$HOME_IN_BOX/Downloads/$PROGRAM_FILM.torrent"
+    check "a program: the add window read the film" add_shows "$PROGRAM_FILM"
+    check "a program: the programs chip (C57 AX3)" add_shows "1 program"
+    check "a program: the line names it (C57 AX3)" add_shows "A video with a program inside: Codec/codec_pack.exe, 1.40 MB."
+    check "a program: still ticked as it loads (C57 AX4)" add_shows "download every program [checked]"
+    step "A program in a film" "The add window for $PROGRAM_FILM: on the right, Files with the chips \"1 video\" and \"1 program\" (the programs chip yellow: border, box and word); under the toolbar one yellow line on its 8 % tint, \"A video with a program inside: Codec/codec_pack.exe, 1.40 MB. skip it\" (skip it in the accent), over the dim \"A video plays without one. A program in a video's torrent is how most torrent malware arrives.\"; the tree with codec_pack.exe's Kind \"program\" in yellow, both files ticked; the button still \"add\"."
+    if add_click "skip it" "button"; then
+        check "skip it: the line says it is skipped" add_shows "Skipped codec_pack.exe."
+        step "A program, skipped" "The line turns green: \"Skipped codec_pack.exe. undo\" over \"It won't download, so this torrent won't seed whole.\"; the programs chip's box reads ·, codec_pack.exe unticked in the tree."
+        if add_click "undo" "button"; then
+            check "undo: the line asks again" add_shows "skip it"
+            check "undo: the program ticked again" add_shows "download every program [checked]"
+        else
+            check "undo: its link in the line" false
+        fi
+    else
+        check "skip it: its link in the line" false
+    fi
+    # AX11: a second source joins it as a batch, whose row marks it.
+    open_in_box "$HOME_IN_BOX/Downloads/$MOVIE.torrent"
+    check "a batch: its row says a program inside (C57 AX11)" add_shows "a program inside"
+    step "A batch with a program" "The add window's batch, one column, no chips: $PROGRAM_FILM's row says \"a program inside\" in yellow before \"2 files\" and its size; $MOVIE's row has no mark."
+    cancel_add || true
+    sleep 1
+    check "the film was never added" program_not_added
+}
+
+# finish_walk: the checks into index.md, and a failed check fails the walk, so a caller need
+# not read index.md to know.
+finish_walk() {
+    if [ "$INTERACTIVE" = 0 ]; then
+        printf '\n## Checks\n\n%s' "$CHECKS" >>"$OUT/index.md"
+    fi
+    echo
+    if [ "$INTERACTIVE" = 1 ]; then
+        echo "done. The box stays up for a look around; close it with: omabox down $BOX"
+    else
+        echo "done: $OUT/index.md"
+    fi
+    if [ "$FAILED" -gt 0 ]; then
+        echo "$FAILED check(s) failed" >&2
+        exit 1
+    fi
+}
 
 # ---- the walk -----------------------------------------------------------------------------
 # shellcheck disable=SC2016 # expands in the inner sh, which gets the values as $1, $2
@@ -757,50 +893,6 @@ box_appears() {
 no_mkv() { omabox run -b "$BOX" -- test ! -e "$SAMPLER_DIR/sampler.mkv"; }
 has_srt() { omabox run -b "$BOX" -- test -f "$SAMPLER_DIR/sampler.srt"; }
 
-# Board 64 (DECISIONS C47 I2): where the add sheet puts its files. files_place WIN TARGET: where
-# TARGET (the file list, `files`, or a node whose name starts with TARGET, as a magnet's
-# "Asking qBittorrent …" wait) sits against the form's Download limit field in window WIN:
-# "right" (two columns), "under" (one column), "" while either is missing.
-files_place() {
-    omabox tree -b "$BOX" --window "$1" --json 2>/dev/null | python3 -c '
-import json, sys
-want = sys.argv[1]
-nodes = [n for n in json.load(sys.stdin) if n.get("w", 0) > 0]
-form = next((n for n in nodes if n.get("name") == "Download limit"), None)
-def hit(n):
-    name = n.get("name") or ""
-    return name == want if want == "files" else name.startswith(want)
-target = next((n for n in nodes if hit(n)), None)
-if form and target:
-    if target["x"] >= form["x"] + form["w"]:
-        print("right")
-    elif target["y"] >= form["y"] + form["h"]:
-        print("under")' "$2"
-}
-# placed WIN TARGET WHERE: until files_place says WHERE (10 s at most).
-placed() {
-    for _ in $(seq 1 20); do
-        [ "$(files_place "$1" "$2")" = "$3" ] && return 0
-        sleep 0.5
-    done
-    echo "    $2 is \"$(files_place "$1" "$2")\", not $3" >&2
-    return 1
-}
-# add_click NAME [ROLE]: a click in the middle of the add window's node named NAME exactly (and
-# of ROLE, when given: "list item" for a file's row).
-add_click() {
-    local at
-    at="$(omabox tree -b "$BOX" --window "$ADD_WIN" --json 2>/dev/null | python3 -c '
-import json, sys
-for n in json.load(sys.stdin):
-    if n.get("name") == sys.argv[1] and n.get("w", 0) > 0 and (not sys.argv[2] or n.get("role") == sys.argv[2]):
-        print(n["x"] + n["w"] // 2, n["y"] + n["h"] // 2)
-        break' "$1" "${2:-}")"
-    [ -n "$at" ] || return 1
-    # shellcheck disable=SC2086 # "X Y"
-    omabox click -b "$BOX" --window "$ADD_WIN" $at >/dev/null
-}
-
 # 5b. #193: add pressed before the list is in. qBittorrent 5.3.0 crashes on the next sync once
 # the metadata arrives for a magnet added while its lookup still runs, so the app holds the add
 # until the list is in. The Sampler's list takes about a second to come from the seeder; enter
@@ -1007,7 +1099,6 @@ step "Three added in a row" "Sorted by added, newest first: tiny-notes.txt, phot
 # sends its list) sits on the right; and a screen under 1200 px puts the files back under the
 # form (I2's fallback). Nothing here downloads: the pack and the magnet are cancelled, the one
 # file added stopped.
-MOVIE="Open Movie Night (2026)"
 SINGLE="unwritable-fixture.bin"
 SINGLE_RENAMED="fixture renamed.bin"
 MOVIE_MAGNET="$(seeder_field "$MOVIE" magnet_uri)"
@@ -1078,6 +1169,9 @@ check "a magnet: About this torrent from the link alone (C47 I15)" add_shows "Ab
 step "Two columns, a private magnet" "The add window for $MOVIE's magnet (private, so omaseed never asks for its list, C5): the form on the left; on the right Files with \"private tracker\" and the notice \"A private tracker's magnet: no file list before adding\", then About this torrent with the link's tracker and info hash. A public magnet's wait on the right is step 877's (the Sampler)."
 cancel_add || true
 
+# Board 68: the program check (DECISIONS C57, #172).
+program_step
+
 # I2's fallback: a screen under 1200 logical px. `omabox mode` changes a headless box's screen
 # only; interactive, the narrow add is left to the person (Settings › Appearance › Add window,
 # one column, shows the same).
@@ -1093,17 +1187,4 @@ else
     echo "  narrow: in an interactive box, set Settings › Appearance › Add window to one column, open a .torrent, and look"
 fi
 
-if [ "$INTERACTIVE" = 0 ]; then
-    printf '\n## Checks\n\n%s' "$CHECKS" >>"$OUT/index.md"
-fi
-echo
-if [ "$INTERACTIVE" = 1 ]; then
-    echo "done. The box stays up for a look around; close it with: omabox down $BOX"
-else
-    echo "done: $OUT/index.md"
-fi
-# A failed check fails the walk, so a caller need not read index.md to know.
-if [ "$FAILED" -gt 0 ]; then
-    echo "$FAILED check(s) failed" >&2
-    exit 1
-fi
+finish_walk

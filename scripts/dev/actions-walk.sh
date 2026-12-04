@@ -26,6 +26,10 @@
 # Details › Files is board 64's pane (DECISIONS C47, #172): T flat and back, a kind chip's word
 # shows only that kind, its box skips every file of it (checked on qBittorrent) and ticks them
 # again, and × show all.
+# A program in a film's torrent (board 68, DECISIONS C57 AX3-AX5, #172): "Night Train (1959)"
+# (scripts/dev/program-torrent.py, nobody seeds it) added stopped into the box's /tmp, its Files
+# tab's yellow chip and line, skip it (the program at 0 on qBittorrent) and undo; removed after.
+# OMASEED_ACTIONS_WALK_FROM=program runs that step alone.
 # Run it again after any change to an action, a sheet, a palette, the action bar or the story.
 #
 #   scripts/dev/actions-walk.sh [OUT_DIR]        # agents: a headless box, a shot per step,
@@ -668,6 +672,36 @@ disk_walk() {
     keys Escape
 }
 
+# Board 68 (DECISIONS C57 AX3-AX5, #172): a program in a film's torrent, in details › Files.
+# Added stopped, saving to the box's /tmp (a tmpfs): nothing downloads, nothing reaches a disk.
+program_walk() {
+    local film="Night Train (1959)" hash
+    step "A program in a film" "\"$film\", a film with Codec/codec_pack.exe that nobody seeds, added stopped. Its Files tab: the programs chip in yellow, the yellow line between the toolbar and the tree (\"A video with a program inside: Codec/codec_pack.exe, 1.40 MB. skip it\" over why), the Kind column's program in yellow; both files still wanted. skip it: the program at 0 on qBittorrent, the line \"Skipped codec_pack.exe. undo\"; undo: back at 1. Then the torrent goes."
+    hash="$(python3 "$repo/scripts/dev/program-torrent.py" "$home/Downloads/$film.torrent")"
+    api torrents/add -F "torrents=@$BOX_HOME/Downloads/$film.torrent" -F stopped=true \
+        -F savepath=/tmp/b68 >/dev/null
+    expect "$film is in, stopped" "$hash" "t is not None and t['state'] in ('stoppedDL', 'pausedDL')" 20
+    expect_priorities "both files wanted as added (C57 AX4)" "$hash" "1 1"
+    table_on "Night Train"
+    keys l 2
+    expect_text "the programs chip (C57 AX3)" "1 program" 10
+    expect_text "the line names the program (C57 AX3)" "A video with a program inside: Codec/codec_pack.exe, 1.40 MB." 10
+    expect_text "…with skip it" "skip it" 10
+    shot "Files: the chips \"1 video\" and \"1 program\" (yellow); the yellow line on its 8 % tint, \"A video with a program inside: Codec/codec_pack.exe, 1.40 MB. skip it\" over the dim why; the tree with codec_pack.exe's Kind \"program\" in yellow." line
+    click_text "skip it"
+    expect_priorities "skip it: the program at 0 on qBittorrent (C57 AX5)" "$hash" "1 0" 20
+    expect_text "the line says it is skipped" "Skipped codec_pack.exe." 10
+    shot "The line in green: \"Skipped codec_pack.exe. undo\" over \"It won't download, so this torrent won't seed whole.\"; the programs chip's box ·." skipped
+    click_text "undo"
+    expect_priorities "undo: the program back at 1" "$hash" "1 1" 20
+    expect_text "the line asks again" "skip it" 10
+    keys Escape
+    api torrents/delete -d "hashes=$hash" -d deleteFiles=true >/dev/null
+    expect "$film is gone" "$hash" 't is None'
+    in_box rm -rf /tmp/b68 || true
+    rm -f "$home/Downloads/$film.torrent"
+}
+
 # finish: the walk's last lines.
 finish() {
     echo
@@ -681,6 +715,12 @@ finish() {
 # OMASEED_ACTIONS_WALK_FROM=disk: board 44's steps alone, on a box with nothing else in it.
 if [ "${OMASEED_ACTIONS_WALK_FROM:-}" = disk ]; then
     disk_walk
+    finish
+    exit 0
+fi
+# OMASEED_ACTIONS_WALK_FROM=program: board 68's program step alone.
+if [ "${OMASEED_ACTIONS_WALK_FROM:-}" = program ]; then
+    program_walk
     finish
     exit 0
 fi
@@ -1333,5 +1373,6 @@ expect "$BIG is gone" "$BIGH" 't is None'
 expect_disk "the file is gone from /tmp/pair" ! "/tmp/pair/$BIG" 30
 expect_disk "Public Domain Sampler's files are still there" -f "$TORRENTS_DIR/Sampler (renamed)/sampler.mkv"
 
+program_walk
 disk_walk
 finish
