@@ -897,8 +897,11 @@ expect_text "the summary says each left out by what is there" "2 left out (1 par
 
 step "Copies already there: the story and the red block" "Copy Same's story: Checking in ~/copy/dst (pointed at the copy there; stopped while it checks), then Moved to ~/copy/dst, used the copy already there, checked 100 % · its 2 files deleted from ~/copy/src · 1 file no torrent owns kept there. Copy Flipped's story: its copy there checked short, pointed back, both copies kept; and the red block over it with the percentage, download the rest there and show both folders (DECISIONS C61 FT5, FT8)."
 table_on "Copy Same"
-# The details open on the story (`1` here would be the rail's first place).
-find_text "what happened" || keys i
+# The details open on the story (`1` here would be the rail's first place); closed again
+# after only if this step opened them: the steps after it (the partial pack's `l 2`) need the
+# pane as the stage found it.
+copy_opened=0
+find_text "what happened" || { keys i; copy_opened=1; }
 expect_text "the story's checking line" "Checking in $CDST" 20
 # #330: the move's block counts what landed, not the five picked.
 expect_text "the move's block counts what landed" "with 1 other torrent · 2 torrents moved" 10
@@ -915,7 +918,7 @@ expect_text "download the rest there" "download the rest there" 10
 expect_text "show both folders" "show both folders" 5
 expect_text "its story line" "pointed back at $CSRC · both copies kept" 10
 shot "Copy Flipped's story: the red block (its copy in ~/copy/dst checked short; pointed back at ~/copy/src and checked there; both copies kept), download the rest there, show both folders, dismiss; the story's warn line under it." short
-keys i
+[ "$copy_opened" = 0 ] || keys i
 
 step "Copies already there: move back of a kept source" "cover.jpg, the file no torrent owns that kept Copy Same's folder in ~/copy/src, is cleared away by hand (a folder there would leave Copy Same out, M8). The summary's move back…: Copy Same goes back as any move (its source copy was deleted, so it is copied); Copy Shared's source copy was kept for its twin, so the move back finds it whole in ~/copy/src and is itself this case: pointed there, rechecked, nothing copied; then its copy in ~/copy/dst goes (C16 L11, DECISIONS C61 FT8)."
 in_box rm -rf "$CSRC/Copy Same"
