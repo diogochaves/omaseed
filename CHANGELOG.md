@@ -5,6 +5,14 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.23.3 — 2026-12-04
+
+### Fixed
+
+- **The palette's footer keeps esc in sight.** Searching torrents, the footer's note ("also
+  matches hash and tracker") pushed the esc hint out of a 560 px palette; it now reads
+  "+ hash, tracker", and every hint fits. (#267)
+
 ## v0.23.2 — 2026-12-04
 
 ### Changed
