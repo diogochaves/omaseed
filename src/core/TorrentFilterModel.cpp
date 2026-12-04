@@ -544,6 +544,9 @@ void TorrentFilterModel::setTrackerModel(TrackerModel *model)
         const auto follow = [this]() {
             if (reloadTrackerHashes())
                 refilter();
+            // C58 SB10: a torrent without a current tracker sits under a host it lists.
+            if (m_groupBy == BySpace && m_spaceBy == SpaceByTracker && reloadHostFallback())
+                regroupSpace();
         };
         connect(model, &QAbstractItemModel::dataChanged, this, follow);
         connect(model, &QAbstractItemModel::modelReset, this, follow);
@@ -553,6 +556,8 @@ void TorrentFilterModel::setTrackerModel(TrackerModel *model)
     reloadTrackerHashes();
     if (m_tracker)
         refilter();
+    if (m_spaceBy == SpaceByTracker && reloadHostFallback() && m_groupBy == BySpace)
+        regroupSpace();
 }
 
 bool TorrentFilterModel::usesTrackerMembership() const
@@ -1021,8 +1026,11 @@ void TorrentFilterModel::setGroupBy(GroupBy groupBy)
     m_groupBy = groupBy;
     // #314: the folders' sizes before the first sort, so space sorts once, not twice (each
     // sort a layoutChanged that every view of the rows answers).
-    if (groupBy == BySpace)
+    if (groupBy == BySpace) {
+        if (m_spaceBy == SpaceByTracker)
+            reloadHostFallback();
         m_spaceBytes = spaceBytesShown();
+    }
     // As a new sort role: a held order lets go for it, and holds again from the new order.
     dropHeldOrder();
     sortNow();
@@ -1041,13 +1049,99 @@ void TorrentFilterModel::setEngineName(const QString &name)
         Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, 0));
 }
 
+QString TorrentFilterModel::elsewhereKey()
+{
+    return QStringLiteral("elsewhere");
+}
+
+void TorrentFilterModel::setSpaceBy(SpaceBy spaceBy)
+{
+    if (m_spaceBy == spaceBy)
+        return;
+    m_spaceBy = spaceBy;
+    if (spaceBy == SpaceByTracker)
+        reloadHostFallback();
+    else
+        m_hostFallback.clear();
+    if (m_groupBy == BySpace) {
+        // As a new grouping (setGroupBy()): a held order lets go, and holds again after.
+        dropHeldOrder();
+        regroupSpace();
+        if (m_holdOrder)
+            freezeOrder();
+    }
+    Q_EMIT spaceByChanged();
+}
+
+void TorrentFilterModel::setDriveOf(const QHash<QString, QString> &driveOf)
+{
+    if (m_driveOf == driveOf)
+        return;
+    m_driveOf = driveOf;
+    if (m_groupBy == BySpace && m_spaceBy == SpaceByDrive)
+        regroupSpace();
+}
+
+bool TorrentFilterModel::reloadHostFallback()
+{
+    QHash<QString, QString> next =
+        m_trackerModel ? SpaceSums::fallbackHosts(*m_trackerModel) : QHash<QString, QString>();
+    if (next == m_hostFallback)
+        return false;
+    m_hostFallback = std::move(next);
+    return true;
+}
+
+void TorrentFilterModel::regroupSpace()
+{
+    // Inside a poll's runs, releaseSort() sorts and regroups once they end.
+    if (m_inRuns) {
+        m_regroupPending = true;
+        return;
+    }
+    // #314: the groups' sizes before the sort, so it sorts once.
+    m_spaceBytes = spaceBytesShown();
+    sortNow();
+    rebuildGroups();
+}
+
+QString TorrentFilterModel::hostOfUrl(const QString &url) const
+{
+    const auto known = m_hostOfUrl.constFind(url);
+    if (known != m_hostOfUrl.cend())
+        return *known;
+    // A library has a few hundred announce URLs at most; a runaway one starts over.
+    if (m_hostOfUrl.size() > 4096)
+        m_hostOfUrl.clear();
+    const QString host = trackerHost(url);
+    m_hostOfUrl.insert(url, host);
+    return host;
+}
+
+QString TorrentFilterModel::spaceKeyOf(const Torrent &torrent) const
+{
+    switch (m_spaceBy) {
+    case SpaceByDrive:
+        return m_driveOf.value(SharedData::normalize(torrent.savePath), elsewhereKey());
+    case SpaceByTracker:
+        // C52 S3 as SpaceSums::trackerOf() says it, the current tracker's host parsed once
+        // per URL: this runs for every comparison of a sort.
+        return !torrent.tracker.trimmed().isEmpty()
+                   ? hostOfUrl(torrent.tracker)
+                   : m_hostFallback.value(torrent.hash, trackerlessKey());
+    case SpaceByFolder:
+        break;
+    }
+    return SharedData::normalize(torrent.savePath);
+}
+
 QString TorrentFilterModel::groupKeyOf(const Torrent &torrent, int question) const
 {
     switch (m_groupBy) {
     case ByQuestion:
         return questionKey(question);
     case BySpace:
-        return SharedData::normalize(torrent.savePath);
+        return spaceKeyOf(torrent);
     case NoGroups:
         break;
     }
@@ -1064,9 +1158,9 @@ int TorrentFilterModel::compareGroups(const QModelIndex &left, const QModelIndex
         return int(questionOf(l, source->hasLoggedTrouble(l.hash), dayStart)) -
                int(questionOf(r, source->hasLoggedTrouble(r.hash), dayStart));
     }
-    // By folder (C32 D12 a): the largest first, then by path.
-    const QString lk = SharedData::normalize(l.savePath);
-    const QString rk = SharedData::normalize(r.savePath);
+    // Space (C32 D12 a, C58 SB2): the largest group first, then by key.
+    const QString lk = spaceKeyOf(l);
+    const QString rk = spaceKeyOf(r);
     if (lk == rk)
         return 0;
     const qint64 lb = m_spaceBytes.value(lk);
@@ -1085,7 +1179,7 @@ QHash<QString, qint64> TorrentFilterModel::spaceBytesShown() const
         return bytes;
     for (int row = 0; row < rowCount(); ++row) {
         const Torrent &t = source->torrentAt(mapToSource(index(row, 0)).row());
-        bytes[SharedData::normalize(t.savePath)] += std::max<qint64>(0, t.size);
+        bytes[spaceKeyOf(t)] += std::max<qint64>(0, t.size);
     }
     return bytes;
 }
@@ -1124,9 +1218,13 @@ void TorrentFilterModel::rebuildGroups()
         QList<qint64> runSizes;
         SpaceSums::Sums runSums;
         const auto close = [&](int end) {
-            const QString title = m_groupBy == ByQuestion ? ScopeSentence::questionWord(question)
-                                  : current.isEmpty()     ? trGroups("no folder")
-                                                          : current;
+            QString title = m_groupBy == ByQuestion ? ScopeSentence::questionWord(question)
+                            : current.isEmpty()     ? trGroups("no folder")
+                                                    : current;
+            if (space && m_spaceBy == SpaceByDrive && current == elsewhereKey())
+                title = trGroups("elsewhere");
+            else if (space && m_spaceBy == SpaceByTracker && current == trackerlessKey())
+                title = trGroups("trackerless");
             const QString line = m_groupBy == ByQuestion ? ScopeSentence::groupLine(question, facts)
                                                          : ScopeSentence::folderLine(facts);
             QVariantMap group{
@@ -1161,6 +1259,14 @@ void TorrentFilterModel::rebuildGroups()
                 group.insert(QStringLiteral("drawnBytes"), drawnBytes);
                 group.insert(QStringLiteral("small"), small);
                 group.insert(QStringLiteral("health"), runSums.healthMap());
+                group.insert(QStringLiteral("by"),
+                             m_spaceBy == SpaceByDrive     ? QStringLiteral("drive")
+                             : m_spaceBy == SpaceByTracker ? QStringLiteral("tracker")
+                                                           : QStringLiteral("folder"));
+                // C58 SB9: a tracker is private when every torrent on it is.
+                group.insert(QStringLiteral("private"),
+                             m_spaceBy == SpaceByTracker && current != trackerlessKey() &&
+                                 runSums.count > 0 && runSums.privateCount == runSums.count);
             }
             next.append(group);
         };

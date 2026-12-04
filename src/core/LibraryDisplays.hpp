@@ -62,10 +62,19 @@ public:
     /// `display` is not a display's name).
     bool set(const QString &scopeKey, const QString &display);
 
-    /// `{"library": "rows", "scopes": {"folder:/data/films": "space", …}}`.
+    /// What Space groups by (DECISIONS C58 SB1): "folder", "drive", "tracker", in the map's
+    /// order. One choice for the window, not per scope.
+    static QStringList spaceByNames();
+    QString spaceBy() const { return m_spaceBy; }
+    /// Picks `by`; false when that changed nothing (or it is not one of spaceByNames()).
+    bool setSpaceBy(const QString &by);
+
+    /// `{"library": "rows", "scopes": {"folder:/data/films": "space", …}, "spaceBy":
+    /// "folder"}`.
     QJsonObject toJson() const;
     /// The reverse, each name through canonical(); a missing or unknown library display reads
-    /// as `fallback`, unknown scope entries are dropped.
+    /// as `fallback`, unknown scope entries are dropped, and a missing or unknown `spaceBy`
+    /// reads as "folder".
     static LibraryDisplays fromJson(const QJsonObject &json, const QString &fallback);
 
     bool operator==(const LibraryDisplays &other) const = default;
@@ -73,6 +82,7 @@ public:
 private:
     QString m_library;
     QHash<QString, QString> m_scopes;
+    QString m_spaceBy = QStringLiteral("folder");
 };
 
 } // namespace omaseed::core

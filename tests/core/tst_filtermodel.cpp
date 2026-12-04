@@ -2,6 +2,7 @@
 // for names, total so a speed tick never shuffles the table (spec §1).
 
 #include "QbtFeed.hpp"
+#include "core/AgentSpace.hpp"
 #include "core/FilterCounts.hpp"
 #include "core/LocalDay.hpp"
 #include "core/Torrent.hpp"
@@ -11,6 +12,7 @@
 
 #include <QItemSelectionModel>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
 #include <QSignalSpy>
@@ -277,6 +279,9 @@ private slots:
     void spaceGroupsByFolderTheLargestFirst();
     void spaceGroupsCarryDrawnAndSmallRows();
     void spaceGroupsCarryHealthSplit();
+    void spaceByTrackerUsesOneHostPerTorrent();
+    void spaceByDriveGroupsElsewhere();
+    void spaceByTrackerMatchesAgentSums();
     void aTorrentThatChangesGroupMoves();
     void aHeldOrderStillRegroups();
     void aLoggedFailureRegroupsAtOnce();
@@ -1620,6 +1625,182 @@ void TestFilterModel::spaceGroupsCarryHealthSplit()
     // Every word is there, zero or not.
     QCOMPARE(groups.at(2).toMap().value(QStringLiteral("health")).toMap().size(), 6);
     m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+}
+
+namespace {
+
+/// The rail's trackers for library(): 1111 announces to archlinux now and lists opentrackr
+/// too; 4444's trackers all fail (no current tracker, one URL on opentrackr); 6666 has none.
+void railTrackers(TorrentModel &source, TrackerModel &trackers)
+{
+    qbtfeed::partial(
+        source,
+        QJsonObject{{QStringLiteral("4444"), QJsonObject{{QStringLiteral("trackers_count"), 1}}}},
+        QJsonArray());
+    const QString arch = QStringLiteral("udp://tracker.archlinux.org:6969/announce");
+    const QString open = QStringLiteral("https://tracker.opentrackr.org:443/announce");
+    qbtfeed::full(trackers,
+                  QJsonObject{
+                      {arch, QJsonArray{QStringLiteral("1111"), QStringLiteral("3333")}},
+                      {open,
+                       QJsonArray{QStringLiteral("1111"),
+                                  QStringLiteral("2222"),
+                                  QStringLiteral("4444"),
+                                  QStringLiteral("5555")}},
+                  });
+    trackers.setTrackerlessHashes({QStringLiteral("6666")});
+}
+
+QHash<QString, qint64> groupBytes(const TorrentFilterModel &proxy)
+{
+    QHash<QString, qint64> bytes;
+    for (const QVariant &value : proxy.groups()) {
+        const QVariantMap group = value.toMap();
+        bytes.insert(group.value(QStringLiteral("key")).toString(),
+                     group.value(QStringLiteral("bytes")).toLongLong());
+    }
+    return bytes;
+}
+
+} // namespace
+
+// C58 SB10, C52 S3: by tracker, a torrent sits under one host: its current tracker's, else the
+// first real host it lists in the rail's order, else trackerless; the groups add up to the
+// library. SB9: a tracker whose torrents are all private says so.
+void TestFilterModel::spaceByTrackerUsesOneHostPerTorrent()
+{
+    TrackerModel trackers;
+    railTrackers(m_source, trackers);
+    qbtfeed::partial(
+        m_source,
+        QJsonObject{{QStringLiteral("1111"), QJsonObject{{QStringLiteral("private"), true}}},
+                    {QStringLiteral("3333"), QJsonObject{{QStringLiteral("private"), true}}},
+                    {QStringLiteral("2222"), QJsonObject{{QStringLiteral("private"), true}}}},
+        QJsonArray());
+    m_proxy.setTrackerModel(&trackers);
+    m_proxy.setSpaceBy(TorrentFilterModel::SpaceByTracker);
+    m_proxy.setGroupBy(TorrentFilterModel::BySpace);
+    QCOMPARE(groupKeys(m_proxy),
+             (QStringList{QStringLiteral("tracker.opentrackr.org"),
+                          QStringLiteral("tracker.archlinux.org"),
+                          trackerlessKey()}));
+    // 1111 lists opentrackr too, but sits under archlinux, its current tracker; 4444 under
+    // opentrackr, the one it lists.
+    QCOMPARE(visibleHashes(m_proxy),
+             (QStringList{QStringLiteral("2222"),
+                          QStringLiteral("5555"),
+                          QStringLiteral("4444"),
+                          QStringLiteral("1111"),
+                          QStringLiteral("3333"),
+                          QStringLiteral("6666")}));
+    const QHash<QString, qint64> bytes = groupBytes(m_proxy);
+    QCOMPARE(bytes.value(QStringLiteral("tracker.opentrackr.org")), 4209067950LL + 300 + 200);
+    QCOMPARE(bytes.value(QStringLiteral("tracker.archlinux.org")), 1404304589LL + 100);
+    QCOMPARE(bytes.value(trackerlessKey()), 400);
+    const QVariantList groups = m_proxy.groups();
+    QCOMPARE(groups.at(0).toMap().value(QStringLiteral("by")).toString(),
+             QStringLiteral("tracker"));
+    QCOMPARE(groups.at(0).toMap().value(QStringLiteral("private")).toBool(), false);
+    QCOMPARE(groups.at(1).toMap().value(QStringLiteral("private")).toBool(), true);
+    QCOMPARE(groups.at(2).toMap().value(QStringLiteral("title")).toString(),
+             QStringLiteral("trackerless"));
+    QCOMPARE(m_proxy.data(m_proxy.index(2, 0), TorrentFilterModel::GroupRole).toString(),
+             QStringLiteral("tracker.opentrackr.org"));
+
+    // 4444 stops listing opentrackr: it is trackerless now, regrouped at once.
+    qbtfeed::partial(
+        trackers,
+        QJsonObject{
+            {QStringLiteral("https://tracker.opentrackr.org:443/announce"),
+             QJsonArray{QStringLiteral("1111"), QStringLiteral("2222"), QStringLiteral("5555")}}},
+        QJsonArray());
+    QCOMPARE(groupBytes(m_proxy).value(trackerlessKey()), 600);
+
+    // Back by folder, the same rows.
+    m_proxy.setSpaceBy(TorrentFilterModel::SpaceByFolder);
+    QCOMPARE(groupKeys(m_proxy).size(), 1);
+    m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+    m_proxy.setTrackerModel(nullptr);
+}
+
+// C58 SB8, C52 S2: by drive, each folder under the drive read for it; a folder with no drive
+// known (not here, or not read yet) is `elsewhere`.
+void TestFilterModel::spaceByDriveGroupsElsewhere()
+{
+    spaceFolders(m_source);
+    m_proxy.setSpaceBy(TorrentFilterModel::SpaceByDrive);
+    m_proxy.setGroupBy(TorrentFilterModel::BySpace);
+    QCOMPARE(groupKeys(m_proxy), QStringList{TorrentFilterModel::elsewhereKey()});
+    m_proxy.setDriveOf({{QStringLiteral("/data/films"), QStringLiteral("/mnt/media")},
+                        {QStringLiteral("/data/linux"), QStringLiteral("/mnt/media")}});
+    QCOMPARE(groupKeys(m_proxy),
+             (QStringList{QStringLiteral("/mnt/media"), TorrentFilterModel::elsewhereKey()}));
+    const QVariantList groups = m_proxy.groups();
+    const QVariantMap media = groups.at(0).toMap();
+    QCOMPARE(media.value(QStringLiteral("count")).toInt(), 5);
+    QCOMPARE(media.value(QStringLiteral("by")).toString(), QStringLiteral("drive"));
+    // Inside a drive, its torrents the largest first, whichever folder they are in (SB2).
+    QCOMPARE(visibleHashes(m_proxy).mid(0, 3),
+             (QStringList{QStringLiteral("2222"), QStringLiteral("1111"), QStringLiteral("6666")}));
+    const QVariantMap elsewhere = groups.at(1).toMap();
+    QCOMPARE(elsewhere.value(QStringLiteral("title")).toString(), QStringLiteral("elsewhere"));
+    QCOMPARE(elsewhere.value(QStringLiteral("count")).toInt(), 1);
+    QCOMPARE(elsewhere.value(QStringLiteral("private")).toBool(), false);
+    m_proxy.setDriveOf({});
+    m_proxy.setSpaceBy(TorrentFilterModel::SpaceByFolder);
+    m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+}
+
+// C58 SB10: the window's groups by tracker and `omaseed space --by tracker` (AgentSpace, the
+// same torrents through C52's code) agree byte for byte, at the whole library's scope.
+void TestFilterModel::spaceByTrackerMatchesAgentSums()
+{
+    TrackerModel trackers;
+    railTrackers(m_source, trackers);
+    m_proxy.setTrackerModel(&trackers);
+    m_proxy.setSpaceBy(TorrentFilterModel::SpaceByTracker);
+    m_proxy.setGroupBy(TorrentFilterModel::BySpace);
+
+    AgentAnswers::SpaceInput input;
+    input.options.by = QStringLiteral("tracker");
+    const QHash<QString, QString> hostOf = SpaceSums::fallbackHosts(trackers);
+    for (int row = 0; row < m_source.rowCount(); ++row) {
+        const Torrent &torrent = m_source.torrentAt(row);
+        SpaceTorrent out;
+        out.hash = torrent.hash;
+        out.name = torrent.name;
+        out.folder = torrent.savePath;
+        out.tracker = SpaceSums::trackerOf(torrent, hostOf);
+        out.drive = TorrentFilterModel::elsewhereKey();
+        out.size = torrent.size;
+        out.completed = torrent.completed;
+        out.progress = torrent.progress;
+        out.seeders = torrent.numComplete;
+        input.torrents.append(out);
+    }
+    const QJsonObject answer = QJsonDocument::fromJson(AgentAnswers::space(input)).object();
+    QHash<QString, qint64> agent;
+    QHash<QString, QJsonObject> agentHealth;
+    for (const QJsonValue &value : answer.value(QStringLiteral("groups")).toArray()) {
+        const QJsonObject group = value.toObject();
+        agent.insert(group.value(QStringLiteral("key")).toString(),
+                     group.value(QStringLiteral("bytes")).toInteger());
+        agentHealth.insert(group.value(QStringLiteral("key")).toString(),
+                           group.value(QStringLiteral("health")).toObject());
+    }
+    QCOMPARE(groupBytes(m_proxy), agent);
+    // The health split too, word by word.
+    for (const QVariant &value : m_proxy.groups()) {
+        const QVariantMap group = value.toMap();
+        const QVariantMap health = group.value(QStringLiteral("health")).toMap();
+        const QJsonObject theirs = agentHealth.value(group.value(QStringLiteral("key")).toString());
+        for (const QString &word : SpaceSums::healths())
+            QCOMPARE(health.value(word).toMap().value(QStringLiteral("bytes")).toLongLong(),
+                     theirs.value(word).toObject().value(QStringLiteral("bytes")).toInteger());
+    }
+    m_proxy.setSpaceBy(TorrentFilterModel::SpaceByFolder);
+    m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+    m_proxy.setTrackerModel(nullptr);
 }
 
 // A download that lands moves from arriving to landed today in one sort, even when the two

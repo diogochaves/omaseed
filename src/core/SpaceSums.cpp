@@ -3,6 +3,10 @@
 #include "core/Torrent.hpp"
 #include "core/TrackerModel.hpp"
 
+#include <QSet>
+
+#include <algorithm>
+
 namespace omaseed::core::SpaceSums {
 
 const QStringList &healths()
@@ -84,6 +88,26 @@ QString trackerOf(const Torrent &torrent, const QHash<QString, QString> &hostFal
     return !torrent.tracker.trimmed().isEmpty()
                ? torrent.trackerHostKey()
                : hostFallback.value(torrent.hash, trackerlessKey());
+}
+
+QHash<QString, qint64> driveTorrentBytes(const QList<SpaceTorrent> &torrents)
+{
+    QHash<QString, qint64> bytes;
+    QSet<QString> seen;
+    for (const SpaceTorrent &torrent : torrents) {
+        const QString content = torrent.drive + QLatin1Char('\n') + contentKey(torrent);
+        if (seen.contains(content))
+            continue;
+        seen.insert(content);
+        bytes[torrent.drive] += torrent.completed;
+    }
+    return bytes;
+}
+
+qint64 notTorrents(qint64 bytesTotal, qint64 bytesFree, qint64 torrentBytes)
+{
+    const qint64 used = std::max<qint64>(0, bytesTotal - bytesFree);
+    return std::max<qint64>(0, used - torrentBytes);
 }
 
 void Sums::add(qint64 size, qint64 completed, bool isPrivate, const QString &health)

@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -65,6 +66,13 @@ QHash<QString, QString> fallbackHosts(const TrackerModel &trackers);
 /// C52 S3: the host a torrent sits under: its current tracker's, else `hostFallback`'s (made
 /// by fallbackHosts()), else trackerless.
 QString trackerOf(const Torrent &torrent, const QHash<QString, QString> &hostFallback);
+
+/// C52 S2: each drive's torrent bytes (what is on disk, `completed`), by `drive`, each content
+/// path counted once on a drive (a cross-seed shares its files).
+QHash<QString, qint64> driveTorrentBytes(const QList<SpaceTorrent> &torrents);
+
+/// C52 S2: what on a drive no torrent owns: its used bytes less its torrents', never below 0.
+qint64 notTorrents(qint64 bytesTotal, qint64 bytesFree, qint64 torrentBytes);
 
 /// A group's sums as they build up: bytes and counts, whole and by health.
 struct Sums

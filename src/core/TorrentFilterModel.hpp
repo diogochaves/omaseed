@@ -116,6 +116,8 @@ class TorrentFilterModel : public QSortFilterProxyModel
     Q_PROPERTY(bool holdOrder READ holdOrder WRITE setHoldOrder NOTIFY holdOrderChanged)
     Q_PROPERTY(GroupBy groupBy READ groupBy WRITE setGroupBy NOTIFY groupByChanged)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
+    Q_PROPERTY(SpaceBy spaceBy READ spaceBy WRITE setSpaceBy NOTIFY spaceByChanged)
+    Q_PROPERTY(int spaceThinBelow READ spaceThinBelow CONSTANT)
 
 public:
     /// The rail's status rows (spec §1 Fig. 1), All first.
@@ -151,6 +153,16 @@ public:
         BySpace,
     };
     Q_ENUM(GroupBy)
+
+    /// DECISIONS C58 SB1: what Space groups by, the folder (save path), the drive under it
+    /// (setDriveOf(); a folder with none known is `elsewhere`) or the tracker (C52 S3's host,
+    /// core/SpaceSums::trackerOf, with the rail's TrackerModel). Only BySpace reads it.
+    enum SpaceBy {
+        SpaceByFolder,
+        SpaceByDrive,
+        SpaceByTracker,
+    };
+    Q_ENUM(SpaceBy)
 
     /// The roles the proxy answers itself, past TorrentModel's.
     enum Role {
@@ -232,6 +244,16 @@ public:
     GroupBy groupBy() const { return m_groupBy; }
     void setGroupBy(GroupBy groupBy);
 
+    SpaceBy spaceBy() const { return m_spaceBy; }
+    void setSpaceBy(SpaceBy spaceBy);
+    /// C58 SB8, C52 S2: each folder's drive (its mount point), by the folder as
+    /// SharedData::normalize() writes the server's save path; a folder missing from it groups
+    /// as elsewhereKey() under SpaceByDrive. Re-sorts when it changes what is shown.
+    void setDriveOf(const QHash<QString, QString> &driveOf);
+    QHash<QString, QString> driveOf() const { return m_driveOf; }
+    /// The drive key of a folder this machine can't see: "elsewhere" (AgentSpace kElsewhere).
+    static QString elsewhereKey();
+
     /// The server's engine by name ("Transmission"), who the rows' sentences name (C25 K24);
     /// "" is qBittorrent.
     QString engineName() const { return m_engineName; }
@@ -241,14 +263,16 @@ public:
     /// AnyQuestion; `bytes` its torrents' size (ScopeFacts::bytes). BySpace adds what Space
     /// lays out (C58 SB11, #314), flat lists made once per poll: `drawn` (the rows of its
     /// torrents at or over kSpaceSmallShare of `bytes`, in order), `drawnSizes` (their sizes),
-    /// `drawnBytes` (their sum), `small` (the other rows), and `health`, the bytes and counts
-    /// by swarm health (core/SpaceSums: `{wellSeeded: {count, bytes}, …}`).
+    /// `drawnBytes` (their sum), `small` (the other rows), `health`, the bytes and counts
+    /// by swarm health (core/SpaceSums: `{wellSeeded: {count, bytes}, …}`), `by` ("folder",
+    /// "drive", "tracker") and `private` (by tracker: every torrent on it is, C58 SB9).
     QVariantList groups() const { return m_groups; }
     /// Under this share of its group a torrent is a chip, not a block (C32 D12); mirrors
     /// Theme.spaceSmallShare, which Space uses for the groups themselves.
     static constexpr double kSpaceSmallShare = 0.01;
     /// Thin ends here (C58 SB4: fixed, as `omaseed space`'s default, AgentWords).
     static constexpr int kSpaceThinBelow = 10;
+    int spaceThinBelow() const { return kSpaceThinBelow; }
     /// The key GroupRole gives a question: "needsYou", "arriving", "landedToday",
     /// "givingBack", "resting"; "" for AnyQuestion.
     static QString questionKey(int question);
@@ -307,6 +331,7 @@ Q_SIGNALS:
     void holdOrderChanged();
     void groupByChanged();
     void groupsChanged();
+    void spaceByChanged();
 
 private:
     void refilter();
@@ -353,8 +378,17 @@ private:
     /// Re-reads the groups from the rows: m_groups (signalled when it changed) and each shown
     /// torrent's key in m_groupOf.
     void rebuildGroups();
-    /// BySpace's order: each folder's bytes among the rows shown.
+    /// BySpace's order: each group's bytes among the rows shown.
     QHash<QString, qint64> spaceBytesShown() const;
+    /// A torrent's BySpace key under m_spaceBy: its folder, its drive or its tracker's host.
+    QString spaceKeyOf(const Torrent &torrent) const;
+    /// C52 S3's host for a torrent's current tracker URL, parsed once per URL.
+    QString hostOfUrl(const QString &url) const;
+    /// SpaceByTracker: m_hostFallback again from the rail's TrackerModel; true when it changed.
+    bool reloadHostFallback();
+    /// BySpace's keys may have moved for every row (a new grouping, drives, trackers): one
+    /// sort with the new sizes, then the groups.
+    void regroupSpace();
     /// Source rows `first` to `last` changed: a shown torrent whose group moved asks for a
     /// sort, now or when the poll's runs end.
     void noteGroupChanges(int first, int last);
@@ -408,7 +442,13 @@ private:
     /// them; compareGroups() orders the folders by them.
     QHash<QString, qint64> m_spaceBytes;
     bool m_spaceResorting = false; ///< rebuildGroups() is sorting for new folder sizes
-    bool m_inRuns = false;         ///< between runsAboutToBeAnnounced and runsAnnounced
+    SpaceBy m_spaceBy = SpaceByFolder;
+    QHash<QString, QString> m_driveOf; ///< SpaceByDrive: normalised folder → drive root
+    /// SpaceByTracker: C52 S3's fallback host by hash (SpaceSums::fallbackHosts), for a
+    /// torrent with no current tracker.
+    QHash<QString, QString> m_hostFallback;
+    mutable QHash<QString, QString> m_hostOfUrl; ///< hostOfUrl()'s answers
+    bool m_inRuns = false; ///< between runsAboutToBeAnnounced and runsAnnounced
     bool m_regroupPending = false;
     bool m_sortHeld = false;
     bool m_refilterAfterHold = false;
