@@ -421,11 +421,14 @@ free_band() {
 import json, re, sys
 nodes = [n for n in json.load(sys.stdin) if n.get("w", 0) > 0]
 sheet = next((n for n in nodes if n.get("role") == "dialog" and n.get("name") == "Add torrent"), None)
-needs = next((n for n in nodes if (n.get("name") or "").startswith("needs ")), None)
+# Inside the sheet: the library behind it has its own "needs …" words.
+inside = lambda n: sheet and sheet["x"] <= n["x"] < sheet["x"] + sheet["w"] and sheet["y"] <= n["y"] < sheet["y"] + sheet["h"]
+needs = next((n for n in nodes if (n.get("name") or "").startswith("needs ") and inside(n)), None)
 if sheet and needs:
     print("%d,%d %dx%d" % (sheet["x"], needs["y"] - 6, sheet["w"], needs["h"] + 12))'
 }
 band="$(free_band)"
+echo "visual-check: add-loaded leaves out the free line at ${band:-(not found)}" >&2
 add_loaded=(--window "$APP" -g "$(sheet_region "Add torrent" "$ADD_SHEET")")
 [ -n "$band" ] && add_loaded+=(--ignore "$band")
 omabox check point add-loaded "${add_loaded[@]}"
