@@ -1019,6 +1019,10 @@ void TorrentFilterModel::setGroupBy(GroupBy groupBy)
     if (m_groupBy == groupBy)
         return;
     m_groupBy = groupBy;
+    // #314: the folders' sizes before the first sort, so space sorts once, not twice (each
+    // sort a layoutChanged that every view of the rows answers).
+    if (groupBy == BySpace)
+        m_spaceBytes = spaceBytesShown();
     // As a new sort role: a held order lets go for it, and holds again from the new order.
     dropHeldOrder();
     sortNow();
@@ -1073,6 +1077,19 @@ int TorrentFilterModel::compareGroups(const QModelIndex &left, const QModelIndex
     return compared != 0 ? compared : QString::compare(lk, rk);
 }
 
+QHash<QString, qint64> TorrentFilterModel::spaceBytesShown() const
+{
+    QHash<QString, qint64> bytes;
+    const auto *source = qobject_cast<const TorrentModel *>(sourceModel());
+    if (source == nullptr)
+        return bytes;
+    for (int row = 0; row < rowCount(); ++row) {
+        const Torrent &t = source->torrentAt(mapToSource(index(row, 0)).row());
+        bytes[SharedData::normalize(t.savePath)] += std::max<qint64>(0, t.size);
+    }
+    return bytes;
+}
+
 void TorrentFilterModel::rebuildGroups()
 {
     if (m_spaceResorting)
@@ -1083,11 +1100,7 @@ void TorrentFilterModel::rebuildGroups()
     // counts. New sizes sort the rows again first (one more layoutChanged, the rest of this
     // pass on the new order); the order never feeds the sizes, so the second count agrees.
     if (m_groupBy == BySpace && source != nullptr) {
-        QHash<QString, qint64> bytes;
-        for (int row = 0; row < rowCount(); ++row) {
-            const Torrent &t = source->torrentAt(mapToSource(index(row, 0)).row());
-            bytes[SharedData::normalize(t.savePath)] += std::max<qint64>(0, t.size);
-        }
+        QHash<QString, qint64> bytes = spaceBytesShown();
         if (bytes != m_spaceBytes) {
             m_spaceBytes = std::move(bytes);
             m_spaceResorting = true;
