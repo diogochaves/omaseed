@@ -29,6 +29,8 @@
 #   OMASEED_MOVE_WALK_FROM=big …              # from one big torrent's move and a leftover on
 #   OMASEED_MOVE_WALK_FROM=music …            # from the recheck, unwritable and full steps on
 #   OMASEED_MOVE_WALK_FROM=remote …           # only the server omaseed can't see
+#   OMASEED_MOVE_WALK_FROM=copy …             # only the copies already there (board 72, C61): used,
+#                                             # left out, kept for a sharer, short, a quit mid-check
 #   OMASEED_MOVE_WALK_KEEP=1 …                # a failed run leaves its box up
 #
 # Everything happens in a box with a qBittorrent of its own (scripts/dev/app-box.sh up --qbt),
@@ -748,6 +750,183 @@ done
 if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep '"close"' >/dev/null; then press close; fi
 
 if [ "$FROM" = loose ]; then
+    echo
+    echo "all $CHECKS checks passed"
+    [ "$INTERACTIVE" = 1 ] || printf '\n**All %s checks passed.**\n' "$CHECKS" >>"$OUT/index.md"
+    exit 0
+fi
+fi
+
+# ---- a copy already there (board 72, DECISIONS C61) ------------------------------------------
+
+if [ "$FROM" = games ] || [ "$FROM" = copy ]; then
+CSRC="$BOX_HOME/copy/src"
+CDST="$BOX_HOME/copy/dst"
+# Seven torrents of two files each (one of 64 MiB) saved in ~/copy/src, and what ~/copy/dst
+# already holds of them: Copy Same whole; Copy Sized with one file at another size; Copy
+# Partial with one of its two; Copy Shared whole, its twin from another tracker (the same
+# files, another info hash) staying at the source; Copy Flipped at its sizes but one byte
+# changed; Copy Resume (64 MiB) whole. A file no torrent owns beside Copy Same's at the source.
+python3 - "$home" <<'PY'
+import hashlib, os, sys
+
+home = sys.argv[1]
+
+def bencode(x):
+    if isinstance(x, int):
+        return b"i%de" % x
+    if isinstance(x, bytes):
+        return b"%d:%s" % (len(x), x)
+    if isinstance(x, str):
+        return bencode(x.encode())
+    if isinstance(x, list):
+        return b"l" + b"".join(map(bencode, x)) + b"e"
+    return b"d" + b"".join(bencode(k) + bencode(x[k]) for k in sorted(x)) + b"e"
+
+def data(seed, size):
+    return (hashlib.sha256(seed.encode()).digest() * (size // 32 + 1))[:size]
+
+def write(path, blob):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(blob)
+
+def make(name, files, there, out="copy", source=None, piece=16384):
+    """files: [(file, bytes)]; there: what ~/copy/dst holds, by file (bytes), or None."""
+    whole = b"".join(blob for _, blob in files)
+    pieces = b"".join(hashlib.sha1(whole[i:i + piece]).digest() for i in range(0, len(whole), piece))
+    info = {"name": name, "piece length": piece, "pieces": pieces, "private": 1,
+            "files": [{"length": len(blob), "path": [f]} for f, blob in files]}
+    if source:
+        info["source"] = source
+    for f, blob in files:
+        write(os.path.join(home, "copy/src", name, f), blob)
+    for f, blob in (there or {}).items():
+        write(os.path.join(home, "copy/dst", name, f), blob)
+    write(os.path.join(home, "walk-torrents", out, (source or name) + ".torrent"),
+          bencode({"created by": "move-walk", "info": info}))
+    return hashlib.sha1(bencode(info)).hexdigest()
+
+def pair(seed):
+    return [("a.bin", data(seed + "a", 40000)), ("b.bin", data(seed + "b", 24000))]
+
+same = pair("same")
+make("Copy Same", same, dict(same))
+write(os.path.join(home, "copy/src/Copy Same/cover.jpg"), b"no torrent owns this")
+sized = pair("sized")
+make("Copy Sized", sized, {"a.bin": sized[0][1], "b.bin": sized[1][1][:20000]})
+partial = pair("partial")
+make("Copy Partial", partial, {"a.bin": partial[0][1]})
+shared = pair("shared")
+make("Copy Shared", shared, dict(shared))
+twin = make("Copy Shared", shared, None, source="Copy Shared Twin")
+flipped = pair("flipped")
+changed = bytearray(flipped[0][1])
+changed[20000] ^= 0xFF
+make("Copy Flipped", flipped, {"a.bin": bytes(changed), "b.bin": flipped[1][1]})
+big = [("big.bin", data("resume", 64 * 1024 * 1024)), ("notes.txt", data("notes", 4096))]
+make("Copy Resume", big, dict(big), out="copy-resume", piece=262144)
+with open(os.path.join(home, "walk-torrents/copy-twin.hash"), "w") as f:
+    f.write(twin)
+PY
+add_root copy "$CSRC"
+expect_count "the six copy torrents are in ~/copy/src" count_at "$CSRC" -eq 6 60
+twin_hash="$(cat "$home/walk-torrents/copy-twin.hash")"
+api torrents/rename -d "hash=$twin_hash" -d "name=Copy Twin" >/dev/null
+add_root copy-resume "$CSRC"
+expect_count "…and Copy Resume" count_at "$CSRC" -eq 7 60
+
+# copy_field PREFIX FIELD: qBittorrent's FIELD for the torrent whose name starts with PREFIX.
+copy_field() {
+    api torrents/info | python3 -c '
+import json, sys
+t = next(t for t in json.load(sys.stdin) if t["name"] == sys.argv[1])
+print(t[sys.argv[2]])' "$1" "$2"
+}
+
+step "Copies already there: the sheet" "Copy Same, Copy Sized, Copy Partial, Copy Shared and Copy Flipped selected (space), m, ~/copy/dst: the accent line says 3 already there (Same, Shared, Flipped), pointed there and rechecked, nothing copied; its tick deletes the source copies of two (Shared's twin stays at the source); the yellow line names the twin; the red line names Sized's and Partial's differences; #28 doesn't ask about the twin; the button reads move 3 torrents (DECISIONS C61 FT1, FT4, FT6, FT7)."
+for name in "Copy Same" "Copy Sized" "Copy Partial" "Copy Shared" "Copy Flipped"; do
+    table_on "$name"
+    keys space
+done
+keys m
+expect_text "the sheet is for the five" "Move 5 torrents" 10
+keys ctrl+a -t "$CDST"
+expect_text "the copies' accent line" "3 already in $CDST, the same names and sizes" 30
+expect_text "its tick, on" "then delete their copies in $CSRC" 10
+expect_text "the twin that stays keeps the source copy" "Copy Shared shares its files with a torrent that stays (Copy Twin)" 10
+expect_text "Partial's difference" "Copy Partial: 1 of its 2 files are there" 10
+expect_text "Sized's difference" "Copy Sized: its files there differ (1 of 2 at their sizes" 10
+no_tree "no shared-data ask for the twin" '"move both"'
+expect_text "the button counts the copies" "move 3 torrents" 10
+shot "The Move… sheet: the accent line of the 3 copies already there with its tick on and its note, the yellow line for Copy Shared's twin, the red line naming Sized's and Partial's differences; move 3 torrents." sheet
+
+step "Copies already there: the move" "move 3 torrents: each copy is stopped, pointed at ~/copy/dst and rechecked there, smallest first. Copy Same and Copy Shared check 100 %: they stay there; Same's source files are deleted (the file no torrent owns stays), Shared's stay for its twin. Copy Flipped checks short: pointed back at ~/copy/src and checked there, both copies kept. The summary says it (FT3, FT5, FT6, FT8)."
+press --now "move 3 torrents"
+expect_text "the summary: two used their copies" "2 used the copies already there, checked" 120
+expect_text "the bytes deleted from the source" "deleted from $CSRC" 30
+expect_text "the short one is said" "Copy Flipped: the copy in $CDST checked" 10
+shot "The summary: 2 used the copies already there, checked · the bytes deleted from ~/copy/src (1 copy stays: another torrent seeds it), and Copy Flipped's red line: checked short, pointed back, both copies kept." band
+expect_at "Copy Same saves at ~/copy/dst" "Copy Same" "$CDST"
+expect_disk "Copy Same's source files are gone" ! "$CSRC/Copy Same/a.bin"
+expect_disk "…both of them" ! "$CSRC/Copy Same/b.bin" 1
+expect_disk "the file no torrent owns stays" -f "$CSRC/Copy Same/cover.jpg" 1
+expect_disk "the copy used is there" -f "$CDST/Copy Same/a.bin" 1
+expect_at "Copy Shared saves at ~/copy/dst" "Copy Shared" "$CDST"
+expect_disk "Copy Shared's source copy stays for its twin" -f "$CSRC/Copy Shared/a.bin" 1
+expect_at "Copy Flipped was pointed back at ~/copy/src" "Copy Flipped" "$CSRC" 60
+for _ in $(seq 1 30); do
+    [ "$(copy_field "Copy Flipped" progress)" = 1 ] && break
+    sleep 1
+done
+if [ "$(copy_field "Copy Flipped" progress)" = 1 ]; then pass "Copy Flipped is whole at the source again"; else fail "Copy Flipped is not whole at the source: $(copy_field "Copy Flipped" state)"; fi
+expect_disk "its source copy stays" -f "$CSRC/Copy Flipped/a.bin" 1
+expect_disk "the copy there is left as found" -f "$CDST/Copy Flipped/a.bin" 1
+expect_at "Copy Sized stayed (left out)" "Copy Sized" "$CSRC" 5
+expect_at "Copy Partial stayed (left out)" "Copy Partial" "$CSRC" 5
+expect_at "the twin stayed" "Copy Twin" "$CSRC" 5
+if [ -z "$(bad_states)" ]; then pass "no torrent in error or missing files"; else fail "in error: $(bad_states)"; fi
+press close
+keys Escape
+
+step "Copies already there: a quit mid-check" "Copy Resume (64 MiB) alone, m, ~/copy/dst, enter. Once its row reads checking, omaseed is killed; started again, the job goes on (C15 M13): its check is read again before anything is deleted, then the source copy goes (FT5). A check quicker than the kill just ends before it; either way the end is the same."
+table_on "Copy Resume"
+keys m
+expect_text "the Move… sheet is open" "Move Copy Resume" 10
+keys ctrl+a -t "$CDST"
+expect_text "the copy is there" "1 already in $CDST" 30
+keys_now Return
+for _ in $(seq 1 40); do
+    find_text "checking" && break
+    sleep 0.25
+done
+in_box pkill -KILL -x omaseed || true
+"$APP_BOX" restart -b "$BOX" >/dev/null
+expect_at "Copy Resume saves at ~/copy/dst" "Copy Resume" "$CDST" 60
+expect_disk "its source copy is gone once it checked" ! "$CSRC/Copy Resume/big.bin" 60
+expect_disk "the copy used is there" -f "$CDST/Copy Resume/big.bin" 1
+for _ in $(seq 1 30); do
+    [ "$(copy_field "Copy Resume" progress)" = 1 ] && break
+    sleep 1
+done
+if [ "$(copy_field "Copy Resume" progress)" = 1 ]; then pass "Copy Resume is whole there"; else fail "Copy Resume is not whole there: $(copy_field "Copy Resume" state)"; fi
+shot "After the restart: Copy Resume at ~/copy/dst, its source copy gone." resumed
+for _ in $(seq 1 10); do
+    omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep '"close"' >/dev/null && break
+    sleep 1
+done
+if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep '"close"' >/dev/null; then press close; fi
+keys Escape
+
+# Out of the next steps' way: the seven go, and their folders.
+hashes="$(api torrents/info | python3 -c '
+import json, sys
+print("|".join(t["hash"] for t in json.load(sys.stdin) if t["name"].startswith("Copy ")))')"
+api torrents/delete -d "hashes=$hashes" -d deleteFiles=false >/dev/null
+expect_count "the copy torrents are gone" count_at "$CSRC" -eq 0 30
+in_box rm -rf "$BOX_HOME/copy"
+
+if [ "$FROM" = copy ]; then
     echo
     echo "all $CHECKS checks passed"
     [ "$INTERACTIVE" = 1 ] || printf '\n**All %s checks passed.**\n' "$CHECKS" >>"$OUT/index.md"
