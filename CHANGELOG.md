@@ -5,6 +5,40 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.21.0 — 2026-12-03
+
+### Fixed
+
+- **A delete with files takes only the torrent's own files.** qBittorrent removes a torrent's
+  whole folder, so a subtitle copied in beside a film went with it. When a torrent's folder holds
+  a file no torrent has, or a file of a torrent that stays, omaseed now removes the torrent,
+  deletes only the files in its list (each at the size the torrent says) and the folders that
+  leaves empty, and the ask names what it keeps. The window's delete and an agent's `do delete`
+  both work this way. (#346, DECISIONS C56)
+- **A pre-allocated placeholder no longer counts as a torrent's files.** `do remove` and `do
+  delete` judge a file by the bytes the disk holds, not its length, and a delete says what it
+  actually frees. (#344)
+- **A plan refuses two torrents that would land on the same file** (`lands-on-same-file`), and
+  its Done line no longer counts a torrent left out at its turn. (#341)
+- **Moving selected torrents removes the folders it leaves empty**, as moving a whole folder
+  already did: the window's selection, an agent's `do move` and a plan's move lines. (#343)
+- **The room check is closer to what the drive will hold.** An unfinished torrent counts at full
+  size only where the server pre-allocates, and the room left out takes away what running and
+  queued moves still write there. (#325)
+- A queue order refused because queueing is off now names `omaseed do queueing on` when agents
+  may ask for it. (#342)
+
+### Added
+
+- **`omaseed files`**: each torrent's content path, its files, which torrents share them, and the
+  files inside torrent folders that no torrent owns (`files --under FOLDER` for any folder). The
+  disk walk runs off the window's thread. (#327)
+- **`do remove` takes one of a cross-seeded pair**, leaving the files for the torrent that seeds
+  them, and says which one that is. (#345)
+- **`do move-resume` and `do move-end`** let an agent resume or end a move paused for room, the
+  band's own two choices; both ask. (#325)
+- The agent guide says that `do locate` refuses a partial find. (#302)
+
 ## v0.20.1 — 2026-12-03
 
 ### Fixed
