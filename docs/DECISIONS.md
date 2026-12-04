@@ -3387,6 +3387,16 @@ window's Space by tracker waits for a board (#315's part 2).
   likely alive); null on every other health. space.md says what each calls for. The tracker's
   own message (unregistered) is not read yet; it would beat the guess.
 
+*Built (#315) step 3 (2026-12-04), amends S2's reading:* `drives[]` no longer stats every save
+folder on the window's thread while the agent waits (a sleeping drive or a mount gone away held
+the window). `omaseed space` takes the window's own reading of the drives (`app/SpaceDrives`,
+C58 SB8): at once when it is under a minute old and has read every save folder there is now;
+else it reads them on a worker, whether or not Space shows by drive, and answers when that
+reading lands (the bus reply is delayed, not refused). A reading dropped while an agent waits
+(Space left, another server) is made again for it. The answer's JSON is unchanged; the reading
+is S2's (after the path map, only a folder that is itself here, else `elsewhere`), so the
+window's drive lines and the agent's drives are the same numbers.
+
 ## C53 — An agent may delete, if you let it (ruled 2026-12-01)
 
 Amends C50 GT1 and C45 V14 for deleting files. The person had 99 torrents to delete with their
@@ -3714,6 +3724,14 @@ build, from the plan's settled open points:
   under 1 % of the group's own largest torrent stays a chip, so a speck beside a big one is a
   chip as before and a small group draws as it did. Diogo may change it (another count, or 1 %
   of the whole map instead of the group).
+
+*Built (#315), step 3 (2026-12-04): the drive's second line (SB8).* Under a framed drive's
+strip, a 14 px line (`Views/SpaceDriveLine`): a bar 38 % of the group's width (`Kit/DriveBar`:
+torrents in the bright foreground, then not torrents in the dim one, the free rest the 8 % fill)
+and the words; with one group, under the cursor's line beneath its strip. The head grows by the
+line only by drive, so folder and tracker draw as before. A group no reading names (`elsewhere`)
+says "omaseed can't see this drive", with no bar. `omaseed space` reads the same reading (C52's
+step 3 note).
 
 ## C59 — New placements: the rail on the right, the status line on top (board 70, ruled 2026-12-03)
 
