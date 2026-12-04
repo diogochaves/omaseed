@@ -54,6 +54,73 @@
     </message>
 </context>
 <context>
+    <name>App</name>
+    <message numerus="yes">
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="+146"/>
+        <source>%n can&apos;t be added: %1 reads no v2-only torrent, nor a hybrid whose padding repeats a name</source>
+        <translation>
+            <numerusform>%n can&apos;t be added: %1 reads no v2-only torrent, nor a hybrid whose padding repeats a name</numerusform>
+            <numerusform>%n can&apos;t be added: %1 reads no v2-only torrent, nor a hybrid whose padding repeats a name</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+11"/>
+        <source>%n are hybrids of several files: %1 counts their padding, which %2 never writes. omaseed writes it beside their files (zeros, %3, sparse) so their check passes</source>
+        <translation>
+            <numerusform>%n is a hybrid of several files: %1 counts its padding, which %2 never writes. omaseed writes it beside its files (zeros, %3, sparse) so its check passes</numerusform>
+            <numerusform>%n are hybrids of several files: %1 counts their padding, which %2 never writes. omaseed writes it beside their files (zeros, %3, sparse) so their check passes</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+10"/>
+        <source>%n are hybrids of several files: %1 counts their padding, which %2 never writes. They stay stopped short of 100 %; started, they fetch it from peers</source>
+        <translation>
+            <numerusform>%n is a hybrid of several files: %1 counts its padding, which %2 never writes. It stays stopped short of 100 %; started, it fetches it from peers</numerusform>
+            <numerusform>%n are hybrids of several files: %1 counts their padding, which %2 never writes. They stay stopped short of 100 %; started, they fetch it from peers</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+10"/>
+        <source>%n are saved without their top folder: %1 keeps one, so they stay stopped</source>
+        <translation>
+            <numerusform>%n is saved without its top folder: %1 keeps one, so it stays stopped</numerusform>
+            <numerusform>%n are saved without their top folder: %1 keeps one, so they stay stopped</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+852"/>
+        <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
+        <translation>
+            <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
+            <numerusform>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+8"/>
+        <source>%n hybrids got their padding written (zeros, %1, sparse): %2.</source>
+        <translation>
+            <numerusform>%n hybrid got its padding written (zeros, %1, sparse): %2.</numerusform>
+            <numerusform>%n hybrids got their padding written (zeros, %1, sparse): %2.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+7"/>
+        <source>%n hybrids stay stopped short of 100 %: their padding isn&apos;t on disk. Start them to fetch it from peers: %1.</source>
+        <translation>
+            <numerusform>%n hybrid stays stopped short of 100 %: its padding isn&apos;t on disk. Start it to fetch it from peers: %1.</numerusform>
+            <numerusform>%n hybrids stay stopped short of 100 %: their padding isn&apos;t on disk. Start them to fetch it from peers: %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+19"/>
+        <source>%n are saved without their top folder: Transmission keeps one, so they stay stopped: %1.</source>
+        <translation>
+            <numerusform>%n is saved without its top folder: Transmission keeps one, so it stays stopped: %1.</numerusform>
+            <numerusform>%n are saved without their top folder: Transmission keeps one, so they stay stopped: %1.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>BanPeerConfirm</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/BanPeerConfirm.qml" line="+26"/>
@@ -551,7 +618,7 @@
 <context>
     <name>Keymap</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Keymap.qml" line="+2697"/>
+        <location filename="../src/ui/qml/Keymap.qml" line="+2710"/>
         <location line="+6"/>
         <source>%n selected</source>
         <translation>
@@ -620,7 +687,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+816"/>
+        <location line="+822"/>
         <source>renamed %n files</source>
         <translation>
             <numerusform>renamed %n file</numerusform>
@@ -774,7 +841,7 @@
     <name>omaseed::app::App</name>
     <message numerus="yes">
         <location filename="../src/ui/app/App.cpp" line="+886"/>
-        <location line="+3011"/>
+        <location line="+3029"/>
         <location line="+35"/>
         <location line="+31"/>
         <source>%n torrents</source>

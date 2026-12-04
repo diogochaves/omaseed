@@ -5,6 +5,21 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **Importing into Transmission says beforehand what it can't take, and seeds your hybrid
+  torrents.** The import sheet counts, from each torrent's own file, the ones Transmission
+  can't add (v2-only torrents, and hybrids whose padding repeats a name, marked red: they are
+  left out and stay on the old server), the hybrids of several files, and the torrents saved
+  without their top folder. Transmission counts a hybrid's padding files, which qBittorrent and
+  Deluge never write: where omaseed sees the torrent's folder, it now writes them (zeros, taking
+  no room, never over a file already there) before Transmission checks, so the torrent checks
+  whole and seeds; the sheet says how much. Where it can't see the folder, the sheet says they
+  stay stopped short of 100 % until started, and the line recounts as you change a save-path
+  row. The result names each of them, never as "Not done". (#257)
+
 ## v0.25.0 — 2026-12-04
 
 ### Added

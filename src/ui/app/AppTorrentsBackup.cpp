@@ -22,6 +22,7 @@
 #include "core/LibraryCrossing.hpp"
 #include "core/OmaseedBackup.hpp"
 #include "core/RemovedKeep.hpp"
+#include "core/TorrentShapes.hpp"
 #include "core/Version.hpp"
 #include "core/engines/deluge/DelugeEngine.hpp"
 #include "core/engines/deluge/DelugeTorrentsExport.hpp"
@@ -39,6 +40,7 @@
 #include <QJsonArray>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QWindow>
@@ -118,64 +120,103 @@ QVariantList crossingNames(EngineKind from, EngineKind to, const QList<TorrentRe
     return out;
 }
 
-/// The "can't be kept" lines of a crossing import (C40 X5): one counted line per thing `to`
-/// has no counterpart for, the same before the import (the sheet) and after it (the result).
-/// Empty when it keeps everything.
-QStringList lossLines(EngineKind to, const QList<LibraryCrossing::Loss> &losses)
+/// The "can't be kept" lines of a crossing import (C40 X5; C62 XC1–XC4): one counted line per
+/// thing `to` has no counterpart for, the same before the import (the sheet) and after it
+/// (the result), each `{text, mark}`: "red" for torrents that can't be added (they stay on
+/// the source only), "yellow" for the rest. Empty when it keeps everything.
+QVariantList lossLines(EngineKind from, EngineKind to, const QList<LibraryCrossing::Loss> &losses)
 {
     const QString engine = engineDisplayName(to);
+    const QString source = engineDisplayName(from);
     // `one` names the engine as %1; `many` the count as %1 and the engine as %2.
     const auto line = [&engine](int n, const char *one, const char *many) {
         return n == 1 ? tr(one).arg(engine) : tr(many).arg(n).arg(engine);
     };
-    QStringList out;
+    QVariantList out;
+    const auto add = [&out](const QString &text, bool red = false) {
+        out.append(QVariantMap{
+            {QStringLiteral("text"), text},
+            {QStringLiteral("mark"), red ? QStringLiteral("red") : QStringLiteral("yellow")}});
+    };
     for (const LibraryCrossing::Loss &loss : losses) {
         const int n = loss.torrents;
         switch (loss.kind) {
-        case LibraryCrossing::LossKind::SeedingTimeLimit:
-            out.append(line(n,
-                            "1 has a seeding-time limit: %1 has none",
-                            "%1 have a seeding-time limit: %2 has none"));
+        case LibraryCrossing::LossKind::CantAdd:
+            // C62 XC1: never sent, so red: they stay on the source only.
+            add(QCoreApplication::translate(
+                    "App",
+                    "%n can't be added: %1 reads no v2-only torrent, nor a hybrid whose "
+                    "padding repeats a name",
+                    nullptr,
+                    n)
+                    .arg(engine),
+                true);
             break;
-        case LibraryCrossing::LossKind::IdleLimit:
-            out.append(
-                line(n, "1 has an idle limit: %1 has none", "%1 have an idle limit: %2 has none"));
+        case LibraryCrossing::LossKind::HybridPadded:
+            // C62 XC2 b: said before the import, with what is written.
+            add(QCoreApplication::translate(
+                    "App",
+                    "%n are hybrids of several files: %1 counts their padding, which %2 never "
+                    "writes. omaseed writes it beside their files (zeros, %3, sparse) so their "
+                    "check passes",
+                    nullptr,
+                    n)
+                    .arg(engine, source, Format::size(loss.bytes)));
             break;
-        case LibraryCrossing::LossKind::ShareLimitAction:
-            out.append(to == EngineKind::Deluge
-                           ? line(n,
-                                  "1 does something other than stop at its limit: %1 stops or "
-                                  "removes",
-                                  "%1 do something other than stop at their limit: %2 stops or "
-                                  "removes")
-                           : line(n,
-                                  "1 does something other than stop at its limit: %1 only stops",
-                                  "%1 do something other than stop at their limit: %2 only "
-                                  "stops"));
+        case LibraryCrossing::LossKind::HybridShort:
+            add(QCoreApplication::translate(
+                    "App",
+                    "%n are hybrids of several files: %1 counts their padding, which %2 never "
+                    "writes. They stay stopped short of 100 %; started, they fetch it from peers",
+                    nullptr,
+                    n)
+                    .arg(engine, source));
             break;
-        case LibraryCrossing::LossKind::AutoManagement:
-            out.append(count(n,
-                             "1 is managed automatically by its category's folder: it keeps the "
-                             "folder it is in",
-                             "%1 are managed automatically by their category's folder: they keep "
-                             "the folder they are in"));
-            break;
-        case LibraryCrossing::LossKind::IncompleteFolder:
-            out.append(line(n,
-                            "1 has an incomplete folder of its own: %1 has none",
-                            "%1 have an incomplete folder of their own: %2 has none"));
+        case LibraryCrossing::LossKind::NoTopFolder:
+            // C62 XC4.
+            add(QCoreApplication::translate(
+                    "App",
+                    "%n are saved without their top folder: %1 keeps one, so they stay stopped",
+                    nullptr,
+                    n)
+                    .arg(engine));
             break;
         case LibraryCrossing::LossKind::GroupingNames:
-            out.append(line(n,
-                            "1 has tags or labels %1 can't keep: it keeps one label",
-                            "%1 have tags or labels %2 can't keep: it keeps one label"));
+            add(line(n,
+                     "1 has tags or labels %1 can't keep: it keeps one label",
+                     "%1 have tags or labels %2 can't keep: it keeps one label"));
             break;
-        case LibraryCrossing::LossKind::CantAdd:
-        case LibraryCrossing::LossKind::HybridPadded:
-        case LibraryCrossing::LossKind::HybridShort:
-        case LibraryCrossing::LossKind::NoTopFolder:
-            // C62 XC1, XC2, XC4: counted only from the .torrents' shapes, which nothing
-            // passes yet; their words come with the sheet's lines (#257).
+        case LibraryCrossing::LossKind::SeedingTimeLimit:
+            add(line(n,
+                     "1 has a seeding-time limit: %1 has none",
+                     "%1 have a seeding-time limit: %2 has none"));
+            break;
+        case LibraryCrossing::LossKind::IdleLimit:
+            add(line(n, "1 has an idle limit: %1 has none", "%1 have an idle limit: %2 has none"));
+            break;
+        case LibraryCrossing::LossKind::ShareLimitAction:
+            add(to == EngineKind::Deluge
+                    ? line(n,
+                           "1 does something other than stop at its limit: %1 stops or "
+                           "removes",
+                           "%1 do something other than stop at their limit: %2 stops or "
+                           "removes")
+                    : line(n,
+                           "1 does something other than stop at its limit: %1 only stops",
+                           "%1 do something other than stop at their limit: %2 only "
+                           "stops"));
+            break;
+        case LibraryCrossing::LossKind::AutoManagement:
+            add(count(n,
+                      "1 is managed automatically by its category's folder: it keeps the "
+                      "folder it is in",
+                      "%1 are managed automatically by their category's folder: they keep "
+                      "the folder they are in"));
+            break;
+        case LibraryCrossing::LossKind::IncompleteFolder:
+            add(line(n,
+                     "1 has an incomplete folder of its own: %1 has none",
+                     "%1 have an incomplete folder of their own: %2 has none"));
             break;
         }
     }
@@ -583,24 +624,67 @@ QString App::readTorrentsImport(const QString &path)
     if (!contents)
         return tr("Not imported: %1.").arg(error);
     m_torrentsFile = std::move(contents);
+    m_torrentsShapes.clear();
 
+    // C62 XC1, XC2, XC4 (#257): into a Transmission from another engine's file, each
+    // .torrent's shape (v2-only, padding) is read too, off the UI thread, beside the server's
+    // read; the sheet opens once both are in.
+    struct Pending
+    {
+        int waiting = 1;
+        TorrentsImport::Here here;
+        QString failure;
+        LibraryCrossing::Shapes shapes;
+    };
+    auto pending = std::make_shared<Pending>();
+    const bool shapes = transmissionEngine() != nullptr &&
+                        knownEngine(m_torrentsFile->manifest.engine) != EngineKind::Transmission;
+    if (shapes)
+        ++pending->waiting;
     const int which = ++m_torrentsRead;
-    setTorrentsRunning(QStringLiteral("read"), tr("reading %1…").arg(m_server.name));
-    readServerHere([this, which](const TorrentsImport::Here &here, const QString &failure) {
-        if (which != m_torrentsRead)
+    const auto settle = [this, which, pending] {
+        if (--pending->waiting > 0 || which != m_torrentsRead || !m_torrentsFile)
             return;
         setTorrentsRunning(QString());
-        if (!failure.isEmpty()) {
+        if (!pending->failure.isEmpty()) {
             m_torrentsFile.reset();
             Q_EMIT torrentsImportRead(
                 {{QStringLiteral("ok"), false},
                  {QStringLiteral("error"),
-                  tr("Could not read %1's torrents: %2").arg(m_server.name, failure)}});
+                  tr("Could not read %1's torrents: %2").arg(m_server.name, pending->failure)}});
             return;
         }
-        m_torrentsPlan = torrentsPlanHere(*m_torrentsFile, here);
+        m_torrentsShapes = std::move(pending->shapes);
+        m_torrentsPlan = torrentsPlanHere(*m_torrentsFile, pending->here);
         Q_EMIT torrentsImportRead(torrentsImportInfo());
+    };
+    setTorrentsRunning(QStringLiteral("read"), tr("reading %1…").arg(m_server.name));
+    readServerHere([pending, settle](const TorrentsImport::Here &here, const QString &failure) {
+        pending->here = here;
+        pending->failure = failure;
+        settle();
     });
+    if (shapes) {
+        // The pool, as the add's .torrent parse (App.cpp): the worker touches nothing of
+        // App's and hops back through the application object.
+        QPointer<App> self(this);
+        QThreadPool::globalInstance()->start([self, file = *m_torrentsFile, pending, settle]() {
+            QString error;
+            LibraryCrossing::Shapes read = TorrentShapes::read(file, &error);
+            if (!error.isEmpty())
+                qWarning("torrents: shapes not read: %s", qPrintable(error));
+            QCoreApplication *application = QCoreApplication::instance();
+            if (!application)
+                return;
+            QMetaObject::invokeMethod(application,
+                                      [self, pending, settle, read = std::move(read)]() mutable {
+                                          if (self.isNull())
+                                              return;
+                                          pending->shapes = std::move(read);
+                                          settle();
+                                      });
+        });
+    }
     return QString();
 }
 
@@ -654,7 +738,7 @@ TorrentsImport::Plan App::torrentsPlanHere(const TorrentsBackup::Contents &conte
     const TorrentsImport::Journal journal =
         TorrentsImport::Journal::load(TorrentsImport::Journal::pathFor(m_server.id));
     if (transmissionEngine() != nullptr)
-        return TransmissionTorrentsImport::plan(contents, here, journal);
+        return TransmissionTorrentsImport::plan(contents, here, journal, m_torrentsShapes);
     if (delugeEngine() != nullptr)
         return DelugeTorrentsImport::plan(contents, here, journal);
     return TorrentsImport::plan(contents, here, journal);
@@ -702,6 +786,18 @@ QVariantMap App::torrentsImportInfo()
         int(plan.magnets.size()),
         QStringLiteral("—"),
         plan.magnets.isEmpty());
+    // C62 XC1: what Transmission can't add is left out of the add; its red line says why.
+    if (!plan.cantAdd.isEmpty()) {
+        qint64 bytes = 0;
+        for (const int i : plan.cantAdd)
+            bytes += file.records.at(i).size;
+        row(QStringLiteral("cantAdd"),
+            tr("left out, see below"),
+            tr("not sent"),
+            int(plan.cantAdd.size()),
+            Format::size(bytes),
+            true);
+    }
     if (!plan.finish.isEmpty()) {
         qint64 bytes = 0;
         for (const int i : plan.finish)
@@ -799,11 +895,10 @@ QVariantMap App::torrentsImportInfo()
                                .arg(from, when, engineName, version, fileName);
     }
     QVariantList names;
-    QStringList losses;
+    QVariantList losses;
     if (crossing) {
         names = crossingNames(fileEngine, hereEngine, file.records);
-        losses =
-            lossLines(hereEngine, LibraryCrossing::losses(fileEngine, hereEngine, file.records));
+        losses = torrentsImportLosses(paths).toList();
     }
     const QString hereName = engineDisplayName(hereEngine);
     return {{QStringLiteral("ok"), true},
@@ -829,6 +924,29 @@ QVariantMap App::torrentsImportInfo()
             {QStringLiteral("created"), created},
             {QStringLiteral("importCount"), plan.count()},
             {QStringLiteral("check"), true}};
+}
+
+QVariant App::torrentsImportLosses(const QVariantList &rows) const
+{
+    if (!m_torrentsFile)
+        return QVariant();
+    const TorrentsBackup::Contents &file = *m_torrentsFile;
+    const EngineKind fileEngine = knownEngine(file.manifest.engine);
+    const EngineKind hereEngine = knownEngine(m_server.engine);
+    if (fileEngine == hereEngine)
+        return QVariantList();
+    // C62 XC2 b: a hybrid's padding is written where this machine sees its folder, through
+    // the rows as the run maps it and the path map as the run reads it, so the sheet and
+    // the run agree (#349: recounted as the rows change).
+    const QList<TorrentsImport::PathRow> list = torrentsRows(rows);
+    const LibraryCrossing::Sees sees = [this, list](const TorrentRecord &record) {
+        return !m_freeSpace.localPathFor(TorrentsImportPlan::mapPath(record.savePath, list))
+                    .isEmpty();
+    };
+    return lossLines(
+        fileEngine,
+        hereEngine,
+        LibraryCrossing::losses(fileEngine, hereEngine, file.records, m_torrentsShapes, sees));
 }
 
 QList<TorrentsImport::PathRow> App::torrentsRows(const QVariantList &rows) const
@@ -892,19 +1010,69 @@ QString App::torrentsImportResult(const TorrentsImport::Outcome &o,
             state.append(tr("%1 left stopped").arg(o.leftStopped));
         say(tr("After the check: %1.").arg(state.join(QStringLiteral(", "))));
     }
+    // C62 XC1, XC2 b, XC4: what the sheet's lines said, by name, never as Not done.
+    QSet<QString> noTop;
+    qint64 padBytes = 0;
+    if (m_torrentsFile) {
+        const QSet<QString> padded(o.padded.cbegin(), o.padded.cend());
+        for (const TorrentRecord &r : m_torrentsFile->records) {
+            const auto shape = m_torrentsShapes.constFind(r.id);
+            if (shape == m_torrentsShapes.constEnd())
+                continue;
+            if (shape->multiFile && r.layout == QLatin1String("NoSubfolder"))
+                noTop.insert(r.name);
+            if (padded.contains(r.name))
+                padBytes += shape->padBytes;
+        }
+    }
+    if (!o.cantAdd.isEmpty())
+        say(QCoreApplication::translate(
+                "App",
+                "%n weren't sent: Transmission can't add them (v2-only or a hybrid whose padding "
+                "repeats a name): %1.",
+                nullptr,
+                int(o.cantAdd.size()))
+                .arg(firstNames(o.cantAdd)));
+    if (!o.padded.isEmpty())
+        say(QCoreApplication::translate(
+                "App",
+                "%n hybrids got their padding written (zeros, %1, sparse): %2.",
+                nullptr,
+                int(o.padded.size()))
+                .arg(Format::size(padBytes), firstNames(o.padded)));
+    if (!o.shortHybrids.isEmpty())
+        say(QCoreApplication::translate(
+                "App",
+                "%n hybrids stay stopped short of 100 %: their padding isn't on disk. Start them "
+                "to fetch it from peers: %1.",
+                nullptr,
+                int(o.shortHybrids.size()))
+                .arg(firstNames(o.shortHybrids)));
     if (!o.refused.isEmpty())
         say(tr("Kept stopped, its files not renamed: the rename would replace a file "
                "already on disk (%1).")
                 .arg(o.refused.join(QStringLiteral(", "))));
     // The target can't name their files as the file does (a Transmission keeps a torrent's
-    // top folder): added, never started, and named so they can be put right by hand.
-    if (o.misplaced.size() == 1)
-        say(tr("1 is not where the file says and stays stopped: %1.")
-                .arg(o.misplaced.constFirst()));
-    else if (!o.misplaced.isEmpty())
+    // top folder): added, never started, and named so they can be put right by hand. Those
+    // saved without their top folder have their own sentence (C62 XC4).
+    QStringList flat;
+    QStringList misplaced;
+    for (const QString &torrent : o.misplaced)
+        (noTop.contains(torrent) ? flat : misplaced).append(torrent);
+    if (!flat.isEmpty())
+        say(QCoreApplication::translate(
+                "App",
+                "%n are saved without their top folder: Transmission keeps one, so they stay "
+                "stopped: %1.",
+                nullptr,
+                int(flat.size()))
+                .arg(firstNames(flat)));
+    if (misplaced.size() == 1)
+        say(tr("1 is not where the file says and stays stopped: %1.").arg(misplaced.constFirst()));
+    else if (!misplaced.isEmpty())
         say(tr("%1 are not where the file says and stay stopped: %2.")
-                .arg(o.misplaced.size())
-                .arg(firstNames(o.misplaced)));
+                .arg(misplaced.size())
+                .arg(firstNames(misplaced)));
     if (o.keptManual > 0)
         say(count(o.keptManual,
                   "1 torrent kept its folder by hand: automatic management "
@@ -935,8 +1103,11 @@ QString App::torrentsImportResult(const TorrentsImport::Outcome &o,
                   "%1 kept no label: Deluge's Label plugin is off (Settings › Deluge › "
                   "Plugins)."));
     // C40 X5: what the sheet said can't be kept, again, in the same sentences.
-    for (const QString &line : lossLines(knownEngine(m_server.engine), o.losses))
-        say(line + QLatin1Char('.'));
+    // The shapes' kinds are named above; the run counts only the others.
+    const EngineKind fileEngine =
+        m_torrentsFile ? knownEngine(m_torrentsFile->manifest.engine) : EngineKind::Qbittorrent;
+    for (const QVariant &line : lossLines(fileEngine, knownEngine(m_server.engine), o.losses))
+        say(line.toMap().value(QStringLiteral("text")).toString() + QLatin1Char('.'));
     // C40 X8: the import never talks to the server the file came from; the result only says
     // the torrents are still there.
     if (!source.isEmpty() && !parts.isEmpty())
@@ -993,8 +1164,9 @@ void App::applyTorrentsImport(const QVariantMap &choice)
         m_torrentsFile.reset();
         // Its links wait a full interval from here: their details can't be there yet.
         m_linksAsked.start();
-        Q_EMIT torrentsImportFinished(
-            text, o.complete && o.errors.isEmpty() && o.refused.isEmpty() && o.misplaced.isEmpty());
+        Q_EMIT torrentsImportFinished(text,
+                                      o.complete && o.errors.isEmpty() && o.refused.isEmpty() &&
+                                          o.misplaced.isEmpty() && o.shortHybrids.isEmpty());
     };
     // One importer, whichever engine's: they share start, progress and finished.
     const auto run = [this, options, progressed, finished](auto *import) {

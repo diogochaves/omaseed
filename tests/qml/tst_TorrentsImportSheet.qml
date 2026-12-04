@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
+import Omaseed.Kit
 import Omaseed.Views
 
 // `Views/TorrentsImportSheet.qml` (#33, docs/24 §5): the preview of a torrents import. The plan
@@ -385,6 +386,35 @@ TestCase {
         verify(!findChild(sheet, "namesMore").visible);
         verify(!findChild(sheet, "namesWarningRow").visible);
         compare(findChild(sheet, "nameRow-0"), null);
+    }
+
+    // C62 XC1, XC2 b: App's lines are {text, mark}, a red × for what can't be added and a
+    // yellow ! for the rest, recounted as a save-path row changes (#349).
+    function test_red_and_yellow_marks_follow_the_rows() {
+        const sheet = createTemporaryObject(sheetComponent, testCase, {
+            "lossesFor": list => {
+                const seen = list.some(r => r.to.startsWith("/srv"));
+                return [{ "text": "2 can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a name", "mark": "red" },
+                        { "text": seen ? "1 is a hybrid of several files: … omaseed writes it beside its files" : "1 is a hybrid of several files: … It stays stopped short of 100 %", "mark": "yellow" }];
+            }
+        });
+        const map = crossingInfo();
+        map.paths = [{ "from": "/data/torrents", "to": "/srv/torrents", "source": "" }];
+        map.kept = "";
+        sheet.openFor(map);
+        tryVerify(() => findChild(sheet, "lossRow-1") !== null);
+        const red = findChild(findChild(sheet, "lossRow-0"), "lossMark");
+        const yellow = findChild(findChild(sheet, "lossRow-1"), "lossMark");
+        verify(Qt.colorEqual(red.color, Theme.red));
+        compare(red.text, Glyphs.close);
+        verify(Qt.colorEqual(yellow.color, Theme.yellow));
+        compare(yellow.text, "!");
+        verify(findChild(findChild(sheet, "lossRow-0"), "lossText").text.startsWith("2 can't be added"));
+        verify(findChild(findChild(sheet, "lossRow-1"), "lossText").text.endsWith("beside its files"));
+        verify(!findChild(sheet, "lossNone").visible);
+        // The row sent elsewhere: the line says they stay stopped.
+        sheet.setRow(0, "to", "/elsewhere");
+        tryVerify(() => findChild(findChild(sheet, "lossRow-1"), "lossText").text.endsWith("short of 100 %"));
     }
 
     Component {

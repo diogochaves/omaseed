@@ -5,11 +5,15 @@
 // become and what Transmission can't keep; the result says it again, names the torrents it
 // couldn't put where the file says, counts the links and ends with the server they are still
 // on; and the links are finished from the journal later: calmly on a poll, and after a
-// connect.
+// connect. With v2 and hybrid torrents (C62 XC1-XC4, #257): the red and yellow lines counted
+// from the .torrents, recounted as a save-path row changes, and the result naming them.
 
 #include "FakeTransmission.hpp"
 
 #include "core/ActionOutcome.hpp"
+#include "core/Bencode.hpp"
+#include "core/Format.hpp"
+#include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
 #include "core/ServerStore.hpp"
 #include "core/SyncEngine.hpp"
@@ -18,6 +22,7 @@
 #include "core/TorrentsBackup.hpp"
 #include "core/engines/transmission/TransmissionTorrentsImport.hpp"
 #include "ui/app/App.hpp"
+#include "ui/i18n/Translations.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -25,6 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
@@ -43,6 +49,63 @@ using Import = TransmissionTorrentsImport;
 const char *const kPack = "multi_file_v1_unicode.torrent";
 const char *const kSingle = "single_file_v1.torrent";
 const QString kLinkHash = QStringLiteral("88").repeated(20);
+constexpr qint64 kPiece = 16384;
+namespace bencode = omaseed::core::bencode;
+
+bencode::Value pathOf(const QList<QByteArray> &parts)
+{
+    bencode::List list;
+    for (const QByteArray &part : parts)
+        list.append(bencode::Value(part));
+    return bencode::Value(list);
+}
+
+/// A hybrid .torrent named `name`, of 16 KiB pieces, with a BEP-47 pad file `.pad/<size>`
+/// after each file that doesn't end on a piece boundary (libtorrent's layout). Its v2 "file
+/// tree" is left out: the parser reads the v1 list.
+QByteArray hybrid(const QByteArray &name, const QList<qint64> &sizes)
+{
+    bencode::List files;
+    qint64 total = 0;
+    for (qsizetype i = 0; i < sizes.size(); ++i) {
+        files.append(
+            bencode::Value(bencode::Dict{{"length", bencode::Value(sizes.at(i))},
+                                         {"path", pathOf({QByteArray::number(i) + ".bin"})}}));
+        total += sizes.at(i);
+        if (const qint64 pad = (kPiece - sizes.at(i) % kPiece) % kPiece; pad > 0) {
+            files.append(
+                bencode::Value(bencode::Dict{{"attr", bencode::Value(QByteArray("p"))},
+                                             {"length", bencode::Value(pad)},
+                                             {"path", pathOf({".pad", QByteArray::number(pad)})}}));
+            total += pad;
+        }
+    }
+    const bencode::Dict info{
+        {"files", bencode::Value(files)},
+        {"meta version", bencode::Value(qint64(2))},
+        {"name", bencode::Value(name)},
+        {"piece length", bencode::Value(kPiece)},
+        {"pieces", bencode::Value(QByteArray(int((total + kPiece - 1) / kPiece) * 20, 'p'))}};
+    return bencode::encode(bencode::Value(bencode::Dict{{"info", bencode::Value(info)}}));
+}
+
+/// A v2-only .torrent of two files: a "file tree", no "pieces".
+QByteArray v2Only(const QByteArray &name)
+{
+    const auto leaf = [](qint64 length) {
+        return bencode::Value(bencode::Dict{
+            {QByteArray(),
+             bencode::Value(bencode::Dict{{"length", bencode::Value(length)},
+                                          {"pieces root", bencode::Value(QByteArray(32, 'r'))}})}});
+    };
+    const bencode::Value info(bencode::Dict{
+        {"file tree",
+         bencode::Value(bencode::Dict{{"a.bin", leaf(20000)}, {"b.bin", leaf(30000)}})},
+        {"meta version", bencode::Value(qint64(2))},
+        {"name", bencode::Value(name)},
+        {"piece length", bencode::Value(kPiece)}});
+    return bencode::encode(bencode::Value(bencode::Dict{{"info", info}}));
+}
 
 QByteArray torrentBytes(const char *name)
 {
@@ -52,12 +115,12 @@ QByteArray torrentBytes(const char *name)
     return file.readAll();
 }
 
-/// A record for the torrent of `fixtureName`: complete and started, in /data.
-TorrentRecord recordOf(const char *fixtureName)
+/// A record for the torrent `bytes`: complete and started, in /data.
+TorrentRecord recordOfBytes(const QByteArray &bytes)
 {
-    const TorrentFile parsed = TorrentFile::parse(torrentBytes(fixtureName));
+    const TorrentFile parsed = TorrentFile::parse(bytes);
     if (!parsed.isValid())
-        qFatal("fixture %s does not parse", fixtureName);
+        qFatal("a test .torrent does not parse");
     TorrentRecord r;
     r.id = parsed.torrentId();
     r.infohashV1 = parsed.infoHashV1;
@@ -67,6 +130,12 @@ TorrentRecord recordOf(const char *fixtureName)
     r.savePath = QStringLiteral("/data");
     r.state = QStringLiteral("started");
     return r;
+}
+
+/// A record for the torrent of `fixtureName`: complete and started, in /data.
+TorrentRecord recordOf(const char *fixtureName)
+{
+    return recordOfBytes(torrentBytes(fixtureName));
 }
 
 TorrentRecord linkRecord()
@@ -90,6 +159,23 @@ QStringList strings(const QJsonValue &array)
     return out;
 }
 
+/// The sheet's can't-be-kept lines' words, or their marks.
+QStringList lineField(const QVariant &lines, const QString &key)
+{
+    QStringList out;
+    for (const QVariant &line : lines.toList())
+        out.append(line.toMap().value(key).toString());
+    return out;
+}
+QStringList texts(const QVariant &lines)
+{
+    return lineField(lines, QStringLiteral("text"));
+}
+QStringList marks(const QVariant &lines)
+{
+    return lineField(lines, QStringLiteral("mark"));
+}
+
 /// One torrent as the fake daemon holds it.
 struct Held
 {
@@ -108,12 +194,16 @@ class TestAppTransmissionImport : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase();
     void init();
     void cleanup();
 
     void aQbittorrentsFileGoesIntoATransmission();
     void aTransmissionsOwnFileIsNoCrossing();
     void linksAreFinishedCalmlyAndAfterAConnect();
+    void sheetCountsHybrids();
+    void sheetRecountsOnRows();
+    void resultNamesCantAdd();
 
 private:
     QJsonObject answer(const QString &method, const QJsonObject &params);
@@ -121,6 +211,14 @@ private:
     QString write(const QList<TorrentRecord> &records,
                   const QHash<QString, const char *> &torrents,
                   EngineKind engine);
+    /// The same with the .torrents' bytes by record id.
+    QString writeBytes(const QList<TorrentRecord> &records,
+                       const QHash<QString, QByteArray> &torrents,
+                       EngineKind engine);
+    /// C62 (#257): a qBittorrent's file of five torrents in /srv/data (a hybrid with padding,
+    /// one whose padding repeats a name, a v2-only one, a pack saved without its top folder,
+    /// a plain one), and `app` on "seedbox" with /srv mapped to `local`, its disks seen.
+    QString hybridsFile(App &app, const QString &local);
     /// Saves the daemon as "seedbox" and starts `app` on it.
     bool startOn(App &app);
     /// Polls quickly and waits for the daemon's first answer.
@@ -138,7 +236,14 @@ private:
     PollAnswers m_poll;
     QHash<QString, Held> m_held;
     QStringList m_order;
+    QString m_freeLocal; ///< free_space answered from this folder's drive; "" the fixture's
 };
+
+void TestAppTransmissionImport::initTestCase()
+{
+    // The `%n` lines read as people read them (DECISIONS C41).
+    omaseed::i18n::installTranslations(QCoreApplication::instance());
+}
 
 void TestAppTransmissionImport::init()
 {
@@ -149,6 +254,7 @@ void TestAppTransmissionImport::init()
     m_poll.torrents.clear();
     m_held.clear();
     m_order.clear();
+    m_freeLocal.clear();
     m_server = std::make_unique<FakeServer>();
     m_daemon = std::make_unique<FakeTransmission>();
     m_server->setHandler(m_daemon->handler());
@@ -229,12 +335,27 @@ QJsonObject TestAppTransmissionImport::answer(const QString &method, const QJson
             m_held[hash].running = true;
         return {};
     }
+    // C62 (#257): the daemon's folder is this machine's, so omaseed sees its disks.
+    if (method == QLatin1String("free_space") && !m_freeLocal.isEmpty())
+        return {{QStringLiteral("path"), params.value(QStringLiteral("path"))},
+                {QStringLiteral("size_bytes"), QStorageInfo(m_freeLocal).bytesAvailable()},
+                {QStringLiteral("total_size"), QStorageInfo(m_freeLocal).bytesTotal()}};
     return m_poll.answer(method, params);
 }
 
 QString TestAppTransmissionImport::write(const QList<TorrentRecord> &records,
                                          const QHash<QString, const char *> &torrents,
                                          EngineKind engine)
+{
+    QHash<QString, QByteArray> bytes;
+    for (auto it = torrents.cbegin(); it != torrents.cend(); ++it)
+        bytes.insert(it.key(), torrentBytes(it.value()));
+    return writeBytes(records, bytes, engine);
+}
+
+QString TestAppTransmissionImport::writeBytes(const QList<TorrentRecord> &records,
+                                              const QHash<QString, QByteArray> &torrents,
+                                              EngineKind engine)
 {
     TorrentsManifest manifest;
     manifest.created = QDateTime(QDate(2026, 11, 11), QTime(10, 0), QTimeZone::UTC);
@@ -244,7 +365,9 @@ QString TestAppTransmissionImport::write(const QList<TorrentRecord> &records,
     manifest.engine = engine;
     manifest.version =
         engine == EngineKind::Qbittorrent ? QStringLiteral("v5.3.0") : QStringLiteral("4.1.3");
-    manifest.savePath = QStringLiteral("/data");
+    manifest.savePath = records.isEmpty() || records.constFirst().savePath.isEmpty()
+                            ? QStringLiteral("/data")
+                            : records.constFirst().savePath;
     manifest.count = int(records.size());
     const QString path = m_home->filePath(QStringLiteral("attic.omaseed-torrents"));
     QFile file(path);
@@ -256,9 +379,7 @@ QString TestAppTransmissionImport::write(const QList<TorrentRecord> &records,
         ok = ok &&
              writer.add(TorrentsBackup::recordEntry(r.id), QJsonDocument(r.toJson()).toJson(), 0);
         if (!r.isMagnet())
-            ok = ok && writer.add(TorrentsBackup::torrentEntry(r.id),
-                                  torrentBytes(torrents.value(r.id)),
-                                  0);
+            ok = ok && writer.add(TorrentsBackup::torrentEntry(r.id), torrents.value(r.id), 0);
     }
     if (!ok || !writer.finish())
         qFatal("cannot write %s", qPrintable(path));
@@ -376,23 +497,29 @@ void TestAppTransmissionImport::aQbittorrentsFileGoesIntoATransmission()
     QCOMPARE(names.at(1).toMap().value(QStringLiteral("to")).toString(),
              QStringLiteral("label flac"));
     QCOMPARE(info.value(QStringLiteral("created")).toString(), QString());
-    // X5: what Transmission can't keep, counted.
+    // X5: what Transmission can't keep, counted; the pack saved without its top folder first
+    // (C62 XC3, XC4).
     QCOMPARE(info.value(QStringLiteral("lostTitle")).toString(),
              QStringLiteral("can't be kept on Transmission"));
     const QStringList lost{
+        QStringLiteral("1 is saved without its top folder: Transmission keeps one, so it stays "
+                       "stopped"),
         QStringLiteral("1 has a seeding-time limit: Transmission has none"),
         QStringLiteral("1 is managed automatically by its category's folder: it keeps the folder "
                        "it is in")};
-    QCOMPARE(info.value(QStringLiteral("losses")).toStringList(), lost);
+    QCOMPARE(texts(info.value(QStringLiteral("losses"))), lost);
+    QCOMPARE(marks(info.value(QStringLiteral("losses"))),
+             QStringList({"yellow", "yellow", "yellow"}));
     QCOMPARE(info.value(QStringLiteral("kept")).toString(), QString());
 
     QCOMPARE(import(app),
              QStringLiteral("failed: Imported into seedbox: 2 torrents, 1 link. After the check: "
-                            "1 started, 1 left stopped. 1 is not where the file says and stays "
-                            "stopped: %1. 1 came as a link: it is checked once its details "
-                            "arrive. %2. %3. They are still on attic. Unfinished ones stay "
-                            "stopped here until you stop or remove them there.")
-                 .arg(pack.name, lost.at(0), lost.at(1)));
+                            "1 started, 1 left stopped. 1 is saved without its top folder: "
+                            "Transmission keeps one, so it stays stopped: %1. 1 came as a link: "
+                            "it is checked once its details arrive. %2. %3. They are still on "
+                            "attic. Unfinished ones stay stopped here until you stop or remove "
+                            "them there.")
+                 .arg(pack.name, lost.at(1), lost.at(2)));
     QVERIFY(app.torrentsBackupRunning().isEmpty());
     QCOMPARE(m_held.value(single.infohashV1).labels, QStringList({"music", "flac"}));
     QVERIFY(m_held.value(single.infohashV1).running);
@@ -486,6 +613,144 @@ void TestAppTransmissionImport::linksAreFinishedCalmlyAndAfterAConnect()
     app.setLinksInterval(std::chrono::milliseconds(50));
     QTest::qWait(400);
     QCOMPARE(looks(), after);
+    app.engine()->stop();
+}
+
+QString TestAppTransmissionImport::hybridsFile(App &app, const QString &local)
+{
+    const QList<QByteArray> bytes{hybrid("hy", {20000, 50000, 70000}),
+                                  hybrid("dup", {100000, 100000, 10}),
+                                  v2Only("v2"),
+                                  torrentBytes(kPack),
+                                  torrentBytes(kSingle)};
+    QList<TorrentRecord> records;
+    QHash<QString, QByteArray> torrents;
+    for (const QByteArray &b : bytes) {
+        TorrentRecord r = recordOfBytes(b);
+        r.savePath = QStringLiteral("/srv/data");
+        if (b == bytes.at(3))
+            r.layout = QStringLiteral("NoSubfolder"); // C62 XC4: no top folder
+        records.append(r);
+        torrents.insert(r.id, b);
+    }
+    const QString path = writeBytes(records, torrents, EngineKind::Qbittorrent);
+
+    // "seedbox", /srv on it being `local` here, and its free space this machine's (C14 E11).
+    QDir().mkpath(local + QStringLiteral("/data"));
+    m_freeLocal = local;
+    m_poll.sessionGet.insert(QStringLiteral("download_dir"), QStringLiteral("/srv/data"));
+    Server server;
+    server.id = Server::newId();
+    server.name = QStringLiteral("seedbox");
+    QUrl url = m_server->url();
+    url.setPath(QStringLiteral("/transmission/web/"));
+    server.url = url;
+    server.engine = EngineKind::Transmission;
+    server.pathMap.append({QStringLiteral("/srv"), local});
+    {
+        ServerStore store;
+        if (!store.add(server))
+            return QString();
+    }
+    if (!connected(app) || app.transmissionEngine() == nullptr ||
+        !QTest::qWaitFor([&app]() { return app.freeSpaceProbe().seesServerDisks(); }, 5000))
+        return QString();
+    return path;
+}
+
+// C62 XC1, XC2 b, XC3, XC4: the lines counted from the .torrents, heaviest first, red only for
+// what can't be added; the import count and the plan leave those out.
+void TestAppTransmissionImport::sheetCountsHybrids()
+{
+    App app;
+    const QString local = m_home->filePath(QStringLiteral("srv"));
+    const QString path = hybridsFile(app, local);
+    QVERIFY(!path.isEmpty());
+    const QVariantMap info = read(app, path);
+    QVERIFY2(info.value(QStringLiteral("ok")).toBool(),
+             qPrintable(info.value(QStringLiteral("error")).toString()));
+    const QString pads = Format::size(12768 + 15536 + 11920);
+    QCOMPARE(texts(info.value(QStringLiteral("losses"))),
+             QStringList({QStringLiteral("2 can't be added: Transmission reads no v2-only "
+                                         "torrent, nor a hybrid whose padding repeats a name"),
+                          QStringLiteral("1 is a hybrid of several files: Transmission counts "
+                                         "its padding, which qBittorrent never writes. omaseed "
+                                         "writes it beside its files (zeros, %1, sparse) so its "
+                                         "check passes")
+                              .arg(pads),
+                          QStringLiteral("1 is saved without its top folder: Transmission keeps "
+                                         "one, so it stays stopped")}));
+    QCOMPARE(marks(info.value(QStringLiteral("losses"))), QStringList({"red", "yellow", "yellow"}));
+    // Five in the file, two left out.
+    QCOMPARE(info.value(QStringLiteral("importCount")).toInt(), 3);
+    QVariantMap left;
+    for (const QVariant &row : info.value(QStringLiteral("plan")).toList()) {
+        if (row.toMap().value(QStringLiteral("key")) == QLatin1String("cantAdd"))
+            left = row.toMap();
+    }
+    QCOMPARE(left.value(QStringLiteral("label")).toString(), QStringLiteral("left out, see below"));
+    QCOMPARE(left.value(QStringLiteral("count")).toInt(), 2);
+    app.engine()->stop();
+}
+
+// #349: the padding is written only where omaseed sees the folder, so a row sending the
+// torrents elsewhere turns the padded line into the stopped-short one, and back.
+void TestAppTransmissionImport::sheetRecountsOnRows()
+{
+    App app;
+    const QString local = m_home->filePath(QStringLiteral("srv"));
+    const QString path = hybridsFile(app, local);
+    QVERIFY(!path.isEmpty());
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    const auto row = [](const QString &to) {
+        return QVariantList{QVariantMap{{QStringLiteral("from"), QStringLiteral("/srv/data")},
+                                        {QStringLiteral("to"), to}}};
+    };
+    const QString shortLine =
+        QStringLiteral("1 is a hybrid of several files: Transmission counts its padding, which "
+                       "qBittorrent never writes. It stays stopped short of 100 %; started, it "
+                       "fetches it from peers");
+    QStringList lines = texts(app.torrentsImportLosses(row(QStringLiteral("/elsewhere"))));
+    QCOMPARE(lines.size(), 3);
+    QCOMPARE(lines.at(1), shortLine);
+    lines = texts(app.torrentsImportLosses(row(QStringLiteral("/srv/other"))));
+    QVERIFY2(lines.at(1).contains(QStringLiteral("omaseed writes it beside its files")),
+             qPrintable(lines.at(1)));
+    app.engine()->stop();
+}
+
+// C62 XC1, XC2 b, XC4: the result names what wasn't sent, what got its padding and what has
+// no top folder, never as Not done; the padding is on disk, of the sizes the .torrent says.
+void TestAppTransmissionImport::resultNamesCantAdd()
+{
+    App app;
+    const QString local = m_home->filePath(QStringLiteral("srv"));
+    const QString path = hybridsFile(app, local);
+    QVERIFY(!path.isEmpty());
+    // The hybrid's folder is there, as its data is (the pads go only where it is, C62 XC2).
+    QVERIFY(QDir().mkpath(local + QStringLiteral("/data/hy")));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    const QString pack = TorrentFile::parse(torrentBytes(kPack)).name;
+    const QString text = import(app);
+    QVERIFY2(text.contains(QStringLiteral("Imported into seedbox: 3 torrents.")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral(
+                 "2 weren't sent: Transmission can't add them (v2-only or a hybrid whose "
+                 "padding repeats a name): dup, v2.")),
+             qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("1 hybrid got its padding written (zeros, %1, sparse): "
+                                          "hy.")
+                               .arg(Format::size(12768 + 15536 + 11920))),
+             qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("1 is saved without its top folder: Transmission keeps "
+                                          "one, so it stays stopped: %1.")
+                               .arg(pack)),
+             qPrintable(text));
+    QVERIFY2(!text.contains(QStringLiteral("Not done")), qPrintable(text));
+    QVERIFY2(!text.contains(QStringLiteral("not where the file says")), qPrintable(text));
+    // Never sent; the padded one in, its pads written.
+    QCOMPARE(m_held.size(), 3);
+    for (const int size : {12768, 15536, 11920})
+        QCOMPARE(QFileInfo(local + QStringLiteral("/data/hy/.pad/%1").arg(size)).size(), size);
     app.engine()->stop();
 }
 

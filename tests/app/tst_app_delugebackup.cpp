@@ -606,7 +606,12 @@ void TestAppDelugeBackup::aQbittorrentsFileGoesIntoADeluge()
     // X5: what Deluge can't keep, counted.
     QCOMPARE(info.value(QStringLiteral("lostTitle")).toString(),
              QStringLiteral("can't be kept on Deluge"));
-    const QStringList lost = info.value(QStringLiteral("losses")).toStringList();
+    // Each line is {text, mark} (C62); none of board 73's on a Deluge, every one yellow.
+    QStringList lost;
+    for (const QVariant &line : info.value(QStringLiteral("losses")).toList()) {
+        lost.append(line.toMap().value(QStringLiteral("text")).toString());
+        QCOMPARE(line.toMap().value(QStringLiteral("mark")).toString(), QStringLiteral("yellow"));
+    }
     QVERIFY2(lost.contains(QStringLiteral("1 has a seeding-time limit: Deluge has none")),
              qPrintable(lost.join(u" | ")));
     QVERIFY2(lost.contains(QStringLiteral("1 has tags or labels Deluge can't keep: it keeps one "
