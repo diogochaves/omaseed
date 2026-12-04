@@ -6,7 +6,11 @@
 # all selected; "queue settings" opens Settings at the queue's row), the ↓ speed's yellow mark,
 # the card's "something else on this machine" when omaseed writes little of what the drive
 # does, the word going once the drive is quiet again (BZ2's minute under 70 %), and a drive
-# that is not a hard disk never getting the word, however busy.
+# that is not a hard disk never getting the word, however busy. While it is saturated, what an
+# agent reads (BZ8: `omaseed status --json`'s drives[] and whySlow, plain status's "Slow:" and
+# "Way out:", kept in OUT_DIR/answers/), and the box qBittorrent made silent (SIGSTOP, so a
+# timeout) on that drive (BZ7: "busy writing to FOLDER" and the dim line's "FOLDER N % busy",
+# gone when it answers again after SIGCONT).
 #
 #   scripts/dev/drive-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                              # OUT_DIR/index.md says what to look for in each
@@ -97,8 +101,10 @@ stop_fake() {
     FAKE_PID=""
 }
 
+QBT_STOPPED=0
 cleanup() {
     stop_fake
+    [ "$QBT_STOPPED" = 0 ] || omabox run -b "$BOX" -- pkill -CONT -x qbittorrent-nox >/dev/null 2>&1 || true
     [ -z "$OUT" ] || "$repo/scripts/dev/look.sh" "$OUT" || true # copies to Read (#251)
     if [ -n "$OUT" ] && [ -d "$OUT" ]; then
         omabox log -b "$BOX" run >"$OUT/app.log" 2>/dev/null || true
@@ -132,6 +138,25 @@ never_has() {
 }
 has() { tree_has "$1"; }
 hasnt() { ! tree_has "$1"; }
+
+# word NAME ARGS…: omaseed ARGS… asked in the box as an agent would (C60 BZ8), its answer kept
+# in $ANSWERS/NAME.json (--json) or NAME.txt.
+word() {
+    local name="$1" ext=txt
+    shift
+    case " $* " in *" --json "*) ext=json ;; esac
+    omabox run -b "$BOX" -- ./build/omaseed "$@" >"$ANSWERS/$name.$ext" 2>"$ANSWERS/$name.err" || true
+}
+# json_ok FILE EXPR: EXPR holds for j (the answer), w (its whySlow), F ($FOLDER), N ($N).
+json_ok() {
+    python3 -I - "$ANSWERS/$1" "$FOLDER" "$N" "$2" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+w = j.get("whySlow") or {}
+F, N = sys.argv[2], int(sys.argv[3])
+sys.exit(0 if eval(sys.argv[4]) else 1)
+PY
+}
 
 # restart_app [ROTATIONAL]: omaseed again with the fake diskstats and ROTATIONAL (default the
 # box HOME's device) as its hard disk.
@@ -255,6 +280,8 @@ up=(up -b "$BOX" --qbt)
 home="$(omabox path -b "$BOX" --home)"
 STATS="$(omabox path -b "$BOX" --run)/omaseed-diskstats"
 DEVICE="$(device_of "$home")"
+ANSWERS="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/omaseed-drive-walk-XXXX")}/answers"
+mkdir -p "$ANSWERS"
 echo "  the box HOME is on $DEVICE; its busy is played in $STATS"
 if [ "$INTERACTIVE" = 0 ]; then
     mkdir -p "$OUT"
@@ -292,6 +319,35 @@ if [ -n "$geom" ]; then
 fi
 step "Down tooltip" "Under the title bar's ↓, its tooltip: the speed, then \"slowed by $FOLDER, 99 % busy\" (or 98)."
 pointer_away
+
+# BZ8: what an agent reads, while the drive is saturated. A read: nothing changes.
+word status-json status --json
+check "status --json: drives[] has $FOLDER, a saturated hdd with the $N downloading" \
+    json_ok status-json.json \
+    "any(d['folder'] == F and d['kind'] == 'hdd' and d['saturated'] and d['busy'] >= 90 and d['torrents']['downloading'] == N and 'writesPerSecond' in d and 'mbPerSecond' in d for d in j['drives'])"
+check "status --json: whySlow names $FOLDER with the window's sentence and stop-downloads $N" \
+    json_ok status-json.json \
+    "w['folder'] == F and w['sentence'].startswith(F + ' is ') and {'way': 'stop-downloads', 'torrents': N} in w['ways'] and w['queueing'] is not None"
+word status-plain status
+check "status: one \"Slow: $FOLDER is N % busy\" line" grep -q "^  Slow: $FOLDER is [0-9]* % busy" "$ANSWERS/status-plain.txt"
+check "status: a \"Way out:\" naming do stop" grep -q "(do stop)" "$ANSWERS/status-plain.txt"
+
+# BZ7: the box qBittorrent stops answering (stopped with SIGSTOP: the connection is taken,
+# no reply, a timeout) while the default save folder's drive is saturated.
+omabox run -b "$BOX" -- pkill -STOP -x qbittorrent-nox
+QBT_STOPPED=1
+check "a silent server on a saturated drive: \"busy writing to $FOLDER\" in the window" \
+    until_has "busy writing to $FOLDER" 45
+# The dim line ("waiting · N s · FOLDER N % busy") is the notice body's accessible description,
+# which the tree doesn't print: the shot shows it.
+step "Busy writing" "The notice under the title bar, yellow: \"box isn't answering · busy writing to $FOLDER\" (the hero's line); its body \"qBittorrent is running but hasn't replied for N s. It is busy writing to $FOLDER. omaseed keeps asking.\" then the dim \"waiting · N s · $FOLDER 99 % busy\". The status line's drive word stays."
+word status-waiting status --json
+check "status while silent: the problem's headline says busy writing to $FOLDER" \
+    json_ok status-waiting.json \
+    "j['server']['reachable'] is False and j['server']['problem']['headline'].endswith('busy writing to ' + F) and j['whySlow']['folder'] == F"
+omabox run -b "$BOX" -- pkill -CONT -x qbittorrent-nox
+QBT_STOPPED=0
+check "qBittorrent answers again: the words go" until_gone "busy writing to" 45
 
 click_word
 check "a click on the word opens its card (named \"$FOLDER is N % busy\")" until_has "$FOLDER is" 5
