@@ -95,7 +95,22 @@ QJsonObject LibraryDisplays::toJson() const
     QJsonObject scopes;
     for (auto it = m_scopes.constBegin(); it != m_scopes.constEnd(); ++it)
         scopes.insert(it.key(), it.value());
-    return {{QStringLiteral("library"), m_library}, {QStringLiteral("scopes"), scopes}};
+    return {{QStringLiteral("library"), m_library},
+            {QStringLiteral("scopes"), scopes},
+            {QStringLiteral("spaceBy"), m_spaceBy}};
+}
+
+QStringList LibraryDisplays::spaceByNames()
+{
+    return {QStringLiteral("folder"), QStringLiteral("drive"), QStringLiteral("tracker")};
+}
+
+bool LibraryDisplays::setSpaceBy(const QString &by)
+{
+    if (by == m_spaceBy || !spaceByNames().contains(by))
+        return false;
+    m_spaceBy = by;
+    return true;
 }
 
 LibraryDisplays LibraryDisplays::fromJson(const QJsonObject &json, const QString &fallback)
@@ -108,6 +123,7 @@ LibraryDisplays LibraryDisplays::fromJson(const QJsonObject &json, const QString
         if (isName(display) && it.key() != libraryKey() && !it.key().isEmpty())
             displays.m_scopes.insert(it.key(), display);
     }
+    displays.setSpaceBy(json.value(QStringLiteral("spaceBy")).toString());
     return displays;
 }
 

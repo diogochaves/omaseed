@@ -22,6 +22,7 @@ private slots:
     void theJsonRoundTrips();
     void unknownNamesAreDropped();
     void theShelvesReadAsSpace();
+    void spaceByIsKeptForTheWindow();
 };
 
 void TestLibraryDisplays::aScopesKeyIsItsNarrowestPlace()
@@ -145,6 +146,31 @@ void TestLibraryDisplays::theShelvesReadAsSpace()
     QVERIFY(!displays.set(QStringLiteral("library"), QStringLiteral("overview")));
     QVERIFY(displays.set(QStringLiteral("tag:keep"), QStringLiteral("shelves")));
     QCOMPARE(displays.displayFor(QStringLiteral("tag:keep")), QStringLiteral("space"));
+}
+
+// DECISIONS C58 SB1: what Space groups by is one choice for the window, kept beside the
+// displays; a state.json from before it (or a word this build doesn't know) reads as folder.
+void TestLibraryDisplays::spaceByIsKeptForTheWindow()
+{
+    QCOMPARE(LibraryDisplays::spaceByNames(),
+             QStringList(
+                 {QStringLiteral("folder"), QStringLiteral("drive"), QStringLiteral("tracker")}));
+    LibraryDisplays displays(QStringLiteral("space"));
+    QCOMPARE(displays.spaceBy(), QStringLiteral("folder"));
+    QVERIFY(displays.setSpaceBy(QStringLiteral("tracker")));
+    QVERIFY(!displays.setSpaceBy(QStringLiteral("tracker")));
+    QVERIFY(!displays.setSpaceBy(QStringLiteral("category")));
+    const QJsonObject json = displays.toJson();
+    QCOMPARE(json.value(QStringLiteral("spaceBy")).toString(), QStringLiteral("tracker"));
+    QCOMPARE(LibraryDisplays::fromJson(json, QStringLiteral("rows")).spaceBy(),
+             QStringLiteral("tracker"));
+    QCOMPARE(LibraryDisplays::fromJson(json, QStringLiteral("rows")), displays);
+    const QJsonObject before{{"library", "space"}};
+    QCOMPARE(LibraryDisplays::fromJson(before, QStringLiteral("rows")).spaceBy(),
+             QStringLiteral("folder"));
+    const QJsonObject unknown{{"library", "space"}, {"spaceBy", "category"}};
+    QCOMPARE(LibraryDisplays::fromJson(unknown, QStringLiteral("rows")).spaceBy(),
+             QStringLiteral("folder"));
 }
 
 QTEST_GUILESS_MAIN(TestLibraryDisplays)

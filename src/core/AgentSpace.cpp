@@ -5,7 +5,6 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QSet>
 
 #include <algorithm>
 #include <cmath>
@@ -51,10 +50,7 @@ QByteArray space(const SpaceInput &input)
     Sums total;
     QHash<QString, Sums> groups;
     QHash<QString, QHash<QString, Sums>> subgroups;
-    // Each drive's torrent bytes, each content path once.
-    QHash<QString, qint64> driveTorrentBytes;
     QHash<QString, int> driveCount;
-    QSet<QString> seenContent;
     QList<const SpaceTorrent *> listed;
     for (const SpaceTorrent &torrent : input.torrents) {
         const QString health = healthOf(torrent, seeders);
@@ -64,15 +60,13 @@ QByteArray space(const SpaceInput &input)
         if (then != QLatin1String("none"))
             subgroups[key][keyOf(torrent, then)].add(torrent, health);
         ++driveCount[torrent.drive];
-        const QString content = torrent.drive + QLatin1Char('\n') + contentKey(torrent);
-        if (!seenContent.contains(content)) {
-            seenContent.insert(content);
-            driveTorrentBytes[torrent.drive] += torrent.completed;
-        }
         if (!options.group.isEmpty() && key == options.group)
             listed.append(&torrent);
     }
 
+    // Each drive's torrent bytes, each content path once.
+    const QHash<QString, qint64> driveTorrentBytes =
+        core::SpaceSums::driveTorrentBytes(input.torrents);
     QJsonArray drives;
     for (const SpaceDrive &drive : input.drives) {
         const qint64 used = std::max<qint64>(0, drive.bytesTotal - drive.bytesFree);
@@ -85,7 +79,8 @@ QByteArray space(const SpaceInput &input)
             {QStringLiteral("used"), used},
             {QStringLiteral("torrents"), driveCount.value(drive.root)},
             {QStringLiteral("torrentBytes"), torrentBytes},
-            {QStringLiteral("notTorrents"), std::max<qint64>(0, used - torrentBytes)},
+            {QStringLiteral("notTorrents"),
+             core::SpaceSums::notTorrents(drive.bytesTotal, drive.bytesFree, torrentBytes)},
         });
     }
 
