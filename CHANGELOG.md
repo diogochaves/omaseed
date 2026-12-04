@@ -10,14 +10,14 @@ before it will tag a release.
 ### Added
 
 - **Says when a hard disk is what slows downloads.** omaseed reads the drives under its active
-  torrents' folders every 5 s (on this machine, or through a path map). When a hard disk stays
-  saturated for a minute, the status line gets a yellow "FOLDER N % busy", and ↓ a yellow mark.
+  torrents' folders every 5 s (on this machine, or through a path map). When a hard disk is 90 %
+  busy or more over 30 s while torrents download there, the status line gets a yellow "FOLDER N % busy", and ↓ a yellow mark.
   Fast drives (SSD, NVMe) are never called saturated. (#328, board 71, DECISIONS C60)
 - **Its card says why, and what to do.** A click on the word shows how busy the disk is,
   how many torrents download there, and the queue in the engine's own words. It also says
   whether omaseed's torrents are the load or something else on this machine is (a copy, a
   backup, an indexer). It links to "queue settings" and to "show the N" downloads on that drive.
-  The word goes once the disk has been calm for a minute.
+  The word goes after a minute under 70 %, or when nothing downloads there.
 
 ## v0.22.1 — 2026-12-04
 
