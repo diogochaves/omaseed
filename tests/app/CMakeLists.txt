@@ -394,3 +394,11 @@ omaseed_add_test(tst_app_ownershipread
     SOURCES tst_app_ownershipread.cpp
     LIBRARIES omaseed::app omaseed::core Qt6::Network
 )
+
+# DECISIONS C60 BZ1 (#328, A3): the drives under the active torrents, on the three engines'
+# fakes and A1's fixture sysfs.
+omaseed_add_test(tst_app_drives
+    SOURCES tst_app_drives.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
+)
