@@ -23,16 +23,16 @@ Item {
     required property int revision
 
     readonly property TorrentFilterModel filtered: tile.table.filtered
-    readonly property var at: tile.revision >= 0 ? tile.filtered.index(tile.tileRow, 0) : null
+    // Every read names `revision` itself (tile.read): a QModelIndex for the same row compares
+    // equal, so a binding on `at` alone kept the words when the row's torrent or state changed.
     readonly property string hash: tile.revision >= 0 ? tile.filtered.hashAt(tile.tileRow) : ""
-    readonly property string name: tile.filtered.data(tile.at, TorrentModel.NameRole) ?? ""
-    readonly property string fact: tile.filtered.data(tile.at, TorrentFilterModel.RowFactRole) ?? ""
-    readonly property real bytes: tile.filtered.data(tile.at, TorrentModel.SizeRole) ?? 0
-    readonly property string stateRole: tile.filtered.data(tile.at,
-                                                           TorrentModel.StateColorRoleRole)
+    readonly property string name: tile.read(tile.revision, TorrentModel.NameRole) ?? ""
+    readonly property string fact: tile.read(tile.revision, TorrentFilterModel.RowFactRole) ?? ""
+    readonly property real bytes: tile.read(tile.revision, TorrentModel.SizeRole) ?? 0
+    readonly property string stateRole: tile.read(tile.revision, TorrentModel.StateColorRoleRole)
                                         ?? "stateStopped"
     readonly property color stateColor: Theme[tile.stateRole] ?? Theme.foreground
-    readonly property bool needsYou: (tile.filtered.data(tile.at, TorrentFilterModel.QuestionRole)
+    readonly property bool needsYou: (tile.read(tile.revision, TorrentFilterModel.QuestionRole)
                                       ?? 0) === TorrentFilterModel.NeedsYou
     /// It needs you and the skin marks that with the accent edge (board 46 `.card.needs`).
     readonly property bool needsEdge: tile.needsYou && Theme.spaceNeedsEdge
@@ -49,6 +49,11 @@ Item {
                                            tile.tileRow)
     readonly property ThemeInk ground: Theme.ground(tile.isSelected, tile.isCursor,
                                                     pointer.containsMouse, false)
+
+    /// The row's `role`; `revision` is only read, for a binding.
+    function read(revision: int, role: int): var {
+        return tile.filtered.data(tile.filtered.index(tile.tileRow, 0), role);
+    }
 
     function click(modifiers: int): void {
         tile.table.forceActiveFocus();
