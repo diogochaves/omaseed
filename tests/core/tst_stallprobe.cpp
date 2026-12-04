@@ -81,6 +81,30 @@ private slots:
         QVERIFY(match.captured(2).toInt() >= ms);
     }
 
+    void spansAreTimed()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("stalls.log"));
+        StallProbe probe(path, 200);
+        spin(50);
+        {
+            const StallProbe::Span quick("quick"); // under kSpanMinMs: not written
+        }
+        {
+            const StallProbe::Span slow("slow");
+            QThread::msleep(260);
+        }
+        spin(100);
+        const QStringList written = lines(path);
+        QCOMPARE(written.size(), 1);
+        const QRegularExpression shape(
+            QStringLiteral("^stall \\d+ ms at \\d+ ms · slow (\\d+) ms$"));
+        const QRegularExpressionMatch match = shape.match(written.constFirst());
+        QVERIFY2(match.hasMatch(), qPrintable(written.constFirst()));
+        QVERIFY(match.captured(1).toInt() >= 260);
+    }
+
     void belowThresholdWritesNothing()
     {
         QTemporaryDir dir;

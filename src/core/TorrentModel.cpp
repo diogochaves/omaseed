@@ -1,6 +1,7 @@
 #include "core/TorrentModel.hpp"
 
 #include "core/Format.hpp"
+#include "core/StallProbe.hpp"
 
 #include <QSet>
 #include <QTimeZone>
@@ -537,6 +538,7 @@ void TorrentModel::applyPartial(const QList<TorrentPatch> &torrents, const QStri
         touched.append({row, roles});
     }
     if (!touched.isEmpty()) {
+        const StallProbe::Span span("rows.changed");
         emitRunsFor(touched);
         touchedAnything = true;
     }
@@ -560,6 +562,7 @@ void TorrentModel::applyPartial(const QList<TorrentPatch> &torrents, const QStri
 
     if (touchedAnything) {
         ++m_revision;
+        const StallProbe::Span span("rows.updated");
         Q_EMIT updated();
     }
 }
