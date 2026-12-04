@@ -170,6 +170,13 @@ QStringList lossLines(EngineKind to, const QList<LibraryCrossing::Loss> &losses)
                             "1 has tags or labels %1 can't keep: it keeps one label",
                             "%1 have tags or labels %2 can't keep: it keeps one label"));
             break;
+        case LibraryCrossing::LossKind::CantAdd:
+        case LibraryCrossing::LossKind::HybridPadded:
+        case LibraryCrossing::LossKind::HybridShort:
+        case LibraryCrossing::LossKind::NoTopFolder:
+            // C62 XC1, XC2, XC4: counted only from the .torrents' shapes, which nothing
+            // passes yet; their words come with the sheet's lines (#257).
+            break;
         }
     }
     return out;

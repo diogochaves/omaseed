@@ -154,28 +154,61 @@ LibraryCrossing::names(EngineKind from, EngineKind to, const QList<TorrentRecord
 QList<LibraryCrossing::Loss>
 LibraryCrossing::losses(EngineKind from, EngineKind to, const QList<TorrentRecord> &records)
 {
+    return losses(from, to, records, {}, {});
+}
+
+QList<LibraryCrossing::Loss> LibraryCrossing::losses(EngineKind from,
+                                                     EngineKind to,
+                                                     const QList<TorrentRecord> &records,
+                                                     const Shapes &shapes,
+                                                     const Sees &sees)
+{
     from = known(from);
     to = known(to);
     if (from == to || to == EngineKind::Qbittorrent)
         return {}; // qBittorrent has a place for all a record holds (Deluge's Remove too)
     const bool deluge = to == EngineKind::Deluge;
-    std::array<int, 6> counts{};
+    // Deluge (libtorrent 2.0) takes v2 and hybrids as they are: only Transmission reads the
+    // shapes (C62 XC1, board 73 §1). A Transmission's own file never gets here.
+    const bool shaped = to == EngineKind::Transmission;
+    std::array<int, 10> counts{};
+    qint64 padding = 0;
     const auto count = [&counts](LossKind kind, bool lost) {
         if (lost)
             ++counts[size_t(kind)];
     };
     for (const TorrentRecord &record : records) {
+        const auto shape =
+            shaped && !record.isMagnet() ? shapes.constFind(record.id) : shapes.constEnd();
+        if (shape != shapes.constEnd()) {
+            if (shape->cantAdd()) {
+                count(LossKind::CantAdd, true); // C62 XC1: never sent, so nothing else counts
+                continue;
+            }
+            // C62 XC4: Transmission always keeps a torrent's top folder; such a torrent
+            // stays stopped whatever its padding, so it is counted there alone.
+            const bool noTop = shape->multiFile && record.layout == QLatin1String("NoSubfolder");
+            const bool padded = !noTop && !shape->pads.isEmpty();
+            const bool seen = padded && sees && sees(record);
+            count(LossKind::NoTopFolder, noTop);
+            count(LossKind::HybridPadded, seen); // C62 XC2 b: the padding is written
+            count(LossKind::HybridShort, padded && !seen);
+            if (seen)
+                padding += shape->padBytes;
+        }
+        count(LossKind::GroupingNames, deluge && !grouping(from, to, record).leftBehind.isEmpty());
         count(LossKind::SeedingTimeLimit, record.seedingTimeLimit >= 0);
         count(LossKind::IdleLimit, deluge && record.inactiveSeedingTimeLimit >= 0);
         count(LossKind::ShareLimitAction, !actionKept(to, record.shareLimitAction));
         count(LossKind::AutoManagement, record.autoTmm);
         count(LossKind::IncompleteFolder, !record.downloadPath.isEmpty());
-        count(LossKind::GroupingNames, deluge && !grouping(from, to, record).leftBehind.isEmpty());
     }
     QList<Loss> out;
     for (size_t i = 0; i < counts.size(); ++i) {
-        if (counts[i] > 0)
-            out.append(Loss{LossKind(i), counts[i]});
+        if (counts[i] > 0) {
+            const LossKind kind = LossKind(i);
+            out.append(Loss{kind, counts[i], kind == LossKind::HybridPadded ? padding : 0});
+        }
     }
     return out;
 }

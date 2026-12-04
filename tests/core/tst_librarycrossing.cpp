@@ -80,6 +80,69 @@ QList<TorrentRecord> everything()
     return records;
 }
 
+using Shape = omaseed::core::TorrentShapes::Shape;
+using Shapes = LibraryCrossing::Shapes;
+
+TorrentRecord withId(int n)
+{
+    TorrentRecord r;
+    r.id = QString::number(n).repeated(40);
+    r.name = QStringLiteral("t%1").arg(n);
+    r.savePath = QStringLiteral("/here");
+    return r;
+}
+
+Shape multi()
+{
+    Shape shape;
+    shape.multiFile = true;
+    return shape;
+}
+
+Shape padded()
+{
+    Shape shape = multi();
+    shape.pads = {{QStringLiteral(".pad/1000"), 1000}, {QStringLiteral(".pad/2000"), 2000}};
+    shape.padBytes = 3000;
+    return shape;
+}
+
+// Eight records of a crossing: 1 v2-only, 2 a hybrid whose padding repeats (on automatic
+// management, never counted: it isn't added), 3 and 4 padded hybrids seen here, 5 one saved
+// elsewhere, 6 a padded hybrid saved without its top folder, 7 a plain v1 on automatic
+// management, 8 a magnet (no shape).
+QList<TorrentRecord> many()
+{
+    QList<TorrentRecord> records;
+    for (int n = 1; n <= 8; ++n)
+        records.append(withId(n));
+    records[1].autoTmm = true;
+    records[4].savePath = QStringLiteral("/far");
+    records[5].layout = QStringLiteral("NoSubfolder");
+    records[6].autoTmm = true;
+    records[7].magnet = QStringLiteral("magnet:?xt=urn:btih:") + records[7].id;
+    return records;
+}
+
+Shapes shapesOfMany()
+{
+    const QList<TorrentRecord> records = many();
+    Shape v2 = multi();
+    v2.v2Only = true;
+    Shape repeats = padded();
+    repeats.pads.append(repeats.pads.first());
+    repeats.padsRepeat = true;
+    Shapes shapes;
+    shapes.insert(records[0].id, v2);
+    shapes.insert(records[1].id, repeats);
+    shapes.insert(records[2].id, padded());
+    shapes.insert(records[3].id, padded());
+    shapes.insert(records[4].id, padded());
+    shapes.insert(records[5].id, padded());
+    shapes.insert(records[6].id, multi());
+    return shapes;
+}
+
 } // namespace
 
 Q_DECLARE_METATYPE(TorrentRecord)
@@ -299,12 +362,13 @@ private Q_SLOTS:
 
     void lossesQbtToDeluge()
     {
-        const QList<Loss> expected{{LossKind::SeedingTimeLimit, 1},
+        // C62 XC3: names left behind before the settings.
+        const QList<Loss> expected{{LossKind::GroupingNames, 3},
+                                   {LossKind::SeedingTimeLimit, 1},
                                    {LossKind::IdleLimit, 2},
                                    {LossKind::ShareLimitAction, 2},
                                    {LossKind::AutoManagement, 2},
-                                   {LossKind::IncompleteFolder, 1},
-                                   {LossKind::GroupingNames, 3}};
+                                   {LossKind::IncompleteFolder, 1}};
         QCOMPARE(LibraryCrossing::losses(Q, D, everything()), expected);
     }
 
@@ -318,7 +382,7 @@ private Q_SLOTS:
                                            record(QString(), {s("films"), s("keep"), s("hd")}),
                                            record(QString(), {s("music"), s("keep")}),
                                            record(QString())};
-        const QList<Loss> expected{{LossKind::IdleLimit, 1}, {LossKind::GroupingNames, 2}};
+        const QList<Loss> expected{{LossKind::GroupingNames, 2}, {LossKind::IdleLimit, 1}};
         QCOMPARE(LibraryCrossing::losses(T, D, records), expected);
     }
 
@@ -351,6 +415,72 @@ private Q_SLOTS:
         QVERIFY(LibraryCrossing::losses(T, T, everything()).isEmpty());
         QVERIFY(LibraryCrossing::losses(D, D, everything()).isEmpty());
         QVERIFY(LibraryCrossing::losses(Q, T, {}).isEmpty());
+    }
+
+    // ---- C62 XC1-XC4: what each .torrent is, into Transmission --------------------------
+
+    // A qBittorrent's hybrids, v2 and flat-saved torrents into Transmission: by weight, the
+    // refused first (never counted again), then padded (its folder seen) and short (not
+    // seen), then saved without the top folder (never under padding), then the settings.
+    void lossesHybridsIntoTransmission()
+    {
+        const Shapes shapes = shapesOfMany();
+        const auto sees = [](const TorrentRecord &r) { return r.savePath == s("/here"); };
+        const QList<Loss> expected{{LossKind::CantAdd, 2},
+                                   {LossKind::HybridPadded, 2, 2 * 3000},
+                                   {LossKind::HybridShort, 1},
+                                   {LossKind::NoTopFolder, 1},
+                                   {LossKind::AutoManagement, 1}};
+        QCOMPARE(LibraryCrossing::losses(Q, T, many(), shapes, sees), expected);
+        // The same from a Deluge's file: Deluge leaves no padding either.
+        QCOMPARE(LibraryCrossing::losses(D, T, many(), shapes, sees), expected);
+
+        // No folder seen: every padded hybrid stays short.
+        const QList<Loss> unseen{{LossKind::CantAdd, 2},
+                                 {LossKind::HybridShort, 3},
+                                 {LossKind::NoTopFolder, 1},
+                                 {LossKind::AutoManagement, 1}};
+        QCOMPARE(LibraryCrossing::losses(Q, T, many(), shapes, {}), unseen);
+
+        // Without the shapes, the settings alone, as the old overload counts them.
+        const QList<Loss> settings{{LossKind::AutoManagement, 2}};
+        QCOMPARE(LibraryCrossing::losses(Q, T, many(), {}, sees), settings);
+        QCOMPARE(LibraryCrossing::losses(Q, T, many()), settings);
+    }
+
+    // XC4: a multi-file torrent saved without its top folder; a single file is never one,
+    // and a torrent laid out as the .torrent says isn't either.
+    void lossesNoTopFolder()
+    {
+        TorrentRecord flat = withId(1);
+        flat.layout = s("NoSubfolder");
+        TorrentRecord single = withId(2);
+        single.layout = s("NoSubfolder");
+        TorrentRecord subfolder = withId(3);
+        subfolder.layout = s("Subfolder");
+        Shapes shapes;
+        shapes.insert(flat.id, multi());
+        shapes.insert(single.id, Shape{});
+        shapes.insert(subfolder.id, multi());
+        const auto sees = [](const TorrentRecord &) { return true; };
+        const QList<Loss> expected{{LossKind::NoTopFolder, 1}};
+        QCOMPARE(LibraryCrossing::losses(Q, T, {flat, single, subfolder}, shapes, sees), expected);
+    }
+
+    // Deluge (libtorrent 2.0) takes v2 and hybrids as they are (board 73 section 1): no new line.
+    void lossesNoneIntoDeluge()
+    {
+        const auto sees = [](const TorrentRecord &) { return false; };
+        const QList<Loss> expected{{LossKind::AutoManagement, 2}};
+        QCOMPARE(LibraryCrossing::losses(Q, D, many(), shapesOfMany(), sees), expected);
+        QVERIFY(LibraryCrossing::losses(Q, Q, many(), shapesOfMany(), sees).isEmpty());
+    }
+
+    // A Transmission's own file went there once already: nothing to say.
+    void lossesNoneTransmissionToTransmission()
+    {
+        const auto sees = [](const TorrentRecord &) { return true; };
+        QVERIFY(LibraryCrossing::losses(T, T, many(), shapesOfMany(), sees).isEmpty());
     }
 };
 
