@@ -5,6 +5,19 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **Space groups by folder, drive or tracker, and shows how well each group is seeded.** Pick
+  the grouping in the map's line ("by folder · drive · tracker"), in the display menu, or press
+  `b` to go round them; omaseed remembers it. By tracker, each torrent counts once, under the
+  tracker it announces to, so the groups add up to your library and match `omaseed space`; a
+  tracker whose torrents are all private says "private". By drive, the drives are read in the
+  background at most once a minute, and a folder this machine can't see is "elsewhere". Under
+  every group's name, a thin strip shows its bytes by swarm health: well seeded, thin (under 10
+  seeders), alone, no count, unknown and incomplete. (#315)
+
 ## v0.24.0 — 2026-12-04
 
 ### Added
