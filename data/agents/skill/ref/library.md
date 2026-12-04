@@ -53,11 +53,12 @@ HASH: errors' hash or its first 8+ chars. MOVE: moves' id.
 Never: rename, categories, tags, adds, other settings, servers, quit.
 
 - locate HASH... --to FOLDER: missing files. FOLDER holds its folder
-  or file; nothing moves; a recheck. Each wanted file at its size,
+  or file; a recheck. Each wanted file at its size,
   else not-found.
-- move: files all at FOLDER at their sizes: pointed there, rechecked,
-  then the source copy deleted (--keep-source: kept); dry run's
-  copies[] (deletes, keeps[], sharedWith[]).
+- move: whole copy at FOLDER (sizes too, plans too): pointed
+  there, rechecked, source copy deleted (--keep-source, a line's
+  "keepSource": true: kept); copies[] (deletes, keeps[], sharedWith[]);
+  moves: used: copy.
 - remove HASH...: never its files; only if gone or all seeded by one
   staying (keptFor[]), else not-removable. Kept 30 days.
 - delete HASH...: torrents and files, for good; other files there
@@ -73,7 +74,7 @@ The answer: action, asked, answer (allowed, refused, no-answer,
 not-asked), done[], failed[] {hash, name, code, message}, outcome; a
 move adds job and room[], locate found and files, remove kept,
 delete bytes, freed; move, stop to down skipped[] {hash, name, why}.
-A move's why: exists-at-destination (set it aside, move, merge),
+A move's why: exists-at-destination (aside, move, merge),
 differs-at-destination, partly-at-destination, cannot-compare,
 already-there, spans, moved-since, into-itself, no-place. room[]
 {drive, needs, room}: incomplete at full size if preallocated,
@@ -84,15 +85,14 @@ summed per plan; over: no-room.
   omaseed do --plan FILE|- [--dry-run] --json
   {"lines": [{"action": "locate", "torrents": ["71ad02bc"], "to": "/x"},
   {"action": "remove", "torrents": ["9c40e7a2"]}]}
-Every line is checked first: one off or refused runs none
-(lines[].would; torrents[] with why). Else one window asks; they may
-untick some. The answer: lines[]
-{action, done, failed, unticked, outcome}.
+Each line is checked first: one off or refused runs none
+(lines[].would; torrents[] with why). Else one window asks (may
+untick). The answer: lines[] {action, done, failed, unticked, outcome}.
 
 ## Missing files, sorted out
 
 1. errors --json: kind missing-files; savePath. Drive not mounted:
-   plugged in, then recheck.
+   plug in, recheck.
 2. Find each with your shell: name, size.
 3. A plan: locate where found, remove only what is nowhere. --dry-run,
    fix what it refuses, tell the person; one window asks.
