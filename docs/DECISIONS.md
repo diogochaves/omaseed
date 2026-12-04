@@ -3981,6 +3981,12 @@ build settled:
   a short torrent is never started anyway (a start needs a complete check), so nothing changes;
   only the resumed result no longer names it as short.
 
+**Built (#259) XC5.** `TorrentsImportPlan::firstRowFrom` gives the row's `from` when `prefill`
+makes no row: the file's default when any record's save path is under it (at a folder boundary:
+`/data/films` is under `/data`, `/data-old` is not); otherwise the save path most records have,
+read exactly (trailing `/` aside), not a parent several share; a tie goes to the first in file
+order. A file with no record keeps the default.
+
 ## C63 — Tests never wear a drive for nothing (ruled 2026-12-04)
 
 The maintainer's ruling, from #328's B1: a builder made a drive look saturated by running synced

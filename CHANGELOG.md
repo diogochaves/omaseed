@@ -20,6 +20,13 @@ before it will tag a release.
   stay stopped short of 100 % until started, and the line recounts as you change a save-path
   row. The result names each of them, never as "Not done". (#257)
 
+### Changed
+
+- **The import sheet's save-path row starts from where your torrents are.** When omaseed has no
+  path map to start from and none of the file's torrents is under the old server's default
+  folder, the one "from" row now holds the folder most of them are saved in, instead of a
+  default nothing uses. Every engine. (#259)
+
 ## v0.25.0 — 2026-12-04
 
 ### Added
