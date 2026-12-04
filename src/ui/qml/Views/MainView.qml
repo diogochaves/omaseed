@@ -3507,13 +3507,19 @@ Item {
     /// left them (a sync, a sort, a filter), so "show" follows them live.
     property int _showTick: 0
 
+    function _tickShow(): void {
+        root._showTick += 1;
+    }
+
     Connections {
         function onCountChanged(): void {
             root._showTick += 1;
         }
 
+        // A poll's changes come as one dataChanged per run of rows, hundreds when a plan's
+        // torrents all change state: one recount after them, not one per run (#323).
         function onDataChanged(): void {
-            root._showTick += 1;
+            Qt.callLater(root._tickShow);
         }
 
         function onLayoutChanged(): void {
