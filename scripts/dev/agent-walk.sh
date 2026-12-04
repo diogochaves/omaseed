@@ -18,7 +18,9 @@
 # in the box's ~/.local/share/omaseed/removed/, added back from the strip, another removed and
 # added back from the Agents row's sheet; --plan dry runs (a refused line: 5, its text indented;
 # both lines would ask) and a real plan, one ask with a torrent unticked (Done: 2 of 3 · 1
-# rechecking; the journal's plan line and a line per torrent, #304); help
+# rechecking; the journal's plan line and a line per torrent, #304); a copy already there
+# (C61, #330): do move's dry run lists it in copies[] with what it deletes, the ask says so,
+# allowed it is pointed there and 100 % on the daemon, and --keep-source keeps its source; help
 # agents (the address on show, --for gemini). The skill (C48, #286): `skill` prints the map
 # (plain and --json), `skill library` the exit-code table with do's and the missing-files
 # path; in the box's home `skill link` links ~/.agents and ~/.claude to omaseed's skill folder and leaves a folder of the box's own at
@@ -82,6 +84,9 @@ TB_NAME="agent-walk-b"
 # Removed and added back from the Agents row's sheet (a torrent added back is new to the
 # daemon, 0 %: a verify finds no data missing there, so it can't be gone twice).
 TC_NAME="agent-walk-c"
+# C61 (#330): each with a whole copy already where it is moved to (1h2).
+TD_NAME="agent-walk-d"
+TE_NAME="agent-walk-e"
 # The ask's two minutes, shortened so the walk sees one go unanswered (app-box.sh passes it).
 export OMASEED_ASK_TIMEOUT_MS="${OMASEED_ASK_TIMEOUT_MS:-20000}"
 INTERACTIVE=0
@@ -350,7 +355,7 @@ cleanup() {
     fi
     rm -rf -- "$WRITABLE"
     local hash
-    for hash in ${TA:-} ${TB:-} ${TC:-}; do
+    for hash in ${TA:-} ${TB:-} ${TC:-} ${TD:-} ${TE:-}; do
         trpc torrent_remove "{\"ids\":[\"$hash\"],\"delete_local_data\":true}" >/dev/null 2>&1 || true
     done
     rm -rf -- "${TW:?}"
@@ -378,12 +383,14 @@ QUEUEING="$(curl -fs "$PLAY/app/preferences" |
 curl -fs -X POST "$PLAY/app/setPreferences" --data-urlencode 'json={"queueing_enabled": false}' >/dev/null
 hold_downloads
 
-echo "readying the Transmission playground's two walk torrents"
+echo "readying the Transmission playground's walk torrents"
 "$TEST_SERVER" status --transmission >/dev/null 2>&1 || "$TEST_SERVER" start --transmission >/dev/null
 rm -rf -- "${TW:?}"
 TA="$(tr_torrent "$TA_NAME" a.bin:307200 b.txt:64)"
 TB="$(tr_torrent "$TB_NAME" c.bin:204800)"
 TC="$(tr_torrent "$TC_NAME" d.bin:102400)"
+TD="$(tr_torrent "$TD_NAME" e.bin:51200)"
+TE="$(tr_torrent "$TE_NAME" f.bin:40960)"
 
 echo "starting the box"
 if [ "$INTERACTIVE" = 1 ]; then
@@ -669,6 +676,67 @@ check "the journal: one line for the plan (#304)" logged "agent: plan on 2 torre
 check "…and a line per torrent, by name" logged "agent: recheck on $TB_NAME, in the plan"
 check "Fixes off again" gate fixes off
 check "Remove off again" gate remove off
+
+# ---- 1h2. a copy already there (DECISIONS C61 FT1, FT4, FT7, #330) ---------------------------
+# Two torrents whose whole copies are already in TW/there, the same names and sizes: do move
+# points each there and rechecks, nothing copied; --keep-source keeps the second's source.
+# The box sees TW read-only, so omaseed's own delete of the first's source can't run here: the
+# move walk's copy stage checks that (#330's B1).
+echo "1h2. a copy already there: do move, then do move --keep-source"
+check "Moves ask through the Agents row" gate moves ask
+mkdir -p "$TW/there"
+for name in "$TD_NAME" "$TE_NAME"; do cp -R "$TW/src/$name" "$TW/there/"; done
+both_complete() {
+    tr_until 30 "$TD" 't and t["percent_done"] == 1' && tr_until 30 "$TE" 't and t["percent_done"] == 1'
+}
+check "$TD_NAME and $TE_NAME complete where they are" both_complete
+word copy-dry "do" move "${TD:0:8}" --to "$TW/there" --dry-run --json
+check "do move --dry-run: copies[] names $TD_NAME, its 1 file deleted from $TW/in once it checks" \
+    answered 0 copy-dry.json \
+    ".would == \"ask\" and .keepSource == false and (.copies | length) == 1
+     and .copies[0].hash == \"$TD\" and .copies[0].from == \"$TW/in\" and .copies[0].files == 1
+     and .copies[0].deletes == {\"files\": 1, \"bytes\": 51200} and .copies[0].keeps == []
+     and (.skipped | length) == 0"
+asking copy "do" move "${TD:0:8}" --to "$TW/there" --json
+check "do move: the ask opens" ask_open
+# ask_has TEXT: until the ask's tree has TEXT (--find matches a text whole; the tree's text view
+# cuts it at 80 characters).
+ask_has() {
+    for _ in $(seq 1 20); do
+        omabox tree -b "$BOX" --window "$ASK" --find "$1" >/dev/null 2>&1 && return 0
+        sleep 0.5
+    done
+    return 1
+}
+copy_said() { ask_has "Its files are already in $TW/there, the same names and sizes"; }
+check "the ask says the copy is there, and what goes once it checks" copy_said
+step "The copy's ask" "'An agent asks to move a torrent': $TD_NAME with 'its copy already there, rechecked'; 'Its files are already in …/there, the same names and sizes. omaseed points it there and rechecks; nothing is copied. Once it checks, its 1 file (50 KB) in …/in are deleted. If it doesn't check, it goes back, both copies kept.'"
+allow_ask "allow the move"
+collect copy
+check "allowed: exit 0, $TD_NAME done as a copy" answered 0 copy.json \
+    ".answer == \"allowed\" and .keepSource == false and ([.done[] | select(.copy)] | length) == 1
+     and .done[0].hash == \"$TD\" and (.outcome | contains(\"pointed at the copy already there and rechecked\"))"
+check "on the daemon: $TD_NAME in $TW/there, 100 % after the recheck" \
+    tr_until 60 "$TD" "t and t[\"download_dir\"].rstrip(\"/\") == \"$TW/there\" and t[\"percent_done\"] == 1"
+check "on disk: the copy there untouched" test -f "$TW/there/$TD_NAME/e.bin"
+
+word keep-dry "do" move "${TE:0:8}" --to "$TW/there" --keep-source --dry-run --json
+check "do move --keep-source --dry-run: nothing would be deleted" answered 0 keep-dry.json \
+    ".keepSource == true and .copies[0].hash == \"$TE\" and .copies[0].deletes == {\"files\": 0, \"bytes\": 0}"
+asking keep "do" move "${TE:0:8}" --to "$TW/there" --keep-source --json
+check "do move --keep-source: the ask opens" ask_open
+keep_said() { ask_has "Its copy in $TW/in stays (--keep-source)."; }
+check "the ask says its source copy stays" keep_said
+allow_ask "allow the move"
+collect keep
+check "allowed: exit 0, keepSource, $TE_NAME done as a copy" answered 0 keep.json \
+    ".answer == \"allowed\" and .keepSource == true and .done[0].copy == true
+     and (.outcome | contains(\"its source copy kept\"))"
+check "on the daemon: $TE_NAME in $TW/there, 100 % after the recheck" \
+    tr_until 60 "$TE" "t and t[\"download_dir\"].rstrip(\"/\") == \"$TW/there\" and t[\"percent_done\"] == 1"
+check "on disk: both copies of $TE_NAME there" \
+    test -f "$TW/in/$TE_NAME/f.bin" -a -f "$TW/there/$TE_NAME/f.bin"
+check "Moves off again" gate moves off
 
 # ---- 1i. help agents (C50 GT7, #297) ---------------------------------------------------------
 echo "1i. help agents"
