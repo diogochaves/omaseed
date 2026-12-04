@@ -221,7 +221,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+161"/>
+        <location line="+162"/>
         <source>show the %n</source>
         <translation>
             <numerusform>show the %n</numerusform>
@@ -609,7 +609,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+252"/>
+        <location line="+253"/>
         <source>%n downloading on a busy hard disk · s stops the selected</source>
         <translation>
             <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
@@ -642,7 +642,7 @@
 <context>
     <name>Rail</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/Rail.qml" line="+1760"/>
+        <location filename="../src/ui/qml/Views/Rail.qml" line="+1765"/>
         <source>%n server(s)</source>
         <translation>
             <numerusform>%n server</numerusform>

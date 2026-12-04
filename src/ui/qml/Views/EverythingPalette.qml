@@ -592,7 +592,7 @@ Palette {
         if (root.slash || root.scope === "servers" || root.scope === "settings")
             return "";
         if (root.scope === "torrents")
-            return qsTr("also matches hash and tracker");
+            return qsTr("+ hash, tracker");
         // C42 Z6: what typing adds to the commands.
         if (root.scope.length === 0 && root.typed.length === 0)
             return root.settings !== null ? qsTr("type to find settings, servers, torrents")

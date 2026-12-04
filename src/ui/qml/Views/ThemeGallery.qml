@@ -1436,7 +1436,7 @@ Window {
                         Palette {
                             accessibleName: qsTr("jump to a torrent")
                             counter: qsTr("2 of 142")
-                            footerRight: qsTr("also matches hash and tracker")
+                            footerRight: qsTr("+ hash, tracker")
                             glyph: Glyphs.search
                             hints: [
                                 {

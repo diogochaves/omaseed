@@ -104,7 +104,7 @@ Window {
         accessibleName: qsTr("jump to a torrent") // as the palette on torrents (#91)
         anchors.fill: parent
         counter: qsTr("2 of 142")
-        footerRight: qsTr("also matches hash and tracker")
+        footerRight: qsTr("+ hash, tracker")
         glyph: Glyphs.search
         metaSpoken: true // as the palette on torrents (#79)
         hints: [

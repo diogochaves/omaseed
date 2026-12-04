@@ -593,7 +593,7 @@ TestCase {
         compare(palette.metaSpoken, true);
         compare(palette.hasSecondary, true);
         compare(testCase._hints(palette), ["↑↓ move", "enter jump", "tab actions", "shift+tab kind", "esc close"]);
-        compare(palette.footerRight, "also matches hash and tracker");
+        compare(palette.footerRight, "+ hash, tracker");
         testCase._type("bunny");
         compare(palette.counter, "1 of 16");
         // A command's name finds no command here.

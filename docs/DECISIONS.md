@@ -2690,6 +2690,8 @@ and board 33's server palette are drawn as before, now with a filter chip.
 Torrents are those of the server on show, as `App.jumpMatches()` gives them. Built in two
 steps: the merge of the three palettes (#265), then settings as rows (#266).
 
+*The build calls in #267 (v0.11, v0.12) were ruled as built 2026-12-04, but for the torrents footer: its right side is shortened so the esc hint fits.*
+
 ## C43 — The story's quiet edits (board 58, ruled 2026-11-13)
 
 Board [58](58-the-storys-quiet-edits.html), #248, Y1–Y10 all as recommended. Filing edits and
@@ -3417,9 +3419,9 @@ answer it.
 - **DF6.** The guide: library.md's `do` lines and a delete bullet (the page trimmed to stay in
   its budget, C48 AS11), the map's acting line, and space.md's last check points at it.
 
-## C54 — Stop, start, the queue's order and queueing, for agents (#326, #329, #331; assumed 2026-12-02)
+## C54 — Stop, start, the queue's order and queueing, for agents (#326, #329, #331; assumed 2026-12-02, ruled as built 2026-12-04)
 
-Assumed from the three issues, to confirm. After a reformat, 600+ torrents had to download again
+Assumed from the three issues; ruled as built 2026-12-04. After a reformat, 600+ torrents had to download again
 onto one hard drive while others rechecked. The right steps were to stop only the downloads, turn
 qBittorrent's queueing on at about 15 active downloads, put a chosen set at the top in a chosen
 order, and start them. None of that went through omaseed, so the person was sent to qBittorrent's
@@ -3455,7 +3457,7 @@ WebUI. Amends C45 V14 and C50 GT3.
 - **QD6.** The guide: library.md's `do` lines, and how to give a set of torrents priority:
   queueing on, `top` in order, then `start`.
 
-## C55 — Shared files in an agent's move (#320; assumed 2026-12-02)
+## C55 — Shared files in an agent's move (#320; assumed 2026-12-02, ruled as built 2026-12-04)
 
 **amends** C45 V15 and C53 DF3 (an agent's move had no shared-data guard; board 26's window asks
 "move both?", `SharedMoveConfirm`).
@@ -3476,7 +3478,7 @@ WebUI. Amends C45 V14 and C50 GT3.
 *Amended by C61 (FT6, 2026-12-03): SF1's `splits-shared` doesn't apply to a torrent using a copy
 already at the destination; its sharers that stay keep the source copy.*
 
-## C56 — The reformat's fixes: files that aren't the torrent's, placeholders, sharers (#341–#346, #325, #327; assumed 2026-12-03)
+## C56 — The reformat's fixes: files that aren't the torrent's, placeholders, sharers (#341–#346, #325, #327; assumed 2026-12-03, ruled as built 2026-12-04)
 
 **amends** C50 GT1 (remove only when the files are gone), C53 (delete), C55 SF1 (sharing checked
 at the source only) and C15 M17 (empty folders after a folder's move only).
@@ -3584,6 +3586,8 @@ followed as they are.
 - **AX12 a.** A magnet on Transmission: nothing more in the add window (K26's line stays). Once
   its list lands after the add, details › Files says it (AX5). No new notice.
 
+*The build calls in #349 for this board were ruled as built 2026-12-04.*
+
 ## C58 — Space by drive and by tracker (board 69, ruled 2026-12-03)
 
 Board [69](69-space-by-drive-and-tracker.html), #315's part 2, SB1–SB11 all as recommended. Space
@@ -3625,6 +3629,8 @@ C52's `omaseed space`, from the same sums. It builds on C32 D12 (the space displ
   each group's key, title, bytes, count, health split (bytes and counts) and, for drives, size,
   free and not-torrents. QML lays out only the blocks it draws (#314's once-a-poll redraw kept);
   drives are read on a worker at most once a minute. Nothing per torrent in QML.
+
+*The build calls in #349 for this board were ruled as built 2026-12-04.*
 
 ## C59 — New placements: the rail on the right, the status line on top (board 70, ruled 2026-12-03)
 
@@ -3749,6 +3755,8 @@ torrents, hashes[, more]}` (BZ8 b.). `whySlow` also carries `busy` and `somethin
 "omaseed's torrents use little of it", where plain status's way out names no `do`; ruled by
 BZ8 b.).
 
+*The build calls in #349 for this board (FUSE and dm-crypt reading, a magnet's metadata, the count of 15, BZ5's quarter, BZ3's mark) were ruled as built 2026-12-04.*
+
 ## C61 — A copy already there (board 72, ruled 2026-12-03)
 
 Board [72](72-a-copy-already-there.html), #330, FT1–FT8 all as recommended. A move that finds a
@@ -3809,6 +3817,8 @@ none).
   it. The journal one line per torrent in the same words; `omaseed moves` marks the record `used:
   copy`. Move back (C16 L11) is an ordinary move back; a kept source copy makes it this case.
 
+*The build calls in #349 for this board (automatic management left off after a copy, a move back restoring it; the saved job's file lists) were ruled as built 2026-12-04.*
+
 ## C62 — What a crossing can't carry (board 73, ruled 2026-12-03)
 
 Board [73](73-what-a-crossing-cant-carry.html), #257 and #259, XC1–XC5 all as recommended (XC2
@@ -3847,6 +3857,8 @@ zero-filled padding files a torrent names; X8 stands, the source is never change
 - **XC5 a.** With no path map to start from, the one save-path row comes from the folder most of
   the file's torrents are in when no torrent is under the file's default save path; from the
   default when some are. Every engine.
+
+*The build calls in #349 for this board were ruled as built 2026-12-04.*
 
 ## C63 — Tests never wear a drive for nothing (ruled 2026-12-04)
 

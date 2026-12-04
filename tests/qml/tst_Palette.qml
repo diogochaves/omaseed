@@ -75,7 +75,7 @@ TestCase {
                     "label": "jump"
                 }
             ]
-            footerRight: "also matches hash and tracker"
+            footerRight: "+ hash, tracker"
             items: testCase.jumpRows
         }
     }
