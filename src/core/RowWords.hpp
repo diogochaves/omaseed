@@ -75,6 +75,12 @@ struct RowWords
     /// letter (or there is none). Upper case; "" for a name with no letter.
     static QString monogram(const QString &name);
 
+    /// A Space block's fact in the health paint (board 69 §4, DECISIONS C58 SB5), after its
+    /// size: "38 seeders" (well seeded, thin), "only you" (alone), S7's hint for no count
+    /// ("replaced?" on a private torrent, "no count" on a public one), "not asked yet"
+    /// (unknown) or "62 %" (incomplete). `health` is SpaceSums::healthOf()'s word.
+    static QString spaceFact(const Torrent &torrent, const QString &health);
+
     /// The fix's words for an action id of the error or failure block.
     static QString fixWords(const QString &action, bool stuckMove);
 };

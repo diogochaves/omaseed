@@ -67,7 +67,9 @@ TorrentFilterModel::TorrentFilterModel(QObject *parent)
                                     RowMetaRole,
                                     RowFixRole,
                                     RowFixActionRole,
-                                    MonogramRole});
+                                    MonogramRole,
+                                    SpaceHealthRole,
+                                    SpaceFactRole});
             });
 }
 
@@ -1355,7 +1357,7 @@ void TorrentFilterModel::regroupAll()
 
 QVariant TorrentFilterModel::data(const QModelIndex &index, int role) const
 {
-    if (role < QuestionRole || role > MonogramRole)
+    if (role < QuestionRole || role > SpaceFactRole)
         return QSortFilterProxyModel::data(index, role);
     const auto *source = qobject_cast<const TorrentModel *>(sourceModel());
     if (source == nullptr || !index.isValid())
@@ -1364,6 +1366,11 @@ QVariant TorrentFilterModel::data(const QModelIndex &index, int role) const
     const Torrent &t = source->torrentAt(at.row());
     if (role == MonogramRole)
         return RowWords::monogram(t.name);
+    if (role == SpaceHealthRole || role == SpaceFactRole) {
+        // C58 SB5: the same health the group's split counts it under (rebuildGroups()).
+        const QString health = SpaceSums::healthOf(t.progress, t.numComplete, kSpaceThinBelow);
+        return role == SpaceHealthRole ? health : RowWords::spaceFact(t, health);
+    }
     const int question = questionOf(t, source->hasLoggedTrouble(t.hash), dayStartMSecs());
     if (role == QuestionRole)
         return question;
@@ -1404,6 +1411,8 @@ QHash<int, QByteArray> TorrentFilterModel::roleNames() const
     names.insert(RowFixRole, "rowFix");
     names.insert(RowFixActionRole, "rowFixAction");
     names.insert(MonogramRole, "monogram");
+    names.insert(SpaceHealthRole, "spaceHealth");
+    names.insert(SpaceFactRole, "spaceFact");
     return names;
 }
 

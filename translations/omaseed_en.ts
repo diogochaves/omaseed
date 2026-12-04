@@ -551,7 +551,7 @@
 <context>
     <name>Keymap</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Keymap.qml" line="+2697"/>
+        <location filename="../src/ui/qml/Keymap.qml" line="+2722"/>
         <location line="+6"/>
         <source>%n selected</source>
         <translation>
@@ -620,7 +620,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+816"/>
+        <location line="+826"/>
         <source>renamed %n files</source>
         <translation>
             <numerusform>renamed %n file</numerusform>
@@ -729,6 +729,17 @@
     </message>
 </context>
 <context>
+    <name>RowWords</name>
+    <message numerus="yes">
+        <location filename="../src/core/RowWords.cpp" line="+319"/>
+        <source>%n seeders</source>
+        <translation>
+            <numerusform>%n seeder</numerusform>
+            <numerusform>%n seeders</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ServerMenu</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/ServerMenu.qml" line="+71"/>
@@ -774,7 +785,7 @@
     <name>omaseed::app::App</name>
     <message numerus="yes">
         <location filename="../src/ui/app/App.cpp" line="+886"/>
-        <location line="+3011"/>
+        <location line="+3029"/>
         <location line="+35"/>
         <location line="+31"/>
         <source>%n torrents</source>
