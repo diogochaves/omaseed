@@ -7,7 +7,8 @@ Every second, OUT gets /proc/diskstats as it is, with DEVICE's line ("nvme0n1p2"
 to advance as a disk PCT % busy (io_ticks), doing N writes and M MB a second. Point omaseed at it
 with OMASEED_TEST_DISKSTATS=OUT, and name DEVICE in OMASEED_TEST_ROTATIONAL so it is read as a
 hard disk. OUT must be on a tmpfs (RAM): the point is that no drive wears for a test. Runs until
-killed, or for S seconds.
+killed, or for S seconds. Started again on the same OUT (a walk changing --busy), DEVICE's
+counters go on from what OUT holds: a disk's counters never go back while it runs.
 """
 import argparse
 import os
@@ -43,6 +44,14 @@ def main():
         sys.exit(f"fake-diskstats: {folder} is not a tmpfs; use $XDG_RUNTIME_DIR, so no drive is written")
 
     writes = sectors = ticks = 0
+    try:
+        with open(a.out) as f:
+            for line in f:
+                fields = line.split()
+                if fields[2:3] == [a.device] and len(fields) >= 13:
+                    writes, sectors, ticks = int(fields[7]), int(fields[9]), int(fields[12])
+    except FileNotFoundError:
+        pass
     started = time.monotonic()
     while True:
         with open("/proc/diskstats") as f:
