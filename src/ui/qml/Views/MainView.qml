@@ -2288,6 +2288,7 @@ Item {
         untaggedWord: root.untaggedWord
         tagsLabelId: App.features.tagsAreLabels === true ? "labels" : "tags"
         serversFolded: App.serversFolded
+        serverBusyWriting: root.serverRetrying ? (root.serverProblem.busyFolder ?? "") : ""
         serverRetrying: root.serverRetrying
 
         collapsedGroups: root.railFolded

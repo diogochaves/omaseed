@@ -96,6 +96,13 @@ void DriveRead::readNow()
                     !found.counters.contains(drive.statsDevice))
                     found.counters.insert(drive.statsDevice, kinds.counters(drive.statsDevice));
             }
+            if (!input.defaultFolder.isEmpty()) {
+                const DriveKind::Drive drive = found.drives.contains(input.defaultFolder)
+                                                   ? found.drives.value(input.defaultFolder)
+                                                   : kinds.driveFor(input.defaultFolder);
+                if (drive.kind != DriveKind::Kind::Unknown)
+                    found.defaultMount = drive.mountPoint;
+            }
             QCoreApplication *application = QCoreApplication::instance();
             if (application == nullptr)
                 return;
@@ -118,6 +125,7 @@ void DriveRead::land(const DriveInput &input, qint64 atMs, const Found &found)
 {
     m_engine = input.engine;
     m_queueing = input.queueing;
+    m_defaultMount = found.defaultMount;
 
     // BZ1: each drive's load, by its mount point; a network share, FUSE without a block
     // device, or nothing found below is Unknown and never measured (A1's handoff).
@@ -234,12 +242,20 @@ void DriveRead::forget()
     m_watch.clear();
     m_downloading.clear();
     m_driveOf.clear();
+    m_defaultMount.clear();
     m_queueing.reset();
     if (m_drivesList.isEmpty() && m_slow.isEmpty())
         return;
     m_drivesList.clear();
     m_slow.clear();
     Q_EMIT changed();
+}
+
+std::optional<DriveReading> DriveRead::defaultDrive() const
+{
+    if (m_defaultMount.isEmpty())
+        return std::nullopt;
+    return m_watch.drive(m_defaultMount);
 }
 
 std::optional<core::WhySlow> DriveRead::whySlow() const

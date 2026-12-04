@@ -53,6 +53,9 @@ struct DriveInput
     core::EngineKind engine = core::EngineKind::Unknown;
     std::optional<core::AgentAnswers::QueueingNow> queueing;
     QList<DriveUse> uses;
+    /// The server's default save folder as this machine sees it, "" when unknown: BZ7 asks
+    /// whether its drive is the saturated one. It adds no load of its own.
+    QString defaultFolder;
 };
 
 class DriveRead : public QObject
@@ -97,6 +100,9 @@ public:
     QStringList downloadingOn(const QString &folder) const { return m_downloading.value(folder); }
     /// The drive (its mount point) the last read found under a local folder, "" when none.
     QString driveOf(const QString &local) const { return m_driveOf.value(local); }
+    /// C60 BZ7: the drive under the default save folder (DriveInput::defaultFolder) as the last
+    /// read measured it, when it is one of the drives watched (an active torrent there).
+    std::optional<core::DriveReading> defaultDrive() const;
 
 Q_SIGNALS:
     /// `drives` or `slowDrive` changed.
@@ -109,6 +115,7 @@ private:
     {
         QHash<QString, core::DriveKind::Drive> drives; ///< local folder → its drive
         QHash<QString, core::DiskCounters> counters;   ///< stats device → its line
+        QString defaultMount; ///< the default save folder's drive, "" when none is known
     };
 
     void land(const DriveInput &input, qint64 atMs, const Found &found);
@@ -127,6 +134,7 @@ private:
     std::optional<core::AgentAnswers::QueueingNow> m_queueing;
     QHash<QString, QStringList> m_downloading;
     QHash<QString, QString> m_driveOf;
+    QString m_defaultMount;
     QVariantList m_drivesList;
     QVariantMap m_slow;
 };

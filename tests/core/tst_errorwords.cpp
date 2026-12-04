@@ -89,6 +89,55 @@ private slots:
         QVERIFY(ErrorWords::forServer(error, subject).line.contains(QStringLiteral("for 8 s.")));
     }
 
+    // DECISIONS C60 BZ7: a timeout while the default save folder's drive is measured
+    // saturated names it, on the headline and the line, and the dim line adds how busy.
+    // Otherwise D11's words exactly, and never on unreachable (a refusal isn't a slow disk).
+    void aTimeoutOnASaturatedDrive()
+    {
+        const ApiError error(ApiError::Kind::Timeout,
+                             QStringLiteral("GET sync/maindata: no reply within 8000 ms"));
+        ErrorWords::Subject subject = server(AuthMode::Cookie, 0);
+        subject.silentSeconds = 24;
+        const ErrorWords::Text plain = ErrorWords::forServer(error, subject);
+
+        subject.busyFolder = QStringLiteral("/data/archive");
+        subject.busyPercent = 99;
+        const ErrorWords::Text text = ErrorWords::forServer(error, subject);
+        QCOMPARE(text.headline,
+                 QStringLiteral("private isn't answering · busy writing to /data/archive"));
+        QCOMPARE(text.line,
+                 QStringLiteral("qBittorrent is running but hasn't replied for 24 s. It is busy "
+                                "writing to /data/archive. omaseed keeps asking."));
+        QCOMPARE(text.kind, QStringLiteral("waiting"));
+        QCOMPARE(text.details, plain.details);
+        QCOMPARE(ErrorWords::waitingLine(24, QStringLiteral("/data/archive"), 99),
+                 QStringLiteral("waiting · 24 s · /data/archive 99 % busy"));
+        subject.silentSeconds = -1;
+        subject.engine = QStringLiteral("Transmission");
+        QCOMPARE(ErrorWords::forServer(error, subject).line,
+                 QStringLiteral("Transmission is running but hasn't replied for 8 s. It is busy "
+                                "writing to /data/archive. omaseed keeps asking."));
+
+        // Not measured saturated: D11's words exactly.
+        QCOMPARE(plain.headline, QStringLiteral("private isn't answering"));
+        QVERIFY(plain.line.contains(QStringLiteral("It may be busy writing to its disk.")));
+        QCOMPARE(ErrorWords::waitingLine(24, QString(), 99), QStringLiteral("waiting · 24 s"));
+
+        // Unreachable never gets it.
+        const ApiError refused(ApiError::Kind::Network,
+                               QStringLiteral("GET sync/maindata: Connection refused"));
+        subject.engine.clear();
+        const ErrorWords::Text down = ErrorWords::forServer(refused, subject);
+        QCOMPARE(down.headline, QStringLiteral("private is unreachable"));
+        QVERIFY(!down.line.contains(QStringLiteral("busy")));
+        QVERIFY(!down.headline.contains(QStringLiteral("busy")));
+        const ApiError noRoute(ApiError::Kind::Network,
+                               QStringLiteral("GET sync/maindata: Host seedbox.lan not found"));
+        QVERIFY(!ErrorWords::forServer(noRoute, subject).line.contains(QStringLiteral("busy")));
+        // A server sheet's test has its own words, measured or not.
+        QVERIFY(!ErrorWords::forTest(error, subject).headline.contains(QStringLiteral("busy")));
+    }
+
     // docs/33 N5, docs/35 N7: a server sheet's failed test. No retry; what to check.
     void aFailedTest()
     {

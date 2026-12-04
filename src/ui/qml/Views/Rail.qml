@@ -73,6 +73,9 @@ Item {
     /// docs/35 N3: the current server is gone and omaseed retries on its own (its count is
     /// yellow, not red).
     property bool serverRetrying: false
+    /// DECISIONS C60 BZ7: while the current server isn't answering and its default save
+    /// folder's drive is saturated, that folder ("" otherwise); its row's tooltip says so.
+    property string serverBusyWriting: ""
     /// docs/33 D18: at most this many servers open, then "… N more".
     readonly property int serversShownMax: 5
     /// The window's face, for the views' rows: "library", "seed", "log" or "search".
@@ -701,12 +704,14 @@ Item {
 
     /// A server row's tooltip (board 46: its name and address; DECISIONS C25 K12: its engine
     /// and the version from the last contact between them, "seedbox · Transmission 4.1.3 ·
-    /// 127.0.0.1:8085"). The row itself keeps the name alone.
+    /// 127.0.0.1:8085"). The row itself keeps the name alone. C60 BZ7: the current server's
+    /// adds "busy writing to FOLDER" while it isn't answering on a saturated drive.
     function serverTipText(index: int): string {
         if (!root.serverList)
             return "";
         const map = root.serverList.serverMap(root.serverList.idAt(index));
-        return [map.name || "", map.engineText || "", map.urlText || ""].filter(part => part.length > 0).join(" · ");
+        const busy = map.isCurrent === true && root.serverBusyWriting.length > 0 ? qsTr("busy writing to %1").arg(root.serverBusyWriting) : "";
+        return [map.name || "", map.engineText || "", map.urlText || "", busy].filter(part => part.length > 0).join(" · ");
     }
 
     function _serverTip(row: RailRow, hovering: bool, index: int): void {

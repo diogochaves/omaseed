@@ -270,6 +270,7 @@ App::serverProblem(const QString &lastError, int retryInSeconds, int silentSecon
     subject.retrySeconds = refused ? -1 : retryInSeconds;
     subject.silentSeconds =
         silentSeconds >= 0 ? silentSeconds : m_engine->globalState()->silentSeconds();
+    addBusyDrive(subject); // C60 BZ7: read only by a timeout's words
     QVariantMap words = ErrorWords::forServer(error, subject).toMap();
     // C25 K10: deluge-web there, its daemon not; the status line says "no daemon", as the
     // band and the server's row do.
@@ -283,12 +284,17 @@ App::serverProblem(const QString &lastError, int retryInSeconds, int silentSecon
     const QString kind = words.value(QStringLiteral("kind")).toString();
     const bool waiting = kind == QLatin1String("waiting");
     const bool retried = waiting || kind == QLatin1String("unreachable");
-    words.insert(QStringLiteral("retry"),
-                 waiting   ? ErrorWords::waitingLine(subject.silentSeconds)
-                 : retried ? ErrorWords::retryLine(subject.retrySeconds)
-                           : QString());
+    // C60 BZ7: the dim line keeps D11's seconds and adds the saturated drive.
+    const QString busyFolder = waiting ? subject.busyFolder : QString();
+    words.insert(QStringLiteral("busyFolder"), busyFolder);
+    words.insert(QStringLiteral("busyPercent"), busyFolder.isEmpty() ? 0 : subject.busyPercent);
+    words.insert(
+        QStringLiteral("retry"),
+        waiting   ? ErrorWords::waitingLine(subject.silentSeconds, busyFolder, subject.busyPercent)
+        : retried ? ErrorWords::retryLine(subject.retrySeconds)
+                  : QString());
     words.insert(QStringLiteral("retryChars"),
-                 waiting   ? int(ErrorWords::waitingLine(888).size())
+                 waiting   ? int(ErrorWords::waitingLine(888, busyFolder, 100).size())
                  : retried ? int(ErrorWords::retryLine(88).size())
                            : 0);
     return words;
@@ -372,6 +378,7 @@ void App::notifyServerLost(const ApiError &error, int retrySeconds)
     ErrorWords::Subject subject = errorSubject();
     subject.retrySeconds = retrySeconds;
     subject.silentSeconds = m_engine->globalState()->silentSeconds();
+    addBusyDrive(subject); // C60 BZ7: the notice's body names the saturated drive
     const ErrorWords::Text text = ErrorWords::forServer(error, subject);
     m_notifier->notifyServerLost(m_server.id, text.headline, text.line);
 }

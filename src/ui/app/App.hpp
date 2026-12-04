@@ -3324,6 +3324,9 @@ private:
     DriveInput driveInput() const;
     /// Reads while a server is current and omaseed sees its disks.
     void followDrives();
+    /// C60 BZ7: the default save folder's drive into a timeout's words, when BZ2 calls it
+    /// saturated (ErrorWords::Subject::busyFolder); nothing otherwise.
+    void addBusyDrive(core::ErrorWords::Subject &subject) const;
     DriveRead *m_driveRead = nullptr;
     QString m_drivesServerId; ///< the server the drives were read for
     // --- end #328 ------------------------------------------------------------------------------

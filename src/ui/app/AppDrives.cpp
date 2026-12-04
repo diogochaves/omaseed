@@ -39,6 +39,8 @@ DriveInput App::driveInput() const
         return input;
     input.engine = m_server.engine != EngineKind::Unknown ? m_server.engine : addEngine();
     input.queueing = queueingNow();
+    if (const QString folder = m_freeSpace.defaultSavePath(); !folder.isEmpty())
+        input.defaultFolder = m_freeSpace.localPathFor(folder);
 
     const auto local = [this](const QString &serverPath) {
         return serverPath.isEmpty() ? QString() : m_freeSpace.localPathFor(serverPath);
@@ -107,6 +109,17 @@ DriveInput App::driveInput() const
         }
     }
     return input;
+}
+
+void App::addBusyDrive(ErrorWords::Subject &subject) const
+{
+    // BZ7: only a drive omaseed measures, and only while BZ2 calls it saturated. The reads
+    // go on while the server is silent: its torrents as the last poll left them.
+    const std::optional<DriveReading> drive = m_driveRead->defaultDrive();
+    if (!drive || !drive->saturated)
+        return;
+    subject.busyFolder = drive->folder;
+    subject.busyPercent = drive->busyPercent();
 }
 
 std::optional<AgentAnswers::QueueingNow> App::queueingNow() const

@@ -171,6 +171,13 @@ QString ErrorWords::waitingLine(int seconds)
     return tr("waiting · %1 s").arg(std::max(0, seconds));
 }
 
+QString ErrorWords::waitingLine(int seconds, const QString &folder, int busyPercent)
+{
+    if (folder.isEmpty())
+        return waitingLine(seconds);
+    return tr("%1 · %2 %3 % busy").arg(waitingLine(seconds), folder).arg(busyPercent);
+}
+
 QString ErrorWords::request(const ApiError &error)
 {
     // "GET sync/maindata: …", "POST torrents/setLocation: …", "auth/login: …".
@@ -369,6 +376,22 @@ ErrorWords::Text ErrorWords::forServer(const ApiError &error, const Subject &sub
         text.headline = tr("%1 isn't answering").arg(name);
         const int seconds =
             subject.silentSeconds >= 0 ? subject.silentSeconds : timeoutSeconds(error);
+        if (!subject.busyFolder.isEmpty()) {
+            // DECISIONS C60 BZ7: measured, not guessed: the default save folder's drive is
+            // saturated (BZ2), so the words say so and name it.
+            text.headline =
+                tr("%1 isn't answering · busy writing to %2").arg(name, subject.busyFolder);
+            text.line = seconds >= 0
+                            ? tr("%1 is running but hasn't replied for %2 s. It is busy writing "
+                                 "to %3. omaseed keeps asking.")
+                                  .arg(engine)
+                                  .arg(seconds)
+                                  .arg(subject.busyFolder)
+                            : tr("%1 is running but hasn't replied. It is busy writing to %2. "
+                                 "omaseed keeps asking.")
+                                  .arg(engine, subject.busyFolder);
+            return text;
+        }
         text.line = seconds >= 0
                         ? tr("%1 is running but hasn't replied for %2 s. It may be busy writing "
                              "to its disk. omaseed keeps asking.")
@@ -460,6 +483,7 @@ ErrorWords::forTest(const ApiError &error, const Subject &subject, const QString
         return {};
     Subject once = subject;
     once.retrySeconds = -1;
+    once.busyFolder.clear(); // C60 BZ7 is the current server's, never a sheet's test
     Text text = forServer(error, once);
     if (error.kind() == ApiError::Kind::Network && !hostNotFound(error)) {
         // docs/33 N5, as board 35 draws it in the sheet.

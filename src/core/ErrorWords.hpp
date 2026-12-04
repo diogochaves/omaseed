@@ -13,7 +13,9 @@
 // - host not found (red, as nothing is there): "NAME couldn't be found" / "ADDRESS doesn't
 //   resolve on this computer."
 // - timeout (docs/44 W1, yellow): "NAME isn't answering" / "qBittorrent is running but hasn't
-//   replied for N s. It may be busy writing to its disk. omaseed keeps asking."
+//   replied for N s. It may be busy writing to its disk. omaseed keeps asking."; while the
+//   default save folder's drive is measured saturated (DECISIONS C60 BZ7, `busyFolder`): "NAME
+//   isn't answering · busy writing to FOLDER" / "… It is busy writing to FOLDER. …"
 // - certificate: Q27's words / review it in Settings › Servers
 // - 401, a sign-in: "NAME refused the sign-in" / credentialRefusedText, in a sentence
 // - 403: "NAME refused omaseed" / banned, or too many failed sign-ins
@@ -72,6 +74,11 @@ public:
         /// The server's engine by name ("Transmission"), who the lines say is running, busy or
         /// can't do something (C25 K24); "" is qBittorrent.
         QString engine;
+        /// DECISIONS C60 BZ7: the drive (its folder) under the server's default save folder,
+        /// when BZ2 calls it saturated; empty otherwise. Only a timeout's words read it.
+        QString busyFolder;
+        /// How busy that drive is, for the dim line ("FOLDER 99 % busy").
+        int busyPercent = 0;
     };
 
     /// The words, as plain data.
@@ -114,6 +121,9 @@ public:
     static QString retryLine(int seconds);
     /// docs/44 W1: "waiting · 18 s", what a timeout shows where a countdown would be.
     static QString waitingLine(int seconds);
+    /// C60 BZ7: the same, with the saturated drive: "waiting · 24 s · /data/archive 99 % busy";
+    /// waitingLine(seconds) when `folder` is empty.
+    static QString waitingLine(int seconds, const QString &folder, int busyPercent);
     /// The short reason a server row prints for its last failed try: "unreachable", "not
     /// found", "not answering" (docs/44 D11), "sign-in refused", "certificate refused", "refused
     /// omaseed", "internal error", "unreadable answer", "no daemon" (C25 K10), "error".
