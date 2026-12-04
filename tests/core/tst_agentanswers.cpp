@@ -292,6 +292,7 @@ private slots:
     void landedBackFromCheck();
     void landedMovedAgainBy();
     void anotherServerBackNull();
+    void landedUsedCopyFromTheRecord();
 };
 
 void TestAgentAnswers::envelopeFields()
@@ -1035,6 +1036,61 @@ void TestAgentAnswers::anotherServerBackNull()
     QCOMPARE(landed.size(), 1);
     QVERIFY(landed.at(0).toObject().value(QStringLiteral("back")).isNull());
     QCOMPARE(landed.at(0).toObject().value(QStringLiteral("torrents")).toArray().size(), 1);
+}
+
+// DECISIONS C61 FT8: a torrent the record says used a copy is `used: copy` in moves, its
+// delete `null` until it answers, then its files and bytes; the others carry no copy fields.
+void TestAgentAnswers::landedUsedCopyFromTheRecord()
+{
+    omaseed::core::MoveHistory history = twoMoves();
+    omaseed::core::MoveRecord *move = history.find(QStringLiteral("m-09ae"));
+    QVERIFY(move != nullptr);
+    omaseed::core::UsedCopy copy;
+    copy.checkedPercent = 100;
+    copy.keptFiles = 2;
+    copy.sharedWith = {QStringLiteral("Harbour Bells")};
+    move->usedCopy.insert(QStringLiteral("h2"), copy);
+
+    const auto torrentOf = [](const QJsonObject &answer, const QString &hash) {
+        const QJsonArray landed = answer.value(QStringLiteral("landed")).toArray();
+        for (const QJsonValue &one : landed) {
+            if (one.toObject().value(QStringLiteral("id")).toString() != QStringLiteral("m-09ae"))
+                continue;
+            for (const QJsonValue &torrent :
+                 one.toObject().value(QStringLiteral("torrents")).toArray())
+                if (torrent.toObject().value(QStringLiteral("hash")).toString() == hash)
+                    return torrent.toObject();
+        }
+        return QJsonObject();
+    };
+
+    // Before the delete answers: used, checked, deleted null.
+    QJsonObject before = torrentOf(movesAnswer(history, &kSavePaths), QStringLiteral("h2"));
+    QCOMPARE(before.value(QStringLiteral("used")).toString(), QStringLiteral("copy"));
+    QCOMPARE(before.value(QStringLiteral("checked")).toInt(), 100);
+    QVERIFY(before.contains(QStringLiteral("deleted")));
+    QVERIFY(before.value(QStringLiteral("deleted")).isNull());
+    QCOMPARE(before.value(QStringLiteral("kept")).toInt(), 2);
+    QCOMPARE(before.value(QStringLiteral("sharedWith")).toArray(),
+             QJsonArray{QStringLiteral("Harbour Bells")});
+    QCOMPARE(before.value(QStringLiteral("keptAsAsked")).toBool(), false);
+    QVERIFY(!torrentOf(movesAnswer(history, &kSavePaths), QStringLiteral("h1"))
+                 .contains(QStringLiteral("used")));
+
+    // The delete answered: its files and bytes.
+    move->usedCopy[QStringLiteral("h2")].filesDeleted = 12;
+    move->usedCopy[QStringLiteral("h2")].bytesDeleted = qint64(34) << 27;
+    const QJsonObject after = torrentOf(movesAnswer(history, &kSavePaths), QStringLiteral("h2"));
+    QCOMPARE(
+        after.value(QStringLiteral("deleted")).toObject(),
+        (QJsonObject{{QStringLiteral("files"), 12}, {QStringLiteral("bytes"), qint64(34) << 27}}));
+
+    // Kept as asked: said so, nothing deleted.
+    move->usedCopy[QStringLiteral("h2")] = omaseed::core::UsedCopy{};
+    move->usedCopy[QStringLiteral("h2")].keptAsAsked = true;
+    const QJsonObject kept = torrentOf(movesAnswer(history, &kSavePaths), QStringLiteral("h2"));
+    QVERIFY(kept.value(QStringLiteral("keptAsAsked")).toBool());
+    QVERIFY(kept.value(QStringLiteral("deleted")).isNull());
 }
 
 QTEST_GUILESS_MAIN(TestAgentAnswers)

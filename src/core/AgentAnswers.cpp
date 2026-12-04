@@ -652,9 +652,19 @@ landedOf(const MoveHistory &history, int count, const QHash<QString, QString> *s
             torrent.name = record.names.value(it.key());
             torrent.from = it.value();
             torrent.to = record.to.value(it.key());
-            // TODO(#330 B2): DECISIONS C61 FT8's `used: copy` from the record's copies used
-            // (MoveRecord::usedCopy, B2's), once it is on main: torrent.usedCopy = {checked,
-            // files and bytes deleted, kept, sharedWith, kept as asked}.
+            // DECISIONS C61 FT8: `used: copy`, its check and what its source copy lost
+            // (filesDeleted -1 until the delete answers: `deleted: null`).
+            if (const auto copy = record.usedCopy.constFind(it.key());
+                copy != record.usedCopy.cend()) {
+                MovedTorrent::UsedCopy used;
+                used.checkedPercent = copy->checkedPercent;
+                used.filesDeleted = copy->filesDeleted;
+                used.bytesDeleted = copy->bytesDeleted;
+                used.kept = copy->keptFiles;
+                used.sharedWith = copy->sharedWith;
+                used.keptAsAsked = copy->keptAsAsked;
+                torrent.usedCopy = used;
+            }
             move.torrents.append(torrent);
         }
         std::sort(move.torrents.begin(),
