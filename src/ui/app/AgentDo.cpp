@@ -1027,6 +1027,13 @@ QString AgentDo::leftOutWords(const QJsonArray &skipped)
     const auto phrase = [](const QString &why) {
         if (why == QLatin1String("exists-at-destination"))
             return QStringLiteral("their folder is already there");
+        // DECISIONS C61 FT1.
+        if (why == QLatin1String("differs-at-destination"))
+            return QStringLiteral("a copy is there at other sizes");
+        if (why == QLatin1String("partly-at-destination"))
+            return QStringLiteral("part of them is already there");
+        if (why == QLatin1String("cannot-compare"))
+            return QStringLiteral("something of their name is there, not compared");
         if (why == QLatin1String("already-there"))
             return QStringLiteral("already there");
         if (why == QLatin1String("spans"))

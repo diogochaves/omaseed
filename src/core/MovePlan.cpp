@@ -115,6 +115,85 @@ QString ownerOf(const QString &target,
     return {};
 }
 
+/// DECISIONS C61 FT1: whether `item`'s whole copy is already at its target. Called once M8
+/// found something there; sets `item.found` and, for Same, the files and sizes noted (FT3).
+/// `here` maps a server path to this machine's ("" unseen).
+void compareCopy(MovePlan::Item &item,
+                 const Torrent &torrent,
+                 const MovePlan::Input &input,
+                 bool seesDisks,
+                 const std::function<QString(const QString &)> &here,
+                 QSet<QString> *needFiles)
+{
+    using Found = MovePlan::Item::Found;
+    item.found = Found::None;
+    // The case is for finished data: an incomplete torrent keeps today's line.
+    if (torrent.progress < 1.0)
+        return;
+    const QString source = seesDisks ? here(item.from) : QString();
+    const QString target = seesDisks ? here(item.to) : QString();
+    if (source.isEmpty() || target.isEmpty() || !input.disk.stat) {
+        item.found = Found::CannotCompare; // a folder by its name is there; no sizes from here
+        return;
+    }
+    const auto listed = input.contents.constFind(torrent.hash);
+    if (listed == input.contents.cend()) {
+        if (!input.readsContents)
+            return; // no list to be had: today's line
+        needFiles->insert(torrent.hash);
+        item.found = Found::Pending;
+        return;
+    }
+    QList<ContentFile> wanted;
+    for (const ContentFile &file : *listed) {
+        if (file.priority && *file.priority == 0)
+            continue; // skipped: not required (C50 GT2)
+        if (file.progress < 1.0)
+            return; // not complete after all: today's line
+        wanted << file;
+    }
+    if (wanted.isEmpty())
+        return;
+    // Every file at its full size at the source too: the old copy is deleted on the strength
+    // of this find (FT3).
+    if (!LocateCheck::check(wanted, source, input.disk.stat).all())
+        return;
+    const LocateCheck::Result there = LocateCheck::check(wanted, target, input.disk.stat);
+    item.wantedFiles = there.files;
+    if (there.all()) {
+        item.found = Found::Same;
+        item.foundFiles = there.found;
+        item.copyFiles = wanted;
+        item.copyBytes = 0;
+        for (const ContentFile &file : std::as_const(wanted))
+            item.copyBytes += file.size;
+        return;
+    }
+    int present = 0;
+    for (const ContentFile &file : std::as_const(wanted)) {
+        const std::optional<qint64> size = input.disk.stat(target + QLatin1Char('/') + file.path);
+        if (!size.has_value())
+            continue;
+        ++present;
+        if (*size != file.size && item.differs.isEmpty()) {
+            item.differs = file.path;
+            item.differsThere = *size;
+            item.differsHere = file.size;
+        }
+    }
+    if (present == 0) {
+        item.differs.clear();
+        return; // nothing of it there: no candidate at all
+    }
+    if (present == int(wanted.size())) {
+        item.found = Found::Differs;
+        item.foundFiles = there.found;
+    } else {
+        item.found = Found::Partly;
+        item.foundFiles = present;
+    }
+}
+
 MoveDisk::Access canWriteAs(const QString &localTarget, const QString &ownerOf)
 {
     struct stat owner{};
@@ -214,6 +293,7 @@ MoveDisk MoveDisk::real()
     disk.sizeOf = sizeOfLocal;
     disk.canWrite = canWriteAs;
     disk.removeEmpty = removeEmptyFile;
+    disk.stat = LocateCheck::statLocal;
     return disk;
 }
 
@@ -521,6 +601,10 @@ MovePlan MovePlan::make(const Input &input)
                         target, input.torrents, input.files, &item.thereOwnerKnown, &needFiles);
                     if (!item.thereOwner.isEmpty())
                         item.thereOwnerKnown = true;
+                    // C61 FT1: unless its whole copy is there already.
+                    compareCopy(item, *torrent, input, plan.m_seesDisks, local, &needFiles);
+                    if (item.found == Item::Found::Same)
+                        item.kind = Item::Kind::UseCopy;
                     break;
                 }
             }
@@ -535,6 +619,32 @@ MovePlan MovePlan::make(const Input &input)
     plan.m_needListings = QStringList(needListings.cbegin(), needListings.cend());
     plan.m_needListings.sort();
 
+    // C61 FT6: a torrent using the copy there leaves its source copy to whoever still uses it:
+    // a sharer outside the move, or one in it that doesn't use the copy there (it stays, or
+    // the move carries that copy). Nothing on disk splits, so no `splits-shared` for it.
+    QHash<QString, Item::Kind> kindOf;
+    for (const Item &item : std::as_const(moving))
+        kindOf.insert(item.hash, item.kind);
+    for (Item &item : moving) {
+        if (item.kind != Item::Kind::UseCopy)
+            continue;
+        QStringList users = shared.outsideOf.value(item.hash);
+        for (const QStringList &group : std::as_const(shared.inside)) {
+            if (!group.contains(item.hash))
+                continue;
+            for (const QString &hash : group) {
+                if (hash != item.hash && kindOf.value(hash) != Item::Kind::UseCopy)
+                    users << hash;
+            }
+        }
+        for (const QString &hash : std::as_const(users)) {
+            const Torrent *torrent = byHash.value(hash);
+            if (torrent != nullptr && !item.sharedWith.contains(torrent->name))
+                item.sharedWith << torrent->name;
+        }
+        item.keepSource = !item.sharedWith.isEmpty();
+    }
+
     // M12: smallest first, then by name.
     QCollator collator;
     collator.setCaseSensitivity(Qt::CaseInsensitive);
@@ -547,7 +657,8 @@ MovePlan MovePlan::make(const Input &input)
     std::stable_sort(moving.begin(), moving.end(), bySize);
     QList<Item> going;
     for (const Item &item : std::as_const(moving)) {
-        if (item.kind == Item::Kind::LeftOut)
+        // C61 FT2: a copy already there takes no room and no place in the waves.
+        if (item.kind == Item::Kind::LeftOut || item.kind == Item::Kind::UseCopy)
             others << item;
         else
             going << item;
@@ -809,6 +920,16 @@ const MovePlan::Item *MovePlan::item(const QString &hash) const
             return &one;
     }
     return nullptr;
+}
+
+QStringList MovePlan::leftOut() const
+{
+    QStringList out;
+    for (const Item &item : m_items) {
+        if (item.kind == Item::Kind::LeftOut || item.kind == Item::Kind::UseCopy)
+            out << item.hash;
+    }
+    return out;
 }
 
 QStringList MovePlan::hashesOf(Item::Kind kind) const

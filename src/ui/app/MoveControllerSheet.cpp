@@ -73,7 +73,40 @@ QVariantList leftOutWords(const MovePlan &plan, const QStringList &requested)
         case MovePlan::Item::Kind::Move:
         case MovePlan::Item::Kind::PulledIn:
             continue;
-        case MovePlan::Item::Kind::LeftOut: {
+        case MovePlan::Item::Kind::LeftOut:
+            // DECISIONS C61 FT1: a complete torrent compared with what is there names the
+            // difference.
+            if (item.found == MovePlan::Item::Found::Differs) {
+                why = QStringLiteral("differs-at-destination");
+                message =
+                    MoveController::tr("%1 of %2 at their sizes in %3; \"%4\" is %5 there, %6 here")
+                        .arg(QString::number(item.foundFiles),
+                             QString::number(item.wantedFiles),
+                             item.to,
+                             FolderTree::baseName(item.differs),
+                             core::Format::size(item.differsThere),
+                             core::Format::size(item.differsHere));
+                break;
+            }
+            if (item.found == MovePlan::Item::Found::Partly) {
+                why = QStringLiteral("partly-at-destination");
+                message = MoveController::tr("%1 of its %2 files are already in %3")
+                              .arg(QString::number(item.foundFiles),
+                                   QString::number(item.wantedFiles),
+                                   item.to);
+                break;
+            }
+            if (item.found == MovePlan::Item::Found::CannotCompare) {
+                why = QStringLiteral("cannot-compare");
+                message = MoveController::tr("%1 is already in %2; omaseed can't compare sizes "
+                                             "from here")
+                              .arg(FolderTree::baseName(item.why), FolderTree::parentOf(item.why));
+                break;
+            }
+            [[fallthrough]];
+        // DECISIONS C61: until the window and `do move` take a copy already there (#330's B1,
+        // C1), it is left out in today's words.
+        case MovePlan::Item::Kind::UseCopy: {
             why = QStringLiteral("exists-at-destination");
             const QString what = core::ErrorWords::whatIsThere(
                 item.thereBytes, item.thereIsFolder, item.thereOwnerKnown, item.thereOwner);
@@ -255,10 +288,14 @@ void MoveController::fetchFiles(const QStringList &hashes)
                     return;
                 self->m_filesPending.remove(hash);
                 QStringList names;
+                QList<core::ContentFile> contents;
                 if (!result.isError()) {
-                    for (const core::ContentFile &file : result.value())
+                    contents = result.value();
+                    for (const core::ContentFile &file : std::as_const(contents))
                         names << file.path;
                 }
+                // C61 FT1: an unreadable list compares nothing (no copy is used on it).
+                self->m_contents.insert(hash, contents);
                 // An unreadable list is an empty one: the walk then fails closed on it (the
                 // torrent's files read "unknown" at worst, never loose: LooseFiles).
                 self->m_files.insert(hash, names);
@@ -438,6 +475,8 @@ MovePlan MoveController::makePlan(const QString &root, const QString &newPath, b
     input.root = root;
     input.newPath = newPath;
     input.files = m_files;
+    input.contents = m_contents;
+    input.readsContents = m_hooks.engine != nullptr && m_hooks.engine->client() != nullptr;
     const core::FreeSpaceProbe probe = planProbe();
     input.probe = m_hooks.probe != nullptr ? &probe : nullptr;
     input.serverFolders = m_serverFolders;
@@ -1221,6 +1260,8 @@ MovePlan MoveController::planFor(const QJsonObject &spec) const
     input.targets = pathsOf(spec.value(QStringLiteral("targets")));
     input.expectedAt = pathsOf(spec.value(QStringLiteral("expectedAt")));
     input.files = m_files;
+    input.contents = m_contents;
+    input.readsContents = m_hooks.engine != nullptr && m_hooks.engine->client() != nullptr;
     const core::FreeSpaceProbe probe = planProbe();
     input.probe = m_hooks.probe != nullptr ? &probe : nullptr;
     input.serverFolders = m_serverFolders;

@@ -76,6 +76,9 @@ QString kindKey(MovePlan::Item::Kind kind)
     case MovePlan::Item::Kind::AlreadyThere:
         return QStringLiteral("alreadyThere");
     case MovePlan::Item::Kind::LeftOut:
+    // DECISIONS C61 FT2: pointing a torrent at the copy already there is #330's A2; until
+    // then the job sends nothing for it, as for any left out.
+    case MovePlan::Item::Kind::UseCopy:
     case MovePlan::Item::Kind::Spans:
     case MovePlan::Item::Kind::MovedSince:
     case MovePlan::Item::Kind::IntoItself:

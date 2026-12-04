@@ -122,6 +122,7 @@ void MoveController::setServer(const QString &serverId)
     detachJob();
     m_serverId = serverId;
     m_files.clear();
+    m_contents.clear();
     m_filesPending.clear();
     m_serverFolders.clear();
     m_serverFoldersAt.clear();

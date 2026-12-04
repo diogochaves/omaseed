@@ -23,7 +23,10 @@
 // - a file already at a torrent's target (M8): qBittorrent would keep it and report the move
 //   done, so that torrent is left out. Checked on this machine when
 //   it sees the server's disks, else on the server through the folders qBittorrent listed
-//   (ServerFolder, DECISIONS C16 L13, #102);
+//   (ServerFolder, DECISIONS C16 L13, #102). Unless the whole torrent is there already
+//   (DECISIONS C61 FT1): every wanted file at its path below the target at exactly its size,
+//   read here, and the torrent complete at the source; then it uses that copy (UseCopy), with
+//   no room and no wave, and anything less names the difference;
 // - torrents already at the new path (counted, skipped) and what blocks the move as a whole
 //   (the folder itself, a path inside it).
 //
@@ -34,6 +37,7 @@
 // folder, or each to its own path (move back). The same checks follow.
 
 #include "core/FreeSpace.hpp"
+#include "core/LocateCheck.hpp"
 #include "core/ServerFolder.hpp"
 #include "core/Torrent.hpp"
 
@@ -67,6 +71,9 @@ struct MoveDisk
     /// DECISIONS C28 (#176): removes `localPath` only when it is still an empty regular file
     /// (not a folder, not a link). True when it went.
     std::function<bool(const QString &localPath)> removeEmpty;
+    /// DECISIONS C61 FT1: the size of the regular file at `localPath`, nullopt when nothing
+    /// (or a folder) is there. Without it a copy can't be compared (`cannot-compare`).
+    LocateCheck::Stat stat;
 
     static MoveDisk real();
 };
@@ -116,6 +123,20 @@ public:
             Spans,        ///< saved outside, some of its files inside: stays, listed
             MovedSince,   ///< move back: no longer where the move put it (`why`)
             IntoItself,   ///< its target lies inside its own content folder (`why`)
+            /// DECISIONS C61 FT1: its whole copy is already at `to`, at its sizes: pointed
+            /// there and rechecked, nothing copied (no room, no wave). Until the job does that
+            /// (#330's A2), the job and the sheet treat it as LeftOut.
+            UseCopy,
+        };
+        /// DECISIONS C61 FT1: what M8 found when it compared the torrent's files with what
+        /// is at its target. Set for LeftOut and UseCopy.
+        enum class Found {
+            None,          ///< no candidate (incomplete, none of it there): `exists-at-destination`
+            Pending,       ///< a candidate whose file list isn't in yet (needFiles)
+            Differs,       ///< every file there, some not at its size: `differs-at-destination`
+            Partly,        ///< some of its files there: `partly-at-destination`
+            CannotCompare, ///< the disk isn't seen here: `cannot-compare`
+            Same,          ///< every file at its size: UseCopy
         };
         QString hash;
         QString name;
@@ -140,6 +161,23 @@ public:
         /// It goes to another folder of its own when done (a download path apart from its
         /// save path: Deluge's move-when-done folder, qBittorrent's incomplete folder).
         bool whenDone = false;
+
+        // ---- DECISIONS C61: a copy already there ----
+        Found found = Found::None;
+        int wantedFiles = 0; ///< Differs, Partly, Same: the files it wants (skipped ones not)
+        /// Differs: the files there at their sizes; Partly: the files there at all.
+        int foundFiles = 0;
+        QString differs;          ///< Differs: the first file off, as the torrent lists it
+        qint64 differsThere = -1; ///< its size at the target
+        qint64 differsHere = -1;  ///< its size in the torrent (and at the source)
+        /// UseCopy (FT3): the wanted files with their sizes, as noted now: the source copy is
+        /// deleted file by file only while each is still at this size.
+        QList<ContentFile> copyFiles;
+        qint64 copyBytes = 0; ///< their sum
+        /// FT6: the source copy stays, used by `sharedWith` (torrents outside the move, or in
+        /// it but not using the copy there); no `splits-shared` for this torrent.
+        bool keepSource = false;
+        QStringList sharedWith; ///< by name
     };
 
     /// One row of the sheet's "goes to" list: a save path and where it goes.
@@ -158,6 +196,13 @@ public:
         /// torrents/files names (relative to the save path) of torrents added without a
         /// subfolder, by hash. Those the plan needed and didn't get are in needFiles().
         QHash<QString, QStringList> files;
+        /// DECISIONS C61 FT1: file lists with sizes and progress, by hash: those of complete
+        /// torrents with something at their target. Those the plan needed and didn't get are
+        /// in needFiles() too (the same fetch fills both).
+        QHash<QString, QList<ContentFile>> contents;
+        /// False when no list can be read (no client: a demo, a test): a candidate is then
+        /// left out in today's words instead of waiting for its list.
+        bool readsContents = true;
         const FreeSpaceProbe *probe = nullptr;              ///< room, the local view, the drive
         qint64 lowDiskThreshold = 2LL * 1024 * 1024 * 1024; ///< Q16
         qint64 looseBytes = 0; ///< loose files to carry (M17), when the tick is on
@@ -272,7 +317,11 @@ public:
     QStringList movedSince() const { return hashesOf(Item::Kind::MovedSince); }
     QStringList intoItself() const { return hashesOf(Item::Kind::IntoItself); }
     QStringList spans() const { return hashesOf(Item::Kind::Spans); }
-    QStringList leftOut() const { return hashesOf(Item::Kind::LeftOut); }
+    /// M8's left out. DECISIONS C61: UseCopy is counted here too until the job and the sheet
+    /// take it (#330's A2, B1), so nothing changes for the person before then.
+    QStringList leftOut() const;
+    /// DECISIONS C61 FT1: the torrents whose whole copy is already at their target.
+    QStringList useCopy() const { return hashesOf(Item::Kind::UseCopy); }
     /// DECISIONS C28 (#176): a torrent left out by an empty file no torrent owns, seen here:
     /// the sheet offers "replace it", which deletes that file, then moves.
     static bool isReplaceable(const Item &item);

@@ -1,4 +1,7 @@
+#include "core/MoveJob.hpp"
 #include "core/MovePlan.hpp"
+
+#include <QJsonArray>
 
 #include <QDir>
 #include <QFile>
@@ -8,6 +11,7 @@
 
 #include <unistd.h>
 
+using omaseed::core::ContentFile;
 using omaseed::core::FreeSpaceProbe;
 using omaseed::core::MoveDisk;
 using omaseed::core::MovePlan;
@@ -42,6 +46,36 @@ void touch(const QString &path)
     QDir().mkpath(QFileInfo(path).path());
     QFile file(path);
     QVERIFY(file.open(QIODevice::WriteOnly));
+}
+
+/// A file of `size` bytes (sparse: only its length is read).
+void fill(const QString &path, qint64 size)
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.resize(size));
+}
+
+/// A finished torrent's file list, every file complete.
+QList<ContentFile> listOf(const QList<QPair<QString, qint64>> &files)
+{
+    QList<ContentFile> out;
+    for (const auto &[path, size] : files) {
+        ContentFile file;
+        file.path = path;
+        file.size = size;
+        file.progress = 1.0;
+        out << file;
+    }
+    return out;
+}
+
+/// Each file of `files` written below `folder` at its size.
+void lay(const QString &folder, const QList<ContentFile> &files)
+{
+    for (const ContentFile &file : files)
+        fill(folder + QLatin1Char('/') + file.path, file.size);
 }
 
 } // namespace
@@ -812,6 +846,284 @@ private slots:
         QCOMPARE(plan.namesCheck(), MovePlan::NamesCheck::Server);
         QCOMPARE(plan.leftOut(), QStringList({a.hash}));
         QCOMPARE(plan.blocker(), MovePlan::Blocker::NothingToMove);
+    }
+
+    // ---- DECISIONS C61: a copy already there (board 72, #330) ---------------------------
+
+    /// A finished torrent "Album" in games, its two files laid at the source.
+    Torrent album(QList<ContentFile> *files)
+    {
+        const QString games = m_archive + QStringLiteral("/games");
+        Torrent t = torrent(QStringLiteral("Album"), games, 300);
+        t.progress = 1.0;
+        *files = listOf(
+            {{QStringLiteral("Album/01.flac"), 100}, {QStringLiteral("Album/02.flac"), 200}});
+        lay(games, *files);
+        return t;
+    }
+
+    void aWholeCopyThereIsUsed()
+    {
+        // FT1: every file at its path below the target at its size; FT2: no room, no wave.
+        QList<ContentFile> files;
+        const Torrent copy = album(&files);
+        const Torrent fine = torrent(QStringLiteral("Fine"), m_archive + "/games", 6);
+        lay(m_fast + QStringLiteral("/games"), files);
+        MovePlan::Input in = input({copy, fine}, m_fast + QStringLiteral("/games"));
+
+        // Its list isn't in yet: asked for, and left out meanwhile.
+        MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.needFiles(), QStringList({copy.hash}));
+        QCOMPARE(plan.item(copy.hash)->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::Pending);
+        // No list to be had (no client): today's line, nothing to wait for.
+        in.readsContents = false;
+        plan = MovePlan::make(in);
+        QVERIFY(plan.needFiles().isEmpty());
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::None);
+        in.readsContents = true;
+
+        in.contents.insert(copy.hash, files);
+        plan = MovePlan::make(in);
+        QVERIFY(plan.needFiles().isEmpty());
+        const MovePlan::Item *item = plan.item(copy.hash);
+        QCOMPARE(item->kind, MovePlan::Item::Kind::UseCopy);
+        QCOMPARE(item->found, MovePlan::Item::Found::Same);
+        QCOMPARE(item->to, m_fast + QStringLiteral("/games"));
+        QCOMPARE(item->wantedFiles, 2);
+        QCOMPARE(item->copyFiles, files); // FT3: the sizes noted
+        QCOMPARE(item->copyBytes, qint64(300));
+        QVERIFY(!item->keepSource);
+        QCOMPARE(plan.useCopy(), QStringList({copy.hash}));
+        QCOMPARE(plan.toMove(), QStringList({fine.hash}));
+        // Until the job takes it (#330's A2), it reads as left out.
+        QCOMPARE(plan.leftOut(), QStringList({copy.hash}));
+        QVERIFY(plan.canMove());
+        // ... and the job sends nothing for it (DECISIONS C61: ships safe before A2).
+        const QJsonArray items = omaseed::core::MoveJob::planJson(plan, false, 0, {})
+                                     .value(QStringLiteral("items"))
+                                     .toArray();
+        for (const QJsonValue &one : items) {
+            if (one.toObject().value(QStringLiteral("hash")).toString() == copy.hash)
+                QCOMPARE(one.toObject().value(QStringLiteral("kind")).toString(),
+                         QStringLiteral("leftOut"));
+        }
+    }
+
+    void aCopyNeedsNoRoom()
+    {
+        // FT2, C56 RF7: a copy there counts nothing against the drive.
+        QList<ContentFile> files;
+        Torrent copy = album(&files);
+        copy.completed = 50 * kGiB; // what the engine says; nothing of it is copied
+        copy.size = copy.completed;
+        const Torrent fine = torrent(QStringLiteral("Fine"), m_archive + "/games", kGiB);
+        lay(m_fast + QStringLiteral("/games"), files);
+        m_fastFree = 4 * kGiB; // room for Fine (1 GiB + the 2 GiB kept), never for 50 GiB
+        MovePlan::Input in = input({copy, fine}, m_fast + QStringLiteral("/games"));
+        in.contents.insert(copy.hash, files);
+        const MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.useCopy(), QStringList({copy.hash}));
+        QCOMPARE(plan.room(), MovePlan::Check::Ok);
+        QCOMPARE(plan.bytesToMove(), kGiB);
+        QCOMPARE(plan.landings().size(), 1);
+        QCOMPARE(plan.landings().constFirst().hashes, QStringList({fine.hash}));
+        QCOMPARE(plan.landings().constFirst().fullBytes, kGiB);
+
+        // A selection reads room per drive: the same.
+        MovePlan::Input picked = selection(
+            {copy, fine}, {copy.hash, fine.hash}, m_fast + "/games", MovePlan::Rule::OneFolder);
+        picked.contents.insert(copy.hash, files);
+        const MovePlan chosen = MovePlan::make(picked);
+        QCOMPARE(chosen.useCopy(), QStringList({copy.hash}));
+        QCOMPARE(chosen.room(), MovePlan::Check::Ok);
+        QCOMPARE(chosen.bytesFreeAfter(), 3 * kGiB);
+
+        // Only copies: nothing to send, and nothing blocked by room.
+        MovePlan::Input alone = input({copy}, m_fast + QStringLiteral("/games"));
+        alone.contents.insert(copy.hash, files);
+        const MovePlan only = MovePlan::make(alone);
+        QCOMPARE(only.room(), MovePlan::Check::Ok);
+        QCOMPARE(only.bytesToMove(), qint64(0));
+        QVERIFY(only.landings().isEmpty());
+    }
+
+    void aFileOffItsSizeDiffers()
+    {
+        // FT1: "1 of 2 at their sizes; "02.flac" is 150 B there, 200 B here".
+        QList<ContentFile> files;
+        const Torrent copy = album(&files);
+        const QString to = m_fast + QStringLiteral("/games");
+        lay(to, files);
+        fill(to + QStringLiteral("/Album/02.flac"), 150);
+        MovePlan::Input in = input({copy}, to);
+        in.contents.insert(copy.hash, files);
+        const MovePlan plan = MovePlan::make(in);
+        const MovePlan::Item *item = plan.item(copy.hash);
+        QCOMPARE(item->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(item->found, MovePlan::Item::Found::Differs);
+        QCOMPARE(item->foundFiles, 1);
+        QCOMPARE(item->wantedFiles, 2);
+        QCOMPARE(item->differs, QStringLiteral("Album/02.flac"));
+        QCOMPARE(item->differsThere, qint64(150));
+        QCOMPARE(item->differsHere, qint64(200));
+        QVERIFY(item->copyFiles.isEmpty());
+        QVERIFY(plan.useCopy().isEmpty());
+    }
+
+    void someFilesThereArePartly()
+    {
+        // FT1: "3 of its 9 files are there".
+        const QString games = m_archive + QStringLiteral("/games");
+        const QString to = m_fast + QStringLiteral("/games");
+        Torrent pack = torrent(QStringLiteral("Pack"), games, 900);
+        pack.progress = 1.0;
+        QList<QPair<QString, qint64>> names;
+        for (int i = 1; i <= 9; ++i)
+            names << qMakePair(QStringLiteral("Pack/%1.bin").arg(i), qint64(100));
+        const QList<ContentFile> files = listOf(names);
+        lay(games, files);
+        lay(to, files.mid(0, 3));
+        MovePlan::Input in = input({pack}, to);
+        in.contents.insert(pack.hash, files);
+        const MovePlan plan = MovePlan::make(in);
+        const MovePlan::Item *item = plan.item(pack.hash);
+        QCOMPARE(item->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(item->found, MovePlan::Item::Found::Partly);
+        QCOMPARE(item->foundFiles, 3);
+        QCOMPARE(item->wantedFiles, 9);
+
+        // Its folder there with none of its files: no candidate, today's line.
+        QDir(to + QStringLiteral("/Pack")).removeRecursively();
+        touch(to + QStringLiteral("/Pack/other.txt"));
+        const MovePlan none = MovePlan::make(in);
+        QCOMPARE(none.item(pack.hash)->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(none.item(pack.hash)->found, MovePlan::Item::Found::None);
+    }
+
+    void anUnseenDiskCannotCompare()
+    {
+        // FT1: the server's listing has names, no sizes.
+        const QString games = m_archive + QStringLiteral("/games");
+        Torrent copy = torrent(QStringLiteral("Album"), games, 300);
+        copy.progress = 1.0;
+        MovePlan::Input in = input({copy}, QStringLiteral("/volume2/games"));
+        FreeSpaceProbe remote([](const QString &) { return StorageReading(); });
+        remote.setServer(QStringLiteral("/downloads"), 50 * kGiB, PathMap(), false);
+        in.probe = &remote;
+        ServerFolder listed;
+        listed.state = ServerFolder::State::Listed;
+        listed.names = {QStringLiteral("Album")};
+        in.serverFolders.insert(QStringLiteral("/volume2/games"), listed);
+        const MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::CannotCompare);
+        QVERIFY(plan.needFiles().isEmpty()); // no list is read for it
+
+        // Seen here, but no way to read sizes: the same.
+        QList<ContentFile> files;
+        const Torrent seen = album(&files);
+        lay(m_fast + QStringLiteral("/games"), files);
+        MovePlan::Input local = input({seen}, m_fast + QStringLiteral("/games"));
+        local.contents.insert(seen.hash, files);
+        local.disk.stat = nullptr;
+        QCOMPARE(MovePlan::make(local).item(seen.hash)->found,
+                 MovePlan::Item::Found::CannotCompare);
+    }
+
+    void aSkippedFileIsNotRequired()
+    {
+        // FT1 (C50 GT2): a skipped file is needed neither there nor at the source.
+        QList<ContentFile> files;
+        const Torrent copy = album(&files);
+        lay(m_fast + QStringLiteral("/games"), files);
+        ContentFile skipped;
+        skipped.path = QStringLiteral("Album/bonus.flac");
+        skipped.size = 500;
+        skipped.progress = 0.0;
+        skipped.priority = 0;
+        MovePlan::Input in = input({copy}, m_fast + QStringLiteral("/games"));
+        in.contents.insert(copy.hash, files + QList<ContentFile>{skipped});
+        const MovePlan plan = MovePlan::make(in);
+        const MovePlan::Item *item = plan.item(copy.hash);
+        QCOMPARE(item->kind, MovePlan::Item::Kind::UseCopy);
+        QCOMPARE(item->wantedFiles, 2);
+        QCOMPARE(item->copyFiles, files);
+    }
+
+    void anIncompleteSourceKeepsTodaysLine()
+    {
+        // FT1: the case is for finished data; the source must be whole at its sizes.
+        QList<ContentFile> files;
+        Torrent copy = album(&files);
+        lay(m_fast + QStringLiteral("/games"), files);
+        MovePlan::Input in = input({copy}, m_fast + QStringLiteral("/games"));
+        in.contents.insert(copy.hash, files);
+
+        in.torrents[0].progress = 0.5;
+        MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::None);
+        QVERIFY(plan.needFiles().isEmpty()); // an incomplete one's list isn't read
+
+        // Finished by the engine's count, a file of it not: the same.
+        in.torrents[0].progress = 1.0;
+        QList<ContentFile> half = files;
+        half[1].progress = 0.5;
+        in.contents.insert(copy.hash, half);
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::None);
+
+        // Complete, but a file at the source isn't at its size any more.
+        in.contents.insert(copy.hash, files);
+        fill(m_archive + QStringLiteral("/games/Album/01.flac"), 10);
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::None);
+    }
+
+    void aSharerOutsideKeepsTheSource()
+    {
+        // FT6: a torrent outside the move uses the source copy: it stays, said by its name;
+        // no splits-shared.
+        QList<ContentFile> files;
+        Torrent a = album(&files);
+        Torrent b = torrent(QStringLiteral("Album"), m_archive + "/games", 300); // a cross-seed
+        b.name = QStringLiteral("Album (other tracker)");
+        lay(m_fast + QStringLiteral("/games"), files);
+        MovePlan::Input in =
+            selection({a, b}, {a.hash}, m_fast + "/games", MovePlan::Rule::OneFolder);
+        in.contents.insert(a.hash, files);
+        const MovePlan plan = MovePlan::make(in);
+        const MovePlan::Item *item = plan.item(a.hash);
+        QCOMPARE(item->kind, MovePlan::Item::Kind::UseCopy);
+        QVERIFY(item->keepSource);
+        QCOMPARE(item->sharedWith, QStringList({b.name}));
+    }
+
+    void sharersInTheMoveFreeItTogether()
+    {
+        // FT6: sharers in the same move each find the copy; the source goes when all pass.
+        QList<ContentFile> files;
+        Torrent a = album(&files);
+        Torrent b = torrent(QStringLiteral("Album"), m_archive + "/games", 300);
+        b.progress = 1.0;
+        lay(m_fast + QStringLiteral("/games"), files);
+        MovePlan::Input in = input({a, b}, m_fast + QStringLiteral("/games"));
+        in.contents.insert(a.hash, files);
+        in.contents.insert(b.hash, files);
+        MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.sharedInside().size(), 1);
+        QCOMPARE(plan.useCopy().size(), 2);
+        QVERIFY(!plan.item(a.hash)->keepSource);
+        QVERIFY(!plan.item(b.hash)->keepSource);
+
+        // One of them doesn't use the copy (unfinished): the other keeps the source for it.
+        in.torrents[1].progress = 0.5;
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.useCopy(), QStringList({a.hash}));
+        QVERIFY(plan.item(a.hash)->keepSource);
+        QCOMPARE(plan.item(a.hash)->sharedWith, QStringList({b.name}));
     }
 };
 

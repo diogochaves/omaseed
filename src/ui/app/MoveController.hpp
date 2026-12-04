@@ -477,6 +477,9 @@ private:
     // EngineClient::files, by hash: the names below the save path (for torrents added without a
     // subfolder). Kept for the server it was read from.
     QHash<QString, QStringList> m_files;
+    /// The same lists with sizes and progress (DECISIONS C61 FT1: a copy already there is
+    /// compared file by file). Filled with m_files.
+    QHash<QString, QList<core::ContentFile>> m_contents;
     QSet<QString> m_filesPending;
 
     // EngineClient::folderContent, by folder as the server writes it (C16 L13, #102), for a server
