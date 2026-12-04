@@ -363,6 +363,34 @@ TestCase {
     }
 
     // The map's layout, on rows of known sizes: board 51's halves, the 1 % floor, the chips.
+    // A block names its row's torrent after other torrents come to its row (a scope, another
+    // grouping): its words were kept from the first torrent there, as a QModelIndex for the
+    // same row compares equal.
+    function test_space_blocks_follow_their_rows() {
+        App.setDisplay("space");
+        waitForRendering(view);
+        const names = () => view.librarySpace.layout.tiles.map(t => {
+            const tile = findChild(view.librarySpace, "spaceTile_" + t.row);
+            return tile === null ? null : [tile.name, App.filtered.data(App.filtered.index(t.row, 0),
+                                                                      TorrentModel.NameRole)];
+        }).filter(pair => pair !== null);
+        const same = () => names().length > 0 && names().every(pair => pair[0] === pair[1]);
+        tryVerify(same);
+        const groups = App.filtered.groups;
+        verify(groups.length >= 2);
+        const firstName = names()[0][0];
+        // The second folder alone: its largest is row 0 now, where the first folder's was.
+        App.filtered.folder = groups[1].key;
+        tryVerify(() => App.filtered.data(App.filtered.index(0, 0), TorrentModel.NameRole) !== firstName);
+        tryVerify(same);
+        App.filtered.folder = "";
+        tryVerify(same);
+        App.setSpaceBy("tracker");
+        tryVerify(same);
+        App.setSpaceBy("folder");
+        tryVerify(same);
+    }
+
     function test_space_lays_out_by_halves_and_gathers_the_small() {
         const out = [];
         view.librarySpace.treemap([{ "weight": 3 }, { "weight": 1 }], 0, 0, 400, 100, out);
