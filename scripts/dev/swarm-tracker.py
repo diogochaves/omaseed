@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """omaseed — the local swarm's BitTorrent tracker (HTTP, BEP 3 / BEP 23 compact peers).
 
-Listens on 127.0.0.1 only, so the swarm never reaches the network. qBittorrent's own
+Listens on 127.0.0.1 only (or another loopback address, HOST), so the swarm never reaches
+the network. qBittorrent's own
 embedded tracker binds every interface, which is why this exists.
 
 It answers /announce like any tracker, plus two things a test needs, both read from a JSON
@@ -14,11 +15,13 @@ control file on every request (scripts/dev/swarm.sh writes it):
                                                    # (swarm.sh leech: the leecher pulls from
                                                    # the playground alone, and nobody else
                                                    # learns of it)
+     "seedsByHash": {"<info hash hex>": 38}}       # complete is that, whoever announced
+                                                   # (space-walk: 0, 1, 4, 38 seeders)
 
 A hybrid torrent announces twice, under its v1 hash and its v2 hash cut to 20 bytes, so a
 failure has to name both.
 
-    swarm-tracker.py PORT CONTROL_FILE
+    swarm-tracker.py PORT CONTROL_FILE [HOST]
 """
 import json
 import sys
@@ -127,11 +130,15 @@ class Handler(BaseHTTPRequestHandler):
             bytes(int(x) for x in ip.split(".")) + p.to_bytes(2, "big")
             for ip, p, _, _ in others
         )
+        complete = seeds + int(control.get("extraSeeds", 0))
+        played = control.get("seedsByHash", {}).get(info_hash.hex())
+        if played is not None:
+            complete = int(played)
         self.note(info_hash, event, left, f"ok peers={len(others)}")
         self.reply({
             "interval": INTERVAL,
             "min interval": INTERVAL,
-            "complete": seeds + int(control.get("extraSeeds", 0)),
+            "complete": complete,
             "incomplete": total - seeds + int(control.get("extraLeechers", 0)),
             "peers": compact,
         })
@@ -139,7 +146,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port, Handler.control_path = int(sys.argv[1]), sys.argv[2]
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    host = sys.argv[3] if len(sys.argv) > 3 else "127.0.0.1"
+    if not host.startswith("127."):
+        sys.exit("swarm-tracker.py: HOST must be a loopback address (127.x.y.z)")
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 
 if __name__ == "__main__":
