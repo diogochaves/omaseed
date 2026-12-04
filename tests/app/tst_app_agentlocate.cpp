@@ -428,6 +428,35 @@ void TestAppAgentLocate::filesNotMissingIsRefused()
                  messageOf(object).contains(QStringLiteral("omaseed do move 71ad02bc")),
              qPrintable(messageOf(object)));
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+
+    // DECISIONS C61 (GT2's words): the refusal says what the move would find there. Some of
+    // its files: only those; all at another size: they differ; a whole copy: the move uses it.
+    const QStringList files = m_qbt.items.value(kLantern).files;
+    const QString found = path(QStringLiteral("copy-there"));
+    QVERIFY(writeFile(found + QLatin1Char('/') + files.first()));
+    QCOMPARE(messageOf(run(*m_service, locateJson(kLantern, found))),
+             QStringLiteral("Not located: Lantern Festival's files aren't missing: they are in "
+                            "%1. Putting them in %2 is a move, and only 1 of its %3 files are "
+                            "there.")
+                 .arg(m_qbt.savePath, found)
+                 .arg(files.size()));
+    for (const QString &file : files)
+        QVERIFY(writeFile(found + QLatin1Char('/') + file, kFileSize - 1));
+    QCOMPARE(messageOf(run(*m_service, locateJson(kLantern, found))),
+             QStringLiteral("Not located: Lantern Festival's files aren't missing: they are in "
+                            "%1. Putting them in %2 is a move, and its files there differ: 0 of "
+                            "%3 at their sizes.")
+                 .arg(m_qbt.savePath, found)
+                 .arg(files.size()));
+    for (const QString &file : files)
+        QVERIFY(writeFile(found + QLatin1Char('/') + file));
+    QCOMPARE(messageOf(run(*m_service, locateJson(kLantern, found))),
+             QStringLiteral("Not located: Lantern Festival's files aren't missing: they are in "
+                            "%1. Putting them in %2 is a move, and its whole copy is there "
+                            "already: omaseed do move 71ad02bc --to %2 points it there and "
+                            "rechecks it, nothing copied.")
+                 .arg(m_qbt.savePath, found));
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
 }
 
 // PLAN Q10: a torrent not complete with its own incomplete folder is the window's.

@@ -2181,6 +2181,55 @@ bool saysMissing(const core::Torrent &torrent, const core::TorrentProblem &probl
            problem.causeKey == QLatin1String("missing") || problem.failedMove;
 }
 
+/// DECISIONS C61 (amending GT2's words): what a move to the folder would find there, by FT1's
+/// find (MovePlan's compareCopy): a finished torrent's every wanted file at its size, some at
+/// another size, or some of them; anything else (unfinished, nothing there) is today's line.
+struct MoveWouldFind
+{
+    enum Kind { Nothing, Copy, Differs, Partly } kind = Nothing;
+    int found = 0; ///< Differs: files at their sizes; Partly: files there
+    int files = 0; ///< wanted files
+};
+
+MoveWouldFind moveWouldFind(const core::Torrent &torrent,
+                            const QList<core::ContentFile> &files,
+                            const QString &localTo)
+{
+    MoveWouldFind out;
+    if (torrent.progress < 1.0 || localTo.isEmpty())
+        return out;
+    QList<core::ContentFile> wanted;
+    for (const core::ContentFile &file : files) {
+        if (file.priority && *file.priority == 0)
+            continue; // skipped: not required (GT2)
+        if (file.progress < 1.0)
+            return out;
+        wanted << file;
+    }
+    if (wanted.isEmpty())
+        return out;
+    const core::LocateCheck::Result there =
+        core::LocateCheck::check(wanted, localTo, core::LocateCheck::statLocal);
+    out.files = there.files;
+    if (there.all()) {
+        out.kind = MoveWouldFind::Copy;
+        return out;
+    }
+    int present = 0;
+    for (const core::ContentFile &file : std::as_const(wanted))
+        present += core::LocateCheck::statLocal(localTo + QLatin1Char('/') + file.path) ? 1 : 0;
+    if (present == 0)
+        return out;
+    if (present == int(wanted.size())) {
+        out.kind = MoveWouldFind::Differs;
+        out.found = there.found;
+    } else {
+        out.kind = MoveWouldFind::Partly;
+        out.found = present;
+    }
+    return out;
+}
+
 /// "Rain on Tin Roofs/" for a torrent in a folder of its own, else its one file's name: what
 /// the folder to point at holds.
 QString heldName(const QList<core::ContentFile> &files)
@@ -2366,13 +2415,43 @@ void AgentDo::locateFound(const QString &json,
             if (here.isEmpty() || LocateCheck::check(list, here, LocateCheck::statLocal).all()) {
                 const bool same = core::SharedData::normalize(torrent.savePath) ==
                                   core::SharedData::normalize(to);
-                refuse(same ? QStringLiteral("Not located: %1's files aren't missing: it is in %2 "
-                                             "already. omaseed do recheck checks them.")
-                                  .arg(torrent.name, torrent.savePath)
-                            : QStringLiteral("Not located: %1's files aren't missing: they are in "
-                                             "%2. Putting them in %3 is a move: omaseed do move "
-                                             "%4 --to %3.")
-                                  .arg(torrent.name, torrent.savePath, to, hash.left(8)));
+                if (same) {
+                    refuse(QStringLiteral("Not located: %1's files aren't missing: it is in %2 "
+                                          "already. omaseed do recheck checks them.")
+                               .arg(torrent.name, torrent.savePath));
+                    return;
+                }
+                // DECISIONS C61 (amending GT2's words): what the move would find there.
+                const QString head =
+                    QStringLiteral("Not located: %1's files aren't missing: they are in %2. "
+                                   "Putting them in %3 is a move")
+                        .arg(torrent.name, torrent.savePath, to);
+                const QString move =
+                    QStringLiteral("omaseed do move %1 --to %2").arg(hash.left(8), to);
+                switch (const MoveWouldFind there = moveWouldFind(torrent, list, localTo);
+                        there.kind) {
+                case MoveWouldFind::Copy:
+                    refuse(QStringLiteral("%1, and its whole copy is there already: %2 points it "
+                                          "there and rechecks it, nothing copied.")
+                               .arg(head, move));
+                    break;
+                case MoveWouldFind::Differs:
+                    refuse(QStringLiteral("%1, and its files there differ: %2 of %3 at their "
+                                          "sizes.")
+                               .arg(head)
+                               .arg(there.found)
+                               .arg(there.files));
+                    break;
+                case MoveWouldFind::Partly:
+                    refuse(QStringLiteral("%1, and only %2 of its %3 files are there.")
+                               .arg(head)
+                               .arg(there.found)
+                               .arg(there.files));
+                    break;
+                case MoveWouldFind::Nothing:
+                    refuse(QStringLiteral("%1: %2.").arg(head, move));
+                    break;
+                }
                 return;
             }
         }
