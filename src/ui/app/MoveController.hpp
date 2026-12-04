@@ -32,6 +32,7 @@
 //
 // The sheet's half lives in MoveControllerSheet.cpp; the words both use in MoveWords.hpp.
 
+#include "core/DeleteKeeps.hpp"
 #include "core/FolderModel.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/LooseCarry.hpp"
@@ -222,6 +223,16 @@ public:
     /// agent's `omaseed do`. It rides in the job's spec (so its file and a queued move keep it)
     /// into the move's record, the story's line and the strip. A start forgets it either way.
     void startNextBy(const QString &by) { m_nextBy = by; }
+    /// DECISIONS C61 FT7 (#330): the next start (any kind) uses the copies already at their
+    /// targets its plan finds (`useCopies` in its spec): each is pointed there and rechecked
+    /// instead of left out. The window's sheet says so when it shows them; `do move` once its
+    /// ask has said them. `keepSource` (FT4's tick off, `--keep-source`) keeps every source
+    /// copy; otherwise each goes once its copy checks (sourceDeleted()). A start that follows
+    /// forgets it either way.
+    Q_INVOKABLE void useCopiesNext(bool keepSource)
+    {
+        m_nextCopies = keepSource ? NextCopies::UseKeep : NextCopies::Use;
+    }
 
     // ---- a selection (board 43, C16) ----------------------------------------------------------
 
@@ -441,6 +452,22 @@ private:
     QStringList m_replace;  ///< C28 (#176): replaceNext()'s, for the next start
     QString m_nextBy;       ///< C45 V18: startNextBy()'s, for the next start
     QDateTime m_restoredAt; ///< J4's line shows for a while after a restore
+    /// DECISIONS C61: useCopiesNext()'s, for the next start.
+    enum class NextCopies { No, Use, UseKeep };
+    NextCopies m_nextCopies = NextCopies::No;
+    /// Puts useCopiesNext()'s into `spec` and forgets it; whether it uses copies.
+    bool takeCopies(QJsonObject &spec);
+    /// C61 FT3, FT6: the source copies of the job's checked copies whose sharers in the move
+    /// have all passed, deleted (DeleteKeeps::deleteSource); after copyChecked, copyShort.
+    void deleteCopiedSources();
+    void deleteSourceOf(const QString &hash);
+    /// FT8: the summary's parts for the copies (used, bytes deleted, what stayed and why).
+    QStringList copySummary(const core::MoveJob::Summary &summary) const;
+    /// FT5: the summary's red line for the copies that checked short; "" for none.
+    QString copyShortText() const;
+    QSet<QString> m_deletingSource; ///< deleteSourceOf()'s, running
+    /// What each source delete did (or why it didn't), by hash, for the summary (FT3, FT6).
+    QHash<QString, core::DeleteKeeps::SourceDeleted> m_sourceDeleted;
 
     // A shown job's summary, as it read at its end, kept while the move after it runs unseen
     // (L6, L12): the band and its actions read it until it is closed or the job under it

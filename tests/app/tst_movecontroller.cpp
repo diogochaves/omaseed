@@ -110,6 +110,49 @@ public:
     QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(serverPort())); }
 };
 
+/// A qBittorrent that answers torrents/files from `files` (by hash: [{name, size}], each
+/// complete), and anything else "Ok." (DECISIONS C61 FT1: the sheet reads a candidate's list).
+class FilesServer : public QTcpServer
+{
+public:
+    QHash<QString, QList<QPair<QString, qint64>>> files;
+
+    FilesServer()
+    {
+        listen(QHostAddress::LocalHost);
+        connect(this, &QTcpServer::newConnection, this, [this]() {
+            while (QTcpSocket *socket = nextPendingConnection()) {
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket]() {
+                    const QByteArray request = socket->readAll();
+                    const QUrl url(QString::fromUtf8(request.split(' ').value(1)));
+                    QByteArray type = "text/plain";
+                    QByteArray body = "Ok.";
+                    if (url.path().endsWith(QLatin1String("torrents/files"))) {
+                        const QString hash = QUrlQuery(url).queryItemValue(QStringLiteral("hash"));
+                        QJsonArray list;
+                        int index = 0;
+                        for (const auto &file : files.value(hash))
+                            list << QJsonObject{{QStringLiteral("index"), index++},
+                                                {QStringLiteral("name"), file.first},
+                                                {QStringLiteral("size"), file.second},
+                                                {QStringLiteral("progress"), 1.0},
+                                                {QStringLiteral("priority"), 1}};
+                        type = "application/json";
+                        body = QJsonDocument(list).toJson(QJsonDocument::Compact);
+                    }
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: " + type +
+                                  "\r\nContent-Length: " + QByteArray::number(body.size()) +
+                                  "\r\nConnection: close\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                });
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            }
+        });
+    }
+
+    QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(serverPort())); }
+};
+
 /// A qBittorrent that answers every POST "Ok." and notes it as "path hashes" in `calls`
 /// (the recheck's `torrents/recheck` and `torrents/start`).
 class ActionServer : public QTcpServer
@@ -916,6 +959,334 @@ private slots:
         const QString backLine = m_move->band().value(QStringLiteral("line")).toString();
         QVERIFY2(backLine.contains(QStringLiteral("2 empty folders removed")),
                  qPrintable(backLine));
+    }
+
+    // DECISIONS C61 FT3, FT4, FT6 (#330's B1): a copy that passes its recheck has its source
+    // copy deleted, by the controller, so every move gets it; the tick off keeps it; a sharer
+    // in the same move holds it back until it passes too, and then both go.
+    void aCheckedCopyFreesItsSource()
+    {
+        QTemporaryDir disks;
+        const QString src = disks.filePath(QStringLiteral("src"));
+        const QString dst = disks.filePath(QStringLiteral("dst"));
+        const QString home = disks.filePath(QStringLiteral("home"));
+        QVERIFY(QDir().mkpath(home + u"/Downloads"));
+        const auto put = [](const QString &path, const QByteArray &bytes) {
+            QDir().mkpath(QFileInfo(path).path());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(bytes);
+        };
+        // Album (c1, c2 share it: a twin from another tracker), Single (k1), both copies there.
+        for (const QString &at : {src, dst}) {
+            put(at + u"/Album/01.flac", "12345678");
+            put(at + u"/Album/02.flac", "abcdefgh");
+            put(at + u"/Single/s.flac", "single!!");
+        }
+        put(src + u"/Album/cover.jpg", "someone's"); // no torrent owns it: it stays (RF2)
+
+        ActionServer server; // every pointAt, recheck, stop and start: "Ok."
+        QVERIFY(server.isListening());
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        QJsonObject list;
+        list.insert(QStringLiteral("c1"), torrent(QStringLiteral("Album"), src, 16));
+        list.insert(QStringLiteral("c2"), torrent(QStringLiteral("Album"), src, 16));
+        list.insert(QStringLiteral("k1"), torrent(QStringLiteral("Single"), src, 8));
+        qbtfeed::full(*m_engine->torrents(), list);
+        omaseed::core::FreeSpaceProbe probe([](const QString &) {
+            omaseed::core::StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.bytesFree = 500LL << 30;
+            reading.bytesTotal = 1000LL << 30;
+            reading.rootPath = QStringLiteral("/");
+            return reading;
+        });
+        probe.setServer(home + u"/Downloads", 500LL << 30, omaseed::core::PathMap(), false);
+        delete m_move;
+        m_move = new MoveController(this);
+        MoveController::Hooks hooks;
+        hooks.engine = m_engine;
+        hooks.probe = &probe;
+        hooks.lowDiskBytes = []() { return qint64(0); };
+        hooks.serverName = []() { return QStringLiteral("home"); };
+        hooks.sweepBounds = [&]() { return QStringList{QStringLiteral("/"), disks.path(), home}; };
+        m_move->setHooks(std::move(hooks));
+        m_move->setServer(QStringLiteral("home"));
+
+        // The plan as MoveJob::planJson writes it for a sheet that said the copies.
+        const auto item = [&](const QString &hash, const QString &name, const QStringList &files) {
+            QJsonArray noted;
+            for (const QString &file : files)
+                noted << QJsonObject{{QStringLiteral("path"), name + u'/' + file},
+                                     {QStringLiteral("size"), 8}};
+            return QJsonObject{{QStringLiteral("hash"), hash},
+                               {QStringLiteral("name"), name},
+                               {QStringLiteral("from"), src},
+                               {QStringLiteral("to"), dst},
+                               {QStringLiteral("bytes"), 8 * files.size()},
+                               {QStringLiteral("kind"), QStringLiteral("useCopy")},
+                               {QStringLiteral("why"), QString()},
+                               {QStringLiteral("copyFiles"), noted},
+                               {QStringLiteral("copyBytes"), 8 * files.size()}};
+        };
+        const QStringList album{QStringLiteral("01.flac"), QStringLiteral("02.flac")};
+        const auto startJob = [&](const QJsonArray &items, bool keepSource) {
+            QJsonObject spec{{QStringLiteral("kind"), QStringLiteral("selection")},
+                             {QStringLiteral("title"), QStringLiteral("copies")},
+                             {QStringLiteral("useCopies"), true}};
+            if (keepSource)
+                spec.insert(QStringLiteral("keepSource"), true);
+            m_move->job()->setShowDelay(std::chrono::milliseconds(20));
+            const bool started = m_move->job()->startJson({{QStringLiteral("root"), src},
+                                                           {QStringLiteral("newPath"), dst},
+                                                           {QStringLiteral("items"), items},
+                                                           {QStringLiteral("spec"), spec}},
+                                                          QStringLiteral("home"));
+            // L6: its band once it has shown, so its summary stays.
+            QTest::qWait(60);
+            return started && m_move->shown();
+        };
+        const auto row = [&](const QString &hash, const QJsonObject &fields) {
+            qbtfeed::partial(*m_engine->torrents(), QJsonObject{{hash, fields}}, {});
+            Q_EMIT m_engine->synced(false);
+        };
+        // Pointed there, its recheck seen and then 100 %: the gate.
+        const auto pass = [&](const QString &hash, const QString &name) {
+            QTRY_COMPARE(m_move->job()->entry(hash)->step, MoveJob::Step::Pointing);
+            row(hash,
+                {{QStringLiteral("save_path"), dst},
+                 {QStringLiteral("content_path"), dst + u'/' + name},
+                 {QStringLiteral("state"), QStringLiteral("stoppedUP")}});
+            QTRY_COMPARE(m_move->job()->entry(hash)->step, MoveJob::Step::Checking);
+            row(hash, {{QStringLiteral("state"), QStringLiteral("checkingUP")}});
+            row(hash,
+                {{QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                 {QStringLiteral("progress"), 1.0}});
+            QTRY_COMPARE(m_move->job()->entry(hash)->step, MoveJob::Step::Checked);
+        };
+
+        // FT4: the tick off: pointed and checked, the source copy stays.
+        QVERIFY(startJob(
+            {item(QStringLiteral("k1"), QStringLiteral("Single"), {QStringLiteral("s.flac")})},
+            true));
+        pass(QStringLiteral("k1"), QStringLiteral("Single"));
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QTest::qWait(50);
+        QVERIFY(QFile::exists(src + u"/Single/s.flac"));
+        QCOMPARE(m_move->job()->entry(QStringLiteral("k1"))->deletedBytes, qint64(-1));
+        QString line = m_move->band().value(QStringLiteral("line")).toString();
+        QVERIFY2(line.contains(QStringLiteral("1 used the copy already there, checked")),
+                 qPrintable(line));
+        QVERIFY2(line.contains(QStringLiteral("1 copy kept in ") + src + u", as asked"),
+                 qPrintable(line));
+        m_move->closeSummary();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));
+
+        // FT6: c1 passes first, and waits for c2 sharing its files; then both go at once.
+        QVERIFY(startJob({item(QStringLiteral("c1"), QStringLiteral("Album"), album),
+                          item(QStringLiteral("c2"), QStringLiteral("Album"), album)},
+                         false));
+        const QStringList order{m_move->job()->entries().at(0).hash,
+                                m_move->job()->entries().at(1).hash};
+        // One at a time: whichever goes first passes while the other still waits.
+        const QString first = m_move->job()->entry(order.at(0))->step == MoveJob::Step::Pointing
+                                  ? order.at(0)
+                                  : order.at(1);
+        const QString second = first == order.at(0) ? order.at(1) : order.at(0);
+        pass(first, QStringLiteral("Album"));
+        QTest::qWait(100);
+        QVERIFY(QFile::exists(src + u"/Album/01.flac"));
+        QCOMPARE(m_move->job()->entry(first)->deletedBytes, qint64(-1));
+        pass(second, QStringLiteral("Album"));
+        QTRY_VERIFY(!QFile::exists(src + u"/Album/01.flac"));
+        QVERIFY(!QFile::exists(src + u"/Album/02.flac"));
+        QVERIFY(QFile::exists(src + u"/Album/cover.jpg")); // RF2: no torrent's, kept
+        QVERIFY(QFile::exists(dst + u"/Album/01.flac"));   // the copy used
+        QTRY_VERIFY(m_move->job()->entry(first)->deletedBytes >= 0);
+        QTRY_VERIFY(m_move->job()->entry(second)->deletedBytes >= 0);
+        // One at a time: one deletes both files, the other finds them gone.
+        QCOMPARE(m_move->job()->summary().bytesDeleted, qint64(16));
+        QVERIFY(m_move->job()->entry(first)->deletedBytes == 16 ||
+                m_move->job()->entry(second)->deletedBytes == 16);
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        line = m_move->band().value(QStringLiteral("line")).toString();
+        QVERIFY2(line.contains(QStringLiteral("2 used the copies already there, checked")),
+                 qPrintable(line));
+        QVERIFY2(line.contains(QStringLiteral("16 B deleted from ") + src), qPrintable(line));
+        m_move->closeSummary();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));
+
+        // FT3: a source file whose size changed since the move was checked stays, said.
+        put(src + u"/Single/s.flac", "single!!+");
+        row(QStringLiteral("k1"),
+            {{QStringLiteral("save_path"), src},
+             {QStringLiteral("content_path"), src + u"/Single"}});
+        QVERIFY(startJob(
+            {item(QStringLiteral("k1"), QStringLiteral("Single"), {QStringLiteral("s.flac")})},
+            false));
+        pass(QStringLiteral("k1"), QStringLiteral("Single"));
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->deletedBytes, qint64(0));
+        QVERIFY(QFile::exists(src + u"/Single/s.flac"));
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        line = m_move->band().value(QStringLiteral("line")).toString();
+        QVERIFY2(line.contains(QStringLiteral("1 file stayed in ") + src +
+                               u": its size changed since the move was checked"),
+                 qPrintable(line));
+        m_engine->setClient(nullptr);
+    }
+
+    // DECISIONS C61 FT1, FT6, FT7 (board 72 §6): the sheet says the copies already there in
+    // one accent line with FT4's tick, a sharer that stays in yellow, the differences in red;
+    // the move button counts the copies; the start uses them only when told to.
+    void theSheetSaysTheCopiesThere()
+    {
+        QTemporaryDir disks;
+        const QString src = disks.filePath(QStringLiteral("src"));
+        const QString dst = disks.filePath(QStringLiteral("dst"));
+        const QString home = disks.filePath(QStringLiteral("home"));
+        QVERIFY(QDir().mkpath(home + u"/Downloads"));
+        QVERIFY(QDir().mkpath(dst));
+        const auto put = [](const QString &path, const QByteArray &bytes) {
+            QDir().mkpath(QFileInfo(path).path());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(bytes);
+        };
+        FilesServer server;
+        QVERIFY(server.isListening());
+        const auto lay = [&](const QString &hash, const QString &name, bool there, int off) {
+            // Two files of 8 bytes; `off`: 1 the second is 4 bytes there, 2 only the first is.
+            server.files.insert(hash, {{name + u"/01.flac", 8}, {name + u"/02.flac", 8}});
+            put(src + u'/' + name + u"/01.flac", "12345678");
+            put(src + u'/' + name + u"/02.flac", "abcdefgh");
+            if (!there)
+                return;
+            put(dst + u'/' + name + u"/01.flac", "12345678");
+            if (off == 0)
+                put(dst + u'/' + name + u"/02.flac", "abcdefgh");
+            else if (off == 1)
+                put(dst + u'/' + name + u"/02.flac", "abcd");
+        };
+        lay(QStringLiteral("u1"), QStringLiteral("Album"), true, 0);
+        lay(QStringLiteral("u2"), QStringLiteral("Twin"), true, 0); // its twin t2 stays
+        lay(QStringLiteral("t2"), QStringLiteral("Twin"), false, 0);
+        lay(QStringLiteral("d1"), QStringLiteral("Odd"), true, 1);
+        lay(QStringLiteral("p1"), QStringLiteral("Half"), true, 2);
+        lay(QStringLiteral("m1"), QStringLiteral("Plain"), false, 0); // nothing there: moves
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        QJsonObject list;
+        list.insert(QStringLiteral("u1"), torrent(QStringLiteral("Album"), src, 16));
+        list.insert(QStringLiteral("u2"), torrent(QStringLiteral("Twin"), src, 16));
+        list.insert(QStringLiteral("t2"), torrent(QStringLiteral("Twin"), src, 16));
+        list.insert(QStringLiteral("d1"), torrent(QStringLiteral("Odd"), src, 16));
+        list.insert(QStringLiteral("p1"), torrent(QStringLiteral("Half"), src, 16));
+        list.insert(QStringLiteral("m1"), torrent(QStringLiteral("Plain"), src, 16));
+        qbtfeed::full(*m_engine->torrents(), list);
+        omaseed::core::FreeSpaceProbe probe([](const QString &) {
+            omaseed::core::StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.bytesFree = 500LL << 30;
+            reading.bytesTotal = 1000LL << 30;
+            reading.rootPath = QStringLiteral("/");
+            return reading;
+        });
+        probe.setServer(home + u"/Downloads", 500LL << 30, omaseed::core::PathMap(), false);
+        m_probe = &probe;
+        make();
+        m_move->setServer(QStringLiteral("home"));
+
+        const QStringList picked{QStringLiteral("u1"),
+                                 QStringLiteral("u2"),
+                                 QStringLiteral("d1"),
+                                 QStringLiteral("p1"),
+                                 QStringLiteral("m1")};
+        const auto words = [&]() {
+            return m_move->planSelection(picked, dst, QStringLiteral("oneFolder"));
+        };
+        // The candidates' lists come from the server; the sheet reads the plan again.
+        QTRY_VERIFY(words().value(QStringLiteral("copyHashes")).toStringList().size() == 2);
+        const QVariantMap plan = words();
+        QCOMPARE(plan.value(QStringLiteral("copyHashes")).toStringList(),
+                 QStringList({QStringLiteral("u1"), QStringLiteral("u2")}));
+        QCOMPARE(plan.value(QStringLiteral("moveHashes")).toStringList(),
+                 QStringList({QStringLiteral("m1")}));
+        QCOMPARE(plan.value(QStringLiteral("moveCount")).toInt(), 3);
+        QCOMPARE(plan.value(QStringLiteral("moveText")).toString(),
+                 QStringLiteral("move 3 torrents"));
+        QVariantMap copies;
+        QVariantMap sharer;
+        QString differ;
+        for (const QVariant &value : plan.value(QStringLiteral("checks")).toList()) {
+            const QVariantMap line = value.toMap();
+            const QString text = line.value(QStringLiteral("text")).toString();
+            if (line.value(QStringLiteral("kind")) == QStringLiteral("copies"))
+                copies = line;
+            else if (text.startsWith(QStringLiteral("Twin shares")))
+                sharer = line;
+            else if (text.startsWith(QStringLiteral("2 left out: ")))
+                differ = text;
+        }
+        QCOMPARE(copies.value(QStringLiteral("glyph")).toString(), QStringLiteral("◆"));
+        QCOMPARE(copies.value(QStringLiteral("text")).toString(),
+                 QStringLiteral("2 already in %1, the same names and sizes: each is pointed there "
+                                "and rechecked. Nothing is copied for them.")
+                     .arg(dst));
+        // FT4: only Album's source copy can go (Twin's twin stays at the source, FT6).
+        QCOMPARE(copies.value(QStringLiteral("tick")).toBool(), true);
+        QCOMPARE(
+            copies.value(QStringLiteral("tickOn")).toString(),
+            QStringLiteral("then delete its copy in %1 (2 files, 16 B), once it checks").arg(src));
+        QCOMPARE(copies.value(QStringLiteral("tickOff")).toString(),
+                 QStringLiteral("then delete its copy in %1 · off: both copies stay, listed in "
+                                "the summary")
+                     .arg(src));
+        QCOMPARE(sharer.value(QStringLiteral("text")).toString(),
+                 QStringLiteral("Twin shares its files with a torrent that stays (Twin): it uses "
+                                "the copy there; its copy in %1 stays for the other.")
+                     .arg(src));
+        QCOMPARE(differ,
+                 QStringLiteral("2 left out: Half: 1 of its 2 files are there; Odd: its files "
+                                "there differ (1 of 2 at their sizes; \"02.flac\" is 4 B there, "
+                                "8 B here). Compare them and clear the copy there, then move "
+                                "these again."));
+        // The agents' words: each copy, and the differences by their codes.
+        const QVariantList each = plan.value(QStringLiteral("copies")).toList();
+        QCOMPARE(each.size(), 2);
+        QCOMPARE(each.at(0).toMap().value(QStringLiteral("deletes")).toBool(), true);
+        QCOMPARE(each.at(1).toMap().value(QStringLiteral("deletes")).toBool(), false);
+        QCOMPARE(each.at(1).toMap().value(QStringLiteral("sharedWith")).toStringList(),
+                 QStringList({QStringLiteral("Twin")}));
+        QStringList codes;
+        for (const QVariant &value : plan.value(QStringLiteral("leftOut")).toList())
+            codes << value.toMap().value(QStringLiteral("why")).toString();
+        codes.sort();
+        QCOMPARE(codes,
+                 QStringList({QStringLiteral("differs-at-destination"),
+                              QStringLiteral("partly-at-destination")}));
+
+        // Not told to use them (an agent's move before it says them, #330's C1): a plan of
+        // copies only moves nothing.
+        const QStringList onlyCopies{QStringLiteral("u1")};
+        QVERIFY(!m_move->startSelection(onlyCopies, dst, QStringLiteral("oneFolder")));
+        QCOMPARE(m_move->stateName(), QStringLiteral("idle"));
+        // The sheet said them, its tick off (FT4): used, each source copy kept.
+        m_move->useCopiesNext(true);
+        QVERIFY(m_move->startSelection(onlyCopies, dst, QStringLiteral("oneFolder")));
+        QCOMPARE(m_move->job()->spec().value(QStringLiteral("useCopies")).toBool(), true);
+        QCOMPARE(m_move->job()->spec().value(QStringLiteral("keepSource")).toBool(), true);
+        const MoveJob::Entry *used = m_move->job()->entry(QStringLiteral("u1"));
+        QVERIFY(used->useCopy);
+        QVERIFY(used->keepSource);
+        QCOMPARE(m_move->stepFor(QStringLiteral("u1")).value(QStringLiteral("text")).toString(),
+                 QStringLiteral("checking"));
+        m_engine->setClient(nullptr);
+        m_probe = nullptr;
     }
 
     // DECISIONS C45 V18 (#293): who started a move rides in its job's spec into its record and

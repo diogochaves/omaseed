@@ -58,6 +58,168 @@ QString perDrive(const MovePlan &plan)
     return parts.join(QStringLiteral("; "));
 }
 
+/// DECISIONS C61 FT1 (board 72 §6): the difference a complete torrent's copy at its target
+/// shows, in the left-out line's words; "" when it was no candidate (today's line then).
+QString differenceWords(const MovePlan::Item &item)
+{
+    switch (item.found) {
+    case MovePlan::Item::Found::Differs:
+        return MoveController::tr("its files there differ (%1 of %2 at their sizes; \"%3\" is %4 "
+                                  "there, %5 here)")
+            .arg(QString::number(item.foundFiles),
+                 QString::number(item.wantedFiles),
+                 FolderTree::baseName(item.differs),
+                 core::Format::size(item.differsThere),
+                 core::Format::size(item.differsHere));
+    case MovePlan::Item::Found::Partly:
+        return MoveController::tr("%1 of its %2 files are there")
+            .arg(QString::number(item.foundFiles), QString::number(item.wantedFiles));
+    case MovePlan::Item::Found::CannotCompare:
+        return MoveController::tr("%1 is already in %2, and omaseed can't compare sizes there "
+                                  "from here")
+            .arg(FolderTree::baseName(item.why), FolderTree::parentOf(item.why));
+    default:
+        return {};
+    }
+}
+
+/// differenceWords()'s code, as `do move` and the agents' guide name it.
+QString differenceCode(const MovePlan::Item &item)
+{
+    switch (item.found) {
+    case MovePlan::Item::Found::Differs:
+        return QStringLiteral("differs-at-destination");
+    case MovePlan::Item::Found::Partly:
+        return QStringLiteral("partly-at-destination");
+    case MovePlan::Item::Found::CannotCompare:
+        return QStringLiteral("cannot-compare");
+    default:
+        return {};
+    }
+}
+
+/// DECISIONS C61 FT7 (board 72 §6): the sheet's lines for the copies already there. One
+/// accent line (kind "copies") saying what happens to them, which carries FT4's tick: `tick`
+/// (some source copy can go), `tickOn` and `tickOff` (its words either way), `tickNote`. Then
+/// FT6: a torrent whose source copy a torrent that stays still uses (yellow), and a copy there
+/// another torrent already owns (a fact). None without copies.
+QVariantList copyLines(const MovePlan &plan, const QString &newPath)
+{
+    QVariantList out;
+    const QStringList hashes = plan.useCopy();
+    if (hashes.isEmpty())
+        return out;
+    QString to = newPath;
+    QStringList froms;
+    int files = 0;
+    qint64 bytes = 0;
+    int deletes = 0;
+    QStringList sharing;
+    QStringList owned;
+    for (const QString &hash : hashes) {
+        const MovePlan::Item *item = plan.item(hash);
+        if (item == nullptr)
+            continue;
+        if (to.isEmpty())
+            to = item->to;
+        if (!item->sharedWith.isEmpty())
+            sharing << hash;
+        if (!item->thereOwner.isEmpty())
+            owned << hash;
+        if (item->keepSource)
+            continue;
+        ++deletes;
+        files += int(item->copyFiles.size());
+        bytes += item->copyBytes;
+        if (!froms.contains(item->from))
+            froms << item->from;
+    }
+    // Each from its own place (a move back): their common folder names them.
+    const QString from = froms.size() == 1 ? froms.constFirst() : MovePlan::commonFolder(froms);
+    const int count = int(hashes.size());
+    QVariantMap line = always(check(
+        QStringLiteral("copies"),
+        counted(count,
+                MoveController::tr("%1 already in %2, the same names and sizes: it is pointed "
+                                   "there and rechecked. Nothing is copied for it."),
+                MoveController::tr("%1 already in %2, the same names and sizes: each is pointed "
+                                   "there and rechecked. Nothing is copied for them."))
+            .arg(to),
+        QString(),
+        hashes));
+    if (deletes > 0) {
+        const QString filesText =
+            counted(files, MoveController::tr("%1 file"), MoveController::tr("%1 files")) +
+            QStringLiteral(", ") + core::Format::size(bytes);
+        line.insert(QStringLiteral("tick"), true);
+        line.insert(QStringLiteral("tickOn"),
+                    deletes == 1
+                        ? MoveController::tr("then delete its copy in %1 (%2), once it checks")
+                              .arg(from, filesText)
+                        : MoveController::tr("then delete their copies in %1 (%2), each once it "
+                                             "checks")
+                              .arg(from, filesText));
+        line.insert(QStringLiteral("tickOff"),
+                    deletes == 1 ? MoveController::tr("then delete its copy in %1 · off: both "
+                                                      "copies stay, listed in the summary")
+                                       .arg(from)
+                                 : MoveController::tr("then delete their copies in %1 · off: both "
+                                                      "copies stay, listed in the summary")
+                                       .arg(from));
+        line.insert(QStringLiteral("tickNote"),
+                    MoveController::tr("Only their own files, at their sizes; files no torrent "
+                                       "owns stay. A copy that doesn't check is pointed back, both "
+                                       "kept."));
+    }
+    out << line;
+    for (const QString &hash : std::as_const(sharing)) {
+        const MovePlan::Item *item = plan.item(hash);
+        out << always(check(
+            QStringLiteral("warn"),
+            (item->sharedWith.size() == 1
+                 ? MoveController::tr("%1 shares its files with a torrent that stays (%2): it uses "
+                                      "the copy there; its copy in %3 stays for the other.")
+                 : MoveController::tr("%1 shares its files with torrents that stay (%2): it uses "
+                                      "the copy there; its copy in %3 stays for the others."))
+                .arg(item->name, item->sharedWith.join(QStringLiteral(", ")), item->from),
+            QString(),
+            {hash}));
+    }
+    for (const QString &hash : std::as_const(owned)) {
+        const MovePlan::Item *item = plan.item(hash);
+        out << always(check(QStringLiteral("fact"),
+                            MoveController::tr("%1's copy in %2 is %3's too: they share it from "
+                                               "then on.")
+                                .arg(item->name, item->to, item->thereOwner),
+                            QString(),
+                            {hash}));
+    }
+    return out;
+}
+
+/// DECISIONS C61 FT7: the copies already there as an agent's answer lists them (#330's C1):
+/// [{hash, name, from, to, files, bytes, deletes, sharedWith, thereOwner}]. `deletes` is false
+/// where a torrent that stays keeps the source copy (FT6); the move's `keepSource` keeps all.
+QVariantList copyWords(const MovePlan &plan)
+{
+    QVariantList out;
+    for (const QString &hash : plan.useCopy()) {
+        const MovePlan::Item *item = plan.item(hash);
+        if (item == nullptr)
+            continue;
+        out << QVariantMap{{QStringLiteral("hash"), item->hash},
+                           {QStringLiteral("name"), item->name},
+                           {QStringLiteral("from"), item->from},
+                           {QStringLiteral("to"), item->to},
+                           {QStringLiteral("files"), int(item->copyFiles.size())},
+                           {QStringLiteral("bytes"), item->copyBytes},
+                           {QStringLiteral("deletes"), !item->keepSource},
+                           {QStringLiteral("sharedWith"), item->sharedWith},
+                           {QStringLiteral("thereOwner"), item->thereOwner}};
+    }
+    return out;
+}
+
 /// #324: every torrent of a selection the plan doesn't move, each with why as a code and in
 /// words: [{hash, name, why, message}]. A requested hash the plan has no item for (no save path,
 /// no target of its own) is said too, so nothing is dropped silently.
@@ -73,40 +235,18 @@ QVariantList leftOutWords(const MovePlan &plan, const QStringList &requested)
         case MovePlan::Item::Kind::Move:
         case MovePlan::Item::Kind::PulledIn:
             continue;
-        case MovePlan::Item::Kind::LeftOut:
+        // DECISIONS C61 FT2: a copy already there isn't left out: it is pointed at and rechecked
+        // (`copies`, copyWords()).
+        case MovePlan::Item::Kind::UseCopy:
+            continue;
+        case MovePlan::Item::Kind::LeftOut: {
             // DECISIONS C61 FT1: a complete torrent compared with what is there names the
             // difference.
-            if (item.found == MovePlan::Item::Found::Differs) {
-                why = QStringLiteral("differs-at-destination");
-                message =
-                    MoveController::tr("%1 of %2 at their sizes in %3; \"%4\" is %5 there, %6 here")
-                        .arg(QString::number(item.foundFiles),
-                             QString::number(item.wantedFiles),
-                             item.to,
-                             FolderTree::baseName(item.differs),
-                             core::Format::size(item.differsThere),
-                             core::Format::size(item.differsHere));
+            message = differenceWords(item);
+            if (!message.isEmpty()) {
+                why = differenceCode(item);
                 break;
             }
-            if (item.found == MovePlan::Item::Found::Partly) {
-                why = QStringLiteral("partly-at-destination");
-                message = MoveController::tr("%1 of its %2 files are already in %3")
-                              .arg(QString::number(item.foundFiles),
-                                   QString::number(item.wantedFiles),
-                                   item.to);
-                break;
-            }
-            if (item.found == MovePlan::Item::Found::CannotCompare) {
-                why = QStringLiteral("cannot-compare");
-                message = MoveController::tr("%1 is already in %2; omaseed can't compare sizes "
-                                             "from here")
-                              .arg(FolderTree::baseName(item.why), FolderTree::parentOf(item.why));
-                break;
-            }
-            [[fallthrough]];
-        // DECISIONS C61: until the window and `do move` take a copy already there (#330's B1,
-        // C1), it is left out in today's words.
-        case MovePlan::Item::Kind::UseCopy: {
             why = QStringLiteral("exists-at-destination");
             const QString what = core::ErrorWords::whatIsThere(
                 item.thereBytes, item.thereIsFolder, item.thereOwnerKnown, item.thereOwner);
@@ -553,25 +693,35 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
                 const QString toMove = what.arg(core::Format::size(plan.bytesToMove()));
                 const QString drives = perDrive(plan);
                 const qint64 there = bytesToDrive(plan);
+                // DECISIONS C61 FT2 (board 72 §6): a copy already there takes no room.
+                const int copies = int(plan.useCopy().size());
+                const QString needNone =
+                    copies == 0 ? QString()
+                                : QLatin1Char(' ') + counted(copies,
+                                                             tr("The %1 with a copy there needs "
+                                                                "none."),
+                                                             tr("The %1 with a copy there need "
+                                                                "none."));
                 switch (plan.room()) {
                 case MovePlan::Check::Ok:
                 case MovePlan::Check::Warn:
                     if (!drives.isEmpty()) {
                         checks << check(plan.room() == MovePlan::Check::Ok ? QStringLiteral("ok")
                                                                            : QStringLiteral("warn"),
-                                        tr("Room. %1.").arg(drives),
+                                        tr("Room. %1.").arg(drives) + needNone,
                                         roomSource(plan, server, engine));
                         break;
                     }
-                    checks << check(
-                        plan.room() == MovePlan::Check::Ok ? QStringLiteral("ok")
-                                                           : QStringLiteral("warn"),
-                        tr("Room. %1, %2 free on %3. %4 left after.")
-                            .arg(toMove,
-                                 core::Format::size(plan.bytesFree()),
-                                 drive,
-                                 core::Format::size(std::max<qint64>(0, plan.bytesFreeAfter()))),
-                        roomSource(plan, server, engine));
+                    checks << check(plan.room() == MovePlan::Check::Ok ? QStringLiteral("ok")
+                                                                       : QStringLiteral("warn"),
+                                    tr("Room. %1, %2 free on %3. %4 left after.")
+                                            .arg(toMove,
+                                                 core::Format::size(plan.bytesFree()),
+                                                 drive,
+                                                 core::Format::size(
+                                                     std::max<qint64>(0, plan.bytesFreeAfter()))) +
+                                        needNone,
+                                    roomSource(plan, server, engine));
                     break;
                 case MovePlan::Check::Block:
                     checks << check(
@@ -734,9 +884,33 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
                     .arg(engine),
                 QString(),
                 plan.movingWhenDone());
-        // M8: left out. DECISIONS C61: a copy already there too, until this sheet says it and
-        // starts the move with `useCopies` (#330's B1): the job leaves it out meanwhile.
-        const QStringList leftOut = plan.leftOut() + plan.useCopy();
+        // DECISIONS C61 FT7 (board 72 §6): the copies already there, one accent line with FT4's
+        // tick; FT6's sharers that stay, in yellow.
+        checks << copyLines(plan, newPath);
+        // M8: left out. DECISIONS C61 FT1: a copy there that isn't the whole torrent at its
+        // sizes is named, each with its difference, in a line of its own.
+        QStringList leftOut;
+        QStringList differ;
+        for (const QString &hash : plan.leftOut()) {
+            const MovePlan::Item *item = plan.item(hash);
+            const bool named = item != nullptr && (item->found == MovePlan::Item::Found::Differs ||
+                                                   item->found == MovePlan::Item::Found::Partly);
+            (named ? differ : leftOut) << hash;
+        }
+        if (!differ.isEmpty()) {
+            QStringList each;
+            for (const QString &hash : std::as_const(differ)) {
+                const MovePlan::Item *item = plan.item(hash);
+                each << tr("%1: %2").arg(item->name, differenceWords(*item));
+            }
+            checks << check(QStringLiteral("bad"),
+                            tr("%1 left out: %2. Compare them and clear the copy there, then move "
+                               "these again.")
+                                .arg(differ.size())
+                                .arg(each.join(QStringLiteral("; "))),
+                            QString(),
+                            differ);
+        }
         if (!leftOut.isEmpty()) {
             // Moving back, each goes to its own place: the first one's names it.
             const MovePlan::Item *first = plan.item(leftOut.constFirst());
@@ -1115,9 +1289,12 @@ QVariantMap MoveController::plan(const QString &rootIn, const QString &newPathIn
     out.insert(QStringLiteral("carryOffered"), carryOffered);
     out.insert(QStringLiteral("carryDefault"), carryOffered);
 
-    const int moveCount = int(plan.toMove().size());
+    // DECISIONS C61 FT7: the move button's count includes the copies already there.
+    const int moveCount = int(plan.toMove().size() + plan.useCopy().size());
     out.insert(QStringLiteral("moveCount"), moveCount);
     out.insert(QStringLiteral("moveHashes"), plan.toMove());
+    out.insert(QStringLiteral("copyHashes"), plan.useCopy());
+    out.insert(QStringLiteral("copies"), copyWords(plan));
     // #102: nothing is sent before the server has said what is already there.
     out.insert(QStringLiteral("canMove"),
                plan.canMove() && plan.namesCheck() != MovePlan::NamesCheck::Pending);
@@ -1865,9 +2042,13 @@ QVariantMap MoveController::selectionWords(const MovePlan &plan, const QJsonObje
     out.insert(QStringLiteral("carryOffered"), false);
     out.insert(QStringLiteral("carryDefault"), false);
 
-    const int moveCount = int(plan.toMove().size());
+    // DECISIONS C61 FT7: the move button's count includes the copies already there;
+    // `moveHashes` stays what is sent, `copyHashes` and `copies` (copyWords) what is pointed.
+    const int moveCount = int(plan.toMove().size() + plan.useCopy().size());
     out.insert(QStringLiteral("moveCount"), moveCount);
     out.insert(QStringLiteral("moveHashes"), plan.toMove());
+    out.insert(QStringLiteral("copyHashes"), plan.useCopy());
+    out.insert(QStringLiteral("copies"), copyWords(plan));
     out.insert(QStringLiteral("leftOut"), leftOutWords(plan, back ? QStringList() : hashes));
     out.insert(QStringLiteral("landing"), landingWords(plan));
     out.insert(QStringLiteral("noRoom"), plan.blocker() == MovePlan::Blocker::NoRoom);

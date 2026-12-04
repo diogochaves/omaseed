@@ -1,9 +1,12 @@
 #include "ui/app/MoveController.hpp"
 
 #include "ui/app/MoveWords.hpp"
+#include "ui/app/OwnershipRead.hpp"
 
+#include "core/DeleteKeeps.hpp"
 #include "core/EmptyFolders.hpp"
 #include "core/ErrorWords.hpp"
+#include "core/FileOwnership.hpp"
 #include "core/Format.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
@@ -227,6 +230,19 @@ void MoveController::attachJob()
                 self->forgetSummary();
         });
     });
+    // DECISIONS C61 FT3, FT6: a copy that passed its gate frees its source copy, here so every
+    // move gets it (the window's, an agent's); one that checked short may free its sharers'.
+    // Queued: the job says so from inside its own poll.
+    connect(m_job.get(),
+            &MoveJob::copyChecked,
+            this,
+            &MoveController::deleteCopiedSources,
+            Qt::QueuedConnection);
+    connect(m_job.get(),
+            &MoveJob::copyShort,
+            this,
+            &MoveController::deleteCopiedSources,
+            Qt::QueuedConnection);
     // L12: a queued move is checked again when its turn comes.
     m_job->setReplan([this](const QJsonObject &spec) { return replan(spec); });
     connect(m_job.get(), &MoveJob::queuedDropped, this, [this](const QString &title) {
@@ -270,6 +286,8 @@ void MoveController::detachJob()
     m_feed.reset();
     m_job.reset();
     m_held.reset();
+    m_deletingSource.clear();
+    m_sourceDeleted.clear();
     m_restoredAt = QDateTime();
 }
 
@@ -452,6 +470,8 @@ QString MoveController::folderLine(const QString &path) const
 bool MoveController::start(const QString &rootIn, const QString &newPathIn, bool carry)
 {
     // A folder's move (C15); its spec lets a queued one be planned again (C16 L12).
+    QJsonObject copies;
+    const bool useCopies = takeCopies(copies);
     if (m_job == nullptr)
         return false;
     const QString root = SharedData::normalize(rootIn);
@@ -462,6 +482,9 @@ bool MoveController::start(const QString &rootIn, const QString &newPathIn, bool
     if (!replaced.isEmpty())
         plan = makePlan(root, newPath, carry);
     if (!plan.canMove() || plan.namesCheck() == MovePlan::NamesCheck::Pending)
+        return false;
+    // DECISIONS C61: copies alone, and nobody said to use them: nothing would move.
+    if (!useCopies && plan.toMove().isEmpty())
         return false;
     // J3's "move the rest…": the summary of the last job gives way to the new one.
     if (m_job->state() == MoveJob::State::Done || m_job->state() == MoveJob::State::Ended)
@@ -483,6 +506,8 @@ bool MoveController::start(const QString &rootIn, const QString &newPathIn, bool
                      {QStringLiteral("carry"), carry}};
     if (!replaced.isEmpty())
         spec.insert(QStringLiteral("replaced"), QJsonArray::fromStringList(replaced));
+    for (auto it = copies.constBegin(); it != copies.constEnd(); ++it)
+        spec.insert(it.key(), it.value());
     const bool started = m_job->start(plan, m_serverId, carry, looseBytes, spec);
     if (started) {
         // M9/M17: the dry run shown in the sheet is what gets carried, so it is kept with the
@@ -490,6 +515,7 @@ bool MoveController::start(const QString &rootIn, const QString &newPathIn, bool
         // when its turn comes (onCarryWanted).
         QFile::remove(carryFilePath());
         m_carryResult = {};
+        m_sourceDeleted.clear(); // C61: the last job's source deletes
         m_carryDone = false;
         m_carryPaused = false;
         const auto walk = m_loose.constFind(root);
@@ -564,9 +590,12 @@ bool MoveController::startSpec(const QJsonObject &specIn)
 {
     const QStringList asked = std::exchange(m_replace, {});
     const QString by = std::exchange(m_nextBy, {});
+    QJsonObject spec = specIn;
+    // DECISIONS C61 FT7: the window's sheet or `do move` said the copies (useCopiesNext()); a
+    // queued or pending spec already carries it.
+    const bool useCopies = takeCopies(spec) || spec.value(QStringLiteral("useCopies")).toBool();
     if (m_job == nullptr)
         return false;
-    QJsonObject spec = specIn;
     if (!by.isEmpty())
         spec.insert(QStringLiteral("by"), by); // C45 V18
     if (!asked.isEmpty())
@@ -587,15 +616,16 @@ bool MoveController::startSpec(const QJsonObject &specIn)
         spec.insert(QStringLiteral("replaced"), QJsonArray::fromStringList(before + replaced));
         plan = planFor(spec);
     }
-    if (!plan.canMove()) {
+    // DECISIONS C61: copies alone, and nobody said to use them: nothing would move.
+    const bool copiesUnused = !useCopies && plan.toMove().isEmpty();
+    if (!plan.canMove() || copiesUnused) {
         const QVariantMap words = selectionWords(plan, spec);
         QString why = words.value(QStringLiteral("blocker")).toString();
         if (why.isEmpty())
             why = tr("nothing to move");
         const QString title = spec.value(QStringLiteral("title")).toString();
-        // DECISIONS C61: a copy already there is left out until #330's B1.
-        const QStringList about =
-            plan.leftOut() + plan.useCopy() + plan.intoItself() + plan.movedSince();
+        const QStringList about = plan.leftOut() + (copiesUnused ? plan.useCopy() : QStringList()) +
+                                  plan.intoItself() + plan.movedSince();
         Q_EMIT note(tr("%1 wasn't moved: %2").arg(title, why), about, true);
         // C18 D1: the strip names it by its title ("games", "3 torrents"), never a list.
         Q_EMIT outcome(
@@ -641,6 +671,7 @@ bool MoveController::startSpec(const QJsonObject &specIn)
         // Not queued: the last job's carry is over and done with.
         QFile::remove(carryFilePath());
         m_carryResult = {};
+        m_sourceDeleted.clear(); // C61: the last job's source deletes
         m_carryDone = false;
         m_carryPaused = false;
     }
@@ -1048,7 +1079,8 @@ QVariantMap MoveController::stepFor(const QString &hash) const
         text = tr("moved");
         kind = QStringLiteral("ok");
         break;
-    // DECISIONS C61 FT8: a copy already there; #330's B1 owns these words.
+    // DECISIONS C61 FT8: a copy already there reads checking while it is pointed and checked,
+    // then as a move of its own kind; FT5's short one says how far it got.
     case MoveJob::Step::Pointing:
     case MoveJob::Step::Checking:
         glyph = QStringLiteral("↻");
@@ -1057,12 +1089,14 @@ QVariantMap MoveController::stepFor(const QString &hash) const
         break;
     case MoveJob::Step::Checked:
         glyph = QStringLiteral("✓");
-        text = tr("used the copy there");
+        text = tr("used the copy there, checked");
         kind = QStringLiteral("ok");
         break;
     case MoveJob::Step::Short:
         glyph = QStringLiteral("✕");
-        text = tr("its copy there checked short");
+        text = entry->checkedPercent >= 0
+                   ? tr("its copy there checked %1 %: pointed back").arg(entry->checkedPercent)
+                   : tr("its copy there didn't check: pointed back");
         kind = QStringLiteral("bad");
         break;
     case MoveJob::Step::Failed:
@@ -1175,7 +1209,23 @@ QVariantMap MoveController::band() const
     // Board 43 B1/B2: one torrent, across drives: its own progress, or none.
     const bool single = !folder && job.total() == 1 && !job.sameDrive();
     const QString server = serverName();
-    const auto moved = [&job]() { return tr("%1 of %2").arg(job.moved()).arg(job.total()); };
+    // DECISIONS C61 FT8 (board 72 §7): the copies already there are counted beside the moved,
+    // "21 of 34 landed · copies: 2 of 4 checked, 1 checking".
+    const MoveJob::Summary counts = job.summary();
+    const int copies = counts.copies;
+    const bool copiesOnly = copies > 0 && copies == job.total();
+    const auto moved = [&job, copies]() {
+        return copies > 0 ? tr("%1 of %2 landed").arg(job.moved()).arg(job.total() - copies)
+                          : tr("%1 of %2").arg(job.moved()).arg(job.total());
+    };
+    const auto copiesLine = [&counts]() {
+        QString text = tr("copies: %1 of %2 checked").arg(counts.copiesChecked).arg(counts.copies);
+        if (counts.copiesChecking > 0)
+            text += QStringLiteral(", ") + tr("%1 checking").arg(counts.copiesChecking);
+        if (counts.copiesShort > 0)
+            text += QStringLiteral(", ") + tr("%1 short").arg(counts.copiesShort);
+        return text;
+    };
     const auto entryName = [&job](const QString &hash) {
         const MoveJob::Entry *entry = job.entry(hash);
         return entry == nullptr ? QString() : entry->name;
@@ -1248,7 +1298,10 @@ QVariantMap MoveController::band() const
                              .arg(job.landedWhileAway());
             const QString current = job.current();
             const qint64 live = job.liveBytes(current);
-            if (single && !current.isEmpty() && live < 0) {
+            if (copiesOnly) {
+                // C61 FT2: nothing is copied; the rechecks are the move.
+                parts << copiesLine();
+            } else if (single && !current.isEmpty() && live < 0) {
                 // B2: qBittorrent says nothing between "moving" and "moved".
                 const MoveJob::Entry *entry = job.entry(current);
                 parts.clear();
@@ -1268,6 +1321,8 @@ QVariantMap MoveController::band() const
             } else {
                 if (!single)
                     parts << moved();
+                if (copies > 0)
+                    parts << copiesLine();
                 if (!job.sameDrive())
                     parts << tr("%1 of %2")
                                  .arg(core::Format::size(job.bytesMoved()),
@@ -1580,11 +1635,20 @@ QVariantMap MoveController::band() const
                                  tr("%1 empty folders removed there"));
             if (took >= 0)
                 parts << tr("in %1").arg(span(took));
-        } else {
+        } else if (copies == 0) {
             parts
                 << (took >= 0
                         ? tr("%1 of %2 in %3").arg(summary.moved).arg(summary.total).arg(span(took))
                         : tr("%1 of %2").arg(summary.moved).arg(summary.total));
+        } else if (!copiesOnly) {
+            parts << tr("%1 moved").arg(summary.moved);
+        }
+        // DECISIONS C61 FT8 (board 72 §7): the copies used, what their source copies freed,
+        // and what stayed (FT3's changed sizes, FT4's tick, FT6's sharers).
+        if (copies > 0) {
+            parts << copySummary(summary);
+            if (copiesOnly && took >= 0)
+                parts << tr("in %1").arg(span(took));
         }
         // C25 K24 (#238): an engine that stops a torrent whose move failed (Transmission) says
         // so, in the strip's words, since its retry finds them stopped, not seeding. Deluge
@@ -1638,6 +1702,8 @@ QVariantMap MoveController::band() const
                              tr("%1 empty folders removed"));
         line = parts.join(QStringLiteral(" · "));
         failedText.clear();
+        // C61 FT5: a copy that checked short is the summary's red line, as a failure is.
+        failedText = copyShortText();
         if (paused) {
             // Board 47 §F on Deluge: recheck first (K24), the move's retry next to it.
             actions << action(QStringLiteral("recheck"), tr("recheck the %1…").arg(summary.failed))
@@ -1657,8 +1723,8 @@ QVariantMap MoveController::band() const
         }
         if (carried && m_carryResult.stayed > 0)
             actions << action(QStringLiteral("stayed"), tr("show what stayed"));
-        // L11: every job's summary.
-        if (summary.moved > 0)
+        // L11: every job's summary. C61 FT8: a copy used is a move, and goes back as one.
+        if (summary.moved + summary.copiesChecked > 0)
             actions << action(QStringLiteral("moveBack"), tr("move back…"));
         actions << action(QStringLiteral("show"), tr("show"))
                 << action(QStringLiteral("details"), tr("details"))
@@ -2167,6 +2233,274 @@ void MoveController::removeEmptied()
         bounds << QDir::homePath();
     }
     m_carryResult.foldersRemoved += core::EmptyFolders::removeBelowBounds(emptied, bounds, keep);
+}
+
+// ---- a copy already there (board 72, DECISIONS C61) -----------------------------------------
+
+bool MoveController::takeCopies(QJsonObject &spec)
+{
+    const NextCopies next = std::exchange(m_nextCopies, NextCopies::No);
+    if (next == NextCopies::No)
+        return false;
+    spec.insert(QStringLiteral("useCopies"), true);
+    // FT4: the sheet's tick off, `--keep-source`.
+    if (next == NextCopies::UseKeep)
+        spec.insert(QStringLiteral("keepSource"), true);
+    return true;
+}
+
+namespace {
+
+/// C61 FT6: the files a copy's torrent lists at its source, as server paths.
+QSet<QString> sourcePaths(const MoveJob::Entry &entry)
+{
+    QSet<QString> out;
+    for (const core::ContentFile &file : entry.copyFiles)
+        out.insert(QDir::cleanPath(entry.from + QLatin1Char('/') + file.path));
+    return out;
+}
+
+} // namespace
+
+void MoveController::deleteCopiedSources()
+{
+    // C61 FT3: each torrent alone, right after its own recheck passed; FT6: sharers in the same
+    // move each find the copy, and their source goes only once none of them is still to check
+    // (one that checks short is pointed back there, and its files then stay as its own). Every
+    // checked copy whose sharers have all passed goes now, so the last to pass frees them all.
+    if (m_job == nullptr)
+        return;
+    const QList<MoveJob::Entry> &entries = m_job->entries();
+    QHash<QString, QSet<QString>> paths;
+    for (const MoveJob::Entry &entry : entries) {
+        if (entry.useCopy)
+            paths.insert(entry.hash, sourcePaths(entry));
+    }
+    QStringList due;
+    for (const MoveJob::Entry &entry : entries) {
+        if (!entry.useCopy || entry.step != MoveJob::Step::Checked || entry.keepSource ||
+            entry.deletedBytes >= 0 || m_deletingSource.contains(entry.hash) ||
+            m_sourceDeleted.contains(entry.hash))
+            continue;
+        const QSet<QString> &mine = paths[entry.hash];
+        const bool waiting =
+            std::any_of(entries.cbegin(), entries.cend(), [&](const MoveJob::Entry &other) {
+                const bool toCheck = other.step == MoveJob::Step::Waiting ||
+                                     other.step == MoveJob::Step::Pointing ||
+                                     other.step == MoveJob::Step::Checking;
+                return other.useCopy && other.hash != entry.hash && toCheck &&
+                       paths[other.hash].intersects(mine);
+            });
+        if (!waiting)
+            due << entry.hash;
+    }
+    // One at a time, so sharers freed together don't split their files between them: the
+    // first deletes them, the next finds them gone. The next starts when one ends.
+    for (const QString &hash : std::as_const(due)) {
+        if (!m_deletingSource.isEmpty())
+            return;
+        deleteSourceOf(hash);
+    }
+}
+
+void MoveController::deleteSourceOf(const QString &hash)
+{
+    const MoveJob::Entry *entry = m_job == nullptr ? nullptr : m_job->entry(hash);
+    if (entry == nullptr)
+        return;
+    // C14 E11: only at this machine's paths; a server whose disks it can't see keeps both.
+    if (m_hooks.probe == nullptr || !m_hooks.probe->seesServerDisks() ||
+        m_hooks.engine == nullptr) {
+        core::DeleteKeeps::SourceDeleted none;
+        none.refused = core::DeleteKeeps::unseenSourceReason();
+        m_sourceDeleted.insert(hash, none);
+        bump();
+        return;
+    }
+    m_deletingSource.insert(hash);
+    const QString from = entry->from;
+    // FT3: the files as the plan noted them, each at the size it had then.
+    QList<core::OwnershipFile> files;
+    QStringList roots;
+    for (const core::ContentFile &file : entry->copyFiles) {
+        files << core::OwnershipFile{file.path, file.size, file.size};
+        const QString top = file.path.section(QLatin1Char('/'), 0, 0, QString::SectionSkipEmpty);
+        const QString root = QDir::cleanPath(from + QLatin1Char('/') + top);
+        if (!top.isEmpty() && !roots.contains(root))
+            roots << root;
+    }
+    // RF6: as the selection move's sweep (removeEmptied): up to a mount point or home, never
+    // the destination nor the default save path.
+    QStringList keep;
+    const auto keepPath = [this, &keep](const QString &serverPath) {
+        if (serverPath.isEmpty())
+            return;
+        const QString local = m_hooks.probe->localPathFor(serverPath);
+        if (!local.isEmpty())
+            keep << local;
+    };
+    keepPath(entry->to);
+    keepPath(m_hooks.probe->defaultSavePath());
+    QStringList bounds;
+    if (m_hooks.sweepBounds) {
+        bounds = m_hooks.sweepBounds();
+    } else {
+        bounds = core::LocateCheck::readMounts().mounted;
+        bounds << QDir::homePath();
+    }
+    const core::FileOwnership::LocalFor localFor = [probe =
+                                                        *m_hooks.probe](const QString &serverPath) {
+        return probe.localPathFor(serverPath);
+    };
+    // FT3: who owns what, read again now: the library as it is after the re-point, with the
+    // file lists of the torrents that could own something there.
+    auto read = std::make_shared<OwnershipRead>(m_hooks.engine->torrents());
+    QPointer<MoveController> self(this);
+    const auto run = [self, read, hash, from, files, localFor, bounds, keep]() {
+        if (self.isNull())
+            return;
+        const QList<core::OwnershipTorrent> library = read->library;
+        core::FileOwnership::run<core::DeleteKeeps::SourceDeleted>(
+            core::FileOwnership(library, localFor),
+            [hash, from, files, library, localFor, bounds, keep](const core::FileOwnership &) {
+                return core::DeleteKeeps::deleteSource(
+                    hash, from, files, library, localFor, {}, bounds, keep);
+            },
+            self.data(),
+            [self, hash, from](const core::DeleteKeeps::SourceDeleted &result) {
+                if (self.isNull())
+                    return;
+                self->m_deletingSource.remove(hash);
+                self->m_sourceDeleted.insert(hash, result);
+                if (!result.refused.isEmpty()) {
+                    qInfo().noquote() << QStringLiteral("move: the copy of %1 in %2 stays: %3")
+                                             .arg(hash, from, result.refused);
+                } else {
+                    qInfo().noquote()
+                        << QStringLiteral("move: %1 used the copy already there; %2 files "
+                                          "(%3) deleted from %4, %5 stayed, %6 kept")
+                               .arg(hash)
+                               .arg(result.files)
+                               .arg(core::Format::size(result.bytes), from)
+                               .arg(result.stayed.size())
+                               .arg(result.kept.size());
+                    for (const auto &stayed : result.stayed)
+                        qInfo().noquote() << QStringLiteral("move: %1 stayed: %2")
+                                                 .arg(stayed.first, stayed.second);
+                    if (self->m_job != nullptr && self->m_job->entry(hash) != nullptr)
+                        self->m_job->noteSourceDeleted(hash, result.bytes);
+                }
+                self->bump();
+                self->deleteCopiedSources(); // the next one due
+            });
+    };
+    core::EngineClient *client = m_hooks.engine->client();
+    if (client == nullptr) {
+        // No server to read lists from (a demo, a test): every list stays unknown, and each
+        // torrent then owns the whole of its folder.
+        run();
+        return;
+    }
+    const core::FileOwnership ownership(read->library, localFor);
+    OwnershipRead::fill(
+        read, client, this, ownership.missingFilesFor(roots), [self, hash, run](bool ok) {
+            if (self.isNull())
+                return;
+            if (!ok) {
+                // #346: lists never read delete nothing; the next pass (or a resume) tries again.
+                self->m_deletingSource.remove(hash);
+                return;
+            }
+            run();
+        });
+}
+
+QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
+{
+    QStringList out;
+    if (m_job == nullptr)
+        return out;
+    if (summary.copiesChecked > 0)
+        out << counted(summary.copiesChecked,
+                       tr("%1 used the copy already there, checked"),
+                       tr("%1 used the copies already there, checked"));
+    QStringList froms;
+    int seeded = 0;   // FT6: a torrent that stays still uses it
+    int asked = 0;    // FT4: the tick was off
+    int changed = 0;  // FT3: files whose size changed since the move was checked
+    int unseen = 0;   // refused: nothing deleted
+    int deleting = 0; // passed, its delete still to come
+    for (const MoveJob::Entry &entry : m_job->entries()) {
+        if (!entry.useCopy || entry.step != MoveJob::Step::Checked)
+            continue;
+        if (!froms.contains(entry.from))
+            froms << entry.from;
+        const auto done = m_sourceDeleted.constFind(entry.hash);
+        if (entry.keepSource) {
+            (entry.sharedWith.isEmpty() ? asked : seeded) += 1;
+            continue;
+        }
+        if (done == m_sourceDeleted.cend()) {
+            deleting += entry.deletedBytes < 0 ? 1 : 0;
+            continue;
+        }
+        if (!done->refused.isEmpty()) {
+            ++unseen;
+            continue;
+        }
+        seeded += done->sharedWith.isEmpty() ? 0 : 1;
+        for (const auto &stayed : done->stayed)
+            changed += stayed.second.contains(QLatin1String("size changed")) ? 1 : 0;
+    }
+    const QString from = froms.size() == 1 ? froms.constFirst() : MovePlan::commonFolder(froms);
+    if (summary.bytesDeleted > 0 || seeded > 0) {
+        QString deleted =
+            tr("%1 deleted from %2").arg(core::Format::size(summary.bytesDeleted), from);
+        if (seeded > 0)
+            deleted += QStringLiteral(" (") +
+                       counted(seeded,
+                               tr("%1 copy stays: another torrent seeds it"),
+                               tr("%1 copies stay: other torrents seed them")) +
+                       QLatin1Char(')');
+        out << deleted;
+    }
+    if (asked > 0)
+        out << counted(
+                   asked, tr("%1 copy kept in %2, as asked"), tr("%1 copies kept in %2, as asked"))
+                   .arg(from);
+    if (deleting > 0)
+        out << tr("deleting their copies in %1").arg(from);
+    if (changed > 0)
+        out << counted(changed,
+                       tr("%1 file stayed in %2: its size changed since the move was checked"),
+                       tr("%1 files stayed in %2: their size changed since the move was "
+                          "checked"))
+                   .arg(from);
+    if (unseen > 0)
+        out << counted(unseen,
+                       tr("%1 copy stays in %2: this machine can't see it"),
+                       tr("%1 copies stay in %2: this machine can't see them"))
+                   .arg(from);
+    return out;
+}
+
+QString MoveController::copyShortText() const
+{
+    if (m_job == nullptr)
+        return {};
+    QStringList out;
+    for (const MoveJob::Entry &entry : m_job->entries()) {
+        if (!entry.useCopy || entry.step != MoveJob::Step::Short)
+            continue;
+        out << (entry.checkedPercent >= 0
+                    ? tr("%1: the copy in %2 checked %3 %. Pointed back at %4. Both copies kept.")
+                          .arg(entry.name, entry.to)
+                          .arg(entry.checkedPercent)
+                          .arg(entry.from)
+                    : tr("%1: the copy in %2 didn't check. Pointed back at %3. Both copies kept.")
+                          .arg(entry.name, entry.to, entry.from));
+    }
+    return out.join(QLatin1Char(' '));
 }
 
 QString MoveController::carrySource() const

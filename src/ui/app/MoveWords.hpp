@@ -63,6 +63,9 @@ inline QVariantMap check(const QString &kind,
                                                 {QStringLiteral("unknown"), QStringLiteral("?")},
                                                 {QStringLiteral("fact"), QStringLiteral("·")},
                                                 {QStringLiteral("busy"), QStringLiteral("…")},
+                                                // DECISIONS C61 FT7: the accent line of the
+                                                // copies already there.
+                                                {QStringLiteral("copies"), QStringLiteral("◆")},
                                                 {QStringLiteral("loose"), QStringLiteral("▱")}};
     return {{QStringLiteral("kind"), kind},
             {QStringLiteral("glyph"), glyphs.value(kind)},
