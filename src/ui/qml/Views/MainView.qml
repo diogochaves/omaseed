@@ -200,7 +200,9 @@ Item {
     property bool moveSheetWaiting: false
     readonly property bool moveShowing: root.moveShowHashes.length > 0
     /// The job's torrents are on show (J1), not a preflight line's.
-    readonly property bool moveShowingJob: root.moveShowing && !root.moveSheetWaiting
+    readonly property bool moveShowingJob: root.moveShowing && !root.moveSheetWaiting && root.driveShowFolder.length === 0
+    /// DECISIONS C60 BZ6: the show is a busy drive's downloads ("show the N"), on this folder.
+    property string driveShowFolder: ""
 
     /// The folder a move starts from: the one picked in the rail, else the cursor's save path.
     function moveFolderTarget(): string {
@@ -259,10 +261,37 @@ Item {
         if (hashes.length === 0)
             return;
         root.setView("library");
+        root.driveShowFolder = "";
         root.moveSheetWaiting = fromSheet;
         root.moveShowHashes = hashes;
         App.filtered.onlyHashes = hashes;
         table.forceActiveFocus();
+    }
+
+    /// DECISIONS C60 BZ6: the drive card's "show the N": the list filtered to the drive's
+    /// downloading torrents (the move's show, J1's way back: esc, "all torrents"), all
+    /// selected, so the existing `s` stops them. Nothing changes on the server.
+    function showDriveHashes(folder: string, hashes: var): void {
+        const present = (hashes ?? []).filter(hash => App.torrents.indexOfHash(hash) >= 0);
+        if (present.length === 0)
+            return;
+        root.setView("library");
+        root.leaveMoveShow();
+        root.moveSheetWaiting = false;
+        root.driveShowFolder = folder;
+        root.moveShowHashes = present;
+        App.filtered.onlyHashes = present;
+        table.forceActiveFocus();
+        table.selectAll();
+    }
+
+    /// BZ6's "queue settings": Settings › ENGINE › Queue with the engine's row lit
+    /// (qBittorrent's Queue torrents, Transmission's download queue, Deluge's downloading).
+    function openDriveQueueSettings(): void {
+        const engine = App.serverEngineName;
+        settingsModal.openOn(engine === "Transmission" ? "server.queue.download_queue_enabled"
+                             : engine === "Deluge" ? "server.queue.max_active_downloading"
+                                                   : "server.queue.queueing_enabled");
     }
 
     /// J1's "esc all torrents".
@@ -270,6 +299,7 @@ Item {
         if (!root.moveShowing)
             return;
         root.moveShowHashes = [];
+        root.driveShowFolder = "";
         App.filtered.onlyHashes = [];
         if (root.moveSheetWaiting) {
             root.moveSheetWaiting = false;
@@ -2319,6 +2349,8 @@ Item {
             return qsTr("Search");
         if (root.consoleShown)
             return qsTr("Seed console");
+        if (root.driveShowFolder.length > 0 && root.moveShowing)
+            return qsTr("Downloading on %1").arg(root.driveShowFolder);
         if (root.moveShowingJob)
             return App.move.title.length > 0 ? qsTr("The move of %1").arg(App.move.title) : qsTr("The move");
         if (root.moveShowing)
@@ -2387,6 +2419,8 @@ Item {
         if (root.moveShowingJob)
             return App.moveJobSentence(App.move.jobHashes.length,
                                        App.move.revision >= 0 ? App.move.band.withServer ?? 0 : 0);
+        if (root.driveShowFolder.length > 0 && root.moveShowing)
+            return qsTr("%n downloading on a busy hard disk · s stops the selected", "", root.moveShowHashes.length);
         if (root.moveShowing)
             return App.moveSheetSentence(root.moveShowHashes.length);
         return App.scopeSentence;
@@ -2434,6 +2468,8 @@ Item {
         downHistory: root.live ? App.globalState.dlHistory : []
         upHistory: root.live ? App.globalState.upHistory : []
         capColor: App.altSpeed.kind === "burst" ? Theme.green : Theme.yellow
+        // C60 BZ3: ↓'s mark and tooltip line while a hard disk is saturated.
+        downSlowedText: statusLine.driveSlowedText
         // #24: ↑ opens the seed console wherever it is drawn.
         upOpensSeed: true
         upNote: root.live ? App.console.todayText : ""
@@ -2465,7 +2501,8 @@ Item {
                          && !root.serverLost
         // C15 M10 (J1), C18: the scope line's link, now a tool: esc back to the sheet, or all
         // torrents.
-        backText: !root.moveShowing || root.view !== "library" ? "" : root.moveShowingJob ? qsTr("all torrents")
+        backText: !root.moveShowing || root.view !== "library" ? "" : root.moveShowingJob || root.driveShowFolder.length > 0
+                                                                                          ? qsTr("all torrents")
                                                                                           : qsTr("back to the sheet")
         backKey: root.moveShowing ? "esc" : ""
         // C24 H3–H4: the scope's display, in the library only, and not over a move's show (the
@@ -3145,6 +3182,13 @@ Item {
         altTooltip: App.altSpeed.chipTooltip
         altUntil: App.altSpeed.untilText
 
+        // C60 BZ3, BZ5, BZ6: a saturated hard disk's word and card (no notice, BZ4).
+        slowDrive: App.slowDrive
+        engineName: App.serverEngineName
+        driveCheckingSize: (App.slowDrive.checkingBytes ?? 0) > 0 ? App.sizeText(App.slowDrive.checkingBytes) : ""
+        onDriveQueueSettingsClicked: root.openDriveQueueSettings()
+        onDriveShowClicked: root.showDriveHashes(App.slowDrive.folder ?? "", App.slowDrive.hashes ?? [])
+
         facts: root.factParts
         factsSpoken: root.factsSpoken
 
@@ -3391,7 +3435,7 @@ Item {
         if (App.filtered.text.length > 0 && gone.every(hash => App.filtered.hashInScope(hash)))
             return qsTr("the filter");
         if (root.moveShowing)
-            return qsTr("the move's list");
+            return root.driveShowFolder.length > 0 ? qsTr("the drive's list") : qsTr("the move's list");
         const folder = App.filtered.folder;
         if (folder.length > 0)
             return folder.substring(folder.lastIndexOf("/") + 1) || folder;

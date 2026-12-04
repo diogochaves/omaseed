@@ -42,6 +42,9 @@ QtObject {
     // ---- speeds --------------------------------------------------------------------
     readonly property string arrowDown: t("arrowDown", "↓") // download stat, spec §1 `.stat.d .v i`
     readonly property string arrowUp: t("arrowUp", "↑") // upload stat, spec §1 `.stat.u .v i`
+    // DECISIONS C60 BZ3: a saturated hard disk, on the status line's word and as ↓'s mark
+    // (board 71 `.dk`, `.dn.slow::after`).
+    readonly property string driveBusy: g("driveBusy", "◔")
 
     // ---- hero actions, spec §1 `.acts` ----------------------------------------------
     readonly property string add: g("add", "+")

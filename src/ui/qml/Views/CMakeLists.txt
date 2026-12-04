@@ -74,6 +74,7 @@ qt_add_qml_module(omaseed-views
         AltSpeedMenu.qml
         ServerMenu.qml
         DisconnectedBanner.qml
+        DriveCard.qml
         DropOverlay.qml
         DuplicateSheet.qml
         EngineBackupPane.qml

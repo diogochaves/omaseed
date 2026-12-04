@@ -56,7 +56,7 @@
 <context>
     <name>Details</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/Details.qml" line="+1747"/>
+        <location filename="../src/ui/qml/Views/Details.qml" line="+1757"/>
         <source>priority of %n selected…</source>
         <translation>
             <numerusform>priority of %n selected…</numerusform>
@@ -116,7 +116,7 @@
 <context>
     <name>DetailsErrorBlock</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/DetailsErrorBlock.qml" line="+128"/>
+        <location filename="../src/ui/qml/Views/DetailsErrorBlock.qml" line="+140"/>
         <source>%n times</source>
         <translation>
             <numerusform>%n time</numerusform>
@@ -163,6 +163,73 @@
     </message>
 </context>
 <context>
+    <name>DriveCard</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/DriveCard.qml" line="+59"/>
+        <source>%n downloading at once</source>
+        <translation>
+            <numerusform>%n downloading at once</numerusform>
+            <numerusform>%n downloading at once</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>%n downloading</source>
+        <translation>
+            <numerusform>%n downloading</numerusform>
+            <numerusform>%n downloading</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+3"/>
+        <source>%n verifying</source>
+        <translation>
+            <numerusform>%n verifying</numerusform>
+            <numerusform>%n verifying</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>%n checking</source>
+        <translation>
+            <numerusform>%n checking</numerusform>
+            <numerusform>%n checking</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>%n rechecking</source>
+        <translation>
+            <numerusform>%n rechecking</numerusform>
+            <numerusform>%n rechecking</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+4"/>
+        <source>%n moving to or from it</source>
+        <translation>
+            <numerusform>%n moving to or from it</numerusform>
+            <numerusform>%n moving to or from it</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
+        <source>%n uploading</source>
+        <translation>
+            <numerusform>%n uploading</numerusform>
+            <numerusform>%n uploading</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+161"/>
+        <source>show the %n</source>
+        <translation>
+            <numerusform>show the %n</numerusform>
+            <numerusform>show the %n</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>DriveWatch</name>
     <message numerus="yes">
         <location filename="../src/core/DriveWatch.cpp" line="+57"/>
@@ -181,7 +248,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+9"/>
+        <location line="+10"/>
         <source>%n verifying</source>
         <translation>
             <numerusform>%n verifying</numerusform>
@@ -189,7 +256,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+5"/>
+        <location line="+4"/>
         <source>%n checking</source>
         <translation>
             <numerusform>%n checking</numerusform>
@@ -197,7 +264,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+4"/>
+        <location line="+5"/>
         <source>%n rechecking</source>
         <translation>
             <numerusform>%n rechecking</numerusform>
@@ -205,7 +272,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+9"/>
+        <location line="+8"/>
         <source>%n moving to or from it</source>
         <translation>
             <numerusform>%n moving to or from it</numerusform>
@@ -213,7 +280,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+223"/>
+        <location line="+228"/>
         <source>Transmission&apos;s download queue lets %n download at once</source>
         <translation>
             <numerusform>Transmission&apos;s download queue lets %n download at once</numerusform>
@@ -221,7 +288,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+12"/>
+        <location line="+14"/>
         <source>Deluge lets %n download at once (active downloading)</source>
         <translation>
             <numerusform>Deluge lets %n download at once (active downloading)</numerusform>
@@ -229,7 +296,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+16"/>
+        <location line="+15"/>
         <source>queueing is on, %n downloads at once</source>
         <translation>
             <numerusform>queueing is on, %n download at once</numerusform>
@@ -493,7 +560,7 @@
 <context>
     <name>MainView</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/MainView.qml" line="+717"/>
+        <location filename="../src/ui/qml/Views/MainView.qml" line="+754"/>
         <source>%n skipped hold %1</source>
         <translation>
             <numerusform>%n skipped holds %1</numerusform>
@@ -541,11 +608,19 @@
             <numerusform>renamed %n files</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <location line="+252"/>
+        <source>%n downloading on a busy hard disk · s stops the selected</source>
+        <translation>
+            <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
+            <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MoveSheet</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/MoveSheet.qml" line="+394"/>
+        <location filename="../src/ui/qml/Views/MoveSheet.qml" line="+431"/>
         <source>%n places</source>
         <translation>
             <numerusform>%n place</numerusform>
@@ -648,7 +723,7 @@
 <context>
     <name>SettingsModal</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1047"/>
+        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1051"/>
         <source>%1: %n token(s) left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</source>
         <translation>
             <numerusform>%1: %n token left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</numerusform>
@@ -659,7 +734,7 @@
 <context>
     <name>omaseed::app::AgentDo</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/AgentDo.cpp" line="+1081"/>
+        <location filename="../src/ui/app/AgentDo.cpp" line="+2251"/>
         <source>found %1 of %n files</source>
         <translation>
             <numerusform>found %1 of %n file</numerusform>
@@ -667,7 +742,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+257"/>
+        <location line="+287"/>
         <location line="+29"/>
         <source>found %n of %n files</source>
         <translation>
@@ -679,10 +754,10 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+870"/>
-        <location line="+2933"/>
+        <location filename="../src/ui/app/App.cpp" line="+884"/>
+        <location line="+2958"/>
         <location line="+35"/>
-        <location line="+30"/>
+        <location line="+31"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -693,7 +768,7 @@
 <context>
     <name>omaseed::app::MoveController</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/MoveControllerSheet.cpp" line="+116"/>
+        <location filename="../src/ui/app/MoveControllerSheet.cpp" line="+368"/>
         <source>%1 and %n more</source>
         <translation>
             <numerusform>%1 and %n more</numerusform>

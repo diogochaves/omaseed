@@ -96,6 +96,46 @@ Item {
                                             + (root.networkAdvice.length > 0 ? "\n" + root.networkAdvice : "")
                                             + (root.serverSwitchable ? "\n" + qsTr("switch server · ctrl+s") : "")
 
+    // ---- the busy hard disk (board 71, DECISIONS C60 BZ3, BZ5, BZ6) ----------------------
+    /// `App.slowDrive`: empty unless a hard disk under active torrents is saturated (BZ2);
+    /// else its folder, busy, counts, words, figures and the hashes "show the N" lists.
+    property var slowDrive: ({})
+    /// The engine's name ("qBittorrent", "Transmission", "Deluge"): the card's check word.
+    property string engineName: ""
+    /// The checked size in words ("412 GB"), the caller's formatting of `checkingBytes`.
+    property string driveCheckingSize: ""
+    readonly property string driveFolder: root.slowDrive.folder ?? ""
+    readonly property int driveBusy: root.slowDrive.busy ?? 0
+    /// BZ3: shown while BZ2 holds it saturated; it goes when BZ2 clears it.
+    readonly property bool driveSlow: root.driveFolder.length > 0
+    /// BZ3's word at each step: "FOLDER 98 % busy", "disk 98 %" from step 2, the glyph
+    /// alone at step 4.
+    readonly property string driveText: !root.driveSlow || root.level >= 4 ? ""
+                                        : root.level >= 2 ? qsTr("disk %1 %").arg(root.driveBusy)
+                                                          : qsTr("%1 %2 % busy").arg(root.driveFolder).arg(root.driveBusy)
+    /// BZ3: the ↓ speed's tooltip line, wherever ↓ is drawn (the title bar's too).
+    readonly property string driveSlowedText: root.driveSlow ? qsTr("slowed by %1, %2 % busy").arg(
+                                                                   root.driveFolder).arg(root.driveBusy) : ""
+    /// The card is held open by a click on the word (a second click, a link or the drive
+    /// clearing lets it go); hovering the word or the card opens it too.
+    property bool driveCardPinned: false
+    property bool _driveHoverOpen: false
+    readonly property bool driveCardShown: root.driveSlow && (root.driveCardPinned || root._driveHoverOpen)
+
+    onDriveSlowChanged: if (!root.driveSlow) {
+                            root.driveCardPinned = false;
+                            root._driveHoverOpen = false;
+                        }
+
+    function _driveHover(): void {
+        if (driveMouse.containsMouse || driveCard.hovered) {
+            driveLinger.stop();
+            root._driveHoverOpen = true;
+        } else {
+            driveLinger.restart();
+        }
+    }
+
     // ---- the speeds ----------------------------------------------------------------------
     /// ↓ and ↑ are drawn here (DECISIONS C32 D2 a: the title bar has them by default; the
     /// line takes them back where Settings › Appearance › Speeds says, or when the title bar
@@ -170,8 +210,13 @@ Item {
     readonly property alias serverLane: lane
     readonly property alias altChip: altChip
     readonly property alias networkLabel: networkLabel
+    readonly property alias driveWord: driveWord
+    readonly property alias driveCard: driveCard
     readonly property alias tip: tip
 
+    /// BZ6: the card's "queue settings" and "show the N"; the window does the rest.
+    signal driveQueueSettingsClicked
+    signal driveShowClicked
     signal serverClicked
     signal upClicked
     signal altSpeedClicked
@@ -238,7 +283,8 @@ Item {
                     continue;
                 // Rounded up, as the layout rounds each part onto whole pixels.
                 used += Math.ceil(child === lane ? lane.minimumWidth : child === networkLabel ? networkLabel.minimumWidth
-                                                                                              : child.implicitWidth);
+                                                                   : child === driveWord ? driveWord.minimumWidth
+                                                                                         : child.implicitWidth);
             }
             return used + Math.max(0, shown - 1) * row.spacing + 1;
         }
@@ -369,8 +415,8 @@ Item {
         Text {
             id: downText
 
-            // #79: "download", its speed the description, on every step.
-            Accessible.description: root.downSpeed
+            // #79: "download", its speed the description, on every step; BZ3's line after it.
+            Accessible.description: [root.downSpeed, root.driveSlowedText].filter(part => part.length > 0).join(" · ")
             Accessible.name: qsTr("download")
             Accessible.role: Accessible.StaticText
             Layout.alignment: Qt.AlignVCenter
@@ -384,6 +430,28 @@ Item {
             text: root.speedText(Glyphs.arrowDown, root.downSpeed, root.downSpeedShort, root.downParts)
             textFormat: Text.StyledText
             visible: root.speedsShown
+
+            // DECISIONS C60 BZ3: while a hard disk is saturated, ↓ says what slows it.
+            HoverHandler {
+                id: downHover
+
+                enabled: root.driveSlow
+
+                onHoveredChanged: downHover.hovered ? tip.showFor(downText, root.downSpeed + "\n"
+                                                                  + root.driveSlowedText, true) : tip.hide()
+            }
+        }
+
+        // BZ3: ↓'s small yellow mark (board 71 `.dn.slow::after`), right after the speed.
+        Glyph {
+            Accessible.ignored: true
+            Layout.alignment: Qt.AlignVCenter
+            Layout.leftMargin: Theme.space(4) - row.spacing
+            color: Theme.yellow
+            objectName: "statusDownSlow"
+            pixelSize: Theme.font.caption
+            text: Glyphs.driveBusy
+            visible: root.speedsShown && root.driveSlow
         }
 
         Text {
@@ -554,6 +622,99 @@ Item {
 
             HoverHandler {
                 onHoveredChanged: hovered ? tip.showFor(networkLabel, root.networkAdvice, true) : tip.hide()
+            }
+        }
+
+        // DECISIONS C60 BZ3: a saturated hard disk, after the network's warning: its glyph and
+        // "FOLDER 98 % busy" in yellow on the warning's tint (the card's 18 % while open,
+        // board 71 `.dk`, `.dk.open`). A click holds the card open; hovering opens it too.
+        Item {
+            id: driveWord
+
+            /// Its width with nothing elided, and the least it takes before it elides.
+            readonly property real naturalWidth: Math.ceil(driveGlyph.implicitWidth + 2 * driveWord.padX
+                                                           + (driveLabel.visible ? driveRow.spacing
+                                                                                   + driveLabel.implicitWidth : 0))
+            readonly property real minimumWidth: Math.min(driveWord.naturalWidth, Math.ceil(driveGlyph.implicitWidth
+                                                                                            + 2 * driveWord.padX
+                                                                                            + Theme.space(60)))
+            readonly property int padX: Theme.space(8)
+            readonly property Ink ink: Ink {
+                animated: false
+                ground: root.driveCardShown ? Theme.on.turtle : Theme.on.warning
+            }
+
+            // #79: a warning that comes on its own and opens its reason: a button named by its
+            // words at every step, the reason its description.
+            Accessible.description: root.slowDrive.sentence ?? ""
+            Accessible.name: qsTr("%1 %2 % busy").arg(root.driveFolder).arg(root.driveBusy)
+            Accessible.role: Accessible.Button
+            Accessible.onPressAction: if (root.enabled)
+                                          root.driveCardPinned = !root.driveCardPinned
+            Layout.alignment: Qt.AlignVCenter
+            Layout.fillWidth: true
+            Layout.maximumWidth: driveWord.naturalWidth
+            Layout.minimumWidth: driveWord.minimumWidth
+            Layout.preferredWidth: driveWord.naturalWidth
+            implicitHeight: driveRow.implicitHeight + 2 * Theme.space(1)
+            implicitWidth: driveWord.naturalWidth
+            objectName: "statusDrive"
+            visible: root.driveSlow
+
+            Rectangle {
+                anchors.fill: parent
+                color: driveWord.ink.fill
+                objectName: "statusDriveTint"
+                radius: Theme.cornerRadius
+            }
+
+            Row {
+                id: driveRow
+
+                anchors.left: parent.left
+                anchors.leftMargin: driveWord.padX
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.space(6)
+
+                Glyph {
+                    id: driveGlyph
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: driveWord.ink.of(Theme.yellow)
+                    objectName: "statusDriveGlyph"
+                    pixelSize: Theme.statusLineFontSize
+                    text: Glyphs.driveBusy
+                }
+
+                Text {
+                    id: driveLabel
+
+                    Accessible.ignored: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: driveWord.ink.of(Theme.yellow)
+                    elide: Text.ElideMiddle
+                    font.capitalization: Theme.statusUpper ? Font.AllUppercase : Font.MixedCase
+                    font.family: Theme.valueFamily
+                    font.letterSpacing: Theme.statusLineFontSize * Theme.statusTrack
+                    font.pixelSize: Theme.statusLineFontSize
+                    objectName: "statusDriveText"
+                    text: root.driveText
+                    visible: root.driveText.length > 0
+                    width: Math.min(Math.ceil(driveLabel.implicitWidth), driveWord.width - 2 * driveWord.padX
+                                    - driveGlyph.width - driveRow.spacing)
+                }
+            }
+
+            MouseArea {
+                id: driveMouse
+
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                hoverEnabled: true
+                objectName: "statusDriveMouse"
+
+                onClicked: root.driveCardPinned = !root.driveCardPinned
+                onContainsMouseChanged: root._driveHover()
             }
         }
 
@@ -800,6 +961,57 @@ Item {
 
     // The line's one tooltip, over the window rather than the line (KIT-8): clamped inside a
     // line one row tall, it would have no room and cover what it spells out.
+    // BZ3, BZ5: the card above the word, over the list (board 71 `.pop`), its left edge on
+    // the word's, pulled inside the line at the right. It lingers a moment after the pointer
+    // leaves the word, so the pointer can reach its links.
+    DriveCard {
+        id: driveCard
+
+        x: Math.round(Math.max(0, Math.min(row.x + driveWord.x,
+                                           root.width - driveCard.width)))
+        y: -driveCard.height - Theme.space(8)
+        width: Math.min(driveCard.implicitWidth, root.width - Theme.space(24))
+        height: driveCard.implicitHeight
+        visible: root.driveCardShown
+        z: 900
+
+        folder: root.driveFolder
+        busy: root.driveBusy
+        downloading: root.slowDrive.downloading ?? 0
+        checking: root.slowDrive.checking ?? 0
+        checkingSize: root.driveCheckingSize
+        moving: root.slowDrive.moving ?? 0
+        uploading: root.slowDrive.uploading ?? 0
+        engine: root.engineName
+        queueWords: root.slowDrive.queueWords ?? ""
+        wayOut: root.slowDrive.wayOut ?? ""
+        figures: root.slowDrive.figures ?? ""
+        somethingElse: root.slowDrive.somethingElse === true
+        sentence: root.slowDrive.sentence ?? ""
+        showCount: (root.slowDrive.hashes ?? []).length
+
+        onHoveredChanged: root._driveHover()
+        onQueueSettingsClicked: {
+            root.driveCardPinned = false;
+            root._driveHoverOpen = false;
+            root.driveQueueSettingsClicked();
+        }
+        onShowClicked: {
+            root.driveCardPinned = false;
+            root._driveHoverOpen = false;
+            root.driveShowClicked();
+        }
+    }
+
+    Timer {
+        id: driveLinger
+
+        interval: 300
+
+        onTriggered: if (!driveMouse.containsMouse && !driveCard.hovered)
+                         root._driveHoverOpen = false
+    }
+
     Tooltip {
         id: tip
 

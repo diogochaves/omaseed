@@ -2602,6 +2602,11 @@ TestCase {
         compare(modal.qbtSection.id, "speed");
         verify(testCase.childNamed(modal, "qbtRow-up_limit").hasCursor);
 
+        // DECISIONS C60 BZ6: the drive card's "queue settings", qBittorrent's Queue torrents lit.
+        verify(modal.openOn("server.queue.queueing_enabled"));
+        compare(modal.qbtSection.id, "queue");
+        verify(testCase.childNamed(modal, "qbtRow-queueing_enabled").hasCursor);
+
         // A row the server does not have: its section's pane, and false.
         App.patchDemoPrefs({}, ["up_limit"]);
         verify(!modal.openOn("server.speed.up_limit"));

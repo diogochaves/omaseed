@@ -77,6 +77,9 @@ Item {
     /// #24: ↑ opens the seed console here too, as on the status line; with what it adds for a
     /// screen reader and its tooltip ("18.4 GB today").
     property bool upOpensSeed: false
+    /// DECISIONS C60 BZ3: while a hard disk is saturated, ↓'s tooltip line ("slowed by
+    /// FOLDER, 98 % busy") and its small yellow mark; "" for none.
+    property string downSlowedText: ""
     property string upNote: ""
     /// The speeds' block, for the tests.
     readonly property alias speeds: speedsRow
@@ -181,12 +184,14 @@ Item {
         property bool clickable: false
         property string clickName: ""
         property string tipText: ""
+        /// BZ3: what slows it, a line of its tooltip, and its small yellow mark.
+        property string slowText: ""
 
         signal clicked
         readonly property string spoken: [figure.parts.value ?? "", figure.parts.cap ? "/ " + figure.parts.cap : "",
                                           figure.parts.unit ?? ""].filter(part => part.length > 0).join(" ")
 
-        Accessible.description: figure.spoken
+        Accessible.description: [figure.spoken, figure.slowText].filter(part => part.length > 0).join(" · ")
         Accessible.name: figure.clickable ? figure.clickName : figure.name
         Accessible.role: figure.clickable ? Accessible.Button : Accessible.StaticText
         Accessible.onPressAction: if (figure.clickable)
@@ -199,11 +204,15 @@ Item {
         HoverHandler {
             id: figureHover
 
-            cursorShape: Qt.PointingHandCursor
-            enabled: figure.clickable
+            cursorShape: figure.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+            enabled: figure.clickable || figure.slowText.length > 0
 
-            onHoveredChanged: figureHover.hovered && figure.tipText.length > 0
-                              ? tip.showFor(figure, figure.tipText) : tip.hide()
+            onHoveredChanged: {
+                const text = [figure.tipText, figure.slowText.length > 0 ? figure.arrow + " " + figure.spoken + "\n"
+                                                                           + figure.slowText : ""].filter(
+                                  part => part.length > 0).join("\n");
+                figureHover.hovered && text.length > 0 ? tip.showFor(figure, text) : tip.hide();
+            }
         }
 
         TapHandler {
@@ -218,7 +227,7 @@ Item {
 
             Text {
                 anchors.baseline: value.baseline
-                color: figureHover.hovered ? Theme.accent : figure.tone
+                color: figureHover.hovered && figure.clickable ? Theme.accent : figure.tone
                 font.family: Theme.valueFamily
                 font.pixelSize: Theme.titleBarSpeedArrowSize
                 text: figure.arrow
@@ -256,6 +265,16 @@ Item {
                 objectName: "speedUnit"
                 text: figure.parts.unit ?? ""
                 visible: text.length > 0
+            }
+
+            // BZ3: the small yellow mark after the speed (board 71 `.dn.slow::after`).
+            Glyph {
+                anchors.verticalCenter: value.verticalCenter
+                color: Theme.yellow
+                objectName: "speedSlowMark"
+                pixelSize: Theme.titleBarSpeedUnitSize
+                text: Glyphs.driveBusy
+                visible: figure.slowText.length > 0
             }
         }
 
@@ -387,6 +406,7 @@ Item {
                 name: qsTr("download")
                 objectName: "titleDown"
                 parts: root.downParts
+                slowText: root.downSlowedText
                 tone: Theme.stateDownloading
             }
 

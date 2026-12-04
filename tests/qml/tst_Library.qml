@@ -646,4 +646,21 @@ TestCase {
         verify(findChild(row, "libraryRowName_0").width > 0);
         verify(findChild(row, "libraryRowFact_0").visible);
     }
+
+    // DECISIONS C60 BZ6: the drive card's "show the N" lists that drive's downloads, all
+    // selected (the existing `s` stops them); esc twice gives the library back.
+    function test_show_the_n_lists_the_drives_downloads_selected() {
+        const all = App.filtered.count;
+        const hashes = [App.filtered.hashAt(0), App.filtered.hashAt(2), "not-in-the-library"];
+        view.showDriveHashes("/data/archive", hashes);
+        compare(App.filtered.count, 2);
+        compare(view.table.selectedCount, 2);
+        compare(view.scopeTitle, "Downloading on /data/archive");
+        verify(!view.moveShowingJob);
+        compare(view.titleBar.backText, "all torrents");
+        view.leaveMoveShow();
+        compare(view.driveShowFolder, "");
+        compare(App.filtered.count, all);
+        view.table.clearSelection();
+    }
 }

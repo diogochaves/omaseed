@@ -470,4 +470,161 @@ TestCase {
         waitForItemPolished(line);
         verify(line.serverLane.width >= width);
     }
+
+    // Board 71's saturated case (DECISIONS C60): App.slowDrive's shape.
+    function slowDrive() {
+        return {
+            "folder": "/data/archive",
+            "busy": 98,
+            "sentence": "/data/archive is 98 % busy: 312 downloading at once, 1 rechecking (412 GB); queueing is off.",
+            "queueWords": "queueing is off: every torrent downloads at once",
+            "wayOut": "Turn queueing on with a few active: 15 at a time keeps a hard drive writing in long runs.",
+            "figures": "214 writes/s · 3.40 MB/s",
+            "somethingElse": false,
+            "downloading": 312,
+            "checking": 1,
+            "checkingBytes": 412000000000,
+            "moving": 0,
+            "uploading": 41,
+            "hashes": ["a", "b", "c"]
+        };
+    }
+
+    // C60 BZ3: the yellow word after the network's warning, with the drive's glyph: "FOLDER
+    // 98 % busy", "disk 98 %" from step 2, the glyph alone at step 4; gone when it clears.
+    function test_a_saturated_drive_says_so_after_the_network() {
+        const line = make({
+                              "connectionStatus": "firewalled",
+                              "listenPort": 26999
+                          });
+        const word = line.driveWord;
+        verify(!word.visible);
+        line.slowDrive = slowDrive();
+        waitForItemPolished(line.children[1]);
+        verify(word.visible);
+        compare(findChild(word, "statusDriveText").text, "/data/archive 98 % busy");
+        compare(findChild(word, "statusDriveText").color, Theme.on.warning.yellow);
+        compare(findChild(word, "statusDriveGlyph").text, Glyphs.driveBusy);
+        compare(findChild(word, "statusDriveTint").color, Theme.on.warning.fill);
+        verify(word.mapToItem(line, 0, 0).x > line.networkLabel.mapToItem(line, 0, 0).x);
+        verify(word.mapToItem(line, 0, 0).x < findChild(line, "statusFacts").mapToItem(line, 0, 0).x);
+        compare(word.Accessible.role, Accessible.Button);
+        compare(word.Accessible.name, "/data/archive 98 % busy");
+        verify(word.Accessible.description.indexOf("queueing is off") >= 0);
+
+        const steps = Theme.statusLineSteps;
+        line.width = steps[1];
+        compare(line.driveText, "/data/archive 98 % busy");
+        line.width = steps[2];
+        compare(line.driveText, "disk 98 %");
+        line.width = steps[3];
+        compare(line.driveText, "disk 98 %");
+        line.width = steps[3] - 1;
+        compare(line.level, 4);
+        compare(line.driveText, "");
+        verify(!findChild(word, "statusDriveText").visible);
+        verify(findChild(word, "statusDriveGlyph").visible);
+        compare(word.Accessible.name, "/data/archive 98 % busy");
+
+        line.slowDrive = {};
+        verify(!word.visible);
+        compare(line.driveSlowedText, "");
+    }
+
+    // BZ3: the ↓ speed takes a small yellow mark and a tooltip line wherever it is drawn.
+    function test_the_down_speed_is_marked_slowed() {
+        const line = make();
+        const mark = findChild(line, "statusDownSlow");
+        verify(!mark.visible);
+        line.slowDrive = slowDrive();
+        verify(mark.visible);
+        compare(mark.color, Theme.yellow);
+        compare(line.driveSlowedText, "slowed by /data/archive, 98 % busy");
+        compare(findChild(line, "statusDown").Accessible.description, "4.21 MB/s · slowed by /data/archive, 98 % busy");
+        waitForItemPolished(line.children[1]);
+        const down = findChild(line, "statusDown");
+        mouseMove(down, 4, down.height / 2);
+        tryVerify(() => line.tip.shown, 2000, "the tip never opened");
+        compare(line.tip.text, "4.21 MB/s\nslowed by /data/archive, 98 % busy");
+        mouseMove(testCase, testCase.width - 1, 0);
+        tryVerify(() => !line.tip.shown);
+        line.speedsShown = false;
+        verify(!mark.visible);
+    }
+
+    // BZ3, BZ6: a click holds the card open above the word, a second lets it go; hovering
+    // opens it too; its links are the line's signals and close it.
+    function test_the_word_opens_the_card() {
+        const line = make({
+                              "y": 150,
+                              "engineName": "qBittorrent",
+                              "driveCheckingSize": "412 GB"
+                          });
+        line.slowDrive = slowDrive();
+        waitForItemPolished(line.children[1]);
+        const word = line.driveWord;
+        const card = line.driveCard;
+        verify(!card.visible);
+        // Hover: on over the word, gone a moment after the pointer leaves.
+        mouseMove(word, 4, word.height / 2);
+        tryVerify(() => card.visible, 1000, "hovering the word opens the card");
+        verify(!line.driveCardPinned);
+        mouseMove(testCase, testCase.width - 1, 0);
+        tryVerify(() => !card.visible, 2000, "the card stays after the pointer left");
+
+        // A click holds it, a second lets it go.
+        mouseClick(word);
+        verify(line.driveCardPinned);
+        verify(card.visible);
+        compare(findChild(word, "statusDriveTint").color, Theme.on.turtle.fill);
+        verify(card.y + card.height <= 0, "the card sits above the line");
+        compare(Math.round(card.x), Math.round(word.mapToItem(line, 0, 0).x));
+        compare(card.folder, "/data/archive");
+        compare(card.busy, 98);
+        compare(card.downloading, 312);
+        compare(card.checkingSize, "412 GB");
+        compare(card.showCount, 3);
+        mouseClick(word);
+        verify(!line.driveCardPinned);
+        line._driveHoverOpen = false;
+        verify(!card.visible);
+
+        // The links: the line's signals, and the card closes.
+        const settings = spy(line, "driveQueueSettingsClicked");
+        const shows = spy(line, "driveShowClicked");
+        word.Accessible.pressAction();
+        verify(card.visible);
+        card.queueLink.clicked();
+        compare(settings.count, 1);
+        verify(!card.visible);
+        word.Accessible.pressAction();
+        card.showLink.clicked();
+        compare(shows.count, 1);
+        verify(!card.visible);
+
+        // Pinned, a drive that clears takes it away and lets it go.
+        word.Accessible.pressAction();
+        line.slowDrive = {};
+        verify(!card.visible);
+        verify(!line.driveCardPinned);
+    }
+
+    // The word gives way on a narrow line: the keys stay on it.
+    function test_the_drive_word_never_pushes_the_keys_out() {
+        const line = make({
+                              "serverSwitchable": true
+                          });
+        const drive = slowDrive();
+        drive.folder = "/run/media/someone/a-very-long-volume-label-for-an-archive-disk";
+        line.slowDrive = drive;
+        for (const w of [1400, 1000, 800, 600, 400, 280]) {
+            line.width = Theme.space(w);
+            waitForItemPolished(line.children[1]);
+            const keys = findChild(line, "statusKeys");
+            const right = keys.mapToItem(line, 0, 0).x + keys.width;
+            verify(right <= line.width - Theme.statusLineInsetEnd + 0.5, "at " + w + " the keys end at "
+                   + right + " of " + line.width);
+            verify(line.driveWord.visible);
+        }
+    }
 }

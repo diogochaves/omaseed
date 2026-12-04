@@ -314,6 +314,36 @@ TestCase {
         verify(!speeds.visible);
     }
 
+    // DECISIONS C60 BZ3: while a hard disk is saturated, ↓ takes a small yellow mark and a
+    // tooltip line here too; ↑ never does.
+    function test_a_busy_drive_marks_the_down_speed() {
+        const bar = make({
+                             "speedsShown": true,
+                             "downParts": {
+                                 "value": "3.1",
+                                 "cap": "",
+                                 "unit": "MB/s"
+                             }
+                         });
+        const down = findChild(bar, "titleDown");
+        const up = findChild(bar, "titleUp");
+        verify(!findChild(down, "speedSlowMark").visible);
+        bar.downSlowedText = "slowed by /data/archive, 98 % busy";
+        const mark = findChild(down, "speedSlowMark");
+        verify(mark.visible);
+        compare(mark.color, Theme.yellow);
+        compare(mark.text, Glyphs.driveBusy);
+        verify(!findChild(up, "speedSlowMark").visible);
+        compare(down.Accessible.description, "3.1 MB/s · slowed by /data/archive, 98 % busy");
+        mouseMove(down, 4, 4);
+        tryVerify(() => bar.tip.shown, 2000, "the tip never opened");
+        compare(bar.tip.text, Glyphs.arrowDown + " 3.1 MB/s\nslowed by /data/archive, 98 % busy");
+        mouseMove(bar, bar.width - 1, bar.height - 1);
+        tryVerify(() => !bar.tip.shown);
+        bar.downSlowedText = "";
+        verify(!mark.visible);
+    }
+
     // The log keeps its own filter: none in the bar.
     function test_the_filter_can_leave() {
         const bar = make({
