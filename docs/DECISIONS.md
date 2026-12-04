@@ -3720,19 +3720,34 @@ measurement unchanged). C54 is untouched.
   (`queueing` with a suggested count, `stop-downloads` with the count). Plain status gives it
   one yellow "Slow: …" line and a "Way out: …" naming `do queueing` and `do stop`. A read
   (Reads in the Agents row); no new `do`.
+- **BZ7 b.** (amended 2026-12-04, the maintainer's three follow-ups) No repeat. Where the
+  headline "NAME isn't answering · busy writing to FOLDER" shows (the banner, the rail's
+  tooltip, the notice's summary), the body under it does not say the drive again: it is D11's
+  line minus its guess, "qBittorrent is running but hasn't replied for 16 s. omaseed keeps
+  asking." ("It may be busy writing to its disk." stays replaced, not restored). The dim line
+  keeps "waiting · N s · FOLDER 99 % busy". The notice's body follows the same rule, its title
+  being the headline. `status`'s problem text for agents is read without a headline, so its
+  line keeps "It is busy writing to FOLDER.".
+- **BZ8 b.** (amended 2026-12-04) `whySlow.somethingElse` is ruled as built: when something else
+  on this machine is the load, plain status's way out names no `do`; the way out is the card's
+  words (wait, or find what is writing there). The `stop-downloads` way gains `hashes`: the
+  torrents the window's "show the N" lists for that drive (the same source, `slowDrive`, from
+  DriveWatch's last read), so an agent can pass them to `do stop`. At most 50; `torrents` stays
+  the full count, and `"more": true` says the list was cut.
 
 *Built (BZ7, BZ8, 2026-12-04):* BZ7's drive is the one DriveRead finds under the default save
 folder (through the path map), named only while it is one of the drives watched and BZ2 calls
 it saturated; the reads go on while the server is silent, on the torrents as the last poll left
 them. `ErrorWords` takes it as `Subject::busyFolder`: a timeout's headline adds " · busy writing
-to FOLDER", and its line says "It is busy writing to FOLDER." where D11's guesses "It may be
-busy writing to its disk." (*assumed*: a measured fact replaces the guess, so the notice's body
-and status's problem say it too); `waitingLine` adds " · FOLDER 99 % busy"; the rail's server
+to FOLDER", and its line drops D11's guess "It may be busy writing to its disk."; read without
+the headline (`Subject::lineAlone`, status's problem) it says "It is busy writing to FOLDER."
+instead (BZ7 b.); `waitingLine` adds " · FOLDER 99 % busy"; the rail's server
 tooltip adds "busy writing to FOLDER". BZ8's entries follow the board's JSON: each drive's
 counts are `torrents {downloading, checking, moving, uploading}`, `busy` is null before a
 second reading, and the ways are `{way: "queueing", downloads}` and `{way: "stop-downloads",
-torrents}`. `whySlow` also carries `busy` and `somethingElse` (*assumed*: BZ5's "omaseed's
-torrents use little of it", where plain status's way out names no `do`).
+torrents, hashes[, more]}` (BZ8 b.). `whySlow` also carries `busy` and `somethingElse` (BZ5's
+"omaseed's torrents use little of it", where plain status's way out names no `do`; ruled by
+BZ8 b.).
 
 ## C61 — A copy already there (board 72, ruled 2026-12-03)
 
