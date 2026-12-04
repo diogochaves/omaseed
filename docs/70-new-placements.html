@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board 70 · New placements: the rail on the right, the status line on top</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* docs/70: New placements, the rail on the right and the status line on top (2026-12-03, #289).
+   A proposal building on board 66 / C49. Board 66's page kit; one box shot, every other picture a mock. */
+:root {
+  --accent:#5492f8; --bg:#11111b; --bg-dark:#0d0d14;
+  --fg:#b9c5ef; --fg-dark:#8b94b3; --fg-bright:#cbd4f3;
+  --green:#7dd676; --red:#ee5681; --yellow:#f6d58c;
+  --f4: color-mix(in srgb, var(--fg) 4%, transparent);
+  --f8: color-mix(in srgb, var(--fg) 8%, transparent);
+  --f18: color-mix(in srgb, var(--fg) 18%, transparent);
+  --hairline: color-mix(in srgb, var(--fg) 12%, transparent);
+  --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { background:var(--bg-dark); }
+body { margin:0; background:var(--bg-dark); color:var(--fg); font:400 13px/1.6 var(--mono); -webkit-font-smoothing:antialiased; }
+body::before { content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top, 0px); z-index:60; background:var(--bg-dark); }
+main { max-width:1180px; margin:0 auto; padding-block:32px 72px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); display:grid; gap:32px; }
+h1,h2,h3 { margin:0; font-weight:600; color:var(--fg-bright); text-wrap:balance; }
+h1 { font-size:26px; } h2 { font-size:17px; } h3 { font-size:13px; }
+p, li { max-width:88ch; }
+p { margin:0; }
+ul, ol { margin:0; padding-left:20px; display:grid; gap:4px; }
+code, kbd { font:inherit; color:var(--fg-bright); background:var(--f4); padding:0 4px; overflow-wrap:anywhere; }
+b { color:var(--fg-bright); font-weight:600; }
+a { color:var(--accent); }
+.eyebrow { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); }
+.dim { color:var(--fg-dark); }
+.lead { font-size:14px; color:var(--fg); max-width:90ch; }
+section { display:grid; gap:14px; border-top:1px solid var(--hairline); padding-top:22px; min-width:0; }
+.sec-head { display:grid; gap:4px; }
+figure { margin:0; display:grid; gap:6px; align-content:start; min-width:0; }
+figcaption { font-size:11.5px; color:var(--fg-dark); max-width:100ch; }
+figcaption b { color:var(--fg); font-weight:500; }
+.src { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid var(--hairline); color:var(--fg-dark); margin-right:6px; }
+.src.mock { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap:22px; align-items:start; }
+.cols > * { min-width:0; }
+.cols.two { grid-template-columns:repeat(auto-fit, minmax(min(100%, 480px), 1fr)); }
+.shot { border:1px solid var(--hairline); display:block; max-width:100%; height:auto; }
+.note { border-left:2px solid var(--accent); padding:6px 12px; background:var(--f4); font-size:12px; max-width:100ch; }
+.note.warn { border-color:var(--yellow); }
+.facts li::marker { color:var(--accent); }
+.flags { display:flex; flex-wrap:wrap; gap:8px; }
+.flag { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); border:1px solid var(--hairline); padding:2px 9px; }
+.flag.hot { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.flag.ok { color:var(--green); border-color:color-mix(in srgb, var(--green) 45%, transparent); }
+.item { display:grid; gap:10px; min-width:0; }
+.item h3 .id { color:var(--accent); margin-right:6px; }
+.recl { font-size:12.4px; border-left:2px solid var(--green); padding:6px 12px; background:var(--f4); max-width:100ch; }
+.recl b { color:var(--green); }
+.rec-tag { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid color-mix(in srgb, var(--green) 40%, transparent); color:var(--green); margin-left:8px; vertical-align:2px; }
+.scroll { overflow-x:auto; }
+table.t { border-collapse:collapse; width:100%; font-size:12px; min-width:760px; color:var(--fg); }
+.t th, .t td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--hairline); vertical-align:top; }
+.t th { font-weight:500; color:var(--fg-dark); font-size:10px; letter-spacing:.1em; text-transform:uppercase; white-space:nowrap; background:var(--bg-dark); }
+.t td:first-child { color:var(--fg-bright); }
+.t .y { color:var(--green); } .t .n { color:var(--fg-dark); } .t .m { color:var(--yellow); }
+.steps { counter-reset:s; list-style:none; padding:0; gap:10px; }
+.steps li { counter-increment:s; display:grid; grid-template-columns:28px 1fr; gap:8px; max-width:100ch; }
+.steps li::before { content:counter(s); color:var(--accent); font-weight:600; }
+
+/* ---------- the Settings rows, drawn ---------- */
+.pane { display:grid; gap:8px; padding:12px; background:var(--bg); border:1px solid var(--hairline); min-width:0; }
+.pane .cap { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); }
+.srow { display:grid; grid-template-columns:22px minmax(0, 1fr) auto; gap:4px 12px; align-items:center; padding:10px 12px; border:1px solid var(--hairline); min-width:0; }
+.srow .g { color:var(--fg-dark); font-size:12px; text-align:center; }
+.srow .tt { display:grid; gap:2px; min-width:0; }
+.srow .tt b { font-weight:500; color:var(--fg-bright); }
+.srow .tt small { font-size:12px; color:var(--fg-dark); line-height:1.45; }
+.srow.new { border-color:color-mix(in srgb, var(--accent) 55%, transparent); }
+.chips { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.chip { font-size:12px; padding:1px 8px; border:1px solid var(--hairline); color:var(--fg); white-space:nowrap; }
+.chip.on { background:var(--f18); border-color:transparent; color:var(--fg-bright); }
+.flow { font-size:11.5px; color:var(--fg-dark); display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.flow .arrow { color:var(--accent); }
+.flow .bad { color:var(--yellow); }
+.block { margin:0; padding:10px 12px; background:var(--bg); border:1px solid var(--hairline); font:inherit; font-size:11.5px; line-height:1.55; color:var(--fg); white-space:pre; }
+
+/* ---------- the decision sheet (board 52's) ---------- */
+.dec { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap:14px; }
+.q { display:grid; gap:8px; border:1px solid var(--hairline); padding:14px; min-width:0; align-content:start; }
+.q fieldset { border:0; margin:0; padding:0; display:grid; gap:6px; min-width:0; }
+.q legend { padding:0; color:var(--fg-bright); font-weight:500; margin-bottom:4px; }
+.q .id { color:var(--accent); font-weight:600; }
+.opt { display:grid; grid-template-columns:18px 1fr; gap:8px; align-items:start; font-size:12.4px; cursor:pointer; }
+.opt input { margin:3px 0 0; accent-color:var(--accent); }
+.opt .rec { color:var(--green); font-size:10px; letter-spacing:.1em; text-transform:uppercase; margin-left:6px; }
+.out { display:grid; gap:8px; }
+.out textarea { width:100%; min-height:150px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:10px; resize:vertical; }
+.out button { font:inherit; justify-self:start; color:var(--bg); background:var(--accent); border:0; padding:6px 14px; cursor:pointer; }
+.out .ok { color:var(--green); font-size:12px; }
+#free { width:100%; min-height:70px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:8px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+.block { overflow-x:auto; max-width:100%; }
+.srow .chips { min-width:0; }
+/* ---------- board 70: the window sketches (grid areas: rail, bar, st, list, det) ---------- */
+.w { border:1px solid var(--hairline); background:var(--bg); display:grid; height:290px; font-size:10.5px; color:var(--fg-dark); min-width:0; overflow:hidden; position:relative; }
+.w > * { min-width:0; min-height:0; overflow:hidden; }
+.w .rl { grid-area:rail; background:var(--f4); display:grid; grid-template-rows:26px 1fr auto; position:relative; }
+.w .rl.l { border-right:1px solid var(--hairline); }
+.w .rl.r { border-left:1px solid var(--hairline); }
+.w .rl .mk { display:flex; align-items:center; gap:6px; padding:0 8px; color:var(--fg-bright); border-bottom:1px solid var(--hairline); white-space:nowrap; }
+.w .rl .mk i { font-style:normal; color:var(--yellow); }
+.w .rl .rows { padding:6px 8px; display:grid; gap:3px; align-content:start; white-space:nowrap; }
+.w .rl .rows .h { font-size:9px; letter-spacing:.1em; text-transform:uppercase; padding-top:4px; }
+.w .rl .rows .sel { color:var(--fg-bright); background:var(--f8); margin:0 -8px; padding:0 8px; }
+.w .rl .ft { padding:4px 8px; border-top:1px solid var(--hairline); white-space:nowrap; }
+.w .rl.fold .rows, .w .rl.fold .ft, .w .rl.fold .mk { justify-content:center; text-align:center; padding-inline:2px; }
+.w .bar { grid-area:bar; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:0 8px; height:26px; border-bottom:1px solid var(--hairline); white-space:nowrap; }
+.w .bar b { font-weight:500; color:var(--fg-bright); }
+.w .bar .tools { display:flex; gap:6px; align-items:center; }
+.w .bar .tools span { border:1px solid var(--hairline); padding:0 5px; }
+.w .bar .tools .add { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.w .st { grid-area:st; display:flex; gap:8px; align-items:center; padding:0 8px; height:22px; white-space:nowrap; }
+.w .st.b { border-top:1px solid var(--hairline); }
+.w .st.t { border-bottom:1px solid var(--hairline); background:var(--f4); }
+.w .st .dot { color:var(--green); }
+.w .st .end { margin-left:auto; }
+.w .sp { color:var(--fg-bright); }
+.w .sp .d { color:var(--accent); } .w .sp .u { color:var(--green); }
+.w .list { grid-area:list; padding:6px 8px; display:grid; gap:5px; align-content:start; }
+.w .list .th { color:var(--fg); border-bottom:1px solid var(--hairline); padding-bottom:2px; white-space:nowrap; }
+.w .ln { height:7px; background:var(--f8); }
+.w .ln.cur { background:var(--f18); }
+.w .ln.s { width:72%; }
+.w .det { grid-area:det; background:var(--f4); padding:6px 8px; display:grid; gap:4px; align-content:start; }
+.w .det.r { border-left:1px solid var(--hairline); }
+.w .det.l { border-right:1px solid var(--hairline); }
+.w .det.b { border-top:1px solid var(--hairline); }
+.w .det .tabs { display:flex; gap:8px; color:var(--fg); white-space:nowrap; }
+.w .det .tabs .on { color:var(--fg-bright); border-bottom:1px solid var(--accent); }
+.w .det .nm { color:var(--fg-bright); white-space:nowrap; }
+.w .fl { position:absolute; bottom:28px; left:50%; transform:translateX(-50%); background:var(--bg-dark); border:1px solid var(--accent); padding:2px 8px; color:var(--fg-bright); white-space:nowrap; }
+.w .pop { position:absolute; background:var(--bg-dark); border:1px solid var(--accent); padding:4px 8px; color:var(--fg); display:grid; gap:2px; white-space:nowrap; z-index:3; }
+.w .pop b { color:var(--fg-bright); font-weight:500; }
+/* the rail's inner edge: the fold tab and the drag grip */
+.w .tab { position:absolute; top:5px; width:12px; height:16px; display:grid; place-items:center; background:var(--bg-dark); border:1px solid var(--accent); color:var(--accent); font-size:10px; z-index:2; }
+.w .rl.l .tab { right:-7px; } .w .rl.r .tab { left:-7px; }
+.w .grip { position:absolute; top:30px; bottom:30px; width:3px; background:color-mix(in srgb, var(--accent) 55%, transparent); z-index:2; }
+.w .rl.l .grip { right:-2px; } .w .rl.r .grip { left:-2px; }
+.w .tip { position:absolute; top:34px; background:var(--bg-dark); border:1px solid var(--hairline); padding:1px 6px; color:var(--fg); white-space:nowrap; z-index:3; }
+.w .rl.l .tip { left:calc(100% + 10px); } .w .rl.r .tip { right:calc(100% + 10px); }
+.new { color:var(--green); }
+.callouts { font-size:11.5px; color:var(--fg-dark); display:grid; gap:3px; padding-left:18px; margin:0; }
+.callouts li::marker { color:var(--green); }
+/* keyboard walks */
+.walk { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; }
+.walk .z { border:1px solid var(--hairline); padding:2px 10px; background:var(--bg); color:var(--fg-bright); }
+.walk .z.rail { background:var(--f8); }
+.walk .k { color:var(--accent); font-size:11px; }
+.walk .lab { color:var(--fg-dark); min-width:150px; font-size:11px; }
+.walk.bad .k { color:var(--yellow); }
+.w > .rl { overflow:visible; z-index:2; }
+.w .rl .rows, .w .rl .mk { overflow:hidden; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:12px">
+    <div class="eyebrow">omaseed · board 70 · 2026-12-03 · a proposal · #289 · builds on board 66 / C49</div>
+    <h1>New placements: the rail on the right, the status line on top</h1>
+    <p class="lead">Board 66 made a layout its own file and let it say only what omaseed already draws. This board draws two placements omaseed can't draw yet, so each can become one more key of that file: <b>the rail on the right</b> (what flips, where the details go when both sit right, the keys, the edge, a narrow window) and <b>the status line on top</b> (where it sits, what it takes with it, and the speeds). Nothing moves for anyone who doesn't ask. Nothing here is built until it is ruled, and nothing is built before #288's layouts are.</p>
+    <div class="note"><b>Already ruled (C49, board 66).</b> A layout is <code>~/.config/omaseed/layouts/&lt;name&gt;/layout.json</code>; the Settings rows that are layout choices edit that file; a file that doesn't read is never written; a key the reader doesn't know is dropped with why and the rest is drawn (LY9). LY4 a left these two placements out: "a board and a build of their own first, then a key". This is that board.</div>
+    <div class="flags"><span class="flag ok">C49 ruled 2026-11-20</span><span class="flag hot">a proposal · PL1 to PL10</span><span class="flag">rail.side</span><span class="flag">statusLine</span><span class="flag">after #288's build</span><span class="flag ok">nothing moves under omarchy</span></div>
+  </header>
+
+  <!-- 1 -->
+  <section id="need">
+    <div class="sec-head"><div class="eyebrow">1 · the need</div><h2>Two arrangements a layout file can't say yet</h2></div>
+    <ul class="facts">
+      <li><b>The rail on the right.</b> A window tiled on the right half of a screen puts today's rail in the middle of the screen, far from the edge the pointer runs to. Some people simply read a sidebar on the right (an editor's outline, a file manager set that way). #288 asked "where the rail sits"; C49 answered with order and width only.</li>
+      <li><b>The status line on top.</b> Omarchy's bar sits at the top of the screen. With omaseed's status line at the window's foot, the server's state and the free space are as far from the bar as they can be. On top, the eye reads the window's state where it reads the desktop's.</li>
+      <li>Both are <b>placements</b>, like the details' right or bottom: the same blocks, the same words, another place. Neither adds a block, so they fit C49's rule once omaseed can draw them.</li>
+    </ul>
+  </section>
+
+  <!-- 2 -->
+  <section id="today">
+    <div class="sec-head"><div class="eyebrow">2 · today</div><h2>One arrangement of the frame, the rail left and the status line at the foot</h2></div>
+    <figure>
+      <img class="shot" alt="omaseed today: the rail on the left from top to bottom with the mark, the views and the groups; the title bar across the top of the list with the speeds, filter, display and add; the table; the details pane on the right; the status line along the foot beside the rail" src="data:image/webp;base64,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">
+      <figcaption><span class="src">box shot</span><b>Today, in a box on the playground</b> (the table display, details on the right, speeds in the title bar). Illustrative torrents.</figcaption>
+    </figure>
+    <div class="cols two">
+      <ul class="facts">
+        <li><b>The rail</b> runs the window's full height (C24 H2). Its mark sits at the top and its rule meets the title bar's; its foot is settings (C32 D1); the servers pin above the foot.</li>
+        <li><b>Its edge</b> (the side facing the list) holds a fold tab <code>‹</code> at the title bar's height, shown on hover, and a drag along the rest: 160 to 360 px, let go under 120 and it folds, double-click for the default (C32 D3, D9).</li>
+        <li><b>It folds by itself</b> when the list would get narrower than 520 px, the open details pane counted, until a hand fold or unfold (C32 D9).</li>
+        <li><b>Its tooltips</b> open to its right, and the mark's menu grows from the mark down and right (C32 D14).</li>
+      </ul>
+      <ul class="facts">
+        <li><b>The details</b> sit right or bottom; <code>auto</code> docks right from 1100 px wide and 16:10, measured on the window, not on what the rail leaves (docs/10 §5).</li>
+        <li><b>The keys</b> <code>h</code> <code>l</code> walk rail · table · details; the <code>?</code> sheet says exactly that.</li>
+        <li><b>The status line</b> runs along the foot beside the rail: the server lane, the speeds when they are here, the alt-speed chip, count · free · sync, the note, <code>? keys</code>. It shortens in four steps (880, 740, 600, 460 px). Its server lane and alt-speed chip open their menus <b>upward</b>.</li>
+        <li><b>The speeds</b> sit in the title bar or the status line (C32 D2); the title bar gives them up from its step 2 and the status line takes them back.</li>
+        <li><b>The action bar</b> floats over the list's foot while torrents are selected (C32 D17).</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section id="mirror">
+    <div class="sec-head"><div class="eyebrow">3 · PL1 · the rail on the right</div><h2>What flips, and what keeps reading left to right</h2></div>
+    <div class="cols two">
+      <figure><div class="w" data-m='{"rail":"l","det":"r","st":"b","sp":"bar","x":"edge"}'></div>
+        <figcaption><span class="src mock">mock</span><b>Today, <code>rail.side: "left"</code>.</b> The tab <code>‹</code> and the drag sit on the rail's right edge; tooltips open to its right.</figcaption></figure>
+      <figure><div class="w" data-m='{"rail":"r","det":"r","st":"b","sp":"bar","x":"edge"}'></div>
+        <figcaption><span class="src mock">mock</span><b><code>rail.side: "right"</code>, PL1 a and PL2 a.</b> <span class="new">Green</span> is what flips: the tab is <code>›</code> on the rail's left edge, the drag is that edge (dragging left widens), tooltips and the mark's menu open to the left. The rows inside read as today.</figcaption></figure>
+    </div>
+    <div class="item"><h3><span class="id">PL1 a</span>The block moves and its edges flip; its rows read as today<span class="rec-tag">recommended</span></h3>
+      <p>The rail moves to the window's right edge, still full height, the mark still on top meeting the title bar's rule, settings still at its foot. Everything that belongs to its <b>inner edge</b> flips with it: the hairline, the fold tab (<code>›</code> to fold, <code>‹</code> to unfold, tooltip "fold the rail · ctrl+b" unchanged), the drag and its bounds, the tooltips' side, the mark's menu (it grows down and to the left, its right edge on the mark's), the servers' overlay. The rows keep glyph, name, count left to right and the folders keep their indent: the text is left to right, so a row reads the same wherever the block is.</p>
+      <ul class="facts">
+        <li>Every face: library, seed, log and search draw the rail on the side the layout says; first run still has none.</li>
+        <li>A skin never says a side: Console's tint and cut-plate outline follow the rail as they are, mirrored where they hug an edge.</li>
+      </ul>
+    </div>
+    <div class="item"><h3><span class="id">PL1 b</span>A full mirror, the rows too</h3>
+      <p>Count on the left, name, glyph on the right edge, folder indent from the right. Symmetric on paper, but it reads as a right-to-left language does in a left-to-right app: counts no longer line up under the table's numbers, and every row's code in Kit gains a second shape.</p>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section id="both">
+    <div class="sec-head"><div class="eyebrow">4 · PL2 · details and rail both on the right</div><h2>Who keeps the window's edge</h2></div>
+    <div class="cols">
+      <figure><div class="w" data-m='{"rail":"r","det":"r","st":"b","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b>PL2 a: list · details · rail.</b> The rail keeps the edge; the details stay beside the list they describe.</figcaption></figure>
+      <figure><div class="w" data-m='{"rail":"r","det":"l","st":"b","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b>PL2 b: details · list · rail.</b> The whole window mirrored; "right" then means left.</figcaption></figure>
+      <figure><div class="w" data-m='{"rail":"r","det":"b","st":"b","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b>PL2 c: details at the bottom</b> whenever the rail is right; right and auto both read bottom.</figcaption></figure>
+    </div>
+    <div class="item"><h3><span class="id">PL2 a</span>List · details · rail: the rail keeps the edge<span class="rec-tag">recommended</span></h3>
+      <p>The details' three choices keep their meaning: <code>right</code> is right of the list, which with the rail right is between the list and the rail. The rail is the one block that runs top to bottom, so it stays on the window's edge, as it does today on the left. The folded details column ("show details") sits between list and rail. The split's grip and the <code>&lt;</code> <code>&gt;</code> keys work as today; the rail's own auto-fold counts the open pane as today.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL2 b</span>Details · list · rail: a full mirror</h3>
+      <p>A true mirror of today, but the Details panel row says "right" for a pane on the left, or needs a fourth word, and the list sits between two panes, far from both edges.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL2 c</span>Details at the bottom while the rail is right</h3>
+      <p>No new arrangement to draw, but it quietly overrides the person's Details panel choice, and a wide window loses its best use of width.</p>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section id="keys">
+    <div class="sec-head"><div class="eyebrow">5 · PL3 · the keyboard and the focus order</div><h2><code>h</code> and <code>l</code> with the rail on the right</h2></div>
+    <div class="pane" style="gap:12px">
+      <div class="walk"><span class="lab">today, rail left</span><span class="z rail">rail</span><span class="k">h ◂ ▸ l</span><span class="z">table</span><span class="k">h ◂ ▸ l</span><span class="z">details</span></div>
+      <div class="walk"><span class="lab">PL3 a, rail right</span><span class="z">table</span><span class="k">h ◂ ▸ l</span><span class="z">details</span><span class="k">h ◂ ▸ l</span><span class="z rail">rail</span></div>
+      <div class="walk"><span class="lab">&nbsp;&nbsp;details folded or bottom</span><span class="z">table</span><span class="k">h ◂ ▸ l</span><span class="z rail">rail</span></div>
+      <div class="walk bad"><span class="lab">PL3 b, rail right</span><span class="z">table</span><span class="k">l ▸ details · h ▸▸ rail, across it</span><span class="z">details</span><span class="z rail">rail</span></div>
+    </div>
+    <div class="item"><h3><span class="id">PL3 a</span>The keys follow the screen: <code>l</code> goes right, <code>h</code> goes left<span class="rec-tag">recommended</span></h3>
+      <p>With the rail right, <code>l</code> walks table → details → rail and <code>h</code> walks back; with the details folded, at the bottom or absent (seed, log, search), <code>l</code> from the table goes to the rail. The seed console's <code>h</code> ("the rail, folded or not") becomes <code>l</code>. In the rail, <code>h</code> hands the focus back (today it is <code>l</code>). The <code>?</code> sheet's line reads in the order on screen ("table · details · rail"), drawn from the layout. <code>ctrl+b</code>, <code>I</code>, <code>&lt;</code> <code>&gt;</code> and every other key are unchanged. omaseed has no Tab chain across the frame, so nothing else orders the focus; a screen reader reads the blocks in the order drawn.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL3 b</span>The keys keep their meaning: <code>h</code> is always the rail</h3>
+      <p>Muscle memory survives a layout switch, but <code>h</code> then jumps right across the details, and vim-like keys that point the wrong way are worse than a new habit.</p>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section id="narrow">
+    <div class="sec-head"><div class="eyebrow">6 · PL4 · a narrow window</div><h2>The same rules, on the other edge</h2></div>
+    <div class="cols">
+      <figure><div class="w" data-m='{"rail":"r","det":"r","st":"b","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b>Wide (from 1100 px and 16:10).</b> Auto docks the details right; the rail open.</figcaption></figure>
+      <figure style="max-width:440px"><div class="w" data-m='{"rail":"r","fold":1,"det":"r","st":"b","sp":"st","nar":1}'></div>
+        <figcaption><span class="src mock">mock</span><b>The list would drop under 520 px</b> with the pane counted: the rail folds to its glyphs on the right edge, as on the left today; the speeds give way to the status line.</figcaption></figure>
+      <figure style="max-width:360px"><div class="w" data-m='{"rail":"r","fold":1,"det":"b","st":"b","sp":"st","nar":1}'></div>
+        <figcaption><span class="src mock">mock</span><b>Under 1100 px or 16:10</b>, auto puts the details at the bottom; the folded rail stays on the right.</figcaption></figure>
+    </div>
+    <div class="item"><h3><span class="id">PL4 a</span>Unchanged rules: the 520 px fold, the 1100 px and 16:10 dock, measured as today<span class="rec-tag">recommended</span></h3>
+      <p>The rail's side changes no number. It folds by itself under the same test, unfolds when there is room, and a hand fold or unfold holds as C32 D9 says; folded, it is the same glyph column with the tab <code>‹</code> on its left edge to open it. The details' auto is still measured on the window, so the side of the rail never moves the details either.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL4 b</span>With the rail right, auto sends the details to the bottom sooner</h3>
+      <p>Counts the rail's width into the details' breakpoint, so the list keeps more room beside two right-hand panes. One more rule to explain, and the window would rearrange itself differently by side.</p>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section id="top">
+    <div class="sec-head"><div class="eyebrow">7 · PL5 · the status line on top</div><h2>Above the list, but under which edge</h2></div>
+    <div class="cols">
+      <figure><div class="w" data-m='{"rail":"l","det":"r","st":"t","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b>PL5 a: under the title bar</b>, beside the rail. The title bar still meets the mark.</figcaption></figure>
+      <figure><div class="w" data-m='{"rail":"l","det":"r","st":"t0","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b>PL5 b: above the title bar.</b> The mark's rule no longer meets the title bar's.</figcaption></figure>
+      <figure><div class="w" data-m='{"rail":"l","det":"r","st":"tw","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b>PL5 c: across the whole window</b>, over the rail too. The rail stops being full height.</figcaption></figure>
+    </div>
+    <div class="item"><h3><span class="id">PL5 a</span>A second line under the title bar, beside the rail<span class="rec-tag">recommended</span></h3>
+      <p>The title bar keeps the top of the content and its rule still meets the mark's, so the frame's one corner stays whole. The status line keeps its height, its contents in the same order and its four narrow steps, and takes a hairline under it instead of over it. It reads as a quiet band (the idle fill, as the servers' band in the rail) so it doesn't compete with the title bar's title.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL5 b</span>Above the title bar</h3>
+      <p>Closest to the desktop's own bar, but the title ("Library", the place picked) drops a line, and the mark sits beside a status line instead of the title it names.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL5 c</span>Across the whole window, over the rail</h3>
+      <p>A true top bar, but it breaks C24 H2's full-height rail and moves the mark down; a frame change, not a placement.</p>
+    </div>
+  </section>
+
+  <!-- 8 -->
+  <section id="with">
+    <div class="sec-head"><div class="eyebrow">8 · PL6 · what goes up with it</div><h2>The line moves; what floats over the list stays at its foot</h2></div>
+    <div class="cols two">
+      <figure><div class="w" data-m='{"rail":"l","det":"r","st":"t","sp":"st","x":"pop"}'></div>
+        <figcaption><span class="src mock">mock</span><b>PL6 a.</b> The alt-speed chip's picker (and the server lane's palette, the note's details) open <span class="new">downward</span> from a line on top; the action bar still floats over the list's foot.</figcaption></figure>
+      <div class="item" style="align-content:start">
+        <h3><span class="id">PL6 a</span>Only the line moves; its menus open away from the edge<span class="rec-tag">recommended</span></h3>
+        <p>What the line opens (the server palette from the lane, the alt-speed picker, a note's details) opens downward, anchored on the item as today. The action bar for a selection stays floating over the list's foot, where the pointer already is after picking rows (C32 D17). Notices docked over the content's foot stay there. Only the line itself moves.</p>
+        <h3><span class="id">PL6 b</span>The action bar and the notices move up with it</h3>
+        <p>Keeps "the bottom of the list is clear", but the action bar would cover the rows just under the title bar, the ones a person usually just picked.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 -->
+  <section id="speeds">
+    <div class="sec-head"><div class="eyebrow">9 · PL7 · the speeds</div><h2>Two places that are now neighbours</h2></div>
+    <div class="cols two">
+      <figure><div class="w" data-m='{"rail":"l","det":"r","st":"t","sp":"bar"}'></div>
+        <figcaption><span class="src mock">mock</span><b><code>speeds: "title"</code>, <code>statusLine: "top"</code>.</b> The speeds in the title bar, the line under them.</figcaption></figure>
+      <figure><div class="w" data-m='{"rail":"l","det":"r","st":"t","sp":"st"}'></div>
+        <figcaption><span class="src mock">mock</span><b><code>speeds: "status"</code>, <code>statusLine: "top"</code>.</b> The title bar keeps its room for the filter; the speeds lead the line on top.</figcaption></figure>
+    </div>
+    <div class="item"><h3><span class="id">PL7 a</span>Nothing new: <code>speeds</code> keeps its two places and its give-way<span class="rec-tag">recommended</span></h3>
+      <p>C32 D2 stands as it is, in both positions of the line. From the title bar's step 2 the speeds still move to the status line, which is now just below, so the jump is shorter than today. Two independent keys, every pair valid, nothing to arbitrate.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL7 b</span>On top, the speeds always go to the status line</h3>
+      <p>One band of state, the title bar left to the title and the filter. But it makes <code>speeds</code> depend on <code>statusLine</code>, and the Speeds row would grey out on a reason the person has to work out.</p>
+    </div>
+  </section>
+
+  <!-- 10 -->
+  <section id="file">
+    <div class="sec-head"><div class="eyebrow">10 · PL8 · how the file says it</div><h2>Two keys in C49's file</h2></div>
+    <div class="cols two">
+      <pre class="block">{
+  "version": 1,
+  "cloned_from": { "layout": "omarchy", "version": 1 },
+  "description": "Rail on the right, state on top.",
+  "rail":    { <span class="diff">"side": "right"</span>,
+               "order": ["now", "folders", "categories", "trackers"],
+               "hidden": ["tags"], "width": null },
+  "details": { "placement": "right", "width": null },
+  <span class="diff">"statusLine": "top"</span>,
+  "speeds":  "title"
+}</pre>
+      <ul class="facts">
+        <li><code>rail.side</code>: <code>"left"</code> (the default) or <code>"right"</code>. Inside the <code>rail</code> object C49 already has, beside its order, hidden and width.</li>
+        <li><code>statusLine</code>: <code>"bottom"</code> (the default) or <code>"top"</code>. A top-level string, as <code>speeds</code> and <code>addWindow</code> are.</li>
+        <li>Missing means the default, so <code>omarchy</code> and every layout written before stay as they draw. Any other value is dropped with why (LY9), the rest drawn.</li>
+        <li>An omaseed from before this build drops both keys as unknown, says so in <code>check --layout</code>, and draws the rail left and the line at the foot: no version bump needed, <code>version</code> stays 1.</li>
+        <li>The schema gains both, with their two values; the skill's layouts page gains two lines.</li>
+      </ul>
+    </div>
+    <div class="item"><h3><span class="id">PL8 a</span><code>rail.side</code> and <code>statusLine</code><span class="rec-tag">recommended</span></h3>
+      <p>Each placement lives where its block's other keys live: the rail's side beside the rail's width; the status line, which has no object, as a string like <code>speeds</code>.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL8 b</span>One <code>placements</code> object: <code>{ "rail": "right", "statusLine": "top" }</code></h3>
+      <p>All the "where" in one place, but the details' placement and the speeds are already elsewhere (C49), so it would be a second home for the same kind of thing.</p>
+    </div>
+    <div class="item"><h3><span class="id">PL8 c</span>One switch, <code>"mirror": true</code></h3>
+      <p>Shortest, but it can't say the status line on top, and "mirror" promises PL1 b and PL2 b.</p>
+    </div>
+  </section>
+
+  <!-- 11 -->
+  <section id="settings">
+    <div class="sec-head"><div class="eyebrow">11 · PL9 · in Settings</div><h2>Two more rows in Arrangement</h2></div>
+    <div class="cols two">
+      <div class="pane">
+        <div class="cap">Settings › Appearance › Arrangement</div>
+        <div class="srow"><span class="g">▦</span><span class="tt"><b>Layout</b><small>mine · Rail on the right, state on top.</small></span><span class="chips"><span class="chip">mine ▾</span></span></div>
+        <div class="srow new"><span class="g">◧</span><span class="tt"><b>Rail</b><small>Which side of the window the rail sits on.</small></span><span class="chips"><span class="chip">left</span><span class="chip on">right</span></span></div>
+        <div class="srow edits"><span class="g">⊟</span><span class="tt"><b>Details panel</b></span><span class="chips"><span class="chip">auto</span><span class="chip on">right</span><span class="chip">bottom</span></span></div>
+        <div class="srow new"><span class="g">▭</span><span class="tt"><b>Status line</b><small>The server, the room and the sync: at the foot, or under the title bar.</small></span><span class="chips"><span class="chip">bottom</span><span class="chip on">top</span></span></div>
+        <div class="srow edits"><span class="g">⇅</span><span class="tt"><b>Speeds</b></span><span class="chips"><span class="chip on">title bar</span><span class="chip">status line</span></span></div>
+        <div class="srow edits"><span class="g">▤</span><span class="tt"><b>Add window</b></span><span class="chips"><span class="chip on">two columns</span><span class="chip">one column</span></span></div>
+        <div class="srow edits"><span class="g">☰</span><span class="tt"><b>Show the Servers group in the rail</b></span><span class="chips"><span class="chip on">on</span></span></div>
+        <div class="srow"><span class="g">✎</span><span class="tt"><b>The rest is in the file</b><small>The rail's groups, the rows' groups, the details tabs, the console's blocks: ask your agent, or edit it.</small></span><span class="chips"><span class="chip">open file</span></span></div>
+      </div>
+      <div class="item" style="align-content:start">
+        <h3><span class="id">PL9 a</span>Two rows that edit the file, no new key<span class="rec-tag">recommended</span></h3>
+        <p><b>Rail</b> left · right sits above Details panel (the two read together, PL2); <b>Status line</b> bottom · top sits above Speeds (PL7). Each writes its key into the layout in force; on <code>omarchy</code> the first edit clones it to <code>mine</code> and says so (LY3). The change draws at once. They are placements like the details and the speeds, which have rows, so a person without an agent reaches them too. No shortcut: it is set once, not toggled while working (<code>I</code> earns its key by being used mid-task).</p>
+        <h3><span class="id">PL9 b</span>File only, under "the rest is in the file"</h3>
+        <p>No Settings work, but the details and speeds have rows and these would not, for no reason a person can see.</p>
+        <h3><span class="id">PL9 c</span>The rows and a key to flip the rail</h3>
+        <p>A flip key is a way to lose the rail by accident; the palette can still find the row by its name.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 12 -->
+  <section id="when">
+    <div class="sec-head"><div class="eyebrow">12 · PL10 · when, and how it is proved</div><h2>After #288's build, as one build of its own</h2></div>
+    <div class="item"><h3><span class="id">PL10 a</span>Built after #288 lands, as #289's own build<span class="rec-tag">recommended</span></h3>
+      <p>The reader, the Settings rows that write the file and <code>check --layout</code> come from #288; this build only teaches them two keys and teaches the frame to draw them. Keeping it apart keeps #288's build the size board 66 promised, and a release of #288 alone is whole.</p>
+      <ol class="steps">
+        <li><span><b>The frame draws a side.</b> The rail, its edge (tab, grip, tooltips, the mark's menu, the servers' overlay) and the column beside it anchored by <code>rail.side</code>; the details' split order (PL2 a); the auto-fold unchanged (PL4 a). A test that <code>left</code> draws today's window.</span></li>
+        <li><span><b>The line draws on top.</b> Under the title bar (PL5 a), its menus opening downward (PL6 a); the speeds' give-way unchanged (PL7 a).</span></li>
+        <li><span><b>The keys.</b> <code>h</code> <code>l</code> by the screen (PL3 a); the <code>?</code> sheet's line from the layout.</span></li>
+        <li><span><b>The file and Settings.</b> The two keys in the reader, the schema and the skill's layouts page; the two rows (PL9 a); <code>check --layout</code> draws both.</span></li>
+        <li><span><b>The proof.</b> The layouts walk gains a stage: a layout with both keys in a box, a shot each of library, seed, log, a narrow window, the alt-speed picker open from the top, <code>h</code>/<code>l</code> walked; the visual baselines gain the two placements. DECISIONS and the changelog.</span></li>
+      </ol>
+    </div>
+    <div class="item"><h3><span class="id">PL10 b</span>Folded into #288's build</h3>
+      <p>One release instead of two, but #288's build doubles in size (the reason LY4 b was not taken) and its layouts wait on a frame change.</p>
+    </div>
+  </section>
+
+  <!-- 13 -->
+  <section id="not">
+    <div class="sec-head"><div class="eyebrow">13 · not on this board · what it amends</div><h2>Later, and the rulings it touches</h2></div>
+    <ul class="facts">
+      <li><b>Not here:</b> a title bar at the foot, the rail across the top, the details on the left of a left rail, a status line merged into the title bar (each a new block or a frame change, not a placement); a right-to-left language's mirror (PL1 b would be its start, if one is ever translated).</li>
+      <li><b>C49 LY4 a</b>: the rail on the right and the status line on top become keys; the other "new placements" stay out.</li>
+      <li><b>C24 H2</b> (the rail full height on the left) and <b>H15</b> (the status line at the foot): the defaults, now one of two sides each.</li>
+      <li><b>C32 D3, D9</b> (the rail's edge, its tab, its fold) and <b>D14</b> (the mark's menu): the same, on the inner edge whichever side it is.</li>
+      <li><b>KEYS.md</b>: <code>h</code> <code>l</code> "rail · table · details" becomes "left · right across the rail, table and details, in the order drawn".</li>
+      <li>Under the <code>omarchy</code> layout nothing is drawn differently.</li>
+    </ul>
+  </section>
+
+  <!-- 14 -->
+  <section id="decisions">
+    <div class="sec-head"><div class="eyebrow">14 · your calls</div><h2>PL1 to PL10</h2></div>
+    <p>Recommended options are preselected. Change what you disagree with and paste the block back into a session, or answer "all as recommended".</p>
+    <div class="dec" id="dec"></div>
+    <div class="out">
+      <textarea id="answers" readonly aria-label="Your answers"></textarea>
+      <div style="display:flex;gap:12px;align-items:center"><button type="button" id="copy">Copy answers</button><span class="ok" id="copied" hidden>Copied</span></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+
+// ---- the window sketches -------------------------------------------------------------
+function railHtml(o) {
+  const f = o.fold;
+  const mark = f ? `<i>▣</i>` : `<i>▣</i>omaseed ▾`;
+  const rows = f
+    ? `<span class="sel">≡</span><span>↑</span><span>~</span><span>⌕</span><span class="h">·</span><span>!</span><span>↓</span><span>✓</span><span>↑</span><span>■</span><span class="h">·</span><span>▸</span>`
+    : `<span class="sel">≡ library</span><span>↑ seed</span><span>~ log</span><span>⌕ search</span><span class="h">now</span><span>! needs you</span><span>↓ arriving</span><span>↑ giving back</span><span class="h">categories</span><span>▫ films</span><span>▫ music</span><span class="h">trackers</span><span>· tracker.example</span>`;
+  const edge = o.x === "edge" ? `<span class="tab" style="color:var(--green);border-color:var(--green)">${o.rail === "l" ? "‹" : "›"}</span><span class="grip"${o.rail === "r" ? ' style="background:color-mix(in srgb, var(--green) 60%, transparent)"' : ""}></span><span class="tip"${o.rail === "r" ? ' style="color:var(--green)"' : ""}>fold the rail · ctrl+b</span>` : "";
+  return `<div class="rl ${o.rail}${f ? " fold" : ""}">${edge}<div class="mk">${mark}</div><div class="rows">${rows}</div><div class="ft">${f ? "⚙" : "⚙ settings"}</div></div>`;
+}
+const speeds = `<span class="sp"><span class="d">↓</span> 2.1M <span class="u">↑</span> 340K</span>`;
+function barHtml(o) {
+  return `<div class="bar"><span><b>Library</b> · 7 giving back</span><span class="tools">${o.sp === "bar" ? speeds : ""}<span>/ filter</span>${o.nar || o.sp === "bar" ? "" : "<span>table ▾</span>"}<span class="add">+ add</span></span></div>`;
+}
+function stHtml(o, cls) {
+  const facts = o.nar ? `10 · 1.2 TB` : `10 torrents · 1.2 TB free · synced now`;
+  return `<div class="st ${cls}"><span class="dot">●</span><span>${o.nar ? "playground" : "playground · qBittorrent 5.3"}</span>${o.sp === "st" ? speeds : ""}${o.x === "pop" ? `<span style="color:var(--yellow)">turtle ▾</span>` : `<span>⌁</span>`}<span>${facts}</span><span class="end">${o.nar ? "?" : "? keys"}</span></div>`;
+}
+function listHtml() {
+  let l = `<div class="list"><div class="th">Name · Size · Progress · Status</div>`;
+  for (let i = 0; i < 9; i++) l += `<div class="ln${i === 1 ? " cur" : ""}${i % 3 === 2 ? " s" : ""}"></div>`;
+  return l + `</div>`;
+}
+function detHtml(side) {
+  return `<div class="det ${side}"><span class="nm">distro-2026.09.iso</span><span class="tabs"><span class="on">story</span><span>files</span><span>swarm</span></span><div class="ln"></div><div class="ln s"></div><div class="ln"></div><div class="ln s"></div></div>`;
+}
+function build(el, o) {
+  // content columns and rows
+  const cc = o.det === "r" ? ["list", "det"] : o.det === "l" ? ["det", "list"] : ["list"];
+  const ccW = o.det === "r" ? ["1fr", o.nar ? "36%" : "30%"] : o.det === "l" ? ["30%", "1fr"] : ["1fr"];
+  const rows = [];
+  const sizes = [];
+  const stTop = o.st === "t" || o.st === "t0" || o.st === "tw";
+  if (o.st === "t0" || o.st === "tw") { rows.push(cc.map(() => "st")); sizes.push("22px"); }
+  rows.push(cc.map(() => "bar")); sizes.push("26px");
+  if (o.st === "t") { rows.push(cc.map(() => "st")); sizes.push("22px"); }
+  if (o.det === "b") { rows.push(cc.map(() => "list")); sizes.push("1fr"); rows.push(cc.map(() => "det")); sizes.push("38%"); }
+  else { rows.push(cc.slice()); sizes.push("1fr"); }
+  if (!stTop) { rows.push(cc.map(() => "st")); sizes.push("22px"); }
+  const rw = o.fold ? "30px" : "23%";
+  let cols;
+  const areas = rows.map((r, i) => {
+    const railCell = (o.st === "tw" && i === 0) ? "st" : "rail";
+    if (o.rail === "l") return [railCell, ...r];
+    return [...r, railCell];
+  });
+  cols = o.rail === "l" ? [rw, ...ccW] : [...ccW, rw];
+  el.style.gridTemplateColumns = cols.join(" ");
+  el.style.gridTemplateRows = sizes.join(" ");
+  el.style.gridTemplateAreas = areas.map(r => `"${r.join(" ")}"`).join(" ");
+  const stCls = !stTop ? "b" : "t";
+  let html = railHtml(o) + barHtml(o) + stHtml(o, stCls) + listHtml() + (o.det && o.det !== "none" ? detHtml(o.det) : "");
+  if (o.x === "pop") html += `<div class="pop" style="top:${26 + 22 + 2}px;left:46%"><b>alternative speeds</b><span>● off</span><span>○ turtle · ↓ 300 KB/s</span><span>○ burst · 30 min</span></div><div class="fl">3 selected · stop · move… · delete · esc</div>`;
+  el.innerHTML = html;
+  if (o.rail === "r") el.querySelector(".mk").style.justifyContent = "flex-start";
+}
+document.querySelectorAll(".w[data-m]").forEach(el => build(el, JSON.parse(el.dataset.m)));
+
+// ---- the decision sheet ----------------------------------------------------------------
+const DEC = [
+  { id: "PL1", s: "§3", q: "The rail on the right: what flips", opts: [
+    ["a", "The block moves and its inner edge flips (hairline, tab, drag, tooltips, the mark's menu); its rows read as today", true],
+    ["b", "A full mirror, the rows too (count left, glyph right)"]] },
+  { id: "PL2", s: "§4", q: "Details and rail both on the right", opts: [
+    ["a", "List · details · rail: the rail keeps the window's edge, right still means right of the list", true],
+    ["b", "Details · list · rail: the whole window mirrored"],
+    ["c", "Details at the bottom whenever the rail is right"]] },
+  { id: "PL3", s: "§5", q: "h and l with the rail on the right", opts: [
+    ["a", "The keys follow the screen: l goes right (table → details → rail), h back; the ? sheet reads in the order drawn", true],
+    ["b", "h is always the rail, l always the details"]] },
+  { id: "PL4", s: "§6", q: "A narrow window", opts: [
+    ["a", "Unchanged rules: the 520 px fold and the 1100 px / 16:10 dock, on the other edge", true],
+    ["b", "With the rail right, auto sends the details to the bottom sooner"]] },
+  { id: "PL5", s: "§7", q: "The status line on top: where", opts: [
+    ["a", "A second line under the title bar, beside the rail; the title bar still meets the mark", true],
+    ["b", "Above the title bar"],
+    ["c", "Across the whole window, over the rail"]] },
+  { id: "PL6", s: "§8", q: "What goes up with it", opts: [
+    ["a", "Only the line; its menus open downward; the action bar and notices stay at the list's foot", true],
+    ["b", "The action bar and notices move up with it"]] },
+  { id: "PL7", s: "§9", q: "The speeds", opts: [
+    ["a", "Nothing new: speeds keeps title | status and its give-way, in either position of the line", true],
+    ["b", "On top, the speeds always go to the status line"]] },
+  { id: "PL8", s: "§10", q: "How the file says it", opts: [
+    ["a", "rail.side left | right, statusLine bottom | top; missing = today; version stays 1", true],
+    ["b", "One placements object"],
+    ["c", "One mirror switch"]] },
+  { id: "PL9", s: "§11", q: "In Settings", opts: [
+    ["a", "Two rows in Arrangement (Rail, Status line) that edit the file; no new key", true],
+    ["b", "File only"],
+    ["c", "The rows and a key to flip the rail"]] },
+  { id: "PL10", s: "§12", q: "When", opts: [
+    ["a", "After #288's build, as #289's own build, proved by a stage of the layouts walk", true],
+    ["b", "Folded into #288's build"]] },
+];
+const dec = $("#dec");
+for (const d of DEC) {
+  const box = document.createElement("div"); box.className = "q";
+  const inputs = d.opts.map(([v, label, rec]) => {
+    const id = `${d.id}-${v}`;
+    const safe = label.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    return `<label class="opt" for="${id}"><input id="${id}" type="radio" name="${d.id}" value="${v}" ${rec ? "checked" : ""}><span><b>${v}</b> · ${safe}${rec ? `<span class="rec">recommended</span>` : ""}</span></label>`;
+  }).join("");
+  box.innerHTML = `<fieldset><legend><span class="id">${d.id}</span> · ${d.q} <span class="dim">${d.s}</span></legend>${inputs}</fieldset>`;
+  dec.append(box);
+}
+const notes = document.createElement("div"); notes.className = "q";
+notes.innerHTML = `<label for="free" style="color:var(--fg-bright);font-weight:500">Anything else</label><textarea id="free"></textarea>`;
+dec.append(notes);
+function answers() {
+  const lines = ["docs/70 New placements (2026-12-03, #289):"];
+  let all = true;
+  for (const d of DEC) {
+    const c = document.querySelector(`input[name="${d.id}"]:checked`);
+    const rec = d.opts.find(o => o[2]);
+    if (!c || !rec || c.value !== rec[0]) all = false;
+    lines.push(`${d.id} ${c ? c.value : "-"}`);
+  }
+  if (all) lines.splice(1, 0, "(all as recommended)");
+  const free = $("#free").value.trim();
+  if (free) lines.push("", "Notes: " + free);
+  $("#answers").value = lines.join("\n");
+}
+document.addEventListener("change", answers);
+$("#free").addEventListener("input", answers);
+answers();
+$("#copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#answers").value); }
+  catch { $("#answers").select(); document.execCommand("copy"); }
+  $("#copied").hidden = false; setTimeout(() => { $("#copied").hidden = true; }, 1600);
+});
+})();
+</script>
+</body>
+</html>
