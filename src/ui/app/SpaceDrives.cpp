@@ -9,6 +9,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <utility>
 
 namespace omaseed::app {
 
@@ -56,6 +57,7 @@ void SpaceDrives::setRunning(bool running)
     if (m_inFlight) {
         ++m_generation; // the reading on its way lands nowhere
         m_inFlight = false;
+        serveWaiting(false); // an agent still waits: read for it
     }
 }
 
@@ -65,10 +67,60 @@ void SpaceDrives::readNow()
         return;
     if (m_everRead && m_clock() - m_lastAllAt + kSlackMs < qint64(kEvery.count()))
         return;
+    readAll();
+}
+
+bool SpaceDrives::coversFolders() const
+{
+    if (!m_folders)
+        return true;
+    const QSet<QString> folders = m_folders();
+    return std::all_of(folders.cbegin(), folders.cend(), [this](const QString &folder) {
+        return m_known.contains(folder);
+    });
+}
+
+bool SpaceDrives::isFresh() const
+{
+    return m_hasRead && m_everRead && m_clock() - m_lastAllAt < qint64(kEvery.count()) &&
+           coversFolders();
+}
+
+void SpaceDrives::whenFresh(std::function<void()> done)
+{
+    if (isFresh()) {
+        done();
+        return;
+    }
+    m_waiting.append(std::move(done));
+    if (!m_inFlight)
+        readAll();
+}
+
+void SpaceDrives::serveWaiting(bool landed)
+{
+    if (m_waiting.isEmpty())
+        return;
+    if (landed ? coversFolders() : isFresh()) {
+        const QList<std::function<void()>> waiting = std::exchange(m_waiting, {});
+        for (const std::function<void()> &done : waiting)
+            done();
+        return;
+    }
+    if (!m_inFlight)
+        readAll();
+}
+
+void SpaceDrives::readAll()
+{
     SpaceDrivesInput input = m_gather ? m_gather() : SpaceDrivesInput();
     if (!input.on) {
         forget();
         Q_EMIT readDone();
+        // No server: nothing to read; the callers answer with what there is (elsewhere).
+        const QList<std::function<void()>> waiting = std::exchange(m_waiting, {});
+        for (const std::function<void()> &done : waiting)
+            done();
         return;
     }
     m_everRead = true;
@@ -121,6 +173,8 @@ void SpaceDrives::read(const QStringList &folders, bool all, SpaceDrivesInput in
                     self->m_inFlight = false;
                     self->land(all, readings, input);
                     Q_EMIT self->readDone();
+                    if (!self.isNull())
+                        self->serveWaiting(all);
                 },
                 Qt::QueuedConnection);
         });
@@ -191,16 +245,18 @@ void SpaceDrives::land(bool all,
 void SpaceDrives::forget()
 {
     ++m_generation;
-    m_inFlight = false;
+    const bool dropped = std::exchange(m_inFlight, false);
     m_everRead = false;
     m_known.clear();
     m_drives.clear();
-    if (!m_hasRead && m_driveOf.isEmpty() && m_drivesList.isEmpty())
-        return;
-    m_hasRead = false;
-    m_driveOf.clear();
-    m_drivesList.clear();
-    Q_EMIT changed();
+    if (m_hasRead || !m_driveOf.isEmpty() || !m_drivesList.isEmpty()) {
+        m_hasRead = false;
+        m_driveOf.clear();
+        m_drivesList.clear();
+        Q_EMIT changed();
+    }
+    if (dropped)
+        serveWaiting(false); // an agent still waits: read the new server's for it
 }
 
 } // namespace omaseed::app
