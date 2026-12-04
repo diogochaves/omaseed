@@ -81,7 +81,9 @@ follows. The commands themselves are listed in `CLAUDE.md`; `README.md` says how
    looks right and feels right. Each plan names its setup, its steps and what each should show.
    `scripts/dev/manual-box.sh` makes a throwaway desktop with omaseed built from the checkout and
    two qBittorrents of its own; a plan's own script fills it (`scripts/dev/move-library.sh` for
-   [moves](manual-tests/moves.md)).
+   [moves](manual-tests/moves.md)). A plan across engines starts its box with `app-box.sh up
+   --qbt --and-transmission --and-deluge --interactive` instead
+   ([a library crossing engines](manual-tests/library-crossing.md)).
 
 ## The order
 
