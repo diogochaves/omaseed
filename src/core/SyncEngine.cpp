@@ -488,6 +488,7 @@ void SyncEngine::applyDemoData(const SyncDelta &data)
 void SyncEngine::applyData(const SyncDelta &data)
 {
     StallProbe::note("sync");
+    const StallProbe::Span span("sync.apply");
     const bool fullUpdate = data.full;
     const QList<TorrentPatch> torrents =
         withPendingValues(data.torrents, data.removedTorrents, fullUpdate);
@@ -555,6 +556,7 @@ void SyncEngine::applyData(const SyncDelta &data)
     }
     const QList<SeenEdit> edited = seenEdits(torrents, data);
 
+    std::optional<StallProbe::Span> modelsSpan(std::in_place, "sync.models");
     if (fullUpdate) {
         m_torrents->applyFullUpdate(torrents);
         m_categories->applyFullUpdate(data.categories);
@@ -566,6 +568,7 @@ void SyncEngine::applyData(const SyncDelta &data)
         m_tags->applyPartial(data.tags, data.removedTags);
         m_trackers->applyPartial(data.trackers, data.removedTrackers);
     }
+    modelsSpan.reset();
 
     // FilterCounts has already recomputed (TorrentModel::updated fires synchronously), so
     // the trackerless bucket is one lookup away.
@@ -610,6 +613,7 @@ void SyncEngine::applyData(const SyncDelta &data)
     m_problemLog->onSynced(fullUpdate, m_running);
     m_serverLog->onSynced(fullUpdate, m_running);
     readErrorStops();
+    const StallProbe::Span syncedSpan("sync.synced");
     Q_EMIT synced(fullUpdate);
 }
 
