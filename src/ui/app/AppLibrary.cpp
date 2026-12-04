@@ -59,7 +59,10 @@ void App::setUpLibraryDisplays()
     // The walks pick their display explicitly (scripts/dev): every scope starts on it.
     const QString forced = LibraryDisplays::canonical(qEnvironmentVariable("OMASEED_DISPLAY"));
     if (LibraryDisplays::isName(forced)) {
+        // It pins the display, not what space groups by (C58 SB1): that is kept.
+        const QString by = m_displays.spaceBy();
         m_displays = LibraryDisplays(forced);
+        m_displays.setSpaceBy(by);
         m_displaysUnsaved = true;
     }
 
