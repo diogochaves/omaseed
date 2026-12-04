@@ -156,12 +156,17 @@ void TestCategoryGuess::pseudoTrackersAreNoTracker()
     // Every torrent "announces" to DHT: it says nothing about where one goes.
     QList<Row> library;
     for (int i = 0; i < 4; ++i)
-        library.append(row(QString::number(i), {QStringLiteral("DHT"), QStringLiteral("PeX")},
+        library.append(row(QString::number(i),
+                           {QStringLiteral("DHT"), QStringLiteral("PeX")},
                            QStringLiteral("films")));
-    library.append(row(QStringLiteral("t"), {QStringLiteral("trackerless")}, QStringLiteral("films")));
-    QVERIFY(!CategoryGuess::guess({QStringLiteral("DHT"), QStringLiteral("PeX"),
-                                   QStringLiteral("LSD"), QStringLiteral("trackerless")},
-                                  QString(), library)
+    library.append(
+        row(QStringLiteral("t"), {QStringLiteral("trackerless")}, QStringLiteral("films")));
+    QVERIFY(!CategoryGuess::guess({QStringLiteral("DHT"),
+                                   QStringLiteral("PeX"),
+                                   QStringLiteral("LSD"),
+                                   QStringLiteral("trackerless")},
+                                  QString(),
+                                  library)
                  .isValid());
     QVERIFY(CategoryGuess::isPseudoHost(QStringLiteral("LSD")));
     QVERIFY(!CategoryGuess::isPseudoHost(kFilms));

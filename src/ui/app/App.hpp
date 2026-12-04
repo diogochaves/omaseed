@@ -1304,6 +1304,14 @@ public:
     /// `infohash_v2` fields as well as the key (see `TorrentFile::torrentIdFor`).
     Q_INVOKABLE QVariantMap findDuplicate(const QString &hashV1, const QString &hashV2) const;
 
+    /// DECISIONS C57 AX6–AX8 (board 68 §6): the category the library's torrents on the
+    /// source's tracker hosts agree on (core::CategoryGuess), as `{category, matching, total,
+    /// host, labelled, text}`, or an empty map. `trackers` are the source's announce URLs (a
+    /// magnet's `tr=`), `hash` its own infohash, never counted. Nothing on an engine with no
+    /// one-per-torrent group (Transmission's labels are tags in kind, K14), nothing for a
+    /// category the server no longer has. On Deluge it is the label (`labelled`, K27).
+    Q_INVOKABLE QVariantMap guessCategory(const QStringList &trackers, const QString &hash) const;
+
     /// docs/25 §2 (#26): Fig. 10 asks which of the duplicate source's `urls` the torrent
     /// `hash` lacks. Answered through `duplicateTrackersLoaded` once `torrents/trackers` has
     /// come back (core::TrackerMerge decides what counts as the same tracker).

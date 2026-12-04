@@ -185,6 +185,7 @@ private Q_SLOTS:
     void aRenameReadsInTheRowAtItsOk();
     void anAddCarriesItsFolderAndLabels();
     void labelsAreLabelledLines();
+    void labelsAreNeverGuessed();
     void aLabelLeavingTheListIsNoRemoved();
     void detailsAreAskedOfTransmission();
     void resumeRightAfterPauseWaitsForTheStopToLand();
@@ -889,6 +890,27 @@ void TestAppTransmission::anAddCarriesItsFolderAndLabels()
     QCOMPARE(add->params.value(QStringLiteral("download_dir")).toString(),
              QStringLiteral("/srv/transmission/new"));
     QCOMPARE(add->params.value(QStringLiteral("labels")).toArray(), QJsonArray{"fresh"});
+    app.engine()->stop();
+}
+
+// DECISIONS C57 AX8: Transmission's labels are tags in kind (K14), and tags are never guessed:
+// three torrents on one tracker all labelled `fixtures` still guess nothing.
+void TestAppTransmission::labelsAreNeverGuessed()
+{
+    Daemon daemon;
+    for (QJsonObject &t : daemon.library.torrents) {
+        if (t.value(QStringLiteral("hash_string")).toString() == kMagnet)
+            t.insert(QStringLiteral("labels"), QJsonArray{QStringLiteral("fixtures")});
+    }
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.torrents()->torrent(kMagnet).tags.contains(QStringLiteral("fixtures")), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.engine()->trackers()->hashesFor(QStringLiteral("127.0.0.1")).size() == 3, 3000);
+    QVERIFY(app.guessCategory({QStringLiteral("udp://127.0.0.1:9/announce")},
+                              QStringLiteral("0123456789abcdef0123456789abcdef01234567"))
+                .isEmpty());
     app.engine()->stop();
 }
 

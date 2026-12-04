@@ -2,6 +2,7 @@
 
 #include "core/AltPickWords.hpp"
 #include "core/BackupFormat.hpp"
+#include "core/CategoryGuess.hpp"
 #include "core/CertificatePin.hpp"
 #include "core/FilesViewState.hpp"
 #include "core/Format.hpp"
@@ -3295,6 +3296,53 @@ PrivateTrackers App::libraryPrivateTrackers() const
             library.addTorrent(true, groups->data(index, TrackerModel::UrlsRole).toStringList());
     }
     return library;
+}
+
+QVariantMap App::guessCategory(const QStringList &trackers, const QString &hash) const
+{
+    // AX8: only the one-per-torrent group is guessed (qBittorrent's category, Deluge's label).
+    if (!m_features.categories)
+        return {};
+    const QStringList hosts = CategoryGuess::hostsOf(trackers);
+    if (hosts.isEmpty())
+        return {}; // AX6: a bare hash has no trackers and no guess
+    const QSet<QString> wanted(hosts.cbegin(), hosts.cend());
+
+    // The library's rows the way TrackerModel groups them: one per host the source shares.
+    TorrentModel *model = m_engine->torrents();
+    const TrackerModel *groups = m_engine->trackers();
+    QList<CategoryGuess::Row> rows;
+    for (int row = 0; row < groups->rowCount(); ++row) {
+        const QModelIndex index = groups->index(row);
+        const QString host = groups->data(index, TrackerModel::HostRole).toString();
+        if (!wanted.contains(host))
+            continue;
+        const QStringList hashes = groups->data(index, TrackerModel::HashesRole).toStringList();
+        for (const QString &member : hashes) {
+            if (model->indexOfHash(member) < 0)
+                continue;
+            rows.append({member, {host}, model->torrent(member).category});
+        }
+    }
+
+    const CategoryGuess::Result guess = CategoryGuess::guess(hosts, hash, rows);
+    if (!guess.isValid() || !m_engine->categories()->names().contains(guess.category))
+        return {};
+    const bool labelled = m_features.categoriesAreLabels;
+    const QString text = labelled ? tr("guessed: %1 of your %2 torrents from %3 are labelled %4")
+                                        .arg(guess.matching)
+                                        .arg(guess.total)
+                                        .arg(guess.host, guess.category)
+                                  : tr("guessed: %1 of your %2 torrents from %3 are in %4")
+                                        .arg(guess.matching)
+                                        .arg(guess.total)
+                                        .arg(guess.host, guess.category);
+    return {{QStringLiteral("category"), guess.category},
+            {QStringLiteral("matching"), guess.matching},
+            {QStringLiteral("total"), guess.total},
+            {QStringLiteral("host"), guess.host},
+            {QStringLiteral("labelled"), labelled},
+            {QStringLiteral("text"), text}};
 }
 
 QString App::privateTrackerOf(const QStringList &trackers) const

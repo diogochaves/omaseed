@@ -208,6 +208,15 @@ Sheet {
     readonly property alias roomLines: roomLines
     readonly property alias matchLine: matchLine
     readonly property alias fetchLine: fetchLine
+    readonly property alias guessLine: guessLine
+
+    /// DECISIONS C57 AX6–AX8: App.guessCategory's map for the source on show, while its
+    /// category is the one picked (empty otherwise); AddGuessLine says it under Category | Tags.
+    property var guess: ({})
+    /// The person picked a category (a chip, the palette, `clear`): no guess replaces it.
+    property bool _categoryTouched: false
+    /// `(trackers, hash) => map` in App.guessCategory's place; null asks App (a test's seam).
+    property var guessOf: null
 
     /// The names in `App.categories` / `App.tags`, as plain string lists for the chip rows.
     /// Both models notify on `count` alone, so it is read first to make this re-evaluate
@@ -861,11 +870,48 @@ Sheet {
         /// The category palette's answer (`chosen(name)`): pick it, and keep it as a chip
         /// when the server's own list does not carry it yet.
         function applyChosenCategory(name: string): void {
+        sheet._categoryTouched = true;
+        sheet.guess = ({});
+        sheet._pickCategory(name);
+    }
+
+        /// A pick, the person's or a guess's: the chip, and Save to follows it (AX7).
+        function _pickCategory(name: string): void {
         if (name.length > 0 && sheet.categoryNames.indexOf(name) < 0)
         sheet.extraCategories = sheet.extraCategories.concat([name]);
         categoryChips.current = name;
         categoryChips.cursorIndex = Math.max(0, sheet.categoryNames.indexOf(name));
         sheet._applyCategorySavePath();
+    }
+
+        /// AX7: the guess line's `clear`: no category, and no guess comes back for this add.
+        function clearGuess(): void {
+        sheet.applyChosenCategory("");
+    }
+
+        /// DECISIONS C57 AX6–AX8: guess the category from the library's trackers, when the source
+        /// loads and after a server switch, while the person hasn't picked one. A guess no
+        /// longer guessed (another source, another server, a batch) is taken back; none in a
+        /// batch (AX11).
+        function _guessCategory(): void {
+        if (sheet._categoryTouched)
+            return;
+        const parsed = sheet.addable;
+        const trackers = parsed ? parsed.trackers || [] : [];
+        const hash = parsed ? parsed.infoHashV1 || "" : "";
+        const next = !sheet.batchMode && parsed && parsed.valid === true
+                ? (sheet.guessOf ? sheet.guessOf(trackers, hash) : App.guessCategory(trackers, hash)) : ({});
+        const had = sheet.guess.category ?? "";
+        const now = next.category ?? "";
+        sheet.guess = now.length > 0 ? next : ({});
+        if (now === had)
+            return;
+        if (had.length > 0 && categoryChips.current === had) {
+            sheet.extraCategories = sheet.extraCategories.filter(name => name !== had);
+            sheet._pickCategory("");
+        }
+        if (now.length > 0)
+            sheet._pickCategory(now);
     }
 
         /// The tag palette's answer (`chosen(tags)`).
@@ -995,6 +1041,8 @@ Sheet {
             /// and say in one line what moved.
             function _afterSwitch(): void {
             sheet._switchPending = false;
+            // AX6: the new server's library guesses again (C12).
+            sheet._guessCategory();
             const parts = [];
             if (!sheet._savePathEdited) {
                 sheet._applyCategorySavePath();
@@ -1121,6 +1169,8 @@ Sheet {
                 sheet._matchToken = "";
                 categoryChips.current = "";
                 categoryChips.cursorIndex = 0;
+                sheet.guess = ({});
+                sheet._categoryTouched = false;
                 tagChips.selected = [];
                 tagChips.cursorIndex = 0;
                 layoutChips.current = sheet._layoutOptions[0];
@@ -1373,6 +1423,8 @@ Sheet {
                                          : sheet.batchMode ? qsTr("Add %1 torrents").arg(sheet.batchCount) : qsTr("Add torrent")
                 titleId: "add"
 
+                // AX11: no guess in a batch; one made for the first source is taken back.
+                onBatchModeChanged: sheet._guessCategory()
                 onAddableChanged: {
                     sheet._syncFiles();
                     // C47 I9: the switch is per torrent; a magnet's list arriving is the same one.
@@ -1383,6 +1435,7 @@ Sheet {
                         sheet._useTempToken = useTempToken;
                         sheet.useTemp = true;
                     }
+                    sheet._guessCategory();
                     // Typed text is checked on `add` instead (`submit`).
                     if (sheet.opened && !sheet._typing && sheet._checkDuplicate())
                         return;
@@ -2054,7 +2107,12 @@ Sheet {
                                 more: true
                                 options: sheet.categoryNames
 
-                                onChanged: sheet._applyCategorySavePath()
+                                onChanged: {
+                                    // AX7: a pick of the person's own takes the guess away.
+                                    sheet._categoryTouched = true;
+                                    sheet.guess = ({});
+                                    sheet._applyCategorySavePath();
+                                }
                                 onMoreRequested: sheet.categoryPaletteRequested()
                             }
                         }
@@ -2080,6 +2138,16 @@ Sheet {
                                 onMoreRequested: sheet.tagPaletteRequested()
                             }
                         }
+                    }
+
+                    // DECISIONS C57 AX7: why a category is picked, and `clear`.
+                    AddGuessLine {
+                        id: guessLine
+
+                        Layout.fillWidth: true
+                        guess: sheet.guess
+
+                        onClearRequested: sheet.clearGuess()
                     }
 
                     // `.row` — Save to

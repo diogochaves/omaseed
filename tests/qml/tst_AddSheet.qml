@@ -57,9 +57,11 @@ TestCase {
         id: shortSheetComponent
 
         // 720 rather than 700 since #63's extras line (the fixture's README is one) takes a
-        // caption line under the tree: the tree, at its four rows, still has to scroll.
+        // caption line under the tree: the tree, at its four rows, still has to scroll. 760
+        // since C57 AX7: the demo pack's tracker guesses its category, whose line takes two
+        // caption lines under Category | Tags.
         AddSheet {
-            height: 720
+            height: 760
             width: 1100
         }
     }
@@ -546,6 +548,141 @@ TestCase {
         compare(sheet.tagChips.selected, ["keep", "private"]);
         sheet.tagChips.pick("keep");
         compare(sheet.tagChips.selected, ["private"]);
+    }
+
+    // ---- the guessed category (board 68 §6, DECISIONS C57 AX6–AX8) ----------------------
+
+    /// A magnet nobody in the demo library has, announcing to its linux tracker: every one of
+    /// the library's torrents there is in linux.
+    function linuxMagnet(hash) {
+        return "magnet:?xt=urn:btih:" + (hash || "7b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3d4")
+                + "&dn=some-distro.iso&tr=udp%3A%2F%2Ftracker.example.net%3A6969%2Fannounce";
+    }
+
+    function test_a_guess_is_picked_with_its_reason() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.linuxMagnet(), "clipboard");
+        compare(sheet.categoryChips.current, "linux");
+        compare(sheet.chosenCategory(), "linux");
+        // As a pick would: Save to follows the category's folder.
+        compare(sheet.savePathField.text, "/data/torrents/linux");
+        compare(sheet.autoTMM, true);
+        verify(sheet.guessLine.visible);
+        verify(/^guessed: \d+ of your \d+ torrents from tracker\.example\.net are in linux/.test(sheet.guessLine.text),
+               sheet.guessLine.text);
+        compare(sheet.guess.matching, sheet.guess.total);
+    }
+
+    function test_clear_takes_the_guess_away() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.linuxMagnet(), "clipboard");
+        compare(sheet.categoryChips.current, "linux");
+        sheet.guessLine.activateLink();
+        compare(sheet.categoryChips.current, "");
+        compare(sheet.savePathField.text, "");
+        verify(!sheet.guessLine.visible);
+        // A switch after it doesn't bring it back: clear was the person's.
+        sheet._serverSwitched();
+        sheet._afterSwitch();
+        compare(sheet.categoryChips.current, "");
+    }
+
+    function test_a_pick_of_your_own_takes_the_line_away() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.linuxMagnet(), "clipboard");
+        sheet.categoryChips.pick("movies");
+        compare(sheet.categoryChips.current, "movies");
+        compare(sheet.savePathField.text, "/data/torrents/movies");
+        verify(!sheet.guessLine.visible);
+        // The palette's answer is a pick of your own too.
+        const other = createTemporaryObject(addSheetComponent, testCase);
+        other.openWith(testCase.linuxMagnet(), "clipboard");
+        other.applyChosenCategory("tv");
+        verify(!other.guessLine.visible);
+        compare(other.categoryChips.current, "tv");
+    }
+
+    function test_a_guess_never_replaces_a_typed_path() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.open();
+        sheet.savePathField.text = "/data/mine";
+        sheet.loadText(testCase.linuxMagnet(), "clipboard");
+        compare(sheet.categoryChips.current, "linux");
+        compare(sheet.savePathField.text, "/data/mine");
+        verify(sheet.guessLine.visible);
+    }
+
+    function test_a_server_switch_guesses_again() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.linuxMagnet(), "clipboard");
+        compare(sheet.categoryChips.current, "linux");
+        // The other server's library guesses movies.
+        sheet.guessOf = (trackers, hash) => ({
+                                                 "category": "movies",
+                                                 "matching": 3,
+                                                 "total": 4,
+                                                 "host": "tracker.example.net",
+                                                 "text": "guessed: 3 of your 4 torrents from tracker.example.net are in movies"
+                                             });
+        sheet._serverSwitched();
+        sheet._afterSwitch();
+        compare(sheet.categoryChips.current, "movies");
+        compare(sheet.savePathField.text, "/data/torrents/movies");
+        verify(sheet.guessLine.text.indexOf("are in movies") > 0, sheet.guessLine.text);
+        // … and one with nothing to say takes the guess back.
+        sheet.guessOf = (trackers, hash) => ({});
+        sheet._serverSwitched();
+        sheet._afterSwitch();
+        compare(sheet.categoryChips.current, "");
+        compare(sheet.savePathField.text, "");
+        verify(!sheet.guessLine.visible);
+        verify(sheet.movedText.indexOf("will be created") < 0, sheet.movedText);
+    }
+
+    // AX8 (K27): on Deluge the guess is a label, and Save to stays the default.
+    function test_a_guessed_label_leaves_save_to_alone() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet._can = {
+            "addOptions": true,
+            "categories": true,
+            "categoriesAreLabels": true,
+            "categoryWord": "label",
+            "tags": false
+        };
+        sheet.guessOf = (trackers, hash) => ({
+                                                 "category": "linux",
+                                                 "matching": 3,
+                                                 "total": 3,
+                                                 "host": "tracker.example.net",
+                                                 "labelled": true,
+                                                 "text": "guessed: 3 of your 3 torrents from tracker.example.net are labelled linux"
+                                             });
+        sheet.openWith(testCase.linuxMagnet(), "clipboard");
+        compare(sheet.categoryChips.current, "linux");
+        compare(sheet.savePathField.text, "");
+        verify(sheet.guessLine.text.indexOf("are labelled linux") > 0, sheet.guessLine.text);
+    }
+
+    function test_no_guess_for_a_bare_hash_or_in_a_batch() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.freshMagnet, "clipboard");
+        compare(sheet.categoryChips.current, "");
+        verify(!sheet.guessLine.visible);
+
+        // AX11: a guess made for the first source goes once it is a batch.
+        const batch = createTemporaryObject(addSheetComponent, testCase);
+        batch.openWith(testCase.linuxMagnet(), "clipboard");
+        compare(batch.categoryChips.current, "linux");
+        batch.openList([testCase.linuxMagnet("8b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3d4")], "handoff");
+        compare(batch.batchMode, true);
+        compare(batch.categoryChips.current, "");
+        verify(!batch.guessLine.visible);
+        const fresh = createTemporaryObject(addSheetComponent, testCase);
+        fresh.openList([testCase.linuxMagnet(), testCase.linuxMagnet("8b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3d4")],
+                       "drop");
+        compare(fresh.batchMode, true);
+        compare(fresh.categoryChips.current, "");
+        verify(!fresh.guessLine.visible);
     }
 
     // ---- the `…` chips and T4.4's palettes (T4.8) ---------------------------------------
@@ -2003,7 +2140,7 @@ TestCase {
         const tree = sheet.filesTree;
         tryVerify(() => tree.height > 0);
         verify(tree.height < tree.count * Theme.railRowHeight,
-               "14 rows cannot fit under the form in 720 px");
+               "14 rows cannot fit under the form in 760 px");
         compare(tree.scrollBar.needed, true);
         // The panel still fits the window, margins included.
         verify(sheet.panel.height <= sheet.height - 2 * Theme.space(16) + 1,
@@ -2489,6 +2626,8 @@ TestCase {
 
     function test_save_there_and_undo() {
         const sheet = testCase.openTorrent(addSheetComponent);
+        // The demo pack's tracker guesses its category (C57 AX7): Save to holds its folder.
+        const before = sheet.savePathField.text;
         sheet.filesMatches = [testCase.fakeMatch("/media/films/Blender", "NoSubfolder", true)];
 
         const typed = sheet.sourceField.text;
@@ -2515,7 +2654,7 @@ TestCase {
 
         sheet.undoSaveThere();
         compare(sheet.savedThere, false);
-        compare(sheet.savePathField.text, "");
+        compare(sheet.savePathField.text, before);
         compare(sheet.autoTMM, true);
         compare(sheet.layoutValue(), "Original");
     }
