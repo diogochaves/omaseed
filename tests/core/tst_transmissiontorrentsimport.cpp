@@ -5,11 +5,16 @@
 // qBittorrent's file and from a Transmission's, a duplicate, renames before a verify, the
 // rename that would replace a file, names Transmission can't give, start only when complete
 // and started, "leave them stopped", a link and its later finishing, stop and resume through
-// the journal, the daemon gone mid-run, and what can't be kept in the outcome.
+// the journal, the daemon gone mid-run, and what can't be kept in the outcome. With the
+// .torrents' shapes (C62 XC1, XC2 b; #257): what Transmission refuses never sent, a hybrid's
+// padding written before its add (a few KiB, sparse, in a temporary folder: C63 W1), kept
+// stopped on a conflict or out of sight, and written under a renamed top folder.
 
 #include "FakeTransmission.hpp"
 
+#include "core/Bencode.hpp"
 #include "core/TorrentFile.hpp"
+#include "core/TorrentShapes.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "core/engines/transmission/TransmissionEngine.hpp"
 #include "core/engines/transmission/TransmissionRpc.hpp"
@@ -62,6 +67,84 @@ TorrentRecord recordOf(const char *fixtureName)
     r.savePath = QStringLiteral("/data");
     r.state = QStringLiteral("started");
     return r;
+}
+
+constexpr qint64 kPiece = 16384;
+
+bencode::Value pathOf(const QList<QByteArray> &parts)
+{
+    bencode::List list;
+    for (const QByteArray &part : parts)
+        list.append(bencode::Value(part));
+    return bencode::Value(list);
+}
+
+/// A hybrid .torrent named `name`, of 16 KiB pieces, with a BEP-47 pad file `.pad/<size>`
+/// after each file that doesn't end on a piece boundary (libtorrent's layout). Its v2 "file
+/// tree" is left out: the parser reads the v1 list.
+QByteArray hybrid(const QByteArray &name, const QList<qint64> &sizes)
+{
+    bencode::List files;
+    qint64 total = 0;
+    for (qsizetype i = 0; i < sizes.size(); ++i) {
+        files.append(
+            bencode::Value(bencode::Dict{{"length", bencode::Value(sizes.at(i))},
+                                         {"path", pathOf({QByteArray::number(i) + ".bin"})}}));
+        total += sizes.at(i);
+        if (const qint64 pad = (kPiece - sizes.at(i) % kPiece) % kPiece; pad > 0) {
+            files.append(
+                bencode::Value(bencode::Dict{{"attr", bencode::Value(QByteArray("p"))},
+                                             {"length", bencode::Value(pad)},
+                                             {"path", pathOf({".pad", QByteArray::number(pad)})}}));
+            total += pad;
+        }
+    }
+    const bencode::Dict info{
+        {"files", bencode::Value(files)},
+        {"meta version", bencode::Value(qint64(2))},
+        {"name", bencode::Value(name)},
+        {"piece length", bencode::Value(kPiece)},
+        {"pieces", bencode::Value(QByteArray(int((total + kPiece - 1) / kPiece) * 20, 'p'))}};
+    return bencode::encode(bencode::Value(bencode::Dict{{"info", bencode::Value(info)}}));
+}
+
+/// A v2-only .torrent of one file: a "file tree", no "pieces".
+QByteArray v2Only(const QByteArray &name)
+{
+    const bencode::Value leaf(bencode::Dict{
+        {QByteArray(),
+         bencode::Value(bencode::Dict{{"length", bencode::Value(qint64(20000))},
+                                      {"pieces root", bencode::Value(QByteArray(32, 'r'))}})}});
+    const bencode::Value info(
+        bencode::Dict{{"file tree", bencode::Value(bencode::Dict{{"a.bin", leaf}})},
+                      {"meta version", bencode::Value(qint64(2))},
+                      {"name", bencode::Value(name)},
+                      {"piece length", bencode::Value(kPiece)}});
+    return bencode::encode(bencode::Value(bencode::Dict{{"info", info}}));
+}
+
+/// A record for `bytes`' torrent: complete and started, in /remote/data.
+TorrentRecord recordOfBytes(const QByteArray &bytes)
+{
+    const TorrentFile parsed = TorrentFile::parse(bytes);
+    if (!parsed.isValid())
+        qFatal("a built .torrent does not parse");
+    TorrentRecord r;
+    r.id = parsed.torrentId();
+    r.infohashV1 = parsed.isV2Only() ? QString() : parsed.infoHashV1;
+    r.infohashV2 = parsed.infoHashV2;
+    r.name = parsed.name;
+    r.size = parsed.totalSize;
+    r.progress = 1;
+    r.savePath = QStringLiteral("/remote/data");
+    r.state = QStringLiteral("started");
+    return r;
+}
+
+/// The pad files in `top`'s `.pad/`, by name.
+QStringList padsIn(const QString &top)
+{
+    return QDir(top + QStringLiteral("/.pad")).entryList(QDir::Files, QDir::Name);
 }
 
 TorrentRecord linkRecord()
@@ -142,6 +225,12 @@ private Q_SLOTS:
     void stopAndResumeThroughTheJournal();
     void aDaemonGoneKeepsTheJournal();
 
+    void refusedNeverSent();
+    void padsWrittenBeforeAdd();
+    void padConflictKeepsStopped();
+    void unseenHybridStaysShort();
+    void renamedTopFolderGetsThePads();
+
 private:
     QJsonObject answer(const QString &method, const QJsonObject &params);
     /// Writes the file and reads it back; `torrents` are fixture names by record id.
@@ -156,27 +245,37 @@ private:
     Import::Outcome finishLinks(const Import::Options &options);
     QList<Call> callsOf(const QString &method) const;
     QStringList methodsFor(const QString &hash) const;
+    /// This machine's view of /remote/data, for `localPathFor`.
+    Import::Options seeing(const QString &local) const;
 
     std::unique_ptr<FakeServer> m_server;
     std::unique_ptr<FakeTransmission> m_daemon;
     std::unique_ptr<TransmissionEngine> m_engine;
     QTemporaryDir m_dir;
     QHash<QString, Held> m_held;
-    QStringList m_order;             ///< the daemon's queue
-    QHash<QString, qint64> m_leftOf; ///< hash -> left_until_done its check finds
-    QStringList m_refuse;            ///< torrent names whose add the daemon refuses
-    bool m_down = false;             ///< every request answers 500
+    QStringList m_order;              ///< the daemon's queue
+    QHash<QString, qint64> m_leftOf;  ///< hash -> left_until_done its check finds
+    QStringList m_refuse;             ///< torrent names whose add the daemon refuses
+    bool m_down = false;              ///< every request answers 500
+    QHash<QString, QByteArray> m_raw; ///< built .torrents by record id, beside the fixtures
+    QString m_padsWatch;              ///< a top folder whose .pad/ each torrent_add notes
+    QStringList m_padsAtAdd;          ///< what was in it at the last torrent_add
 };
 
 void TestTransmissionTorrentsImport::init()
 {
     QVERIFY(m_dir.isValid());
     QDir(m_dir.filePath(QStringLiteral("imports"))).removeRecursively();
+    QDir(m_dir.filePath(QStringLiteral("seen"))).removeRecursively();
+    QDir(m_dir.filePath(QStringLiteral("elsewhere"))).removeRecursively();
     m_held.clear();
     m_order.clear();
     m_leftOf.clear();
     m_refuse.clear();
     m_down = false;
+    m_raw.clear();
+    m_padsWatch.clear();
+    m_padsAtAdd.clear();
     m_server = std::make_unique<FakeServer>();
     m_daemon = std::make_unique<FakeTransmission>();
     m_daemon->answer = [this](const QString &method, const QJsonObject &params) {
@@ -207,6 +306,8 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
     if (method == QLatin1String("session_get"))
         return {{QStringLiteral("units"), QJsonObject{{QStringLiteral("speed_bytes"), 1000}}}};
     if (method == QLatin1String("torrent_add")) {
+        if (!m_padsWatch.isEmpty())
+            m_padsAtAdd = padsIn(m_padsWatch);
         Held held;
         QString hash;
         if (params.contains(QStringLiteral("metainfo"))) {
@@ -325,7 +426,8 @@ TestTransmissionTorrentsImport::write(const QList<TorrentRecord> &records,
                                   0);
             if (!r.isMagnet())
                 ok = ok && writer.add(TorrentsBackup::torrentEntry(r.id),
-                                      torrentBytes(torrents.value(r.id)),
+                                      m_raw.contains(r.id) ? m_raw.value(r.id)
+                                                           : torrentBytes(torrents.value(r.id)),
                                       0);
         }
         if (!ok || !writer.finish())
@@ -1085,6 +1187,176 @@ void TestTransmissionTorrentsImport::aDaemonGoneKeepsTheJournal()
     QCOMPARE(resumed.added, 1);
     QCOMPARE(resumed.started, 2);
     QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// ---- shapes (C62 XC1, XC2 b; #257) ------------------------------------------------------------
+
+Import::Options TestTransmissionTorrentsImport::seeing(const QString &local) const
+{
+    Import::Options o = options();
+    o.localPathFor = [local](const QString &path) {
+        return path == QLatin1String("/remote/data") ? local : QString();
+    };
+    return o;
+}
+
+void TestTransmissionTorrentsImport::refusedNeverSent()
+{
+    const QByteArray v2 = v2Only("v2");
+    const QByteArray repeats = hybrid("dup", {100000, 100000, 10}); // two pads of one size
+    const TorrentRecord a = recordOfBytes(v2);
+    const TorrentRecord b = recordOfBytes(repeats);
+    const TorrentRecord single = recordOf(kSingle);
+    m_raw.insert(a.id, v2);
+    m_raw.insert(b.id, repeats);
+    const TorrentsBackup::Contents contents =
+        write({a, b, single}, {{single.id, kSingle}}, EngineKind::Qbittorrent);
+    const LibraryCrossing::Shapes shapes = TorrentShapes::read(contents);
+    QCOMPARE(shapes.size(), 3);
+
+    const Import::Plan plan = Import::plan(contents, {}, {}, shapes);
+    QCOMPARE(plan.cantAdd, QList<int>({0, 1}));
+    QCOMPARE(plan.add, QList<int>({2}));
+    QCOMPARE(plan.addBytes, single.size);
+    QVERIFY(plan.pads.isEmpty());
+    // Without the shapes the plan is as it was: all three sent.
+    QCOMPARE(Import::plan(contents, {}).add, QList<int>({0, 1, 2}));
+
+    const Import::Outcome outcome = run(contents, plan, options());
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.cantAdd, QStringList({a.name, b.name}));
+    QCOMPARE(outcome.added, 1);
+    QCOMPARE(callsOf(QStringLiteral("torrent_add")).size(), 1);
+    QCOMPARE(m_held.keys(), QStringList({single.infohashV1}));
+    // Never journalled: a later run plans them the same way, not as unfinished.
+    const Import::Journal journal = Import::Journal::load(options().journalPath);
+    QVERIFY(!journal.stages.contains(a.id));
+    QVERIFY(!journal.stages.contains(b.id));
+}
+
+void TestTransmissionTorrentsImport::padsWrittenBeforeAdd()
+{
+    const QByteArray bytes = hybrid("hy", {20000, 50000, 70000});
+    const TorrentRecord r = recordOfBytes(bytes);
+    m_raw.insert(r.id, bytes);
+    const TorrentsBackup::Contents contents = write({r}, {}, EngineKind::Qbittorrent);
+    const LibraryCrossing::Shapes shapes = TorrentShapes::read(contents);
+    const Import::Plan plan = Import::plan(contents, {}, {}, shapes);
+    QCOMPARE(plan.pads.value(r.id), shapes.value(r.id).pads);
+
+    const QString local = m_dir.filePath(QStringLiteral("seen"));
+    const QString top = local + QStringLiteral("/hy");
+    QVERIFY(QDir().mkpath(top));
+    m_padsWatch = top;
+    const Import::Outcome outcome = run(contents, plan, seeing(local));
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.padded, QStringList({r.name}));
+    QVERIFY(outcome.shortHybrids.isEmpty());
+    QCOMPARE(outcome.started, 1);
+    // There before the add, each the size its .torrent says, all zeros.
+    const QStringList want{"11920", "12768", "15536"};
+    QCOMPARE(m_padsAtAdd, want);
+    for (const TorrentFileEntry &pad : shapes.value(r.id).pads) {
+        QFile in(top + QLatin1Char('/') + pad.path);
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QCOMPARE(in.readAll(), QByteArray(int(pad.size), '\0'));
+    }
+    QVERIFY(m_held.value(r.infohashV1).running);
+}
+
+void TestTransmissionTorrentsImport::padConflictKeepsStopped()
+{
+    const QByteArray bytes = hybrid("hy", {20000, 50000, 70000});
+    const TorrentRecord r = recordOfBytes(bytes);
+    m_raw.insert(r.id, bytes);
+    const TorrentsBackup::Contents contents = write({r}, {}, EngineKind::Qbittorrent);
+    const Import::Plan plan = Import::plan(contents, {}, {}, TorrentShapes::read(contents));
+
+    const QString local = m_dir.filePath(QStringLiteral("seen"));
+    const QString top = local + QStringLiteral("/hy");
+    QVERIFY(QDir().mkpath(top + QStringLiteral("/.pad")));
+    QByteArray data(12768, '\0');
+    data[100] = 'x';
+    {
+        QFile taken(top + QStringLiteral("/.pad/12768"));
+        QVERIFY(taken.open(QIODevice::WriteOnly));
+        taken.write(data);
+    }
+    const Import::Outcome outcome = run(contents, plan, seeing(local));
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.added, 1);
+    QVERIFY(outcome.padded.isEmpty());
+    QCOMPARE(outcome.shortHybrids, QStringList({r.name}));
+    QCOMPARE(outcome.started, 0);
+    QCOMPARE(outcome.leftStopped, 1);
+    // Nothing written beside the file that was there, and that file left as it was.
+    QCOMPARE(padsIn(top), QStringList({"12768"}));
+    QFile in(top + QStringLiteral("/.pad/12768"));
+    QVERIFY(in.open(QIODevice::ReadOnly));
+    QCOMPARE(in.readAll(), data);
+    // Complete as the fake daemon finds it, and still never started.
+    QVERIFY(m_held.contains(r.infohashV1));
+    QVERIFY(!m_held.value(r.infohashV1).running);
+}
+
+void TestTransmissionTorrentsImport::unseenHybridStaysShort()
+{
+    const QByteArray bytes = hybrid("hy", {20000, 50000});
+    const TorrentRecord r = recordOfBytes(bytes);
+    m_raw.insert(r.id, bytes);
+    const TorrentsBackup::Contents contents = write({r}, {}, EngineKind::Qbittorrent);
+    const Import::Plan plan = Import::plan(contents, {}, {}, TorrentShapes::read(contents));
+
+    // No path map reaches the daemon's folder: nothing is written anywhere.
+    const QString elsewhere = m_dir.filePath(QStringLiteral("elsewhere"));
+    QVERIFY(QDir().mkpath(elsewhere + QStringLiteral("/hy")));
+    const Import::Outcome outcome = run(contents, plan, options());
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.shortHybrids, QStringList({r.name}));
+    QVERIFY(outcome.padded.isEmpty());
+    QCOMPARE(outcome.started, 0);
+    QVERIFY(!m_held.value(r.infohashV1).running);
+    QVERIFY(padsIn(elsewhere + QStringLiteral("/hy")).isEmpty());
+
+    // A folder seen here but not the torrent's top folder: the same.
+    init();
+    m_raw.insert(r.id, bytes);
+    const Import::Outcome missing = run(contents, plan, seeing(elsewhere + QStringLiteral("/no")));
+    QCOMPARE(missing.shortHybrids, QStringList({r.name}));
+    QVERIFY(!QFileInfo::exists(elsewhere + QStringLiteral("/no")));
+
+    // With no shapes passed, as before C62: added, started, nothing said.
+    init();
+    m_raw.insert(r.id, bytes);
+    const Import::Outcome before = run(contents, Import::plan(contents, {}), options());
+    QVERIFY(before.shortHybrids.isEmpty() && before.padded.isEmpty() && before.cantAdd.isEmpty());
+    QCOMPARE(before.started, 1);
+}
+
+void TestTransmissionTorrentsImport::renamedTopFolderGetsThePads()
+{
+    const QByteArray bytes = hybrid("hy", {20000, 50000});
+    TorrentRecord r = recordOfBytes(bytes);
+    // The source renamed the top folder: the data is in Other/, as Transmission will be told.
+    r.renamed = {{0, QStringLiteral("hy/0.bin"), QStringLiteral("Other/0.bin")},
+                 {1, QStringLiteral("hy/1.bin"), QStringLiteral("Other/1.bin")}};
+    m_raw.insert(r.id, bytes);
+    const TorrentsBackup::Contents contents = write({r}, {}, EngineKind::Qbittorrent);
+    const Import::Plan plan = Import::plan(contents, {}, {}, TorrentShapes::read(contents));
+
+    const QString local = m_dir.filePath(QStringLiteral("seen"));
+    QVERIFY(QDir().mkpath(local + QStringLiteral("/Other")));
+    m_padsWatch = local + QStringLiteral("/Other");
+    const Import::Outcome outcome = run(contents, plan, seeing(local));
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.padded, QStringList({r.name}));
+    QCOMPARE(m_padsAtAdd, QStringList({"12768", "15536"}));
+    QVERIFY(!QFileInfo::exists(local + QStringLiteral("/hy")));
+    // The top folder renamed on the daemon, then checked and started.
+    QCOMPARE(m_held.value(r.infohashV1).files,
+             QStringList({QStringLiteral("Other/0.bin"), QStringLiteral("Other/1.bin")}));
+    QCOMPARE(methodsFor(r.infohashV1),
+             QStringList({"torrent_rename_path", "torrent_verify", "torrent_start"}));
 }
 
 QTEST_GUILESS_MAIN(TestTransmissionTorrentsImport)
