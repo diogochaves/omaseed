@@ -128,7 +128,7 @@ TestCase {
         const view = Keymap.helpRows("view");
         // #24 puts the seed console's ` first, docs/32 the log's ~ after it, and the log
         // face's own keys last.
-        compare(view.map(row => row.helpKeys), ["`", "~", "ctrl+f", "i", "1–5", "s", "b", "|", "alt+↑ alt+↓", "ctrl+b", "I",
+        compare(view.map(row => row.helpKeys), ["`", "~", "ctrl+f", "i", "1–5", "s", "b", "B", "|", "alt+↑ alt+↓", "ctrl+b", "I",
                                                 "< >", "H L", "X", "1–4 / w f t"]);
 
         const application = Keymap.helpRows("app");

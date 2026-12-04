@@ -2004,10 +2004,14 @@ Item {
             root.torrentAction("copyName");
             return true;
         case Qt.Key_B:
-            // DECISIONS C58 SB1: space's grouping, folder · drive · tracker.
-            if (shift || App.display !== "space")
+            // DECISIONS C58 SB1: space's grouping, folder · drive · tracker; SB3: `B` its
+            // paint, state · health.
+            if (App.display !== "space")
                 return false;
-            App.cycleSpaceBy();
+            if (shift)
+                App.flipSpacePaint();
+            else
+                App.cycleSpaceBy();
             return true;
         case Qt.Key_X:
             // docs/32 D3: the failure block's `x`, only while the pane shows it on the story.

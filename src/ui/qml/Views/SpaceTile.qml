@@ -7,7 +7,10 @@ import Omaseed.Kit
 // One torrent's block on space's map (board 51 D12 a, `.blk2`; DECISIONS C32): an area as big
 // as its share of the scope's size, its ground the state colour at the selected fill under a
 // line of it, its name and then its size and fact ("716 MB · 7 min") where they fit. LibrarySpace
-// lays the blocks out; this draws one at the place it is given.
+// lays the blocks out; this draws one at the place it is given. In the health paint (DECISIONS
+// C58 SB3, SB5) its ground and line are its swarm's health's (no count striped, unknown the
+// plain fill with no line) and its fact the health's ("38 seeders", "only you", "62 %"), both
+// from C++ (TorrentFilterModel.SpaceHealthRole, SpaceFactRole).
 //
 // The table owns the cursor and the selection (TorrentTable `face`), as in the table: the
 // cursor's block has the accent's edge (#201 F16: only while the list has the keys) and the
@@ -21,17 +24,31 @@ Item {
     required property int tileRow
     /// LibrarySpace's count of changes to the rows, so the words follow a poll.
     required property int revision
+    /// DECISIONS C58 SB3: painted by its swarm's health instead of its state.
+    property bool healthPaint: false
 
     readonly property TorrentFilterModel filtered: tile.table.filtered
     // Every read names `revision` itself (tile.read): a QModelIndex for the same row compares
     // equal, so a binding on `at` alone kept the words when the row's torrent or state changed.
     readonly property string hash: tile.revision >= 0 ? tile.filtered.hashAt(tile.tileRow) : ""
     readonly property string name: tile.read(tile.revision, TorrentModel.NameRole) ?? ""
-    readonly property string fact: tile.read(tile.revision, TorrentFilterModel.RowFactRole) ?? ""
+    readonly property string fact: tile.read(tile.revision, tile.healthPaint
+                                             ? TorrentFilterModel.SpaceFactRole :
+                                               TorrentFilterModel.RowFactRole) ?? ""
     readonly property real bytes: tile.read(tile.revision, TorrentModel.SizeRole) ?? 0
     readonly property string stateRole: tile.read(tile.revision, TorrentModel.StateColorRoleRole)
                                         ?? "stateStopped"
-    readonly property color stateColor: Theme[tile.stateRole] ?? Theme.foreground
+    /// Its swarm's health as C++ says it (TorrentFilterModel.SpaceHealthRole), read only in
+    /// the health paint.
+    readonly property string health: tile.healthPaint ? tile.read(tile.revision,
+                                                                  TorrentFilterModel.SpaceHealthRole)
+                                                        ?? "" : ""
+    /// SB5: unknown is the plain ground with no line; no count is striped.
+    readonly property bool plain: tile.health === "unknown"
+    readonly property bool striped: tile.health === "notCounted"
+    readonly property color stateColor: tile.healthPaint ? tile.healthColor(tile.health) :
+                                                           Theme[tile.stateRole]
+                                                           ?? Theme.foreground
     readonly property bool needsYou: (tile.read(tile.revision, TorrentFilterModel.QuestionRole)
                                       ?? 0) === TorrentFilterModel.NeedsYou
     /// It needs you and the skin marks that with the accent edge (board 46 `.card.needs`).
@@ -49,6 +66,25 @@ Item {
                                            tile.tileRow)
     readonly property ThemeInk ground: Theme.ground(tile.isSelected, tile.isCursor,
                                                     pointer.containsMouse, false)
+
+    /// SB5's colour for a health, as the strip has it (Kit/HealthStrip): well seeded green,
+    /// thin yellow, alone and no count red, incomplete the downloading blue; unknown has none
+    /// (its ground is the plain fill).
+    function healthColor(word: string): color {
+        switch (word) {
+        case "wellSeeded":
+            return Theme.green;
+        case "thin":
+            return Theme.yellow;
+        case "alone":
+        case "notCounted":
+            return Theme.red;
+        case "incomplete":
+            return Theme.stateDownloading;
+        default:
+            return Theme.foreground;
+        }
+    }
 
     /// The row's `role`; `revision` is only read, for a binding.
     function read(revision: int, role: int): var {
@@ -86,10 +122,25 @@ Item {
         anchors.fill: parent
         anchors.margins: Theme.spaceTileGap
         edgeWidth: 0
-        fill: Qt.alpha(tile.stateColor, Theme.fillSelected)
+        fill: tile.plain ? Theme.fill(Theme.fillHover) : Qt.alpha(tile.stateColor,
+                                                                  Theme.fillSelected)
         key: true
         objectName: "spaceTileGround"
         radius: 0
+    }
+
+    // SB5: a no-count block's red stripes (board 69 `.tile.nc`), only in the health paint.
+    Loader {
+        active: tile.striped
+        anchors.fill: parent
+        anchors.margins: Theme.spaceTileGap
+
+        sourceComponent: Hatch {
+            color: Qt.alpha(Theme.red, Theme.fillPressed)
+            lineWidth: 2
+            objectName: "spaceTileStripes"
+            spacing: Theme.space(7)
+        }
     }
 
     // The cursor's, the selection's or the pointer's fill over it, as on a row.
@@ -108,6 +159,7 @@ Item {
         color: tile.stateColor
         height: Theme.spaceTileLine
         objectName: "spaceTileLine"
+        visible: !tile.plain
         width: parent.width - 2 * Theme.spaceTileGap
         x: Theme.spaceTileGap
         y: Theme.spaceTileGap
