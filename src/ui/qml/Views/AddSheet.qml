@@ -2464,12 +2464,25 @@ Sheet {
                             Layout.fillWidth: true
                             addWaiting: App.addWaitsForList
                             engineName: sheet.engineName
+                            // C57 AX10 known now: the link's own name (the parse names a
+                            // nameless magnet by its hash), its trackers, C5's duplicate check
+                            // and AX6's guess.
+                            guessText: (sheet.guess.category ?? "").length === 0 ? ""
+                                       : (sheet.guess.labelled ? qsTr("label guessed: %1") : qsTr("category guessed: %1")).arg(
+                                             sheet.guess.category)
+                            inLibrary: sheet._duplicateOf(sheet.addable) !== null
                             kind: sheet.addable ? sheet.addable.kind : "magnet"
+                            linkName: {
+                                const parsed = sheet.addable;
+                                const name = parsed ? parsed.name || "" : "";
+                                return name === (parsed?.infoHashV1 ?? "") || name === (parsed?.infoHashV2 ?? "") ? "" : name;
+                            }
                             objectName: "addFetchLine"
                             phase: App.addLookup.phase
                             privateHost: App.addLookup.privateHost
                             seconds: App.addLookup.seconds
                             serverName: App.serverName
+                            trackerCount: sheet.addable && sheet.addable.trackers ? sheet.addable.trackers.length : 0
                             visible: sheet._showFetch
                         }
 
