@@ -70,9 +70,31 @@ Sheet {
     /// The sheet is writing the field itself: no places list for that.
     property bool _filling: false
 
+    /// DECISIONS C61 FT4: the copies line's tick, "then delete their copies in FROM", on by
+    /// default; off, the move keeps every source copy (useCopiesNext(true)).
+    property bool deleteCopies: true
+    /// C61: the selection's torrents whose whole copy is already where they go (planSelection
+    /// of the selection alone): nothing on disk splits for them, so #28 doesn't ask (FT6).
+    property var _copies: []
+    /// #28's `_shared` without the torrents using a copy there (FT6: their sharers that stay
+    /// keep the source copy, said in the copies' lines instead).
+    readonly property var _sharedAsked: {
+        const sharing = (root._shared.sharing ?? []).filter(item => root._copies.indexOf(item.hash) < 0);
+        const outside = [];
+        for (const item of sharing) {
+            for (const sharer of item.sharers ?? []) {
+                if (outside.indexOf(sharer.hash) < 0)
+                    outside.push(sharer.hash);
+            }
+        }
+        return Object.assign({}, root._shared, {
+                                 "sharing": sharing,
+                                 "outside": outside
+                             });
+    }
     readonly property bool selection: root.mode === "selection"
     /// Torrents outside the selection share the data: the sheet asks.
-    readonly property bool asking: root.selection && (root._shared.outside ?? []).length > 0
+    readonly property bool asking: root.selection && (root._sharedAsked.outside ?? []).length > 0
     /// The shared-data pick: 0 moves the sharers too, 1 only the selection.
     readonly property alias choice: sharedChoice.choice
     readonly property alias ruleChoice: ruleChoice
@@ -89,13 +111,17 @@ Sheet {
 
     /// What the move sends: the selection, and the sharers when "move both" is picked.
     function moveHashes(): var {
-        return root.asking && sharedChoice.choice === 0 ? root.hashes.concat(root._shared.outside) : root.hashes;
+        return root.asking && sharedChoice.choice === 0 ? root.hashes.concat(root._sharedAsked.outside) : root.hashes;
     }
 
     /// Starts the move as the sheet has it; enter, or a line's "replace it" (DECISIONS C28,
     /// #176), which has App.move delete the empty files in the way first.
     function _start(): void {
         let started = false;
+        // DECISIONS C61 FT7: the sheet shows the copies already there, so the move uses them;
+        // FT4's tick off keeps their source copies.
+        if ((root.plan.copyHashes ?? []).length > 0)
+            App.move.useCopiesNext(!root.deleteCopies);
         if (root.mode === "back")
             started = root.backId.length > 0 ? App.move.startBackOf(root.backId, root.backOnly, root.carryBack)
                                              : App.move.startBack(root.carryBack);
@@ -117,8 +143,15 @@ Sheet {
             return;
         }
         if (root.selection) {
-            if (root.hashes.length > 0)
-                root.plan = App.move.planSelection(root.moveHashes(), pathField.text.trim(), root.rule);
+            if (root.hashes.length === 0)
+                return;
+            // C61 FT6: which of the selection use a copy there, read on the selection alone,
+            // decides whether #28 asks; only when something is shared at all.
+            if ((root._shared.sharing ?? []).length > 0)
+                root._copies = App.move.planSelection(root.hashes, pathField.text.trim(), root.rule).copyHashes ?? [];
+            else
+                root._copies = [];
+            root.plan = App.move.planSelection(root.moveHashes(), pathField.text.trim(), root.rule);
             return;
         }
         if (root.folder.length === 0)
@@ -138,6 +171,7 @@ Sheet {
         case "bad":
             return Theme.red;
         case "loose":
+        case "copies":
             return Theme.accent;
         default:
             return Theme.dimForeground;
@@ -159,6 +193,7 @@ Sheet {
         root._shared = ({});
         root._pick = ({});
         root.placesOpen = false;
+        root.deleteCopies = true;
         root._carryTouched = false;
         root.carry = true;
         root._setField(typeof newPath === "string" && newPath.length > 0 ? newPath : folder);
@@ -177,6 +212,7 @@ Sheet {
         ruleChoice.choice = 0;
         root._pick = ({});
         root.placesOpen = false;
+        root.deleteCopies = true;
         let prefill = "";
         if (hashes.length > 0)
             prefill = App.torrentRow(hashes[0]).savePath ?? "";
@@ -202,6 +238,7 @@ Sheet {
         root._shared = ({});
         root._pick = ({});
         root.placesOpen = false;
+        root.deleteCopies = true;
         root._readPlan();
         root.open();
     }
@@ -320,7 +357,7 @@ Sheet {
     onActionTriggered: text => {
         if (text === qsTr("show the %1").arg(root.plan.moveCount ?? 0)) {
             root.close();
-            root.showRequested(root.plan.moveHashes ?? []);
+            root.showRequested((root.plan.moveHashes ?? []).concat(root.plan.copyHashes ?? [])); // C61 FT7: the copies too
         }
     }
     onOpenedChanged: {
@@ -579,7 +616,7 @@ Sheet {
     SharedDataLine {
         mode: "move"
         selectionCount: root.hashes.length
-        shared: root._shared
+        shared: root._sharedAsked
         visible: root.asking
     }
 
@@ -587,7 +624,7 @@ Sheet {
         id: sharedChoice
 
         rows: {
-            const others = (root._shared.outside ?? []).length;
+            const others = (root._sharedAsked.outside ?? []).length;
             return [{
                         "title": root.hashes.length === 1 && others === 1 ? qsTr("move both") : qsTr("move all %1").arg(
                                                                                 root.hashes.length + others),
@@ -628,27 +665,57 @@ Sheet {
     Repeater {
         model: root.plan.checks ?? []
 
-        MoveCheckLine {
+        ColumnLayout {
+            id: checkItem
+
             required property var modelData
 
             Layout.fillWidth: true
-            line: modelData
-            // C18 D7: a later move in the way is undone first, from its own sheet.
-            linkText: modelData.link ?? ""
-            tone: root._kindColor(modelData.kind)
+            spacing: Theme.space(2)
 
-            onLinkActivated: {
-                // C28 (#176): an empty file no torrent owns in the way: deleted, then the move.
-                if ((modelData.replace ?? []).length > 0) {
-                    App.move.replaceNext(modelData.replace);
-                    root._start();
-                } else {
-                    root.openBack(modelData.backFirst ?? "", "");
+            MoveCheckLine {
+                Layout.fillWidth: true
+                line: checkItem.modelData
+                // C18 D7: a later move in the way is undone first, from its own sheet.
+                linkText: checkItem.modelData.link ?? ""
+                tone: root._kindColor(checkItem.modelData.kind)
+
+                onLinkActivated: {
+                    // C28 (#176): an empty file no torrent owns in the way: deleted, then the
+                    // move.
+                    if ((checkItem.modelData.replace ?? []).length > 0) {
+                        App.move.replaceNext(checkItem.modelData.replace);
+                        root._start();
+                    } else {
+                        root.openBack(checkItem.modelData.backFirst ?? "", "");
+                    }
+                }
+                onShowRequested: hashes => {
+                    root.close();
+                    root.showRequested(hashes);
                 }
             }
-            onShowRequested: hashes => {
-                root.close();
-                root.showRequested(hashes);
+
+            // DECISIONS C61 FT4 (board 72 §6): under the copies' accent line, the tick that
+            // deletes their source copies once each checks, on by default.
+            Toggle {
+                Layout.leftMargin: Theme.space(20)
+                checked: root.deleteCopies
+                objectName: "moveDeleteCopies"
+                text: root.deleteCopies ? checkItem.modelData.tickOn ?? "" : checkItem.modelData.tickOff ?? ""
+                visible: checkItem.modelData.tick === true
+
+                onToggled: root.deleteCopies = checked
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.space(56)
+                dim: true
+                size: "caption"
+                text: checkItem.modelData.tickNote ?? ""
+                visible: checkItem.modelData.tick === true && root.deleteCopies
+                wrapMode: Text.Wrap
             }
         }
     }
