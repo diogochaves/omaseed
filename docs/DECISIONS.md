@@ -3602,6 +3602,24 @@ followed as they are.
 - **A batch row's mark** sits before the row's own flag ("a program inside · 2 files"), so the
   file count stays; the add window's `.torrent` map carries it as `programInside`.
 
+**Built (#172 step 3).** What the ruling left to the build of AX6–AX8:
+
+- **The counts are torrents, once each.** A torrent announcing to two of the source's hosts
+  is one of M; one with no category counts in M and in no category. M is never shown under 3.
+- **HOST is the source's host with the most of the guessed category's torrents;** a tie goes
+  to the first in the source's own tracker order (a magnet's first `tr=`).
+- **The source's own hash is left out** (a duplicate goes to Fig. 10 first anyway), and so are
+  qBittorrent's pseudo-trackers and the trackerless row.
+- **A category the server no longer has is no guess,** even when the library's rows still
+  carry it between two syncs.
+- **Untouched means no pick of the person's own since the source loaded:** a chip, the palette
+  and clear all count, and once touched nothing is guessed for that add (not after a server
+  switch either). A guess taken back (another source, a switch whose library guesses
+  otherwise or nothing, the sheet turning into a batch) unpicks the chip only while it is
+  still the guessed one; a chip the switch kept only for that guess goes with it.
+- **The words are App's** (`App::guessCategory`'s `text`), so the line only adds "· clear";
+  "torrents" is always plural, since M is at least 3.
+
 ## C58 — Space by drive and by tracker (board 69, ruled 2026-12-03)
 
 Board [69](69-space-by-drive-and-tracker.html), #315's part 2, SB1–SB11 all as recommended. Space
