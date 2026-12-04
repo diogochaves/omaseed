@@ -890,6 +890,51 @@ expect_at "Copy Sized stayed (left out)" "Copy Sized" "$CSRC" 5
 expect_at "Copy Partial stayed (left out)" "Copy Partial" "$CSRC" 5
 expect_at "the twin stayed" "Copy Twin" "$CSRC" 5
 if [ -z "$(bad_states)" ]; then pass "no torrent in error or missing files"; else fail "in error: $(bad_states)"; fi
+# #330's B2: the headline counts what landed, not the five of the title.
+expect_text "the headline says the two that landed" "2 torrents moved to $CDST" 10
+
+step "Copies already there: the story and the red block" "Copy Same's story: Checking in ~/copy/dst (pointed at the copy there; stopped while it checks), then Moved to ~/copy/dst, used the copy already there, checked 100 % · its 2 files deleted from ~/copy/src · 1 file no torrent owns kept there. Copy Flipped's story: its copy there checked short, pointed back, both copies kept; and the red block over it with the percentage, download the rest there and show both folders (DECISIONS C61 FT5, FT8)."
+table_on "Copy Same"
+# The details open on the story (`1` here would be the rail's first place).
+find_text "what happened" || keys i
+expect_text "the story's checking line" "Checking in $CDST" 20
+expect_text "its move line" "used the copy already there, checked 100 %" 20
+expect_text "what went from the source" "its 2 files" 10
+expect_text "…and from where" "deleted from $CSRC" 10
+expect_text "the file no torrent owns, kept" "1 file no torrent owns kept there" 10
+shot "Copy Same's story: Checking in ~/copy/dst, then Moved to ~/copy/dst, used the copy already there, checked 100 % · its 2 files deleted from ~/copy/src · 1 file no torrent owns kept there." story
+table_on "Copy Flipped"
+expect_text "the red block's percentage" "Its copy in $CDST checked" 20
+expect_text "where it is now" "Pointed back at $CSRC" 10
+expect_text "both kept" "Both copies are kept" 10
+expect_text "download the rest there" "download the rest there" 10
+expect_text "show both folders" "show both folders" 5
+expect_text "its story line" "pointed back at $CSRC · both copies kept" 10
+shot "Copy Flipped's story: the red block (its copy in ~/copy/dst checked short; pointed back at ~/copy/src and checked there; both copies kept), download the rest there, show both folders, dismiss; the story's warn line under it." short
+keys i
+
+step "Copies already there: move back of a kept source" "cover.jpg, the file no torrent owns that kept Copy Same's folder in ~/copy/src, is cleared away by hand (a folder there would leave Copy Same out, M8). The summary's move back…: Copy Same goes back as any move (its source copy was deleted, so it is copied); Copy Shared's source copy was kept for its twin, so the move back finds it whole in ~/copy/src and is itself this case: pointed there, rechecked, nothing copied; then its copy in ~/copy/dst goes (C16 L11, DECISIONS C61 FT8)."
+in_box rm -rf "$CSRC/Copy Same"
+press "move back…" top
+expect_text "the kept source is a copy already there" "1 already in $CSRC, the same names and sizes" 30
+expect_text "the button counts both" "move 2 back" 10
+shot "Move back: Copy Shared's kept source copy is a copy already there; Copy Same goes back as a move; move 2 back." back
+press --now "move 2 back"
+expect_at "Copy Shared is back at ~/copy/src" "Copy Shared" "$CSRC" 60
+expect_at "Copy Same is back at ~/copy/src" "Copy Same" "$CSRC" 60
+expect_disk "Copy Same's files are back" -f "$CSRC/Copy Same/a.bin" 30
+expect_disk "Copy Shared's copy in ~/copy/dst goes once it checked" ! "$CDST/Copy Shared/a.bin" 60
+expect_disk "its source copy, the twin's too, stayed" -f "$CSRC/Copy Shared/a.bin" 1
+expect_text "the summary: the two moved back" "2 torrents moved back" 60
+expect_text "…using the copy there" "1 used the copy already there, checked" 30
+for name in "Copy Same" "Copy Shared"; do
+    for _ in $(seq 1 30); do
+        [ "$(copy_field "$name" progress)" = 1 ] && break
+        sleep 1
+    done
+    if [ "$(copy_field "$name" progress)" = 1 ]; then pass "$name is whole at ~/copy/src"; else fail "$name is not whole at ~/copy/src: $(copy_field "$name" state)"; fi
+done
+shot "The move back's summary: 1 moved back, 1 used the copy already there, checked; its copy in ~/copy/dst deleted." backdone
 press close
 keys Escape
 
