@@ -8,6 +8,7 @@ import Omaseed.Kit
 //   1. docs/28's error block, when qBittorrent's log says why it is in error;
 //      on an engine with no log, its own text (C25 K24);
 //   2. docs/32's failure block under it, a move, rename or part file that didn't happen;
+//      a copy already there that checked short beside it (DECISIONS C61 FT5, red);
 //   3. C18 D7's last move, while the history keeps it, with "move back…";
 //   4. the pieces bar (docs/12 G3), while the torrent has pieces;
 //   5. "what happened" (core/TorrentStory), newest first (C32 D15);
@@ -28,6 +29,8 @@ Flickable {
     property string freeText: ""
     /// docs/44 D13: a stuck move's partial copies, as `App.stuckMoveCopies` names them.
     property string partialText: ""
+    /// DECISIONS C61 FT5 (#330's B2): App.move.copyShortBlock() for this torrent, {} for none.
+    property var copyShort: ({})
     /// Board 45 B1 (C18 D7): App.move.lastMoveOf() for this torrent, {} for none.
     property var lastMove: ({})
     /// DECISIONS C43 Y6: a place line since that move (App.placeMovedSinceLastMove), for the
@@ -42,6 +45,8 @@ Flickable {
     /// docs/32: an action of the failure block ("location", "folder", "rename", "copy",
     /// "dismiss", "log").
     signal failureAction(string action)
+    /// C61 FT5: an action of the short copy's block ("copyRest", "bothFolders", "dismiss").
+    signal copyAction(string action)
     /// Board 45 B1: an action of the last move's block ("back", "backThis", "show").
     signal moveAction(string action)
     /// docs/32 D13: "its lines in the log", the log face narrowed to this torrent.
@@ -126,6 +131,16 @@ Flickable {
             width: parent.width
 
             onActionTriggered: action => root.failureAction(action)
+        }
+
+        // DECISIONS C61 FT5: a copy there that checked short, pointed back, both kept.
+        DetailsErrorBlock {
+            objectName: "copyBlock"
+            problem: root.copyShort
+            visible: (root.copyShort.headline || "").length > 0
+            width: parent.width
+
+            onActionTriggered: action => root.copyAction(action)
         }
 
         // Board 45 B1 (C18 D7): the torrent's last move, while the history keeps it.

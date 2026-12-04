@@ -190,6 +190,32 @@ public:
         return m_notMoved.value(m_serverId + QLatin1Char('\n') + hash);
     }
 
+    /// DECISIONS C61 FT5 (#330's B2): a copy already there that checked short (or whose check
+    /// never ended, `stuck`): pointed back at `from`, both copies kept. Kept after the move's
+    /// summary closes, until dismissed or "download the rest there"; not across a restart (the
+    /// torrent is where it was, working). From the running job too, so a restored one tells.
+    struct CopyShort
+    {
+        QString to;
+        QString from;
+        int percent = -1; ///< what the check read there; -1 none (stuck, refused)
+        bool stuck = false;
+        bool back = true; ///< pointed back and checked at `from` (false while that runs)
+        QString line;     ///< what went wrong going back, "" for nothing
+        QDateTime checkingAt;
+        QDateTime at; ///< when it read short
+        bool isEmpty() const { return to.isEmpty(); }
+    };
+    CopyShort copyShortOf(const QString &hash) const;
+    /// The story tab's block for it (as TorrentFailure::toMap(), kind "copy"): headline, detail,
+    /// advice, actions "copyRest" and "bothFolders"; {} for none.
+    Q_INVOKABLE QVariantMap copyShortBlock(const QString &hash) const;
+    /// The block's ×: forgotten.
+    Q_INVOKABLE void dismissCopyShort(const QString &hash);
+    /// FT8: a copy being checked at its target now (the story's "Checking in TO"): where, and
+    /// since when; empty `to` for none.
+    NotMoved checkingOf(const QString &hash) const;
+
     // ---- the sheet (S1–S3) ------------------------------------------------------------------
 
     /// The sheet for moving `root` to `newPath`, with the loose files carried when `carry`.
@@ -407,6 +433,10 @@ private:
     QString recordIdOfJob() const;
     /// The job landed: its record into the history, or a move back out of it.
     void recordFinished();
+    /// DECISIONS C61 FT8 (#330's B2): a source copy's delete, into a used copy's record.
+    static void applyDeleted(core::UsedCopy &copy, const core::DeleteKeeps::SourceDeleted &result);
+    /// The same, once the record exists: the delete may answer after the move ended.
+    void noteCopyDeleted(const QString &hash, const core::DeleteKeeps::SourceDeleted &result);
     /// M17 (#203): the folders the torrents' own move left empty at its source, removed.
     void removeEmptied();
     void saveHistory();
@@ -438,6 +468,9 @@ private:
     Hooks m_hooks;
     QString m_serverId;
     QHash<QString, NotMoved> m_notMoved; ///< by server id, a line break, then the hash
+    /// C61 FT5: copyShortOf()'s, the same way; an empty one is a dismissal.
+    QHash<QString, CopyShort> m_copyShorts;
+    CopyShort copyShortFrom(const core::MoveJob::Entry &entry) const;
     std::unique_ptr<core::MoveJob> m_job;
     std::unique_ptr<core::MoveFeed> m_feed;
     QTimer m_foldersTimer;

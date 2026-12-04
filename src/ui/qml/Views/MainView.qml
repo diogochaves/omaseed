@@ -3331,6 +3331,13 @@ Item {
             App.openFolder(hash);
         else if (action === "dismiss")
             App.dismissFailure(hash);
+        // DECISIONS C61 FT5: a copy there that checked short.
+        else if (action === "copyRest")
+            App.downloadRestThere(hash);
+        else if (action === "copyFolders")
+            App.showBothCopies(hash);
+        else if (action === "copyDismiss")
+            App.move.dismissCopyShort(hash);
     }
 
     /// C24 H3 (law 3): a needs-you row's fix, RowWords' "problem:<action>" or

@@ -1333,6 +1333,12 @@ Item {
                 return root.torrent && revision >= 0 && savePath !== undefined
                        ? App.move.lastMoveOf(root.torrent.hash) : ({});
             }
+            // DECISIONS C61 FT5: a copy there that checked short (MoveController's, kept after
+            // its summary closes); read again when the history's revision moves.
+            copyShort: {
+                const revision = App.move.historyRevision;
+                return root.torrent && revision >= 0 ? App.move.copyShortBlock(root.torrent.hash ?? "") : ({});
+            }
             // DECISIONS C43 Y6: a place line newer than the last move says why it can't go back.
             movedOutside: {
                 const revision = App.move.historyRevision + App.storyRevision;
@@ -1345,6 +1351,10 @@ Item {
                 return root.torrent && revision >= 0 ? App.torrentStory(root.torrent.hash ?? "") : [];
             }
 
+            // C61 FT5: through the failure block's way, under names of their own.
+            onCopyAction: action => root.failureActionRequested(action === "dismiss" ? "copyDismiss"
+                                                                : action === "bothFolders" ? "copyFolders"
+                                                                : action)
             onLogRequested: root.problemActionRequested("log")
             onMoveAction: action => {
                 const move = storyTab.lastMove;

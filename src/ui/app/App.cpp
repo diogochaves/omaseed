@@ -1435,11 +1435,34 @@ QVariantList App::torrentStory(const QString &hash) const
     for (const MoveRecord &record : m_move->history().records()) {
         if (!record.from.contains(hash) || !record.finishedAt.isValid())
             continue;
-        input.moves.append({record.finishedAt,
-                            record.to.value(hash),
-                            int(record.from.size()) - 1,
-                            record.kind == QLatin1String("folder") ? record.title : QString(),
-                            record.by == QLatin1String("agent")}); // C45 V18
+        StoryMove move{record.finishedAt,
+                       record.to.value(hash),
+                       int(record.from.size()) - 1,
+                       record.kind == QLatin1String("folder") ? record.title : QString(),
+                       record.by == QLatin1String("agent")}; // C45 V18
+        // DECISIONS C61 FT8 (#330's B2): a copy used, its check and its source copy's fate.
+        if (const auto copy = record.usedCopy.constFind(hash); copy != record.usedCopy.cend()) {
+            move.usedCopy = true;
+            move.from = record.from.value(hash);
+            move.checkedPercent = copy->checkedPercent;
+            move.checkingAt = copy->checkingAt;
+            move.keptAsAsked = copy->keptAsAsked;
+            move.sharedWith = copy->sharedWith;
+            move.filesDeleted = copy->filesDeleted;
+            move.bytesDeleted = copy->bytesDeleted;
+            move.keptFiles = copy->keptFiles;
+            move.stayed = copy->stayed;
+            move.refused = copy->refused;
+        }
+        input.moves.append(move);
+    }
+    // C61 FT5, FT8: a copy there being checked now, or one that checked short.
+    if (const MoveController::CopyShort copy = m_move->copyShortOf(hash); !copy.isEmpty()) {
+        input.copy = {copy.to, copy.from, copy.checkingAt, copy.at, copy.percent, copy.stuck};
+    } else if (const MoveController::NotMoved checking = m_move->checkingOf(hash);
+               !checking.to.isEmpty()) {
+        input.copy.to = checking.to;
+        input.copy.checkingAt = checking.at;
     }
     const QVariantMap problem = m_engine->torrents()->problem(hash);
     input.problem = problem.value(QStringLiteral("headline")).toString();
@@ -4861,6 +4884,39 @@ void App::showBothFolders(const QString &hash)
     const QString from = mapContentPathToLocal(torrent.contentPath);
     const QString to = mapContentPathToLocal(torrent.savePath);
     qInfo().noquote() << QStringLiteral("show both folders: %1 · %2").arg(from, to);
+    if (!from.isEmpty())
+        m_xdg->showInFileManager(from);
+    if (!to.isEmpty())
+        m_xdg->showInFileManager(to);
+}
+
+void App::downloadRestThere(const QString &hash)
+{
+    const MoveController::CopyShort copy = m_move->copyShortOf(hash);
+    if (copy.isEmpty() || m_engine->torrents()->indexOfHash(hash) < 0)
+        return;
+    if (locate({hash}, copy.to, AgentAct()))
+        m_move->dismissCopyShort(hash);
+}
+
+void App::showBothCopies(const QString &hash)
+{
+    const MoveController::CopyShort copy = m_move->copyShortOf(hash);
+    if (copy.isEmpty() || m_xdg.isNull() || m_engine->torrents()->indexOfHash(hash) < 0)
+        return;
+    // Its content below its save path, as it lies at the source and at the copy there.
+    const Torrent torrent = m_engine->torrents()->torrent(hash);
+    const QString save = SharedData::normalize(torrent.savePath);
+    const QString content = SharedData::normalize(torrent.contentPath);
+    const QString below = content.startsWith(save + QLatin1Char('/'))
+                              ? content.mid(save.size() + 1).section(QLatin1Char('/'), 0, 0)
+                              : QString();
+    const auto at = [&below](const QString &folder) {
+        return below.isEmpty() ? folder : folder + QLatin1Char('/') + below;
+    };
+    const QString from = mapContentPathToLocal(at(save));
+    const QString to = mapContentPathToLocal(at(copy.to));
+    qInfo().noquote() << QStringLiteral("show both copies: %1 · %2").arg(from, to);
     if (!from.isEmpty())
         m_xdg->showInFileManager(from);
     if (!to.isEmpty())

@@ -218,6 +218,16 @@ void MoveController::attachJob()
             [this](const QString &hash, const QString &to, const QDateTime &at) {
                 m_notMoved.insert(m_serverId + QLatin1Char('\n') + hash, {to, at});
             });
+    // DECISIONS C61 FT5 (#330's B2): a copy that checked short gets its block and story line,
+    // kept after the summary closes.
+    connect(m_job.get(), &MoveJob::copyShort, this, [this](const QString &hash) {
+        const MoveJob::Entry *entry = m_job == nullptr ? nullptr : m_job->entry(hash);
+        if (entry == nullptr)
+            return;
+        m_copyShorts.insert(m_serverId + QLatin1Char('\n') + hash, copyShortFrom(*entry));
+        ++m_historyRevision;
+        Q_EMIT historyChanged();
+    });
     // #244: a summary whose torrents were all deleted closes, as its close would. Not from
     // inside the job's own signal: the next queued move may start from here.
     connect(m_job.get(), &MoveJob::allGone, this, [this]() {
@@ -770,6 +780,20 @@ void MoveController::recordFinished()
         if (from.contains(entry.hash))
             record.names.insert(entry.hash, entry.name);
     }
+    // DECISIONS C61 FT8 (#330's B2): the copies used, and their source copies' deletes as far
+    // as they have answered (noteCopyDeleted() writes the rest in when they do).
+    for (const MoveJob::Entry &entry : m_job->entries()) {
+        if (!entry.useCopy || entry.step != MoveJob::Step::Checked)
+            continue;
+        core::UsedCopy copy;
+        copy.checkedPercent = entry.checkedPercent >= 0 ? entry.checkedPercent : 100;
+        copy.checkingAt = entry.checkingAt;
+        copy.keptAsAsked = entry.keepSource && entry.sharedWith.isEmpty();
+        copy.sharedWith = entry.sharedWith;
+        if (const auto done = m_sourceDeleted.constFind(entry.hash); done != m_sourceDeleted.cend())
+            applyDeleted(copy, *done);
+        record.usedCopy.insert(entry.hash, copy);
+    }
     record.hadAutoTmm = m_job->hadAutoTmm();
     record.replaced = m_job->spec().value(QStringLiteral("replaced")).toVariant().toStringList();
     record.by = m_job->spec().value(QStringLiteral("by")).toString(); // C45 V18
@@ -787,6 +811,41 @@ void MoveController::recordFinished()
     m_job->setRecordId(record.id);
     m_history.add(std::move(record), now());
     saveHistory();
+}
+
+void MoveController::applyDeleted(core::UsedCopy &copy,
+                                  const core::DeleteKeeps::SourceDeleted &result)
+{
+    if (!result.refused.isEmpty()) {
+        copy.refused = result.refused;
+        return;
+    }
+    copy.filesDeleted = result.files;
+    copy.bytesDeleted = result.bytes;
+    copy.keptFiles = int(result.kept.size());
+    copy.stayed = int(result.stayed.size());
+    for (const QString &name : result.sharedWith) {
+        if (!copy.sharedWith.contains(name))
+            copy.sharedWith << name;
+    }
+}
+
+void MoveController::noteCopyDeleted(const QString &hash,
+                                     const core::DeleteKeeps::SourceDeleted &result)
+{
+    // B1's handoff: the delete can answer after the job is Done and recorded: its record, the
+    // newest that used this copy and has no answer yet, takes it now.
+    for (const core::MoveRecord &record : m_history.records()) {
+        const auto copy = record.usedCopy.constFind(hash);
+        if (copy == record.usedCopy.cend())
+            continue;
+        if (copy->filesDeleted >= 0 || !copy->refused.isEmpty())
+            return;
+        core::MoveRecord *mine = m_history.find(record.id);
+        applyDeleted(mine->usedCopy[hash], result);
+        saveHistory();
+        return;
+    }
 }
 
 void MoveController::saveHistory()
@@ -1094,7 +1153,9 @@ QVariantMap MoveController::stepFor(const QString &hash) const
         break;
     case MoveJob::Step::Short:
         glyph = QStringLiteral("✕");
-        text = entry->checkedPercent >= 0
+        text = entry->causeKey == QLatin1String("copyStuck")
+                   ? tr("its copy there never finished checking: pointed back")
+               : entry->checkedPercent >= 0
                    ? tr("its copy there checked %1 %: pointed back").arg(entry->checkedPercent)
                    : tr("its copy there didn't check: pointed back");
         kind = QStringLiteral("bad");
@@ -1557,7 +1618,22 @@ QVariantMap MoveController::band() const
         // Nothing moved, something failed: not a green "moved to", but board 45's failure
         // headline (#242). A one-torrent move that fails once its band shows (L6) ends here;
         // so does Deluge's silent failure, after L6's 3 s (assumed, C25).
-        if (summary.moved == 0 && summary.failed > 0) {
+        // #330's B2: the headline says only what landed, moved or on a copy already there
+        // (C61 FT8): a selection's title counts the left-out and the short ones too, and a
+        // move back's is its record's, every torrent that move moved.
+        const int landed = summary.moved + summary.copiesChecked;
+        if (!folder && landed > 0 && (back || landed < int(job.entries().size()))) {
+            QString one;
+            for (const MoveJob::Entry &entry : job.entries()) {
+                if (entry.step == MoveJob::Step::Moved || entry.step == MoveJob::Step::Checked)
+                    one = entry.name;
+            }
+            const QString what =
+                landed == 1 ? one : counted(landed, tr("%1 torrent"), tr("%1 torrents"));
+            headline = back ? tr("%1 moved back").arg(what)
+                            : tr("%1 moved to %2").arg(what, job.newPath());
+        }
+        if (landed == 0 && (summary.failed > 0 || summary.copiesShort > 0)) {
             kind = QStringLiteral("red");
             glyph = QStringLiteral("✕");
             headline = tr("%1 didn't move").arg(name);
@@ -1909,13 +1985,15 @@ void MoveController::onFinished()
                                       : tr("moved to %1").arg(m_job->newPath());
             // The one that moved by its name: the title counts the selection, left-out
             // ones too.
+            // C61 FT8: a copy used landed as a move does.
             QString one = summary.title;
             for (const MoveJob::Entry &entry : m_job->entries()) {
-                if (entry.step == MoveJob::Step::Moved)
+                if (entry.step == MoveJob::Step::Moved || entry.step == MoveJob::Step::Checked)
                     one = entry.name;
             }
-            QString said = summary.moved == 1 ? tr("%1 %2").arg(one, where)
-                                              : tr("%1 %2").arg(summary.moved).arg(where);
+            const int landed = summary.moved + summary.copiesChecked;
+            QString said =
+                landed == 1 ? tr("%1 %2").arg(one, where) : tr("%1 %2").arg(landed).arg(where);
             // C56 RF6 (#343): and the folders it left empty at the source.
             if (m_carryResult.foldersRemoved > 0)
                 said += QStringLiteral(" · ") + counted(m_carryResult.foldersRemoved,
@@ -1959,7 +2037,11 @@ void MoveController::onFinished()
     // E2: one notice, after the loose files.
     const QString name = summary.title;
     QStringList parts;
-    parts << tr("%1 moved").arg(summary.moved);
+    parts << tr("%1 moved").arg(summary.moved + summary.copiesChecked); // C61 FT8: copies too
+    if (summary.copiesShort > 0)
+        parts << counted(summary.copiesShort,
+                         tr("%1 copy there checked short"),
+                         tr("%1 copies there checked short"));
     if (summary.failed > 0)
         parts << tr("%1 failed").arg(summary.failed);
     if (summary.endedEarly)
@@ -2314,6 +2396,7 @@ void MoveController::deleteSourceOf(const QString &hash)
         core::DeleteKeeps::SourceDeleted none;
         none.refused = core::DeleteKeeps::unseenSourceReason();
         m_sourceDeleted.insert(hash, none);
+        noteCopyDeleted(hash, none);
         bump();
         return;
     }
@@ -2372,6 +2455,7 @@ void MoveController::deleteSourceOf(const QString &hash)
                     return;
                 self->m_deletingSource.remove(hash);
                 self->m_sourceDeleted.insert(hash, result);
+                self->noteCopyDeleted(hash, result); // C61 FT8: its record, if made already
                 if (!result.refused.isEmpty()) {
                     qInfo().noquote() << QStringLiteral("move: the copy of %1 in %2 stays: %3")
                                              .arg(hash, from, result.refused);
@@ -2484,6 +2568,91 @@ QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
     return out;
 }
 
+MoveController::CopyShort MoveController::copyShortFrom(const MoveJob::Entry &entry) const
+{
+    CopyShort out;
+    out.to = entry.to;
+    out.from = entry.from;
+    out.percent = entry.checkedPercent;
+    out.stuck = entry.causeKey == QLatin1String("copyStuck");
+    out.back = entry.backStage == 0;
+    out.line = entry.line;
+    out.checkingAt = entry.checkingAt;
+    out.at = entry.sentAt.isValid() ? entry.sentAt : now();
+    return out;
+}
+
+MoveController::CopyShort MoveController::copyShortOf(const QString &hash) const
+{
+    const QString key = m_serverId + QLatin1Char('\n') + hash;
+    const auto kept = m_copyShorts.constFind(key);
+    // The running job's entry knows how far its way back has gone; a dismissal wins.
+    if (kept != m_copyShorts.cend() && kept->isEmpty())
+        return {};
+    const MoveJob::Entry *entry = m_job == nullptr ? nullptr : m_job->entry(hash);
+    if (entry != nullptr && entry->useCopy && entry->step == MoveJob::Step::Short) {
+        CopyShort out = copyShortFrom(*entry);
+        if (kept != m_copyShorts.cend())
+            out.at = kept->at;
+        return out;
+    }
+    return kept == m_copyShorts.cend() ? CopyShort() : *kept;
+}
+
+QVariantMap MoveController::copyShortBlock(const QString &hash) const
+{
+    const CopyShort copy = copyShortOf(hash);
+    if (copy.isEmpty())
+        return {};
+    // Board 72 §4, "a copy that fails": what the check read, where it is now, both kept.
+    const QString headline = copy.stuck ? tr("Its copy in %1 never finished checking").arg(copy.to)
+                             : copy.percent < 0
+                                 ? tr("Its copy in %1 couldn't be checked").arg(copy.to)
+                                 : tr("Its copy in %1 checked %2 %").arg(copy.to).arg(copy.percent);
+    QString detail = copy.stuck
+                         ? tr("Still checking after %1 min. ").arg(MoveJob::kCheckStuckSeconds / 60)
+                         : QString();
+    if (!copy.line.isEmpty())
+        detail += tr("%1.").arg(copy.line.left(1).toUpper() + copy.line.mid(1));
+    else if (copy.back)
+        detail += tr("Pointed back at %1 and checked there; nothing deleted.").arg(copy.from);
+    else
+        detail += tr("Being pointed back at %1; nothing deleted.").arg(copy.from);
+    return {
+        {QStringLiteral("kind"), QStringLiteral("copy")},
+        {QStringLiteral("headline"), headline},
+        {QStringLiteral("detail"), detail},
+        {QStringLiteral("advice"),
+         tr("Both copies are kept, the one in %1 as omaseed found it.").arg(copy.to)},
+        {QStringLiteral("destination"), copy.to},
+        {QStringLiteral("percent"), copy.percent},
+        {QStringLiteral("stuck"), copy.stuck},
+        {QStringLiteral("loggedAtText"), core::Format::relativeTime(copy.at)},
+        {QStringLiteral("actions"),
+         QStringList{QStringLiteral("copyRest"), QStringLiteral("bothFolders")}},
+    };
+}
+
+void MoveController::dismissCopyShort(const QString &hash)
+{
+    if (copyShortOf(hash).isEmpty())
+        return;
+    m_copyShorts.insert(m_serverId + QLatin1Char('\n') + hash, CopyShort());
+    ++m_historyRevision;
+    Q_EMIT historyChanged();
+}
+
+MoveController::NotMoved MoveController::checkingOf(const QString &hash) const
+{
+    const MoveJob::Entry *entry = m_job == nullptr ? nullptr : m_job->entry(hash);
+    // Checked and not yet recorded (the move goes on): still this line until the record's.
+    if (entry == nullptr || !entry->useCopy ||
+        (entry->step != MoveJob::Step::Checking &&
+         (entry->step != MoveJob::Step::Checked || !m_job->recordId().isEmpty())))
+        return {};
+    return {entry->to, entry->checkingAt};
+}
+
 QString MoveController::copyShortText() const
 {
     if (m_job == nullptr)
@@ -2492,6 +2661,15 @@ QString MoveController::copyShortText() const
     for (const MoveJob::Entry &entry : m_job->entries()) {
         if (!entry.useCopy || entry.step != MoveJob::Step::Short)
             continue;
+        // #330's B2: a check that never ended, in its own words.
+        if (entry.causeKey == QLatin1String("copyStuck")) {
+            out << tr("%1: the copy in %2 was still checking after %3 min. Pointed back at %4. "
+                      "Both copies kept.")
+                       .arg(entry.name, entry.to)
+                       .arg(MoveJob::kCheckStuckSeconds / 60)
+                       .arg(entry.from);
+            continue;
+        }
         out << (entry.checkedPercent >= 0
                     ? tr("%1: the copy in %2 checked %3 %. Pointed back at %4. Both copies kept.")
                           .arg(entry.name, entry.to)

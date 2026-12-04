@@ -16,6 +16,11 @@ import Omaseed.Kit
 // torrent kept working (`problem` is then TorrentFailure::toMap(), which has a `kind`): always
 // yellow with "!", since nothing is broken, its own actions, and `x dismiss` last.
 //
+// DECISIONS C61 FT5 (board 72 §4, #330's B2): a copy already there that checked short
+// (`problem.kind` "copy", MoveController::copyShortBlock()) is red in the failure's place: the
+// percentage, where the torrent is now, both copies kept; "download the rest there", "show both
+// folders" and `x dismiss`. No log line: omaseed's own reading says it.
+//
 // DECISIONS C25 K24 (board 47 §F): on an engine with no log (`problem.engine`, Transmission)
 // the block is read from the torrent's own text, in the engine's words: no log link, "copy
 // Transmission's words", and a dim line on what the engine did ("Transmission stopped it ·
@@ -47,19 +52,23 @@ Rectangle {
     /// docs/44 D13 (#121): finished, but its files never left the incomplete folder. Red, in
     /// board 28's place, on a torrent that still seeds.
     readonly property bool stuckMove: root.problem.stuckMove === true
+    /// DECISIONS C61 FT5: a copy there that checked short; red, though the torrent works.
+    readonly property bool copyShort: root.problem.kind === "copy"
     /// docs/DECISIONS.md C30 F1: the block's words on its own 4 % fill, or on the panel where
     /// the skin plates the blocks.
     readonly property Ink ink: Ink {
         animated: false
         ground: Theme.platedBlocks ? Theme.on.panel : Theme.on.idle
     }
-    readonly property color kindColor: root.missingFiles || root.failure ? root.ink.yellow
-                                                                         : root.ink.red
+    readonly property color kindColor: !root.copyShort && (root.missingFiles || root.failure)
+                                       ? root.ink.yellow : root.ink.red
     readonly property var hints: {
         const keys = {
             // docs/44 M1: board 43's sheet.
             "location": ["m", root.stuckMove ? qsTr("set location…") : qsTr("move…")],
             "bothFolders": ["", qsTr("show both folders")],
+            // C61 FT5: point it at the copy there again and let it fill; the source stays.
+            "copyRest": ["", qsTr("download the rest there")],
             // DECISIONS C20 (#107): `p` stops an errored torrent; "retry" has a key of its own.
             "start": ["e", qsTr("retry")],
             // C25 K24: a move the engine stopped it on; started, it seeds where it is.
@@ -95,7 +104,7 @@ Rectangle {
                       });
         // docs/32 D13 (F1, L2): the log face, narrowed to this torrent's lines. C25 K24: none
         // where the words are the torrent's own.
-        if ((root.found || root.failure) && root.engine.length === 0)
+        if ((root.found || root.failure) && root.engine.length === 0 && !root.copyShort)
             list.push({
                           "key": "",
                           "label": qsTr("its lines in the log"),
@@ -120,6 +129,9 @@ Rectangle {
         // docs/44 D13: no line, no guess why; the log's limits are not the point here.
         if (!root.found && root.stuckMove)
             return "";
+        // C61 FT5: omaseed's own reading, when it read it.
+        if (root.copyShort)
+            return root.problem.loggedAtText || "";
         if (!root.found)
             return qsTr(
                         "Its log starts at its last restart and keeps 20 000 lines. Trying again usually logs the reason again.");
@@ -174,7 +186,7 @@ Rectangle {
         color: root.kindColor
         font.family: Theme.valueFamily
         font.pixelSize: Theme.font.body
-        text: root.missingFiles || root.failure ? Glyphs.statusErrored : Glyphs.close
+        text: !root.copyShort && (root.missingFiles || root.failure) ? Glyphs.statusErrored : Glyphs.close
     }
 
     Column {

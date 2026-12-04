@@ -159,6 +159,56 @@ TestCase {
                 ["show both folders", "c recheck", "m set location…"]);
     }
 
+    // DECISIONS C61 FT5 (board 72 §4, #330's B2): a copy already there that checked short is
+    // red in the story, though the torrent works where it was: the percentage, where it is,
+    // both copies kept; download the rest there, show both folders, dismiss. No log: omaseed's
+    // own reading, and when.
+    function test_a_short_copy_is_a_red_block() {
+        const problem = {
+            "kind": "copy",
+            "headline": "Its copy in /mnt/backup/Archive checked 96 %",
+            "detail": "Pointed back at /mnt/media/Archive and checked there; nothing deleted.",
+            "advice": "Both copies are kept, the one in /mnt/backup/Archive as omaseed found it.",
+            "destination": "/mnt/backup/Archive",
+            "percent": 96,
+            "loggedAtText": "16:09",
+            "actions": ["copyRest", "bothFolders"]
+        };
+        const block = createTemporaryObject(errorBlockComponent, testCase, {
+                                                "problem": problem
+                                            });
+        compare(block.kindColor, Theme.red);
+        compare(findChild(block, "errorHeadline").text, "Its copy in /mnt/backup/Archive checked 96 %");
+        compare(findChild(block, "errorAdvice").text, problem.advice);
+        compare(block.metaText, "16:09");
+        compare(block.hints.map(hint => (hint.key + " " + hint.label).trim()),
+                ["download the rest there", "show both folders", "x dismiss"]);
+        verify(block.hints.every(hint => hint.clickable));
+
+        // In the story, under the failure's place, its actions go up as copyAction.
+        const tab = createTemporaryObject(storyTabComponent, testCase, {
+                                              "copyShort": problem
+                                          });
+        const copyBlock = findChild(tab, "copyBlock");
+        verify(copyBlock.visible);
+        verify(!findChild(tab, "failureBlock").visible);
+        copyActionSpy.target = tab;
+        copyActionSpy.clear();
+        copyBlock.actionTriggered("copyRest");
+        copyBlock.actionTriggered("dismiss");
+        compare(copyActionSpy.count, 2);
+        compare(copyActionSpy.signalArguments[0][0], "copyRest");
+        compare(copyActionSpy.signalArguments[1][0], "dismiss");
+        tab.copyShort = ({});
+        verify(!copyBlock.visible);
+    }
+
+    SignalSpy {
+        id: copyActionSpy
+
+        signalName: "copyAction"
+    }
+
     function hashOf(name) {
         for (let row = 0; row < App.filtered.count; ++row) {
             const hash = App.filtered.hashAt(row);

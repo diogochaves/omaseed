@@ -1135,6 +1135,87 @@ private slots:
         QVERIFY2(line.contains(QStringLiteral("1 file stayed in ") + src +
                                u": its size changed since the move was checked"),
                  qPrintable(line));
+
+        // #330's B2 (FT8): each record keeps its copies used, and their deletes once they
+        // answer: the tick off as asked, the album's deletes and the file kept, the size that
+        // changed.
+        const QList<omaseed::core::MoveRecord> &records = m_move->history().records();
+        QCOMPARE(records.size(), 3);
+        QTRY_COMPARE(records.at(0).usedCopy.value(QStringLiteral("k1")).filesDeleted, 0);
+        QCOMPARE(records.at(0).usedCopy.value(QStringLiteral("k1")).stayed, 1);
+        const omaseed::core::UsedCopy one = records.at(1).usedCopy.value(first);
+        const omaseed::core::UsedCopy two = records.at(1).usedCopy.value(second);
+        QVERIFY(one.filesDeleted >= 0 && two.filesDeleted >= 0);
+        QCOMPARE(one.filesDeleted + two.filesDeleted, 2);
+        QCOMPARE(one.bytesDeleted + two.bytesDeleted, qint64(16));
+        QVERIFY(one.keptFiles + two.keptFiles >= 1); // cover.jpg, no torrent's
+        QVERIFY(records.at(2).usedCopy.value(QStringLiteral("k1")).keptAsAsked);
+        QCOMPARE(records.at(2).usedCopy.value(QStringLiteral("k1")).filesDeleted, -1);
+        m_move->closeSummary();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));
+
+        // FT5: one that checks short: no landing, so the headline says it didn't move; its
+        // block and story wait after the summary closes, until dismissed.
+        row(QStringLiteral("k1"),
+            {{QStringLiteral("save_path"), src},
+             {QStringLiteral("content_path"), src + u"/Single"}});
+        QVERIFY(startJob(
+            {item(QStringLiteral("k1"), QStringLiteral("Single"), {QStringLiteral("s.flac")})},
+            false));
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Pointing);
+        row(QStringLiteral("k1"),
+            {{QStringLiteral("save_path"), dst},
+             {QStringLiteral("content_path"), dst + u"/Single"},
+             {QStringLiteral("state"), QStringLiteral("stoppedUP")}});
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Checking);
+        row(QStringLiteral("k1"), {{QStringLiteral("state"), QStringLiteral("checkingUP")}});
+        row(QStringLiteral("k1"),
+            {{QStringLiteral("state"), QStringLiteral("stoppedDL")},
+             {QStringLiteral("progress"), 0.5}});
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Short);
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
+                 QStringLiteral("copies didn't move"));
+        QCOMPARE(m_move->band().value(QStringLiteral("kind")).toString(), QStringLiteral("red"));
+        m_move->closeSummary();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));
+        const QVariantMap block = m_move->copyShortBlock(QStringLiteral("k1"));
+        QCOMPARE(block.value(QStringLiteral("kind")).toString(), QStringLiteral("copy"));
+        QCOMPARE(block.value(QStringLiteral("headline")).toString(),
+                 QStringLiteral("Its copy in %1 checked 50 %").arg(dst));
+        QCOMPARE(block.value(QStringLiteral("actions")).toStringList(),
+                 QStringList({QStringLiteral("copyRest"), QStringLiteral("bothFolders")}));
+        QCOMPARE(m_move->copyShortOf(QStringLiteral("k1")).from, src);
+        QCOMPARE(m_move->history().records().size(), 3); // nothing landed: no record
+        m_move->dismissCopyShort(QStringLiteral("k1"));
+        QVERIFY(m_move->copyShortBlock(QStringLiteral("k1")).isEmpty());
+
+        // The headline names only what landed: one of two, by its name.
+        for (const QString &hash : {QStringLiteral("c1"), QStringLiteral("k1")})
+            row(hash,
+                {{QStringLiteral("save_path"), src},
+                 {QStringLiteral("content_path"), src + (hash == u"c1" ? u"/Album" : u"/Single")},
+                 {QStringLiteral("progress"), 1.0}});
+        QVERIFY(startJob(
+            {item(QStringLiteral("c1"), QStringLiteral("Album"), album),
+             item(QStringLiteral("k1"), QStringLiteral("Single"), {QStringLiteral("s.flac")})},
+            false));
+        // Smallest first: Single, then Album.
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Pointing);
+        row(QStringLiteral("k1"),
+            {{QStringLiteral("save_path"), dst},
+             {QStringLiteral("content_path"), dst + u"/Single"},
+             {QStringLiteral("state"), QStringLiteral("stoppedUP")}});
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Checking);
+        row(QStringLiteral("k1"), {{QStringLiteral("state"), QStringLiteral("checkingUP")}});
+        row(QStringLiteral("k1"),
+            {{QStringLiteral("state"), QStringLiteral("stoppedDL")},
+             {QStringLiteral("progress"), 0.5}});
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Short);
+        pass(QStringLiteral("c1"), QStringLiteral("Album"));
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
+                 QStringLiteral("Album moved to %1").arg(dst));
         m_engine->setClient(nullptr);
     }
 

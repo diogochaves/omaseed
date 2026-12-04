@@ -1020,6 +1020,13 @@ public:
     /// docs/44 D13 (#121), "Show both folders": a stuck move's incomplete folder (its content
     /// there) and the destination it never reached, each mapped and shown in the file manager.
     Q_INVOKABLE void showBothFolders(const QString &hash);
+    /// DECISIONS C61 FT5 (#330's B2): a copy there that checked short: "download the rest
+    /// there" points it at that copy again and rechecks (locate's way, C50 GT2), so it fills
+    /// the copy; the source stays for the person. The block goes.
+    Q_INVOKABLE void downloadRestThere(const QString &hash);
+    /// The same block's "show both folders": its content at the source (where it is now) and
+    /// the copy there, each mapped and shown in the file manager.
+    Q_INVOKABLE void showBothCopies(const QString &hash);
     /// docs/44 D13: what a stuck move left in its destination, read on this machine when
     /// omaseed can see it (FreeSpaceProbe::localPathFor): "Partial copies are left in
     /// /mnt/media/Downloads/Album: 699 files, 22 MB." or "No partial copies are left in the
