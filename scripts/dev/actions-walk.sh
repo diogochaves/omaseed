@@ -682,6 +682,7 @@ program_walk() {
         -F savepath=/tmp/b68 >/dev/null
     expect "$film is in, stopped" "$hash" "t is not None and t['state'] in ('stoppedDL', 'pausedDL')" 20
     expect_priorities "both files wanted as added (C57 AX4)" "$hash" "1 1"
+    expect_text "its row is in the table" "$film" 20
     table_on "Night Train"
     keys l 2
     expect_text "the programs chip (C57 AX3)" "1 program" 10
