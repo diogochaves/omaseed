@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board 71 · When the drive is the bottleneck</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ------------------------------------------------------------------
+   docs/71: When the drive is the bottleneck (2026-12-03, #328, with
+   #123 folded in). Board 67's page kit, every colour a Theme role,
+   base size 14 in the mocks. One real crop (today's status line, from
+   an omabox on the playground); the rest is mock. Folders, names and
+   numbers are invented.
+   ------------------------------------------------------------------ */
+:root {
+  --accent:#5492f8; --bg:#11111b; --bg-dark:#0d0d14; --bg-light:#1b1b2b;
+  --fg:#b9c5ef; --fg-dark:#8b94b3; --fg-bright:#cbd4f3;
+  --green:#7dd676; --red:#ee5681; --yellow:#f6d58c; --cyan:#7cd6e8;
+  --f4: color-mix(in srgb, var(--fg) 4%, transparent);
+  --f8: color-mix(in srgb, var(--fg) 8%, transparent);
+  --f18: color-mix(in srgb, var(--fg) 18%, transparent);
+  --f22: color-mix(in srgb, var(--fg) 22%, transparent);
+  --b40: color-mix(in srgb, var(--fg) 40%, transparent);
+  --hairline: color-mix(in srgb, var(--fg) 12%, transparent);
+  --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { background:var(--bg-dark); }
+body { margin:0; background:var(--bg-dark); color:var(--fg); font:400 13px/1.6 var(--mono); -webkit-font-smoothing:antialiased; }
+body::before { content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top, 0px); z-index:60; background:var(--bg-dark); }
+main { max-width:1180px; margin:0 auto; padding-block:32px 72px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); display:grid; gap:32px; }
+main > * { min-width:0; }
+h1,h2,h3 { margin:0; font-weight:600; color:var(--fg-bright); text-wrap:balance; }
+h1 { font-size:26px; } h2 { font-size:17px; } h3 { font-size:13px; }
+p, li { max-width:88ch; }
+p { margin:0; }
+ul, ol { margin:0; padding-left:20px; display:grid; gap:4px; }
+code, kbd { font:inherit; color:var(--fg-bright); background:var(--f4); padding:0 4px; overflow-wrap:anywhere; }
+b { color:var(--fg-bright); font-weight:600; }
+a { color:var(--accent); }
+.eyebrow { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); }
+.dim { color:var(--fg-dark); }
+.lead { font-size:14px; color:var(--fg); max-width:90ch; }
+section { display:grid; gap:14px; border-top:1px solid var(--hairline); padding-top:22px; min-width:0; }
+.sec-head { display:grid; gap:4px; }
+figure { margin:0; display:grid; gap:6px; align-content:start; min-width:0; }
+figcaption { font-size:11.5px; color:var(--fg-dark); max-width:100ch; }
+figcaption b { color:var(--fg); font-weight:500; }
+.src { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid var(--hairline); color:var(--fg-dark); margin-right:6px; }
+.src.mock { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap:22px; align-items:start; }
+.cols > * { min-width:0; }
+.shot { border:1px solid var(--hairline); display:block; max-width:100%; height:auto; }
+.note { border-left:2px solid var(--accent); padding:6px 12px; background:var(--f4); font-size:12px; max-width:100ch; }
+.note.warn { border-color:var(--yellow); }
+.facts li::marker { color:var(--accent); }
+.flags { display:flex; flex-wrap:wrap; gap:8px; }
+.flag { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); border:1px solid var(--hairline); padding:2px 9px; }
+.flag.hot { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.flag.ok { color:var(--green); border-color:color-mix(in srgb, var(--green) 45%, transparent); }
+.item { display:grid; gap:10px; min-width:0; }
+.item h3 .id { color:var(--accent); margin-right:6px; }
+.recl { font-size:12.4px; border-left:2px solid var(--green); padding:6px 12px; background:var(--f4); max-width:100ch; }
+.recl b { color:var(--green); }
+.rec-tag { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid color-mix(in srgb, var(--green) 40%, transparent); color:var(--green); margin-left:8px; vertical-align:2px; }
+.scroll { overflow-x:auto; max-width:100%; }
+table.t { border-collapse:collapse; width:100%; font-size:12px; min-width:760px; color:var(--fg); }
+.t th, .t td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--hairline); vertical-align:top; }
+.t th { font-weight:500; color:var(--fg-dark); font-size:10px; letter-spacing:.1em; text-transform:uppercase; white-space:nowrap; background:var(--bg-dark); }
+.t td:first-child { color:var(--fg-bright); }
+.t .y { color:var(--green); } .t .n { color:var(--fg-dark); } .t .m { color:var(--yellow); }
+.steps { counter-reset:s; list-style:none; padding:0; gap:10px; }
+.steps li { counter-increment:s; display:grid; grid-template-columns:28px 1fr; gap:8px; max-width:100ch; }
+.steps li::before { content:counter(s); color:var(--accent); font-weight:600; }
+.block { margin:0; padding:10px 12px; background:var(--bg); border:1px solid var(--hairline); font:inherit; font-size:11.5px; line-height:1.55; color:var(--fg); white-space:pre; }
+.opts { display:grid; gap:6px; padding-left:0; list-style:none; }
+.opts li { display:grid; grid-template-columns:22px 1fr; gap:6px; }
+.opts li > b:first-child { color:var(--accent); }
+.opts li.rec > b:first-child { color:var(--green); }
+
+/* ---------- terminals (mock) ---------- */
+.term { background:var(--bg); border:1px solid var(--hairline); min-width:0; }
+.term .tbar { display:flex; justify-content:space-between; gap:10px; padding:3px 12px; font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); border-bottom:1px solid var(--hairline); }
+.term pre { margin:0; padding:10px 12px; font:inherit; font-size:11.5px; line-height:1.55; white-space:pre; overflow-x:auto; color:var(--fg); }
+.term .p { color:var(--fg-dark); } .term .c { color:var(--fg-bright); }
+.term .r { color:var(--red); } .term .y { color:var(--yellow); } .term .g { color:var(--green); }
+.term .a { color:var(--accent); } .term .d { color:var(--fg-dark); } .term .b { color:var(--fg-bright); font-weight:600; }
+.term .k { color:var(--cyan); }
+
+/* ---------- the switches over the mocks ---------- */
+.ctl { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:12px; }
+.ctl .lab { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); margin-right:4px; }
+.ctl .grp { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.ctl button { font:inherit; font-size:12px; padding:1px 9px; border:1px solid var(--hairline); color:var(--fg); background:transparent; cursor:pointer; }
+.ctl button[aria-pressed="true"] { background:var(--f18); border-color:transparent; color:var(--fg-bright); }
+
+
+/* ---------- the decision sheet (board 52's) ---------- */
+.dec { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap:14px; }
+.q { display:grid; gap:8px; border:1px solid var(--hairline); padding:14px; min-width:0; align-content:start; }
+.q fieldset { border:0; margin:0; padding:0; display:grid; gap:6px; min-width:0; }
+.q legend { padding:0; color:var(--fg-bright); font-weight:500; margin-bottom:4px; }
+.q .id { color:var(--accent); font-weight:600; }
+.opt { display:grid; grid-template-columns:18px 1fr; gap:8px; align-items:start; font-size:12.4px; cursor:pointer; }
+.opt input { margin:3px 0 0; accent-color:var(--accent); }
+.opt .rec { color:var(--green); font-size:10px; letter-spacing:.1em; text-transform:uppercase; margin-left:6px; }
+.out { display:grid; gap:8px; }
+.out textarea { width:100%; min-height:150px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:10px; resize:vertical; }
+.out button { font:inherit; justify-self:start; color:var(--bg); background:var(--accent); border:0; padding:6px 14px; cursor:pointer; }
+.out .ok { color:var(--green); font-size:12px; }
+#free { width:100%; min-height:70px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:8px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+
+/* ---------- board 71: the window's foot (mock), as the status line draws it ---------- */
+.win { background:var(--bg); border:1px solid var(--hairline); display:grid; min-width:0; font-size:14px; }
+.win .body { position:relative; height:340px; border-bottom:1px solid var(--hairline); background:
+  repeating-linear-gradient(to bottom, transparent 0 33px, var(--hairline) 33px 34px); opacity:1; }
+.win .body .rowsfade { position:absolute; inset:0; background:linear-gradient(to bottom, transparent, var(--bg) 92%); }
+.sl { display:flex; align-items:center; gap:0; height:30px; padding:0 12px; font-size:12px; white-space:nowrap; overflow:hidden; color:var(--fg-dark); }
+.sl > span { flex:none; }
+.sl .dot { width:7px; height:7px; border-radius:50%; background:var(--green); display:inline-block; margin-right:8px; }
+.sl .nm { color:var(--fg); }
+.sl .sep { margin:0 8px; color:var(--fg-dark); }
+.sl .w { color:var(--yellow); }
+.sl .dk { color:var(--yellow); padding:1px 8px; background:color-mix(in srgb, var(--yellow) 10%, transparent); cursor:pointer; }
+.sl .dk.open { background:color-mix(in srgb, var(--yellow) 22%, transparent); }
+.sl .fill { flex:1; }
+.sl .keys { color:var(--fg-dark); }
+.pop { position:absolute; left:var(--px, 205px); bottom:8px; width:min(470px, calc(100% - 24px)); background:var(--bg-light); border:1px solid color-mix(in srgb, var(--yellow) 55%, transparent); padding:12px 14px; display:grid; gap:8px; font-size:12.4px; z-index:2; }
+.pop .ph { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+.pop .ph b { font-size:13px; color:var(--yellow); font-weight:600; }
+.pop .ph span { font-size:10.5px; color:var(--fg-dark); }
+.pop .meter { height:4px; background:var(--f8); position:relative; }
+.pop .meter i { position:absolute; inset:0 auto 0 0; background:var(--yellow); }
+.pop .comp { display:grid; gap:2px; }
+.pop .comp div { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:10px; }
+.pop .comp div span:last-child { color:var(--fg-dark); }
+.pop .comp .off { color:var(--yellow); }
+.pop .way { color:var(--fg); border-top:1px solid var(--hairline); padding-top:8px; }
+.pop .acts { display:flex; flex-wrap:wrap; gap:8px; }
+.pop .lk { color:var(--accent); }
+.pop .lk::after { content:" ›"; }
+.speedtip { position:absolute; right:14px; top:10px; background:var(--bg-light); border:1px solid var(--hairline); padding:6px 10px; font-size:11.6px; display:grid; gap:1px; z-index:2; }
+.speedtip .y { color:var(--yellow); }
+.tb { display:flex; justify-content:flex-end; gap:16px; padding:6px 14px; border-bottom:1px solid var(--hairline); font-size:13px; }
+.tb .dn { color:var(--accent); } .tb .up { color:var(--green); }
+.tb .dn.slow::after { content:" ◔"; color:var(--yellow); font-size:11px; }
+.waitl { display:grid; gap:4px; padding:12px 14px; background:var(--bg); border:1px solid var(--hairline); font-size:13px; }
+.waitl .h { color:var(--yellow); }
+.waitl .s { color:var(--fg-dark); font-size:12px; }
+.chart { background:var(--bg); border:1px solid var(--hairline); padding:10px 12px; }
+.chart svg { display:block; width:100%; height:auto; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:12px">
+    <div class="eyebrow">omaseed · board 71 · 2026-12-03 · a proposal · #328, with #123 folded in · board 44 D12, C54, C44</div>
+    <h1>When the drive is the bottleneck</h1>
+    <p class="lead">Hundreds of torrents downloading at once onto one hard drive, queueing off, next to a big recheck: downloads crawl at a fraction of the limit, the drive is busy nearly all the time with small writes, and nothing in omaseed says so. Finding the cause took reading the kernel's disk counters and the server's config by hand. This board proposes how omaseed measures the drive, <b>where the window says it</b>, when it appears and goes, and what it offers. The agent part, and #123's <q>busy writing to its disk</q>, ride on the same measurement. <b>BZ1 to BZ8.</b></p>
+    <div class="flags"><span class="flag hot">a proposal · nothing built until ruled</span><span class="flag">/proc/diskstats · queue/rotational</span><span class="flag ok">read only · drives this machine sees</span><span class="flag ok">never a network share</span><span class="flag">the status line, not a band</span><span class="flag">settings stay in Settings</span></div>
+  </header>
+
+  <!-- 1 -->
+  <section id="case">
+    <div class="sec-head"><div class="eyebrow">1 · the case and today</div><h2>The limit is high, the speed is low, the drive says why</h2></div>
+    <p>After a reformat, a whole library downloads again onto one hard disk. qBittorrent's queueing is off, so every torrent downloads at once: hundreds of them, each writing its own pieces to its own place on the platter, while a recheck reads a large torrent from the same disk. The head spends its time seeking. The kernel shows it plainly: the drive is close to 100 % busy, doing a few hundred small writes a second, and moving only a few MB/s. The network was never the limit.</p>
+    <figure><img class="shot" src="data:image/png;base64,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" alt="Today's status line: the server's dot and name, the port warning, the torrent count" width="880"><figcaption><span class="src">omabox</span><b>Today's status line</b> (playground, cropped). It already says what is wrong with the <i>network</i> (<q>port … not reachable</q>, yellow, with advice on hover). Nothing says anything about the <i>drive</i>, and the speeds at the top just read low.</figcaption></figure>
+    <ul class="facts">
+      <li><b>What omaseed knows today.</b> <code>FreeSpaceProbe</code> finds a save folder's mount point, free space, filesystem and device on this machine, through the path map, where it sees the server's disks (board 25, C14 E11). Nothing reads whether a drive is a hard disk or how busy it is. Board 61 (C44) planned that reader, <code>DriveKind</code>, for a quiet move; it isn't built yet, as P1 waits on its measurement. This board builds it first, and C44 reuses it.</li>
+      <li><b>Queueing in the window</b> already lives in Settings › qBittorrent › Queue, with C54 QD5's words: <q>15 at a time keeps a hard drive writing in long runs</q>. Agents have <code>do queueing</code>, which always asks (C54 QD3).</li>
+      <li><b>#123</b> (board 44 D12): a server timeout reads <q>home isn't answering</q> (C17 D11). It may add <q>busy writing to its disk</q> only when the save disk is measured saturated. That measurement is this board's.</li>
+    </ul>
+  </section>
+
+  <!-- 2 -->
+  <section id="measure">
+    <div class="sec-head"><div class="eyebrow">2 · BZ1 and BZ2 · what is measured</div><h2>Hard disks this machine sees, while torrents work on them</h2></div>
+
+    <div class="item"><h3><span class="id">BZ1</span>Which drives, and how<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Every drive under an active torrent's folder that omaseed sees, measured; only hard disks can be called saturated.</b> Active: downloading (queued ones too), checking, moving, or uploading. The folder is the save path, or the incomplete folder while downloading, through the path map. It is followed to its block device and down through partitions, dm-crypt, LVM and md (C44 P2's rule): if any disk below is <code>queue/rotational</code> 1, the whole is a hard disk. Busy is <code>io_ticks</code> from <code>/proc/diskstats</code>, read every 5 s by the running app (the same tick as a poll; one small file). Writes per second and MB/s come from the same line. Never over a network share, never for a server whose disks omaseed can't see. Why: on an SSD or NVMe, <q>100 % busy</q> only means <q>something was queued</q>; many requests run in parallel, so it says nothing about saturation. A hard disk's busy really is its limit.</span></li>
+        <li><b>b</b><span>Every drive, the same threshold. NVMe reads 100 % under ordinary load and would cry wolf.</span></li>
+        <li><b>c</b><span>Hard disks only, and nothing read for the rest. Agents and #123 lose a figure they could still use as a fact.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">BZ2</span>When it is saturated, and when it stops being<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>On at 90 % busy, averaged over the last 30 s, while at least one torrent is downloading or checking there. Off below 70 % for 60 s, or when nothing downloads or checks there any more.</b> The gap between 90 and 70, and the longer wait to clear, keep it from blinking at the edge. A single slow write never shows it: thirty seconds is six readings. Why: the hint is about slow downloads, so a drive busy only with seeding stays quiet (agents still see its <code>busy</code>).</span></li>
+        <li><b>b</b><span>On at 99 %, off below 99 %, no wait. Exactly the case's number, but a drive that wavers between 97 and 100 makes the word come and go every few seconds.</span></li>
+        <li><b>c</b><span>On at 80 % over 10 s. Shows sooner, and catches drives that are merely working hard, not stuck.</span></li>
+      </ul>
+      <figure class="chart"><svg viewBox="0 0 900 220" role="img" aria-label="Busy over twelve minutes, the on and off thresholds, and when the word shows">
+        <rect x="190" y="20" width="563" height="160" fill="#f6d58c" fill-opacity=".09"/>
+        <text x="198" y="172" font-size="11" fill="#f6d58c" font-family="monospace">the word shows</text>
+        <line x1="40" x2="880" y1="36" y2="36" stroke="#f6d58c" stroke-dasharray="4 4" stroke-width="1"/>
+        <text x="880" y="30" font-size="10" fill="#f6d58c" font-family="monospace" text-anchor="end">90 % on</text>
+        <line x1="40" x2="880" y1="68" y2="68" stroke="#8b94b3" stroke-dasharray="4 4" stroke-width="1"/>
+        <text x="880" y="62" font-size="10" fill="#8b94b3" font-family="monospace" text-anchor="end">70 % off</text>
+        <line x1="40" x2="880" y1="180" y2="180" stroke="#b9c5ef" stroke-opacity=".12"/>
+        <polyline fill="none" stroke="#5492f8" stroke-width="2" points="40,150 70,140 100,120 125,60 140,34 160,28 190,24 220,26 250,22 280,30 300,39 320,30 340,24 380,22 420,26 460,23 500,28 540,22 580,34 620,55 640,30 650,26 670,52 683,72 720,88 760,96 800,100 840,104 880,110"/>
+        <line x1="683" x2="683" y1="68" y2="180" stroke="#8b94b3" stroke-opacity=".5"/>
+        <line x1="753" x2="753" y1="20" y2="180" stroke="#f6d58c" stroke-opacity=".6"/>
+        <text x="140" y="200" font-size="10.5" fill="#8b94b3" font-family="monospace" text-anchor="middle">30 s over 90 %: shows</text>
+        <text x="300" y="200" font-size="10.5" fill="#8b94b3" font-family="monospace" text-anchor="middle">dip to 88 %: stays</text>
+        <text x="560" y="200" font-size="10.5" fill="#8b94b3" font-family="monospace" text-anchor="middle">dip to 78 %: stays</text>
+        <text x="760" y="200" font-size="10.5" fill="#8b94b3" font-family="monospace">60 s under 70 %: goes</text>
+        <text x="40" y="214" font-size="10" fill="#8b94b3" font-family="monospace">0</text><text x="880" y="214" font-size="10" fill="#8b94b3" font-family="monospace" text-anchor="end">12 min</text>
+      </svg><figcaption><span class="src mock">mock</span><b>BZ2 a over twelve minutes.</b> The line is the drive's busy, read every 5 s. The word appears after 30 s at 90 % or more, rides out dips, and goes only after a minute under 70 %.</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section id="window">
+    <div class="sec-head"><div class="eyebrow">3 · BZ3, BZ4 and BZ5 · the window</div><h2>A yellow word on the status line, the reason one click away</h2></div>
+
+    <div class="item"><h3><span class="id">BZ3</span>Where it shows<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>The status line, beside the network's warning:</b> a yellow word, <q>/data/archive 98 % busy</q>, with the drive's glyph. A click (or hover) opens a small card above it with the reason and the ways out (BZ5, BZ6). The <b>↓ speed</b> at the top takes a small yellow mark and its tooltip one line: <q>slowed by /data/archive, 98 % busy</q>. Why: it's the same kind of fact as <q>port not reachable</q>, which already lives there. It stays while it's true, and doesn't push the list around.</span></li>
+        <li><b>b</b><span>A yellow band over the list, as a move's band. Loud, and it takes rows for something that can last hours and that the person may choose to live with.</span></li>
+        <li><b>c</b><span>On the drive in Space. Space maps folders, not drives, and it's a display few people sit on; the person looking at the speeds wouldn't see it.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">BZ4</span>A desktop notice?<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>No notice.</b> Notices are for things that happen (a finish, an error). A busy drive is a state the person meets when they come to see why it's slow, and the status line is where they look.</span></li>
+        <li><b>b</b><span>One notice per episode, after the drive has been saturated for 10 minutes, with <q>show</q>. Reaches someone who never opens the window, at the cost of a notice during every big recheck.</span></li>
+        <li><b>c</b><span>The bar widget's status turns yellow too. Its contract (docs/20) has no such state; a new one there is its own change.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">BZ5</span>What it says<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>The drive by its folder, how busy, then what competes, each counted, then the queue's state in the engine's own words, then the way out in one line.</b> What competes is what omaseed knows on that drive: torrents downloading, checking (with the size being read), omaseed's moves to or from it, torrents uploading. When those are few and the drive is still busy, it says so: <q>omaseed's torrents use little of it; something else on this machine is busy there</q>. The drive is named by the folder the person knows (the save path's mount point as this machine sees it), never by model.</span></li>
+        <li><b>b</b><span>Just <q>the disk is busy</q>. True, and leaves the person where the case left them: guessing why.</span></li>
+        <li><b>c</b><span>a's words plus the raw figures (writes per second, MB/s). Those go in the card's dim line and in <code>--json</code>, not in the sentence.</span></li>
+      </ul>
+    </div>
+
+    <div class="ctl" role="group" aria-label="The case drawn">
+      <span class="grp"><span class="lab">case</span><button type="button" data-case="off">qBittorrent, queueing off</button><button type="button" data-case="high">queueing on, a high limit</button><button type="button" data-case="tr">Transmission</button><button type="button" data-case="de">Deluge</button><button type="button" data-case="else">something else</button><button type="button" data-case="clear">cleared</button></span>
+      <span class="grp"><span class="lab">card</span><button type="button" data-open="1">open</button><button type="button" data-open="0">closed</button></span>
+    </div>
+    <figure><div class="win" id="win"></div><figcaption><span class="src mock">mock</span><b>The window's foot, base size 14.</b> The yellow word sits after the network's warning; the card opens above it. Narrow, the word shortens to <q>disk 98 %</q> (step 2) and to the glyph alone (step 4), as the status line's other facts do. <q>Cleared</q> is the window once BZ2's minute under 70 % has passed: nothing left behind.</figcaption></figure>
+  </section>
+
+  <!-- 4 -->
+  <section id="offer">
+    <div class="sec-head"><div class="eyebrow">4 · BZ6 · what it offers</div><h2>Two ways in, both to things that already exist</h2></div>
+    <p>The way out is a server setting (queueing) or an act on many torrents (stop the downloads there). C54 lets agents change queueing only through an ask that shows each value now and after. The window has a better place for a setting: Settings, where the value is visible and stays.</p>
+    <div class="item"><h3><span class="id">BZ6</span>The card's actions<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b><q>queue settings</q></b> opens Settings › <i>engine</i> › Queue with the row lit (qBittorrent's Queue torrents and Active at once; Transmission's download queue; Deluge's active downloading), and <b><q>show the 312</q></b> filters the list to the torrents downloading on that drive, all selected, so stopping them is the existing <code>s</code> (or the selection bar's stop). Nothing new changes the server. Why: the setting is changed where settings live, with the values in view; the stop is the stop people know; nothing starts them again behind their back.</span></li>
+        <li><b>b</b><span>a, plus <b><q>stop them until the recheck ends</q></b>: omaseed holds the set and starts it when the check finishes. That's board 61's held set (C44 P4 to P9: the job file, crashes, what the person does wins), which isn't built and waits on P1. Better added once that machinery exists, as an amendment.</span></li>
+        <li><b>c</b><span>A one-click <b><q>turn queueing on, 15 at once</q></b> in the card, confirmed in place as C54's ask shows it. Fast, but the only setting the window would change outside Settings, and the number 15 is a guess for someone else's drive.</span></li>
+      </ul>
+    </div>
+    <p class="recl"><b>Recommended: BZ3 a, BZ4 a, BZ5 a, BZ6 a.</b> A word where the network's warning already lives, the reason in counted words, and two links into Settings and the list. The window changes nothing on its own.</p>
+  </section>
+
+  <!-- 5 -->
+  <section id="busywords">
+    <div class="sec-head"><div class="eyebrow">5 · BZ7 · #123, folded in</div><h2><q>Busy writing to its disk</q>, only when measured</h2></div>
+    <div class="item"><h3><span class="id">BZ7</span>A timeout's words<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>While the server isn't answering (C17 D11's <q>waiting</q>) and its default save folder's drive is saturated by BZ2's rule, the line adds <q>busy writing to /data/archive</q></b>. Only for a drive omaseed measures; otherwise the words stay exactly as today. It goes on the hero, the rail's tooltip and the notice's body; <q>unreachable</q> (refused, no route) never gets it: a refusal isn't a slow disk.</span></li>
+        <li><b>b</b><span>Keep D11's words alone. The case's second symptom (a qBittorrent too busy writing to answer its API) stays unexplained.</span></li>
+        <li><b>c</b><span>Say it on any timeout while a recheck runs, measured or not. A guess, which is what D12 ruled out.</span></li>
+      </ul>
+      <div class="cols">
+        <figure><div class="waitl"><span class="h">home isn't answering · busy writing to /data/archive</span><span class="s">waiting · 24 s · last answered 21:14:07 · /data/archive 99 % busy</span></div><figcaption><span class="src mock">mock</span><b>Measured saturated.</b> The hero's line; the dim line keeps D11's seconds.</figcaption></figure>
+        <figure><div class="waitl"><span class="h">home isn't answering</span><span class="s">waiting · 24 s · last answered 21:14:07</span></div><figcaption><span class="src mock">mock</span><b>Not measured, or not saturated.</b> Today's words, unchanged.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section id="agents">
+    <div class="sec-head"><div class="eyebrow">6 · BZ8 · agents, to confirm</div><h2>A busy figure per drive and a hint when it applies</h2></div>
+    <div class="item"><h3><span class="id">BZ8</span><code>status</code> for agents<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b><code>status --json</code> gains <code>drives[]</code> and <code>whySlow</code>.</b> Each drive under an active torrent that omaseed sees: <code>folder</code>, <code>kind</code> (<code>hdd</code>, <code>ssd</code>, <code>unknown</code>), <code>busy</code> (% over 30 s), <code>writesPerSecond</code>, <code>mbPerSecond</code>, <code>saturated</code> (BZ2, hard disks only), and the counts on it. <code>whySlow</code> is null, or the saturated drive with the window's sentence, the counts, C54 QD4's <code>queueing</code> and <code>ways[]</code> (<code>queueing</code> with a suggested count, <code>stop-downloads</code> with the hashes' count). Plain <code>status</code> gives it one yellow line. It's a read (Reads in Settings › General › Agents); no new <code>do</code>: the ways point at C54's <code>do queueing</code> and <code>do stop</code>, which ask as they already do.</span></li>
+        <li><b>b</b><span>A word of its own, <code>omaseed drives</code>. Another word for agents to find, when <code>status</code> is the first thing they read.</span></li>
+      </ul>
+      <div class="cols">
+        <figure><div class="term"><div class="tbar"><span>omaseed status</span><span>mock</span></div><pre><span class="p">$</span> <span class="c">omaseed status</span>
+<span class="b">home</span> · qBittorrent 5.2 · ↓ 3.1 MB/s ↑ 410 kB/s
+314 downloading · 1 checking · 96 seeding · 0 need you
+<span class="y">Slow: /data/archive is 98 % busy: 312 downloading at once,</span>
+<span class="y">1 rechecking (412 GB); queueing is off.</span>
+<span class="d">Way out: queueing on with a few active (do queueing on</span>
+<span class="d">--downloads 15), or stop the downloads there until the</span>
+<span class="d">recheck ends (do stop).</span></pre></div><figcaption><span class="src mock">mock</span><b>Plain.</b> One line, wrapped; nothing when no drive is saturated.</figcaption></figure>
+        <figure><div class="scroll"><pre class="block">"drives": [
+  { "folder": "/data/archive", "kind": "hdd",
+    "busy": 98, "writesPerSecond": 214, "mbPerSecond": 3.4,
+    "saturated": true,
+    "torrents": { "downloading": 312, "checking": 1,
+                  "moving": 0, "uploading": 41 } },
+  { "folder": "/data/fast", "kind": "ssd", "busy": 100,
+    "saturated": false, … }
+],
+"whySlow": {
+  "folder": "/data/archive",
+  "sentence": "/data/archive is 98 % busy: 312 downloading
+      at once, 1 rechecking (412 GB); queueing is off.",
+  "queueing": { "on": false, … },
+  "ways": [ { "way": "queueing", "downloads": 15 },
+            { "way": "stop-downloads", "torrents": 312 } ]
+}</pre></div><figcaption><span class="src mock">mock</span><b>--json.</b> The SSD reads 100 % and isn't saturated (BZ1 a).</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section id="amends">
+    <div class="sec-head"><div class="eyebrow">7 · what it touches</div><h2>Rulings it builds on or settles</h2></div>
+    <ul class="facts">
+      <li><b>C17 D12</b> (BZ7): settled; #123 closes with #328.</li>
+      <li><b>C44</b> (BZ1): its drive reader, <code>DriveKind</code>, is built here first (hard disk or not through the layers, busy from <code>/proc/diskstats</code>, the test switch <code>OMASEED_TEST_ROTATIONAL</code> to read a loop image as a hard disk in walks). C44's P1 measurement is unchanged.</li>
+      <li><b>C54</b> (BZ6, BZ8): untouched. The window links to Settings; agents' ways name <code>do queueing</code> and <code>do stop</code>, which ask as ruled.</li>
+      <li><b>The status line</b> (C24 H15): gains one warning after the network's; its narrow steps as drawn in §3.</li>
+      <li><b>Tests</b>: a fixture sysfs and diskstats (busy over time, a rotational disk under dm-crypt) for BZ1 and BZ2; a fixture library of many downloads on one drive with queueing off for <code>whySlow</code>; a walk in a box with <code>OMASEED_TEST_ROTATIONAL</code> on a loop image, kept busy by a writer, for the word, the card and its two links.</li>
+    </ul>
+  </section>
+
+  <!-- 8 -->
+  <section id="decisions">
+    <div class="sec-head"><div class="eyebrow">8 · your calls</div><h2>BZ1 to BZ8</h2></div>
+    <p class="recl"><b>Recommended: BZ1 a to BZ8 a.</b> Measure every drive omaseed sees, call only hard disks saturated, at 90 % for 30 s with a minute under 70 % to clear; a yellow word on the status line with the reason counted and two links; no notice; #123's words only when measured; agents get the same reading in <code>status</code>.</p>
+    <p>Recommended options are preselected. Change what you disagree with and paste the block back into a session, or answer "all as recommended".</p>
+    <div class="dec" id="dec"></div>
+    <div class="out">
+      <textarea id="answers" readonly aria-label="Your answers"></textarea>
+      <div style="display:flex;gap:12px;align-items:center"><button type="button" id="copy">Copy answers</button><span class="ok" id="copied" hidden>Copied</span></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---------- the window's foot (BZ3, BZ5, BZ6) ---------- */
+const CASES = {
+  off:  { eng: "qBittorrent 5.2", busy: 98, rows: [["312 downloading at once", "on this drive"], ["1 rechecking", "412 GB to read"], ["41 uploading", "seeding"]],
+          q: "queueing is off: every torrent downloads at once",
+          way: "Turn queueing on with a few active: 15 at a time keeps a hard drive writing in long runs. Or stop the downloads there until the recheck ends.",
+          acts: ["queue settings", "show the 312"], fig: "214 writes/s · 3.4 MB/s" },
+  high: { eng: "qBittorrent 5.2", busy: 96, rows: [["120 downloading at once", "on this drive"], ["9 uploading", "seeding"]],
+          q: "queueing is on, 120 downloads at once",
+          way: "Lower Active at once: 15 at a time keeps a hard drive writing in long runs.",
+          acts: ["queue settings", "show the 120"], fig: "188 writes/s · 4.1 MB/s" },
+  tr:   { eng: "Transmission 4.1", busy: 97, rows: [["260 downloading at once", "on this drive"], ["1 verifying", "96 GB to read"]],
+          q: "Transmission's download queue is off",
+          way: "Turn the download queue on with a few at once, or stop the downloads there until the verify ends.",
+          acts: ["queue settings", "show the 260"], fig: "201 writes/s · 3.0 MB/s" },
+  de:   { eng: "Deluge 2.2", busy: 95, rows: [["200 downloading at once", "on this drive"], ["1 checking", "40 GB to read"]],
+          q: "Deluge lets 200 download at once (active downloading)",
+          way: "Lower active downloading to a few, or stop the downloads there until the check ends.",
+          acts: ["queue settings", "show the 200"], fig: "176 writes/s · 2.7 MB/s" },
+  else: { eng: "qBittorrent 5.2", busy: 99, rows: [["3 downloading", "1.2 MB/s"], ["2 uploading", "seeding"]],
+          q: "queueing is on, 5 downloads at once",
+          way: "omaseed's torrents use little of it: something else on this machine is busy there (a copy, a backup, an indexer).",
+          acts: ["show the 3"], fig: "162 writes/s · 41 MB/s" },
+  clear:{ clear: true, eng: "qBittorrent 5.2" },
+};
+const S = { c: "off", open: true };
+function foot() {
+  const c = CASES[S.c];
+  const word = c.clear ? "" : `<span class="sep">·</span><span class="dk${S.open ? " open" : ""}">◔ /data/archive ${c.busy} % busy</span>`;
+  const pop = c.clear || !S.open ? "" : `<div class="pop"><div class="ph"><b>/data/archive is ${c.busy} % busy</b><span>a hard disk · for ${S.c === "else" ? "4" : "38"} min</span></div>
+    <div class="meter"><i style="width:${c.busy}%"></i></div>
+    <div class="comp">${c.rows.map(([a, b]) => `<div><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join("")}<div><span class="off">${esc(c.q)}</span><span></span></div></div>
+    <div class="way">${esc(c.way)}</div>
+    <div class="acts">${c.acts.map(a => `<span class="lk">${esc(a)}</span>`).join("")}</div>
+    <span class="dim" style="font-size:11px">${esc(c.fig)} · read every 5 s</span></div>`;
+  const tip = c.clear || S.open ? "" : `<div class="speedtip"><span>↓ 3.1 MB/s · limit 60 MB/s</span><span class="y">slowed by /data/archive, ${c.busy} % busy</span></div>`;
+  return `<div class="tb"><span class="dn${c.clear ? "" : " slow"}">↓ ${c.clear ? "38.4" : "3.1"} MB/s</span><span class="up">↑ 410 kB/s</span></div>
+    <div class="body"><div class="rowsfade"></div>${pop}${tip}</div>
+    <div class="sl"><span><span class="dot"></span><span class="nm">home</span> · ${esc(c.eng)}</span>${word}<span class="sep">·</span><span>${S.c === "else" ? "8" : "410"} torrents</span><span class="sep">·</span><span>2.1 TB free</span><span class="sep">·</span><span>synced now</span><span class="fill"></span><span class="keys">? keys</span></div>`;
+}
+function draw() {
+  $("#win").innerHTML = foot();
+  document.querySelectorAll("[data-case]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.case === S.c)));
+  document.querySelectorAll("[data-open]").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.open === "1") === S.open)));
+}
+document.querySelectorAll("[data-case]").forEach(b => b.addEventListener("click", () => { S.c = b.dataset.case; draw(); }));
+document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => { S.open = b.dataset.open === "1"; draw(); }));
+draw();
+
+/* ---------- the calls ---------- */
+const DEC = [
+  { id: "BZ1", s: "§2", q: "Which drives, and how", opts: [
+    ["a", "Every drive under an active torrent that omaseed sees (path map, through partitions, dm-crypt, LVM, md), busy from /proc/diskstats every 5 s; only hard disks (rotational) can be saturated; never a network share", true],
+    ["b", "Every drive, the same threshold"],
+    ["c", "Hard disks only, nothing read for the rest"]] },
+  { id: "BZ2", s: "§2", q: "When saturated, when not", opts: [
+    ["a", "On at 90 % averaged over 30 s while something downloads or checks there; off below 70 % for 60 s or when nothing does", true],
+    ["b", "On at 99 %, off below, no wait"],
+    ["c", "On at 80 % over 10 s"]] },
+  { id: "BZ3", s: "§3", q: "Where it shows", opts: [
+    ["a", "A yellow word on the status line after the network's warning, a card on click; the ↓ speed gets a mark and a tooltip line", true],
+    ["b", "A yellow band over the list"],
+    ["c", "On the drive in Space"]] },
+  { id: "BZ4", s: "§3", q: "A desktop notice", opts: [
+    ["a", "No notice", true],
+    ["b", "One per episode after 10 min saturated"],
+    ["c", "The bar widget's status turns yellow"]] },
+  { id: "BZ5", s: "§3", q: "What it says", opts: [
+    ["a", "The drive by its folder, busy %, what competes counted (downloading, checking, moves, uploading), the queue in the engine's words, the way out in one line; says when something else is the load", true],
+    ["b", "Just \"the disk is busy\""],
+    ["c", "a plus raw figures in the sentence"]] },
+  { id: "BZ6", s: "§4", q: "The card's actions", opts: [
+    ["a", "queue settings (Settings › engine › Queue, row lit) and show the N (that drive's downloads, selected, so s stops them); nothing new changes the server", true],
+    ["b", "a plus stop them until the recheck ends (board 61's held set)"],
+    ["c", "A one-click queueing on, 15 at once, confirmed in place"]] },
+  { id: "BZ7", s: "§5", q: "#123: a timeout's words", opts: [
+    ["a", "\"busy writing to FOLDER\" added to waiting only when the default save drive is measured saturated; never on unreachable", true],
+    ["b", "Keep D11's words alone"],
+    ["c", "Say it on any timeout during a recheck"]] },
+  { id: "BZ8", s: "§6", q: "status for agents", opts: [
+    ["a", "status --json gains drives[] (folder, kind, busy, writes, MB/s, saturated, counts) and whySlow (sentence, counts, queueing, ways); plain status one line; a read, no new do", true],
+    ["b", "A word of its own, omaseed drives"]] },
+];
+const dec = $("#dec");
+for (const d of DEC) {
+  const box = document.createElement("div"); box.className = "q";
+  const inputs = d.opts.map(([v, label, rec]) => {
+    const id = `${d.id}-${v}`;
+    return `<label class="opt" for="${id}"><input id="${id}" type="radio" name="${d.id}" value="${v}" ${rec ? "checked" : ""}><span><b>${v}</b> · ${esc(label)}${rec ? `<span class="rec">recommended</span>` : ""}</span></label>`;
+  }).join("");
+  box.innerHTML = `<fieldset><legend><span class="id">${d.id}</span> · ${esc(d.q)} <span class="dim">${d.s}</span></legend>${inputs}</fieldset>`;
+  dec.append(box);
+}
+const notes = document.createElement("div"); notes.className = "q";
+notes.innerHTML = `<label for="free" style="color:var(--fg-bright);font-weight:500">Anything else</label><textarea id="free"></textarea>`;
+dec.append(notes);
+function answers() {
+  const out = ["docs/71 When the drive is the bottleneck (2026-12-03, #328, #123):"];
+  for (const d of DEC) { const c = document.querySelector(`input[name="${d.id}"]:checked`); out.push(`${d.id} ${c ? c.value : "-"}`); }
+  const f = $("#free").value.trim(); if (f) out.push("notes: " + f);
+  $("#answers").value = out.join("\n");
+}
+dec.addEventListener("input", answers); notes.addEventListener("input", answers); answers();
+$("#copy").addEventListener("click", () => {
+  const ta = $("#answers");
+  const done = () => { $("#copied").hidden = false; setTimeout(() => $("#copied").hidden = true, 1600); };
+  try {
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(ta.value).then(done, () => ta.select()); else ta.select();
+  } catch { ta.select(); }
+});
+})();
+</script>
+</body>
+</html>
