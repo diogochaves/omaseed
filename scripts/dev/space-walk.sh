@@ -5,8 +5,11 @@
 # health strip (SB3, SB5: well seeded, thin, alone, no count, unknown, incomplete); "private"
 # after the private tracker's name (SB9); by tracker, each group's bytes as `omaseed space --by
 # tracker --json` counts them, asked in the box (SB10); by drive, the group `elsewhere` for a
-# folder the box can't see (SB8, C52 S2); and the grouping kept across a quit, read back in the
-# box's state.json.
+# folder the box can't see (SB8, C52 S2), and each drive's second line (SB8): its words, "N
+# torrents · N not torrents · N free of N", against `df` in the box and `omaseed space`'s
+# torrent bytes, rounded as the app rounds, 32 MiB that is no torrent's among the
+# not torrents of the box's /tmp, and elsewhere's "omaseed can't see this drive"; and the
+# grouping kept across a quit, read back in the box's state.json.
 #
 #   scripts/dev/space-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                              # OUT_DIR/index.md says what to look for in each
@@ -22,8 +25,11 @@
 # nothing written), two with a file missing (incomplete). Forty in all. Two offline trackers run in the box, scripts/dev/swarm-tracker.py on
 # 127.0.0.1 (its torrents private) and on 127.0.0.2 (public), playing each torrent's seeders
 # through the control file's seedsByHash (0, 1, 4 or 38), kept in the box's runtime dir (RAM).
-# What the walk writes to a drive: those six small files and their .torrent files in the box
-# HOME, and qBittorrent's own state.
+# One file is no torrent's, written whole (not sparse: a sparse file uses no room) in the box's
+# /tmp, a RAM disk, for the drive's "not torrents": the sparse torrents' holes count as torrent
+# bytes there but use no room (C52 S2 takes the torrents from the used bytes), so the file is
+# their holes plus 32 MiB (about 190 MiB of RAM), and 32 MiB shows. What the walk writes to a drive: those
+# six small files and their .torrent files in the box HOME, and qBittorrent's own state.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -203,6 +209,86 @@ strips_name() {
     done
 }
 
+# drive_lines: by drive, each framed group's title and its second line (SB8), as JSON on stdout
+# ([{title, words}]): the line is a text under its group's button in the tree.
+drive_lines() {
+    tree | python3 -I -c '
+import json, re, sys
+out, title = [], None
+size = r"([0-9.]+ [KMGTP]?B|0)"
+for line in sys.stdin:
+    m = re.match(r"    button \"(.+?)( private)? · " + size + r"\"", line)
+    if m:
+        title = m.group(1)
+        continue
+    m = re.search(r"\"([^\"]* not torrents · [^\"]* free of [^\"]*|omaseed can.t see this drive)\"", line)
+    if m and title is not None:
+        out.append({"title": title, "words": m.group(1)})
+        title = None
+json.dump(out, sys.stdout)'
+}
+
+# drive_line_is_df ROOT: the line of the group ROOT says df's size and room for ROOT in the box
+# and `omaseed space`'s torrent bytes on it, rounded as the app rounds (C52 S2: not torrents is
+# the used bytes less the torrents'). The room may move between the app's reading and df's (a
+# log line), so free and not torrents may differ by under 1 MiB and 1 %.
+drive_line_is_df() {
+    local df_file
+    df_file="$ANSWERS/df$(echo "$1" | tr / _).txt"
+    omabox run -b "$BOX" -- df -B1 --output=size,avail "$1" >"$df_file" || return 1
+    omabox run -b "$BOX" -- ./build/omaseed space --by drive --then none --json \
+        >"$ANSWERS/space-by-drive.json" 2>"$ANSWERS/space-by-drive.err" || return 1
+    drive_lines >"$ANSWERS/drive-lines.json"
+    python3 -I -c "$SIZE_TEXT"'
+import json, re, sys
+root = sys.argv[1]
+size, avail = (int(x) for x in open(sys.argv[2]).read().split()[-2:])
+cli = {d["root"]: d for d in json.load(open(sys.argv[3]))["drives"]}
+lines = {l["title"]: l["words"] for l in json.load(open(sys.argv[4]))}
+if root not in cli or root not in lines:
+    print("  no drive %s: cli %s, lines %s" % (root, list(cli), list(lines)), file=sys.stderr)
+    sys.exit(1)
+torrents = cli[root]["torrentBytes"]
+other = max(0, size - avail - torrents)
+want = "%s torrents · %s not torrents · %s free of %s" % (size_text(torrents), size_text(other),
+                                                          size_text(avail), size_text(size))
+got = lines[root]
+print("  df:   %s" % want, file=sys.stderr)
+print("  line: %s" % got, file=sys.stderr)
+if got == want:
+    sys.exit(0)
+def num(text):
+    m = re.match(r"([0-9.]+) ?([KMGTP]?B)?", text)
+    unit = {"B": 1, "KB": 1 << 10, "MB": 1 << 20, "GB": 1 << 30, "TB": 1 << 40, "PB": 1 << 50}
+    return float(m.group(1)) * unit.get(m.group(2) or "B", 1)
+parts = got.split(" · ")
+ok = (len(parts) == 4 and parts[0] == want.split(" · ")[0] and parts[3].endswith(size_text(size))
+      and abs(num(parts[1]) - other) < (1 << 20) + other * 0.01
+      and abs(num(parts[2]) - avail) < (1 << 20) + avail * 0.01)
+sys.exit(0 if ok else 1)' "$1" "$df_file" "$ANSWERS/space-by-drive.json" "$ANSWERS/drive-lines.json"
+}
+
+# not_torrents_has_the_file ROOT: the line of ROOT counts at least the 32 MiB that is no
+# torrent's among its not torrents.
+not_torrents_has_the_file() {
+    python3 -I -c '
+import json, re, sys
+lines = {l["title"]: l["words"] for l in json.loads(sys.stdin.read())}
+m = re.search(r"· ([0-9.]+) (MB|GB|TB) not torrents", lines.get(sys.argv[1], ""))
+unit = {"MB": 1 << 20, "GB": 1 << 30, "TB": 1 << 40}
+sys.exit(0 if m and float(m.group(1)) * unit[m.group(2)] >= 32 * (1 << 20) * 0.99 else 1)' \
+        "$1" <<<"$(drive_lines)"
+}
+
+# elsewhere_line: the group elsewhere says omaseed can't see its drive.
+elsewhere_line() {
+    python3 -I -c '
+import json, sys
+lines = {l["title"]: l["words"] for l in json.loads(sys.stdin.read())}
+print("  elsewhere: %s" % lines.get("elsewhere"), file=sys.stderr)
+sys.exit(0 if lines.get("elsewhere") == "omaseed can\x27t see this drive" else 1)' <<<"$(drive_lines)"
+}
+
 saved_by() {
     jq -r '.displays.spaceBy // "folder"' "$(omabox path -b "$BOX" --home)/.config/omaseed/state.json" 2>/dev/null
 }
@@ -374,11 +460,28 @@ check "Space by folder, the switch on \"by folder\"" until_by folder
 check "by folder: every group has its health strip" strip_per_group
 step "By folder" "Space, its line \"by folder · drive · tracker\" with folder lit; the groups films, music, images, papers, misc, partial (and the away folder), largest first, each with a 6 px health strip under its name: green, yellow, red, red striped, plain, blue as their bytes go."
 
+# SB8: a file that is no torrent's, written whole in the box's /tmp (RAM) before the drives are
+# first read: the sparse torrents' holes (counted as torrent bytes, using no room) plus 32 MiB.
+apparent="$(omabox run -b "$BOX" -- du -sB1 --apparent-size /tmp/space-walk | cut -f1)"
+real="$(omabox run -b "$BOX" -- du -sB1 /tmp/space-walk | cut -f1)"
+OTHER_BYTES=$(( (apparent > real ? apparent - real : 0) + 33554432 ))
+echo "  the torrents' holes on /tmp: $((OTHER_BYTES - 33554432)) bytes; the file: $OTHER_BYTES"
+omabox run -b "$BOX" -- sh -c "mkdir -p /tmp/space-walk-other &&
+    head -c $OTHER_BYTES /dev/zero >/tmp/space-walk-other/not-a-torrent.bin" >/dev/null
+check "the file is written whole (no hole)" \
+    test "$(omabox run -b "$BOX" -- du -B1 /tmp/space-walk-other/not-a-torrent.bin | cut -f1)" -ge "$OTHER_BYTES"
+
 key b
 check "b: by drive" until_by drive
 check "by drive: the group elsewhere (a folder the box can't see)" until_group elsewhere 75
 check "by drive: every group has its health strip" strip_per_group
-step "By drive" "Space by drive: the box's /tmp (a RAM disk), the box HOME's drive with the six papers, and elsewhere (the one saved to a folder the box doesn't have), each with its strip."
+TMP_ROOT="$(omabox run -b "$BOX" -- df --output=target /tmp | tail -n 1)"
+check "by drive: /tmp's line says df's size and room and space's torrents ($TMP_ROOT)" \
+    drive_line_is_df "$TMP_ROOT"
+check "by drive: /tmp's not torrents count the 32 MiB file" not_torrents_has_the_file "$TMP_ROOT"
+check "by drive: elsewhere says omaseed can't see this drive" elsewhere_line
+step "By drive" "Space by drive: the box's /tmp (a RAM disk), the box HOME's drive with the six papers, and elsewhere (the one saved to a folder the box doesn't have), each with its strip; under it each drive's second line, a bar (torrents bright, not torrents dim, free the plain ground) and \"N torrents · N not torrents · N free of N\"; elsewhere's line \"omaseed can't see this drive\", no bar."
+omabox run -b "$BOX" -- rm -rf /tmp/space-walk-other >/dev/null
 
 key b
 check "b: by tracker" until_by tracker
