@@ -7,6 +7,7 @@
 // magnet added stopped turns up stopped. The two live cases are skipped when the playground
 // is not answering, and both clean up after themselves — nothing here ever touches :8080.
 
+#include "QbtFeed.hpp"
 #include "QbtWire.hpp"
 #include "core/AddFilesModel.hpp"
 #include "core/SyncEngine.hpp"
@@ -147,6 +148,7 @@ private slots:
     void findsNoDuplicateForAnUnknownHash();
     void loadsATorrentsFilesForThePicker();
     void marksAProgramInsideAFilm();
+    void guessesACategoryFromTheTrackers();
     void demoTorrentOpensThePicker();
 
     void addsATorrentFileWithItsOptions();
@@ -428,6 +430,67 @@ QByteArray programTorrentBytes(const QByteArray &name,
 }
 
 } // namespace
+
+// DECISIONS C57 AX6–AX8: on qBittorrent the add window's category is guessed from the library's
+// torrents on the source's tracker hosts, fed here as a sync would feed them.
+void TestAppAdd::guessesACategoryFromTheTrackers()
+{
+    App app; // qBittorrent's features until a server says otherwise
+    QVERIFY(app.featuresMap().value(QStringLiteral("categories")).toBool());
+    const QString films = QStringLiteral("udp://tracker.films.example:1337/announce");
+    const QString filmsHttp = QStringLiteral("http://tracker.films.example/announce");
+    const QString open = QStringLiteral("udp://tracker.open.example:6969/announce");
+    const auto hash = [](char c) { return QString(40, QLatin1Char(c)); };
+    const auto torrent = [](const char *category) {
+        return QJsonObject{{QStringLiteral("name"), QStringLiteral("t")},
+                           {QStringLiteral("category"), QString::fromLatin1(category)}};
+    };
+    qbtfeed::full(
+        *app.categories(),
+        QJsonObject{{QStringLiteral("films"),
+                     QJsonObject{{QStringLiteral("name"), QStringLiteral("films")},
+                                 {QStringLiteral("savePath"), QStringLiteral("/srv/films")}}},
+                    {QStringLiteral("series"),
+                     QJsonObject{{QStringLiteral("name"), QStringLiteral("series")},
+                                 {QStringLiteral("savePath"), QString()}}}});
+    qbtfeed::full(*app.torrents(),
+                  QJsonObject{{hash('a'), torrent("films")},
+                              {hash('b'), torrent("films")},
+                              {hash('c'), torrent("films")},
+                              {hash('d'), torrent("")},
+                              {hash('e'), torrent("series")}});
+    // `a` announces over http and udp: one torrent. `e` is on another tracker.
+    qbtfeed::full(*app.engine()->trackers(),
+                  QJsonObject{{films, QJsonArray{hash('a'), hash('b'), hash('d')}},
+                              {filmsHttp, QJsonArray{hash('a'), hash('c')}},
+                              {open, QJsonArray{hash('e')}},
+                              {QStringLiteral("** [DHT] **"),
+                               QJsonArray{hash('a'), hash('b'), hash('c'), hash('d'), hash('e')}}});
+
+    const QVariantMap guess = app.guessCategory({films}, hash('z'));
+    QCOMPARE(guess.value(QStringLiteral("category")).toString(), QStringLiteral("films"));
+    QCOMPARE(guess.value(QStringLiteral("matching")).toInt(), 3);
+    QCOMPARE(guess.value(QStringLiteral("total")).toInt(), 4);
+    QCOMPARE(guess.value(QStringLiteral("host")).toString(),
+             QStringLiteral("tracker.films.example"));
+    QCOMPARE(guess.value(QStringLiteral("labelled")).toBool(), false);
+    QCOMPARE(
+        guess.value(QStringLiteral("text")).toString(),
+        QStringLiteral("guessed: 3 of your 4 torrents from tracker.films.example are in films"));
+
+    // The source itself is not counted; a bare hash and the pseudo-trackers guess nothing.
+    QVERIFY(app.guessCategory({films}, hash('a')).isEmpty());
+    QVERIFY(app.guessCategory({}, hash('z')).isEmpty());
+    QVERIFY(app.guessCategory({QStringLiteral("** [DHT] **")}, hash('z')).isEmpty());
+    QVERIFY(app.guessCategory({open}, hash('z')).isEmpty()); // one series: under 3
+
+    // A category the server no longer has is no guess.
+    qbtfeed::full(*app.categories(),
+                  QJsonObject{{QStringLiteral("series"),
+                               QJsonObject{{QStringLiteral("name"), QStringLiteral("series")},
+                                           {QStringLiteral("savePath"), QString()}}}});
+    QVERIFY(app.guessCategory({films}, hash('z')).isEmpty());
+}
 
 // DECISIONS C57 AX4, AX11: a .torrent's map says whether the program check would speak, and
 // the program stays at normal priority until the person skips it.

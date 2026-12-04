@@ -233,6 +233,7 @@ private Q_SLOTS:
     void aMoveIsSentAfterARestartWhileLost();
     void labelsAreTheCategoriesInDelugesWords();
     void aLabelIsLowerCaseAndALine();
+    void aLabelIsGuessedFromTheTrackers();
     void aLabelsFolderIsTheServersWillLandIn();
     void aLabelOffWhileWaitingIsNoPlace();
     void theLabelPluginOffAndOnIsNoLine();
@@ -612,6 +613,39 @@ void TestAppDeluge::labelsAreTheCategoriesInDelugesWords()
     QTRY_VERIFY_WITH_TIMEOUT(app.featuresMap().value(QStringLiteral("labelPluginOff")).toBool(),
                              3000);
     QVERIFY(!app.featuresMap().value(QStringLiteral("categories")).toBool());
+    app.engine()->stop();
+}
+
+// DECISIONS C57 AX8 (K27): on Deluge the guess is the label, read off each torrent's own tracker
+// list, in a label's words; the label's folder is where it moves when done, so the guess says
+// nothing of a save path (the add window leaves Save to as it was).
+void TestAppDeluge::aLabelIsGuessedFromTheTrackers()
+{
+    Daemon daemon;
+    // Four of the recorded torrents announce to 127.0.0.1; three of them carry `fixtures`.
+    daemon.set(QStringLiteral("6f2336946faaaa1532ae3e8b3216a00bb08e55be"),
+               "label",
+               QStringLiteral("fixtures"));
+    daemon.set(kMagnet, "label", QStringLiteral("fixtures"));
+    App app;
+    QVERIFY(startOn(app, daemon));
+    const QStringList source{QStringLiteral("udp://127.0.0.1:9/announce")};
+    const QString fresh = QStringLiteral("0123456789abcdef0123456789abcdef01234567");
+    QTRY_VERIFY_WITH_TIMEOUT(!app.guessCategory(source, fresh).isEmpty(), 5000);
+    const QVariantMap guess = app.guessCategory(source, fresh);
+    QCOMPARE(guess.value(QStringLiteral("category")).toString(), QStringLiteral("fixtures"));
+    QCOMPARE(guess.value(QStringLiteral("matching")).toInt(), 3);
+    QCOMPARE(guess.value(QStringLiteral("total")).toInt(), 4);
+    QVERIFY(guess.value(QStringLiteral("labelled")).toBool());
+    QCOMPARE(guess.value(QStringLiteral("text")).toString(),
+             QStringLiteral("guessed: 3 of your 4 torrents from 127.0.0.1 are labelled fixtures"));
+    QVERIFY(!guess.contains(QStringLiteral("savePath")));
+
+    // The plugin off: no labels, no guess.
+    daemon.recorded.labelPlugin = false;
+    QTRY_VERIFY_WITH_TIMEOUT(app.featuresMap().value(QStringLiteral("labelPluginOff")).toBool(),
+                             3000);
+    QVERIFY(app.guessCategory(source, fresh).isEmpty());
     app.engine()->stop();
 }
 

@@ -12,6 +12,7 @@ qt_add_qml_module(omaseed-views
         AddAgainConfirm.qml
         AddBatchList.qml
         AddDriverLine.qml
+        AddGuessLine.qml
         AddDownloadsList.qml
         AddAboutBlock.qml
         AddFetchLine.qml

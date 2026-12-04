@@ -49,9 +49,8 @@ public:
     static bool isPseudoHost(const QString &host);
 
     /// The guess for a source announcing to `sourceHosts`, read off `library`.
-    static Result guess(const QStringList &sourceHosts,
-                        const QString &sourceHash,
-                        const QList<Row> &library);
+    static Result
+    guess(const QStringList &sourceHosts, const QString &sourceHash, const QList<Row> &library);
 };
 
 } // namespace omaseed::core
