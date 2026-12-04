@@ -99,13 +99,13 @@ struct DeleteKeeps
     /// What deleteSource did: nothing when `refused` isn't "".
     struct SourceDeleted
     {
-        QString refused;  ///< why nothing was deleted; "" when it ran
-        int files = 0;    ///< files removed
-        qint64 bytes = 0; ///< their sizes, as noted (the summary's "deleted from FROM")
-        qint64 freed = 0; ///< allocated bytes of the files removed
-        int gone = 0;     ///< files of the list already gone from the disk: no failure
-        int folders = 0;  ///< empty folders removed
-        QSet<QString> paths;                   ///< this machine's paths of the files removed
+        QString refused;     ///< why nothing was deleted; "" when it ran
+        int files = 0;       ///< files removed
+        qint64 bytes = 0;    ///< their sizes, as noted (the summary's "deleted from FROM")
+        qint64 freed = 0;    ///< allocated bytes of the files removed
+        int gone = 0;        ///< files of the list already gone from the disk: no failure
+        int folders = 0;     ///< empty folders removed
+        QSet<QString> paths; ///< this machine's paths of the files removed
         QList<QPair<QString, QString>> stayed; ///< a file of the list left, and why
         QStringList sharedWith; ///< torrents still owning files there (FT6: "NAME seeds it")
         QList<FileOwnership::File> kept; ///< files no torrent owns under its roots there (RF2)

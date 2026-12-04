@@ -366,8 +366,8 @@ void TestDeleteKeeps::aSourceFileNoTorrentHasIsKept()
     QCOMPARE(deleted.files, 2);
     QCOMPARE(deleted.kept.size(), 1);
     QCOMPARE(deleted.kept.first().path, source + QStringLiteral("/Pack/notes.txt"));
-    QVERIFY(DeleteKeeps::keptText(deleted.kept).startsWith(
-        QStringLiteral("1 file not in any torrent (notes.txt, ")));
+    QVERIFY(DeleteKeeps::keptText(deleted.kept)
+                .startsWith(QStringLiteral("1 file not in any torrent (notes.txt, ")));
     QVERIFY(QFile::exists(source + QStringLiteral("/Pack/notes.txt")));
     QVERIFY(QFile::exists(source + QStringLiteral("/Other/x.bin")));
     QVERIFY(!QFileInfo::exists(source + QStringLiteral("/Pack/sub")));
@@ -411,14 +411,8 @@ void TestDeleteKeeps::aSharerInTheMoveStillCheckingDeletesNothing()
                 QStringLiteral("Pack (repack)"),
                 kDest,
                 {{QStringLiteral("Pack/a.bin"), 10, 10}})};
-    const DeleteKeeps::SourceDeleted deleted =
-        DeleteKeeps::deleteSource(QStringLiteral("a"),
-                                  source,
-                                  pack(),
-                                  library,
-                                  same(),
-                                  {QStringLiteral("b")},
-                                  {source});
+    const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
+        QStringLiteral("a"), source, pack(), library, same(), {QStringLiteral("b")}, {source});
     QCOMPARE(deleted.refused,
              QStringLiteral("waiting for Pack (repack) to check: nothing deleted yet"));
     QCOMPARE(deleted.files, 0);

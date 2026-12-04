@@ -269,8 +269,8 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
         for (const OwnershipTorrent &other : library) {
             if (other.hash == hash)
                 continue;
-            const QString otherSave = SharedData::normalize(
-                localFor(SharedData::normalize(other.savePath)));
+            const QString otherSave =
+                SharedData::normalize(localFor(SharedData::normalize(other.savePath)));
             if (otherSave.isEmpty())
                 continue;
             if (!other.filesKnown) {
@@ -283,7 +283,8 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
                 continue;
             }
             for (const OwnershipFile &file : other.files)
-                if (QDir::cleanPath(otherSave + QLatin1Char('/') + relativeOf(file.path)) == local) {
+                if (QDir::cleanPath(otherSave + QLatin1Char('/') + relativeOf(file.path)) ==
+                    local) {
                     names << other.name;
                     break;
                 }
