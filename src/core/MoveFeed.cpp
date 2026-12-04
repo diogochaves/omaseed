@@ -114,6 +114,25 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
         if (reason == MoveJob::PauseReason::Stuck && client != nullptr)
             client->releaseBusyMoving();
     });
+    // DECISIONS C61 FT2, FT5: a copy already there is stopped, re-pointed, rechecked and
+    // started again through the same client.
+    connect(job, &MoveJob::stopRequested, this, [this](const QStringList &hashes) {
+        if (EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client())
+            client->stop(hashes);
+    });
+    connect(job, &MoveJob::startRequested, this, [this](const QStringList &hashes) {
+        EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client();
+        if (client == nullptr)
+            return;
+        m_engine->problems()->noteStarted(hashes); // DECISIONS C39
+        client->start(hashes);
+    });
+    connect(job, &MoveJob::autoManagementRequested, this, [this](const QStringList &h, bool on) {
+        if (EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client())
+            client->setAutoManagement(h, on);
+    });
+    connect(job, &MoveJob::pointAtRequested, this, &MoveFeed::pointAt);
+    connect(job, &MoveJob::recheckRequested, this, &MoveFeed::recheck);
     job->setRoomProbe([this](const QString &path) { return room(path); });
     job->setSourceProbe(
         [this](const QString &hash, const QString &from) { return filesLeft(hash, from); });
@@ -180,6 +199,38 @@ void MoveFeed::send(const QStringList &hashes, const QString &location)
             if (!job.isNull())
                 job->onSendResult(hashes, result.isError() ? result.error() : ApiError());
         });
+}
+
+void MoveFeed::pointAt(const QStringList &hashes, const QString &path)
+{
+    EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client();
+    if (client == nullptr) {
+        m_job->onPointResult(
+            hashes, ApiError(ApiError::Kind::Network, QStringLiteral("no server to send to")));
+        return;
+    }
+    QPointer<MoveJob> job = m_job;
+    client->pointAt(hashes, path)->then(this, [job, hashes](const Result<Done> &result) {
+        if (!job.isNull())
+            job->onPointResult(hashes, result.isError() ? result.error() : ApiError());
+    });
+}
+
+void MoveFeed::recheck(const QStringList &hashes)
+{
+    EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client();
+    if (client == nullptr) {
+        m_job->onRecheckResult(
+            hashes, ApiError(ApiError::Kind::Network, QStringLiteral("no server to send to")));
+        return;
+    }
+    // C17 D3: a hybrid that goes into error after it, with nothing logged, is libtorrent's.
+    m_engine->problems()->noteRechecked(hashes);
+    QPointer<MoveJob> job = m_job;
+    client->recheck(hashes)->then(this, [job, hashes](const Result<Done> &result) {
+        if (!job.isNull())
+            job->onRecheckResult(hashes, result.isError() ? result.error() : ApiError());
+    });
 }
 
 void MoveFeed::synced(bool fullUpdate)
@@ -254,7 +305,8 @@ void MoveFeed::readRoom()
     // The targets still to send to, the first few in the order they go.
     QStringList targets;
     for (const MoveJob::Entry &entry : m_job->entries()) {
-        if (entry.step == MoveJob::Step::Waiting && !targets.contains(entry.to))
+        if (entry.step == MoveJob::Step::Waiting && !entry.useCopy && // C61 FT2: no room
+            !targets.contains(entry.to))
             targets << entry.to;
         if (targets.size() >= 3)
             break;

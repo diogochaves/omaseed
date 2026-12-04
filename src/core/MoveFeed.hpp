@@ -18,6 +18,9 @@
 //     Deluge), a torrent that after the send's answer never did and is still in its old
 //     folder, kSilentPolls polls and kSilentMs later: a move that failed without a word
 //     (MoveJob::onNotMoved, cause "silent");
+// - a copy already there (DECISIONS C61): stopRequested, pointAtRequested, recheckRequested,
+//   startRequested → EngineClient's stop, pointAt (locate's re-point, C50 GT2), recheck and
+//   start, the answers of the two in between → onPointResult(), onRecheckResult();
 // - the room before each send through FreeSpaceProbe (M5), or, where omaseed can't see the
 //   disks and the engine reads any folder's free space (roomOnServer), as the server last
 //   read it for the job's targets; and the bytes already at a torrent's target: the engine's
@@ -73,6 +76,9 @@ public:
 
 private:
     void send(const QStringList &hashes, const QString &location);
+    /// DECISIONS C61 FT2: a copy already there, re-pointed and rechecked (MoveJob's asks).
+    void pointAt(const QStringList &hashes, const QString &path);
+    void recheck(const QStringList &hashes);
     void synced(bool fullUpdate);
     void watch();
     /// The torrent source: a send that answered, then the torrent in error, still at home;

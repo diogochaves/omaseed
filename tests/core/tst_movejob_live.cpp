@@ -3,8 +3,9 @@
 // every torrent keeps its place below the folder; then a move to a folder qBittorrent can't
 // write stops after its first torrent, which qBittorrent answers 200 for and fails in its log
 // (docs/42 §1). Before those, a plan made without a view of the disks asks the
-// server what is already where the torrents would go (#102, C16 L13). Everything it adds is
-// removed with its files at the end.
+// server what is already where the torrents would go (#102, C16 L13). Last, a copy already
+// at a destination is used (DECISIONS C61 FT2), and one a byte off checks short and goes
+// back (FT5). Everything it adds is removed with its files at the end.
 
 #include "core/Bencode.hpp"
 #include "core/MoveFeed.hpp"
@@ -24,6 +25,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTcpSocket>
@@ -116,6 +118,7 @@ private slots:
     void movesAFolderKeepingItsShape();
     void aSelectionGoesIntoOneFolderAndBack();
     void anUnwritableFolderStopsAfterTheFirst();
+    void aCopyAlreadyThereIsUsed();
 
 private:
     void add(const QString &folder, const QString &name, int kib);
@@ -412,6 +415,112 @@ void TestMoveJobLive::anUnwritableFolderStopsAfterTheFirst()
         QVERIFY2(torrent.savePath.startsWith(m_other + QStringLiteral("/games")),
                  qPrintable(torrent.savePath));
         QVERIFY(QFile::exists(torrent.savePath + QLatin1Char('/') + torrent.name));
+    }
+}
+
+// DECISIONS C61 FT2, FT5 (#330): a torrent whose copy is already at its destination is
+// stopped, re-pointed there, rechecked and started again, nothing copied; one whose copy there
+// is a byte off at the same size checks short and is pointed back, rechecked and started.
+void TestMoveJobLive::aCopyAlreadyThereIsUsed()
+{
+    const auto torrentNamed = [this](const QString &name) {
+        for (const QString &hash : std::as_const(m_hashes)) {
+            if (m_engine.torrents()->torrent(hash).name == name)
+                return m_engine.torrents()->torrent(hash);
+        }
+        return Torrent();
+    };
+    const auto lay = [](const Torrent &torrent, const QString &folder, bool flip) {
+        QVERIFY(QDir().mkpath(folder));
+        const QString to = folder + QLatin1Char('/') + torrent.name;
+        QVERIFY(QFile::copy(torrent.savePath + QLatin1Char('/') + torrent.name, to));
+        if (flip) {
+            QFile file(to);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            file.seek(100);
+            const char byte = file.read(1).at(0);
+            file.seek(100);
+            file.write(QByteArray(1, char(byte ^ 0x1)));
+        }
+    };
+    const auto planOf = [](const Torrent &torrent, const QString &to) {
+        const QJsonObject item{{QStringLiteral("hash"), torrent.hash},
+                               {QStringLiteral("name"), torrent.name},
+                               {QStringLiteral("from"), torrent.savePath},
+                               {QStringLiteral("to"), to},
+                               {QStringLiteral("bytes"), torrent.size},
+                               {QStringLiteral("kind"), QStringLiteral("useCopy")},
+                               {QStringLiteral("copyFiles"),
+                                QJsonArray{QJsonObject{{QStringLiteral("path"), torrent.name},
+                                                       {QStringLiteral("size"), torrent.size}}}},
+                               {QStringLiteral("copyBytes"), torrent.size}};
+        return QJsonObject{{QStringLiteral("root"), torrent.savePath},
+                           {QStringLiteral("newPath"), to},
+                           {QStringLiteral("items"), QJsonArray{item}},
+                           {QStringLiteral("spec"),
+                            QJsonObject{{QStringLiteral("kind"), QStringLiteral("selection")},
+                                        {QStringLiteral("title"), torrent.name},
+                                        {QStringLiteral("useCopies"), true}}}};
+    };
+
+    // The whole copy: used, checked 100 %, the source copy left for the app to delete.
+    const Torrent small = torrentNamed(QStringLiteral("movejob-small.bin"));
+    QVERIFY(!small.hash.isEmpty());
+    const QString from = small.savePath;
+    const QString copy = m_base + QStringLiteral("/copy");
+    lay(small, copy, false);
+    {
+        MoveJob job;
+        MoveFeed feed(&m_engine, &job);
+        QSignalSpy checked(&job, &MoveJob::copyChecked);
+        QVERIFY(job.startJson(planOf(small, copy), QStringLiteral("playground")));
+        QVERIFY2(waitFor([&checked] { return checked.count() > 0; }, 60000),
+                 qPrintable(QStringLiteral("step %1").arg(int(job.entries().constFirst().step))));
+        QCOMPARE(job.entries().constFirst().step, MoveJob::Step::Checked);
+        QCOMPARE(job.summary().copiesChecked, 1);
+        QCOMPARE(job.state(), MoveJob::State::Done);
+        const Torrent &there = m_engine.torrents()->torrent(small.hash);
+        QCOMPARE(there.savePath, copy);
+        QCOMPARE(there.progress, 1.0);
+        QVERIFY(QFile::exists(from + QStringLiteral("/movejob-small.bin")));
+        // It ran before (seeding), so it runs again.
+        QVERIFY(waitFor(
+            [this, &small] {
+                const auto phase = m_engine.torrents()->torrent(small.hash).status.phase;
+                return phase != omaseed::core::TorrentPhase::Stopped;
+            },
+            15000));
+    }
+
+    // A byte off at the same size: short, pointed back, rechecked there, started again.
+    const Torrent big = torrentNamed(QStringLiteral("movejob-big.bin"));
+    QVERIFY(!big.hash.isEmpty());
+    const QString bigFrom = big.savePath;
+    const QString off = m_base + QStringLiteral("/copy-off");
+    lay(big, off, true);
+    {
+        MoveJob job;
+        MoveFeed feed(&m_engine, &job);
+        QSignalSpy shorts(&job, &MoveJob::copyShort);
+        QSignalSpy checked(&job, &MoveJob::copyChecked);
+        QVERIFY(job.startJson(planOf(big, off), QStringLiteral("playground")));
+        QVERIFY2(waitFor([&shorts] { return shorts.count() > 0; }, 60000),
+                 qPrintable(QStringLiteral("step %1").arg(int(job.entries().constFirst().step))));
+        const MoveJob::Entry &entry = job.entries().constFirst();
+        QCOMPARE(entry.step, MoveJob::Step::Short);
+        QVERIFY2(entry.checkedPercent < 100, qPrintable(entry.reason));
+        QVERIFY(waitFor([&job] { return job.entries().constFirst().backStage == 0; }, 60000));
+        QCOMPARE(checked.count(), 0);
+        const Torrent &back = m_engine.torrents()->torrent(big.hash);
+        QCOMPARE(back.savePath, bigFrom);
+        QVERIFY(waitFor(
+            [this, &big] {
+                const Torrent &now = m_engine.torrents()->torrent(big.hash);
+                return now.progress >= 1.0 &&
+                       now.status.phase != omaseed::core::TorrentPhase::Stopped;
+            },
+            15000));
+        QVERIFY(QFile::exists(off + QStringLiteral("/movejob-big.bin"))); // left as found
     }
 }
 
