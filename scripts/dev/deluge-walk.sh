@@ -33,9 +33,10 @@
 # their data put where they are added. The magnet's files come from a peer of the walk's own
 # (scripts/dev/metadata-peer.py, on 127.0.0.1, named in the magnet): no tracker, no DHT. The box
 # (scripts/dev/app-box.sh up --deluge) reaches only :8086; deluged runs on this machine, so
-# the paths typed into the app are this machine's, under the profile. The big move copies to a
-# btrfs subvolume beside its folder, with deluged slowed (stopped 0.9 s of every 0.95 s) so its
-# % can be seen; where the profile isn't on btrfs it is a rename and that part is skipped.
+# the paths typed into the app are this machine's, under the profile. The big move copies from
+# one tmpfs to another (/tmp, /dev/shm, the runtime folder: all in RAM, DECISIONS C63), with
+# deluged slowed (stopped 0.9 s of every 0.95 s) so its % can be seen; without two tmpfs that
+# part is skipped.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -72,10 +73,12 @@ MOVED="$WALK/moved"
 # a read-only folder that is there (it fails, with an error, and pauses the torrent).
 LOCKED="$WALK/locked"
 READONLY="$WALK/readonly"
-# The big torrent: sixteen 64 MiB files, so Deluge's % (per file) moves while it copies, in a
-# no-copy-on-write folder (btrfs would clone it at once), moved to FAR, another subvolume.
+# The big torrent: sixteen 64 MiB files, so Deluge's % (per file) moves while it copies. Zeros
+# in BIG_DIR, a folder on a tmpfs, moved to BIG_FAR, a folder on another tmpfs: the copy is real
+# and all of it in RAM, no drive written for it (DECISIONS C63 W3). Both are made at setup.
 BIG=walk-big
-BIG_DIR="$WALK/big"
+BIG_DIR=""
+BIG_FAR=""
 FAR="$WALK/far"
 BIG_FILES=16
 BIG_FILE_SIZE=$((64 * 1024 * 1024))
@@ -403,6 +406,8 @@ cleanup() {
         fi
     fi
     rm -rf "$SCRATCH"
+    [ -z "$BIG_DIR" ] || [ "${BIG_DIR#"$WALK"}" != "$BIG_DIR" ] || rm -rf "$BIG_DIR"
+    [ -z "$BIG_FAR" ] || rm -rf "$BIG_FAR"
     exit "$status"
 }
 trap cleanup EXIT
@@ -452,15 +457,31 @@ done
 ROOM_OFF_HASH="$(infohash "$WALK/$ROOM_OFF.torrent")"
 ROOM_ON_HASH="$(infohash "$WALK/$ROOM_ON.torrent")"
 ROOM_SAVE="$WALK/room"
-# The big one (zeros: only its size matters), no copy-on-write where the file system has it.
-mkdir -p "$BIG_DIR/$BIG"
-chattr +C "$BIG_DIR" "$BIG_DIR/$BIG" 2>/dev/null || true
-for i in $(seq -w 1 "$BIG_FILES"); do head -c "$BIG_FILE_SIZE" /dev/zero >"$BIG_DIR/$BIG/part-$i.bin"; done
+# The big one (zeros: only its size matters) on a tmpfs, and its move's destination on another
+# (DECISIONS C63). Sparse files on the drive would not do: Deluge copies only a file's data, so
+# holes move at once and no % is seen. Without two tmpfs here the files are sparse in the
+# profile and the move is skipped.
+RAMS=()
+for ram in /tmp /dev/shm "${XDG_RUNTIME_DIR:-}"; do
+    [ -n "$ram" ] && [ "$(findmnt -no FSTYPE -T "$ram" 2>/dev/null)" = tmpfs ] || continue
+    if [ ${#RAMS[@]} = 0 ] || [ "$(stat -c %d "$ram")" != "$(stat -c %d "${RAMS[0]}")" ]; then RAMS+=("$ram"); fi
+    [ ${#RAMS[@]} = 2 ] && break
+done
+COPIES=0
+if [ ${#RAMS[@]} = 2 ]; then
+    BIG_DIR="$(mktemp -d "${RAMS[0]}/omaseed-deluge-walk-big-XXXX")"
+    BIG_FAR="$(mktemp -d "${RAMS[1]}/omaseed-deluge-walk-far-XXXX")"
+    mkdir -p "$BIG_DIR/$BIG"
+    for i in $(seq -w 1 "$BIG_FILES"); do head -c "$BIG_FILE_SIZE" /dev/zero >"$BIG_DIR/$BIG/part-$i.bin"; done
+    COPIES=1
+else
+    BIG_DIR="$WALK/big"
+    mkdir -p "$BIG_DIR/$BIG"
+    for i in $(seq -w 1 "$BIG_FILES"); do truncate -s "$BIG_FILE_SIZE" "$BIG_DIR/$BIG/part-$i.bin"; done
+fi
 transmission-create -c "omaseed deluge walk" -o "$WALK/$BIG.torrent" "$BIG_DIR/$BIG" >/dev/null
 BIG_HASH="$(infohash "$WALK/$BIG.torrent")"
-btrfs subvolume create "$FAR" >/dev/null 2>&1 || mkdir -p "$FAR"
-COPIES=1
-if [ "$(stat -c %d "$BIG_DIR")" = "$(stat -c %d "$FAR")" ]; then COPIES=0; fi
+mkdir -p "$FAR"
 mkdir -p "$LOCKED" "$READONLY"
 chmod 0555 "$LOCKED" "$READONLY"
 # The torrents already there (the seeded three, on a playground this walk started): they must
@@ -773,13 +794,13 @@ dcall core.add_torrent_file "[\"$BIG.torrent\", \"$M\", {\"download_location\": 
 expect "$BIG is added seeding (by RPC)" "$BIG_HASH" "t is not None and t['state'] == 'Seeding' and t['progress'] == 100" 60
 expect_text "its row is in the table" "$BIG" 20
 if [ "$COPIES" = 1 ]; then
-    step "A big move, with Deluge's percent" "$BIG's Move… sheet to $FAR, another file system (a subvolume: a copy); enter. deluged is slowed (stopped 0.9 s of every 0.95 s) so the copy lasts: Deluge says Moving with its own % (per file: what is at the destination over what is done), and omaseed's band shows it (K21). Then deluged runs freely and the move lands."
+    step "A big move, with Deluge's percent" "$BIG's Move… sheet to $BIG_FAR, another file system (from one tmpfs to another: a copy, in RAM); enter. deluged is slowed (stopped 0.9 s of every 0.95 s) so the copy lasts: Deluge says Moving with its own % (per file: what is at the destination over what is done), and omaseed's band shows it (K21). Then deluged runs freely and the move lands."
     menu_on "$BIG"
     keys m
     expect_text "the Move… sheet is open" "new path on" 10
-    keys ctrl+a -t "$FAR"
+    keys ctrl+a -t "$BIG_FAR"
     expect_text "the sheet read the room on the server" "Room. 1.00 GB to move" 20
-    shot "The Move… sheet: PROFILE/walk/far, 1.00 GB to move by Deluge's count." sheet
+    shot "The Move… sheet: the tmpfs folder, 1.00 GB to move by Deluge's count." sheet
     python3 -I "$SCRATCH/dclient.py" --sample "$BIG_HASH" "$SCRATCH/samples.txt" &
     SAMPLER=$!
     DAEMON="$(deluged_pid)"
@@ -801,12 +822,12 @@ SLOW
     keys Return
     expect_text "the band says it is moving" "Moving $BIG to" 30
     expect_text "…with Deluge's %, N of 1.00 GB" "of 1.00 GB · " 20
-    shot "Moving: the band's Moving $BIG to PROFILE/walk/far · N MB of 1.00 GB · N %; the row moving with its %." band
+    shot "Moving: the band's Moving $BIG to the tmpfs folder · N MB of 1.00 GB · N %; the row moving with its %." band
     kill "$THROTTLE" 2>/dev/null || true
     wait "$THROTTLE" 2>/dev/null || true
     THROTTLE=""
     kill -CONT "$DAEMON" 2>/dev/null || true
-    expect "the daemon's save_path is $FAR" "$BIG_HASH" "t['save_path'].rstrip('/') == '$FAR' and t['state'] == 'Seeding' and t['progress'] == 100" 120
+    expect "the daemon's save_path is $BIG_FAR" "$BIG_HASH" "t['save_path'].rstrip('/') == '$BIG_FAR' and t['state'] == 'Seeding' and t['progress'] == 100" 120
     kill "$SAMPLER" 2>/dev/null || true
     SAMPLER=""
     if awk '$1 == "Moving" && $2 > 0 && $2 < 100 { found = 1 } END { exit !found }' "$SCRATCH/samples.txt"; then
@@ -814,13 +835,13 @@ SLOW
     else
         fail "the daemon never said Moving with a % between 0 and 100 ($(sort "$SCRATCH/samples.txt" | uniq -c | head -5 | tr '\n' ';'))"
     fi
-    count="$(find "$FAR/$BIG" -name 'part-*.bin' -size "${BIG_FILE_SIZE}c" 2>/dev/null | wc -l)"
-    if [ "$count" = "$BIG_FILES" ]; then pass "all $BIG_FILES files whole in PROFILE/walk/far"; else fail "$count of $BIG_FILES files whole in PROFILE/walk/far"; fi
+    count="$(find "$BIG_FAR/$BIG" -name 'part-*.bin' -size "${BIG_FILE_SIZE}c" 2>/dev/null | wc -l)"
+    if [ "$count" = "$BIG_FILES" ]; then pass "all $BIG_FILES files whole in the tmpfs folder"; else fail "$count of $BIG_FILES files whole in the tmpfs folder"; fi
     expect_disk "…and gone from where they were" ! "$BIG_DIR/$BIG" 30
     expect_text "the band says it moved" "$BIG moved to" 30
-    shot "Moved: $BIG moved to PROFILE/walk/far, 1 of 1."
+    shot "Moved: $BIG moved to the tmpfs folder, 1 of 1."
 else
-    note "The move with Deluge's % was skipped: no second file system under the profile (it needs btrfs)."
+    note "The move with Deluge's % was skipped: no two tmpfs (/tmp, /dev/shm, the runtime folder) to copy between."
 fi
 
 step "A move Deluge drops without a word" "$RENAMED's Move… sheet to $LOCKED/new: a folder Deluge would have to make inside a read-only one. Deluge answers the call, never moves it and says nothing outside its own log. omaseed reads that as failed once the torrent never went Moving and stayed where it was, and doesn't send it again."
