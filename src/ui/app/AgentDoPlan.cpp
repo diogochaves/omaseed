@@ -97,6 +97,9 @@ QJsonObject lineOptions(const AgentPlan::Plan &plan,
                         bool dryRun)
 {
     QJsonObject options = AgentPlan::options(line, server, dryRun);
+    // #330: a move line leaves the copies already there out until the plan's window says them
+    // (C2); its check, probe and run alike.
+    options.insert(QStringLiteral("planLine"), true);
     if (line.action != QLatin1String("remove"))
         return options;
     QJsonArray going;

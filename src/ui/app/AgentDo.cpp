@@ -5,6 +5,7 @@
 #include "core/AgentGate.hpp"
 #include "core/AgentWords.hpp"
 #include "core/AnnounceMask.hpp"
+#include "core/DeleteKeeps.hpp"
 #include "core/Format.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/LocateCheck.hpp"
@@ -52,6 +53,8 @@ struct DoOptions
 {
     bool list = false;
     bool dryRun = false;
+    /// DECISIONS C61 FT4: `do move --keep-source`: the copies a move uses keep their source.
+    bool keepSource = false;
     QString action;
     QStringList torrents;
     QString to;
@@ -61,6 +64,8 @@ struct DoOptions
     bool probe = false;  ///< the app's own: answer the ask's map, open nothing (a plan's)
     bool inPlan = false; ///< the app's own: a plan's line, never asked on its own
     int planId = 0;      ///< the app's own: the plan it is a line of (#304, App::AgentAct::plan)
+    /// The app's own: a plan's line, checked, probed or run (#330: its copies left out, C2).
+    bool planLine = false;
     /// The app's own: the torrents the plan's remove and delete lines name, as given; a
     /// sharer among them doesn't stay for a remove line (C56 RF4).
     QStringList planGoing;
@@ -86,12 +91,15 @@ DoOptions parseOptions(const QString &json)
         const QJsonValue value = it.value();
         bool good = true;
         if (key == QLatin1String("list") || key == QLatin1String("dryRun") ||
-            key == QLatin1String("probe") || key == QLatin1String("inPlan")) {
+            key == QLatin1String("probe") || key == QLatin1String("inPlan") ||
+            key == QLatin1String("keepSource") || key == QLatin1String("planLine")) {
             good = value.isBool();
-            (key == QLatin1String("list")     ? options.list
-             : key == QLatin1String("dryRun") ? options.dryRun
-             : key == QLatin1String("probe")  ? options.probe
-                                              : options.inPlan) = value.toBool();
+            (key == QLatin1String("list")         ? options.list
+             : key == QLatin1String("dryRun")     ? options.dryRun
+             : key == QLatin1String("probe")      ? options.probe
+             : key == QLatin1String("keepSource") ? options.keepSource
+             : key == QLatin1String("planLine")   ? options.planLine
+                                                  : options.inPlan) = value.toBool();
         } else if (key == QLatin1String("planId")) {
             good = value.isDouble() && value.toInt() > 0;
             options.planId = value.toInt();
@@ -138,6 +146,10 @@ DoOptions parseOptions(const QString &json)
             !options.to.isEmpty() || !options.move.isEmpty())
             options.usage = QStringLiteral("omaseed: do --plan takes the plan alone, with "
                                            "--dry-run or --server: its lines name the actions.");
+        return options;
+    }
+    if (options.keepSource && options.action != QLatin1String("move")) {
+        options.usage = AgentWords::doesNotTake(kCommand, QStringLiteral("keepSource"));
         return options;
     }
     if (!options.list && options.action.isEmpty())
@@ -276,11 +288,12 @@ AgentDo::AgentDo(App *app, AgentService *service)
 
 void AgentDo::run(const QString &json, uint callerPid, const Reply &reply)
 {
-    // probe, inPlan, planId and planGoing are the plan's own (AgentDoPlan.cpp): never from
-    // the bus.
+    // probe, inPlan, planLine, planId and planGoing are the plan's own (AgentDoPlan.cpp): never
+    // from the bus.
     const QJsonObject given = QJsonDocument::fromJson(json.toUtf8()).object();
     for (const QString &key : {QStringLiteral("probe"),
                                QStringLiteral("inPlan"),
+                               QStringLiteral("planLine"),
                                QStringLiteral("planId"),
                                QStringLiteral("planGoing")})
         if (given.contains(key)) {
@@ -921,6 +934,167 @@ void AgentDo::askFirst(const QString &json,
     }
 }
 
+// ---- a copy already there (#330, DECISIONS C61) ----------------------------------------------
+
+namespace {
+
+/// FT3: by hash, the files no torrent owns under each copy's folders at its source: they stay.
+using KeptAtSource = QHash<QString, QList<core::FileOwnership::File>>;
+
+/// Whether a copy's source copy goes once it checks (FT4: not with --keep-source; FT6: not
+/// while a torrent outside the move seeds it).
+bool deletesSource(const QVariantMap &copy, bool keepSource)
+{
+    return !keepSource && copy.value(QStringLiteral("deletes")).toBool();
+}
+
+/// FT7: a move's `copies[]` for --dry-run: {hash, name, from, files, bytes, deletes {files,
+/// bytes}, keeps [{path, size}] (relative to `from`), sharedWith [names]}.
+QJsonArray copiesJson(const QVariantList &copies, bool keepSource, const KeptAtSource &kept)
+{
+    QJsonArray out;
+    for (const QVariant &value : copies) {
+        const QVariantMap copy = value.toMap();
+        const QString hash = copy.value(QStringLiteral("hash")).toString();
+        const QString from = copy.value(QStringLiteral("from")).toString();
+        const int files = copy.value(QStringLiteral("files")).toInt();
+        const qint64 bytes = copy.value(QStringLiteral("bytes")).toLongLong();
+        const bool deletes = deletesSource(copy, keepSource);
+        QJsonArray keeps;
+        const QString below = from.endsWith(QLatin1Char('/')) ? from : from + QLatin1Char('/');
+        for (const core::FileOwnership::File &file : kept.value(hash))
+            keeps.append(
+                QJsonObject{{QStringLiteral("path"),
+                             file.path.startsWith(below) ? file.path.mid(below.size()) : file.path},
+                            {QStringLiteral("size"), file.size}});
+        out.append(QJsonObject{
+            {QStringLiteral("hash"), hash},
+            {QStringLiteral("name"), copy.value(QStringLiteral("name")).toString()},
+            {QStringLiteral("from"), from},
+            {QStringLiteral("files"), files},
+            {QStringLiteral("bytes"), bytes},
+            {QStringLiteral("deletes"),
+             QJsonObject{{QStringLiteral("files"), deletes ? files : 0},
+                         {QStringLiteral("bytes"), deletes ? bytes : 0}}},
+            {QStringLiteral("keeps"), keeps},
+            {QStringLiteral("sharedWith"),
+             QJsonArray::fromStringList(copy.value(QStringLiteral("sharedWith")).toStringList())}});
+    }
+    return out;
+}
+
+QString filesOf(qint64 files, qint64 bytes)
+{
+    return QStringLiteral("%1 file%2 (%3)")
+        .arg(files)
+        .arg(files == 1 ? QString() : QStringLiteral("s"))
+        .arg(core::Format::size(bytes));
+}
+
+/// FT7: the ask's sentence for the copies, with the bytes the move deletes: "Its files are
+/// already in TO, the same names and sizes. omaseed points it there and rechecks; nothing is
+/// copied. Once it checks, its 12 files (3.4 GB) in FROM are deleted. 2 files no torrent owns
+/// stay. If it doesn't check, it goes back, both copies kept." `alone`: the move is that copy.
+QString copiesSentence(const QVariantList &copies,
+                       const QString &to,
+                       bool keepSource,
+                       bool alone,
+                       const KeptAtSource &kept)
+{
+    if (copies.isEmpty())
+        return {};
+    int keptFiles = 0;
+    qint64 files = 0;
+    qint64 bytes = 0;
+    QStringList seeders;
+    int staying = 0;
+    for (const QVariant &value : copies) {
+        const QVariantMap copy = value.toMap();
+        if (!deletesSource(copy, keepSource)) {
+            ++staying;
+            for (const QString &name : copy.value(QStringLiteral("sharedWith")).toStringList())
+                if (!seeders.contains(name))
+                    seeders << name;
+            continue;
+        }
+        keptFiles += int(kept.value(copy.value(QStringLiteral("hash")).toString()).size());
+        files += copy.value(QStringLiteral("files")).toLongLong();
+        bytes += copy.value(QStringLiteral("bytes")).toLongLong();
+    }
+    QStringList said;
+    if (copies.size() == 1) {
+        const QVariantMap copy = copies.constFirst().toMap();
+        const QString from = copy.value(QStringLiteral("from")).toString();
+        said << QStringLiteral("%1 files are already in %2, the same names and sizes. omaseed "
+                               "points it there and rechecks; nothing is copied.")
+                    .arg(alone
+                             ? QStringLiteral("Its")
+                             : copy.value(QStringLiteral("name")).toString() + QStringLiteral("'s"),
+                         to);
+        if (staying == 0)
+            said << QStringLiteral("Once it checks, its %1 in %2 are deleted.")
+                        .arg(filesOf(files, bytes), from);
+        else if (keepSource)
+            said << QStringLiteral("Its copy in %1 stays (--keep-source).").arg(from);
+        else
+            said << QStringLiteral("Its copy in %1 stays: %2 seeds it.")
+                        .arg(from, seeders.join(QStringLiteral(", ")));
+    } else {
+        said << QStringLiteral("%1 of them are already in %2, the same names and sizes. "
+                               "omaseed points them there and rechecks each; nothing is copied.")
+                    .arg(copies.size())
+                    .arg(to);
+        if (keepSource)
+            said << QStringLiteral("Their copies where they were stay (--keep-source).");
+        else if (files > 0)
+            said << QStringLiteral("Once each checks, its files where it was are deleted: %1 in "
+                                   "all.")
+                        .arg(filesOf(files, bytes));
+        if (!keepSource && staying > 0)
+            said << QStringLiteral("%1 where %2: %3 seed%4 %5.")
+                        .arg(staying == 1 ? QStringLiteral("1 copy stays")
+                                          : QStringLiteral("%1 copies stay").arg(staying),
+                             staying == 1 ? QStringLiteral("it was") : QStringLiteral("they were"),
+                             seeders.join(QStringLiteral(", ")),
+                             seeders.size() == 1 ? QStringLiteral("s") : QString(),
+                             staying == 1 ? QStringLiteral("it") : QStringLiteral("them"));
+    }
+    if (keptFiles > 0)
+        said << (keptFiles == 1 ? QStringLiteral("1 file no torrent owns stays.")
+                                : QStringLiteral("%1 files no torrent owns stay.").arg(keptFiles));
+    said << (copies.size() == 1
+                 ? QStringLiteral("If it doesn't check, it goes back, both copies kept.")
+                 : QStringLiteral("One that doesn't check goes back, both copies kept."));
+    return said.join(QLatin1Char(' '));
+}
+
+/// FT7: the copies in an outcome: "1 pointed at the copy already there and rechecked, its
+/// source copy deleted once it checks".
+QString copiesTail(const QVariantList &copies, bool keepSource, bool would)
+{
+    if (copies.isEmpty())
+        return {};
+    int deleting = 0;
+    for (const QVariant &copy : copies)
+        deleting += deletesSource(copy.toMap(), keepSource) ? 1 : 0;
+    const bool one = copies.size() == 1;
+    QString said = QStringLiteral("%1 %2 at the %3 already there and rechecked")
+                       .arg(copies.size())
+                       .arg(would ? QStringLiteral("would be pointed") : QStringLiteral("pointed"),
+                            one ? QStringLiteral("copy") : QStringLiteral("copies"));
+    if (deleting == int(copies.size()))
+        said += one ? QStringLiteral(", its source copy deleted once it checks")
+                    : QStringLiteral(", each source copy deleted once it checks");
+    else if (deleting == 0)
+        said += one ? QStringLiteral(", its source copy kept")
+                    : QStringLiteral(", their source copies kept");
+    else
+        said += QStringLiteral(", %1 source copies deleted once they check").arg(deleting);
+    return said;
+}
+
+} // namespace
+
 // ---- moves (#293, C45 V14, V15, V17) ---------------------------------------------------------
 
 QJsonArray AgentDo::roomOf(const QVariantList &landing) const
@@ -1318,6 +1492,7 @@ void AgentDo::proceedMove(const QString &json,
     // C56 RF5 (#341): torrents of the move that would land on one file (one torrent's copy would
     // leave the other out at its turn) are refused together, as sharers are; a plan checks
     // across its lines too (AgentDoPlan).
+    QVariantList sharing;
     if (!back) {
         const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
         bool pending = shared.value(QStringLiteral("pending")).toBool();
@@ -1371,21 +1546,9 @@ void AgentDo::proceedMove(const QString &json,
             QTimer::singleShot(500, this, retry);
             return;
         }
-        const QVariantList sharing = shared.value(QStringLiteral("sharing")).toList();
-        if (!sharing.isEmpty()) {
-            if (!dryRun)
-                m_app->noteAgentRefusal(
-                    action,
-                    QStringLiteral("refused: it would split torrents that share their files"),
-                    originOf(caller, asked),
-                    hashes.size() == 1
-                        ? m_app->engine()->torrents()->torrent(hashes.constFirst()).name
-                        : countOf(hashes.size(),
-                                  QStringLiteral("torrent"),
-                                  QStringLiteral("torrents")));
-            reply(splitsShared(sharing, to));
-            return;
-        }
+        // Refused once the plan is in: a torrent that uses the copy already there splits
+        // nothing (DECISIONS C61 FT6).
+        sharing = shared.value(QStringLiteral("sharing")).toList();
         if (!landing.clashes.isEmpty()) {
             if (!dryRun)
                 m_app->noteAgentRefusal(
@@ -1439,8 +1602,20 @@ void AgentDo::proceedMove(const QString &json,
     };
     whenPlanned(
         make,
-        [self, json, caller, reply, asked, dryRun, action, back, id, hashes, to, serverName, fail](
-            const QVariantMap &words) {
+        [self,
+         json,
+         caller,
+         reply,
+         asked,
+         dryRun,
+         action,
+         back,
+         id,
+         hashes,
+         to,
+         serverName,
+         fail,
+         sharing](const QVariantMap &words) {
             if (self.isNull())
                 return;
             if (words.isEmpty()) {
@@ -1456,8 +1631,58 @@ void AgentDo::proceedMove(const QString &json,
                         .arg(serverName));
                 return;
             }
+            // DECISIONS C61 FT1, FT7: the torrents whose whole copy is already there, pointed at
+            // it and rechecked, nothing copied. A plan's move line leaves them out as before
+            // until its window says so (#330's C2).
+            const DoOptions given = parseOptions(json);
+            const bool inPlan = given.inPlan || given.planLine;
+            const QVariantList copies =
+                inPlan ? QVariantList() : words.value(QStringLiteral("copies")).toList();
+            // The sheet's words no longer count a copy there as left out (C61 FT2): a plan's
+            // line says it left out in today's words, so none is dropped silently.
+            QVariantList leftOutAll = words.value(QStringLiteral("leftOut")).toList();
+            if (inPlan)
+                for (const QVariant &value : words.value(QStringLiteral("copies")).toList()) {
+                    const QVariantMap copy = value.toMap();
+                    leftOutAll << QVariantMap{
+                        {QStringLiteral("hash"), copy.value(QStringLiteral("hash"))},
+                        {QStringLiteral("name"), copy.value(QStringLiteral("name"))},
+                        {QStringLiteral("why"), QStringLiteral("exists-at-destination")},
+                        {QStringLiteral("message"),
+                         QStringLiteral("%1 is already in %2: move it aside, move, then merge it "
+                                        "back")
+                             .arg(copy.value(QStringLiteral("name")).toString(),
+                                  copy.value(QStringLiteral("to")).toString())}};
+                }
+            // A plan's line of copies alone has nothing it would send.
+            const bool canMove =
+                words.value(QStringLiteral("canMove")).toBool() &&
+                !(inPlan && words.value(QStringLiteral("moveHashes")).toStringList().isEmpty());
+            QSet<QString> copyHashes;
+            for (const QVariant &copy : copies)
+                copyHashes.insert(copy.toMap().value(QStringLiteral("hash")).toString());
+            // C55 SF1 (#320): sharers outside the move refuse it, but not for a torrent that
+            // uses the copy there: its source copy stays for them (C61 FT6).
+            QVariantList splitting;
+            for (const QVariant &one : sharing)
+                if (!copyHashes.contains(one.toMap().value(QStringLiteral("hash")).toString()))
+                    splitting << one;
+            if (!splitting.isEmpty()) {
+                if (!dryRun)
+                    self->m_app->noteAgentRefusal(
+                        action,
+                        QStringLiteral("refused: it would split torrents that share their files"),
+                        originOf(caller, asked),
+                        hashes.size() == 1
+                            ? self->m_app->engine()->torrents()->torrent(hashes.constFirst()).name
+                            : countOf(hashes.size(),
+                                      QStringLiteral("torrent"),
+                                      QStringLiteral("torrents")));
+                reply(self->splitsShared(splitting, to));
+                return;
+            }
             // C15, C16: a check that blocks the sheet's move refuses it here, in the sheet's words.
-            if (!words.value(QStringLiteral("canMove")).toBool()) {
+            if (!canMove) {
                 QString why = words.value(QStringLiteral("blocker")).toString();
                 for (const QVariant &value : words.value(QStringLiteral("checks")).toList()) {
                     const QVariantMap line = value.toMap();
@@ -1475,7 +1700,7 @@ void AgentDo::proceedMove(const QString &json,
                                                   words.value(QStringLiteral("title")).toString());
                 // #324: each torrent left out, with why, so a refusal names them all.
                 QJsonArray failed;
-                for (const QVariant &value : words.value(QStringLiteral("leftOut")).toList()) {
+                for (const QVariant &value : std::as_const(leftOutAll)) {
                     const QVariantMap torrent = value.toMap();
                     failed.append(QJsonObject{
                         {QStringLiteral("hash"), torrent.value(QStringLiteral("hash")).toString()},
@@ -1554,7 +1779,7 @@ void AgentDo::proceedMove(const QString &json,
             }
             // #324: what the plan leaves out, each with why: never dropped silently.
             QJsonArray skipped;
-            for (const QVariant &value : words.value(QStringLiteral("leftOut")).toList()) {
+            for (const QVariant &value : std::as_const(leftOutAll)) {
                 const QVariantMap torrent = value.toMap();
                 skipped.append(QJsonObject{
                     {QStringLiteral("hash"), torrent.value(QStringLiteral("hash")).toString()},
@@ -1578,47 +1803,111 @@ void AgentDo::proceedMove(const QString &json,
                 done.append(
                     QJsonObject{{QStringLiteral("hash"), hash}, {QStringLiteral("name"), name}});
             }
+            // C61 FT7: the copies are the move's too, each marked.
+            const bool keepSource = parseOptions(json).keepSource;
+            for (const QVariant &value : copies) {
+                const QVariantMap copy = value.toMap();
+                names << copy.value(QStringLiteral("name")).toString();
+                done.append(QJsonObject{
+                    {QStringLiteral("hash"), copy.value(QStringLiteral("hash")).toString()},
+                    {QStringLiteral("name"), names.constLast()},
+                    {QStringLiteral("copy"), true}});
+            }
+            const qsizetype total = moving.size() + copies.size();
             const QString many =
                 skipped.isEmpty() || back
-                    ? countOf(moving.size(), QStringLiteral("torrent"), QStringLiteral("torrents"))
-                    : QStringLiteral("%1 of %2 torrents")
-                          .arg(moving.size())
-                          .arg(moving.size() + skipped.size());
+                    ? countOf(total, QStringLiteral("torrent"), QStringLiteral("torrents"))
+                    : QStringLiteral("%1 of %2 torrents").arg(total).arg(total + skipped.size());
             const QString subject =
-                moving.size() == 1
-                    ? names.constFirst()
-                    : countOf(moving.size(), QStringLiteral("torrent"), QStringLiteral("torrents"));
-            const auto withLeftOut = [&leftOut](const QString &said) {
-                return leftOut.isEmpty() ? said : said + QStringLiteral(" · ") + leftOut;
+                total == 1 ? names.constFirst()
+                           : countOf(total, QStringLiteral("torrent"), QStringLiteral("torrents"));
+            const auto withLeftOut = [&leftOut, &copies, keepSource](const QString &said,
+                                                                     bool would) {
+                QString out = said;
+                if (const QString tail = copiesTail(copies, keepSource, would); !tail.isEmpty())
+                    out += QStringLiteral(" · ") + tail;
+                return leftOut.isEmpty() ? out : out + QStringLiteral(" · ") + leftOut;
             };
             const QString where = back ? QStringLiteral("back, each to where it was")
                                        : QStringLiteral("to %1").arg(to);
 
-            if (dryRun) {
-                // GT5: every check made, nothing asked; moves always ask.
-                auto fields = envelope(action);
-                fields.append({QStringLiteral("dryRun"), true});
-                fields.append({QStringLiteral("would"), QStringLiteral("ask")});
-                if (!back)
-                    fields.append({QStringLiteral("to"), to});
-                fields.append({QStringLiteral("torrents"), done});
-                fields.append({QStringLiteral("skipped"), skipped});
-                fields.append({QStringLiteral("room"), room});
-                fields.append({QStringLiteral("outcome"),
-                               core::AnnounceMask::maskText(withLeftOut(
-                                   QStringLiteral("%1 would ask in omaseed's window · %2 %3")
-                                       .arg(action, many, where)))});
-                reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
-                return;
-            }
-            if (!asked) {
-                // C45 V14, C50 GT3: a move always asks, whatever its line says (never allow).
-                self->askFirst(json,
-                               caller,
-                               reply,
-                               action,
-                               subject,
-                               self->moveRequest(action, words, to, id, caller));
+            if (dryRun || !asked) {
+                // C61 FT3, FT7: what stays at each copy's source (files no torrent owns) is read
+                // before the dry run answers or the ask opens (App::checkDelete, off the main
+                // thread).
+                const QString wouldSay =
+                    withLeftOut(QStringLiteral("%1 would ask in omaseed's window · %2 %3")
+                                    .arg(action, many, where),
+                                true);
+                QVariantMap request;
+                if (!dryRun) {
+                    QVariantMap shown = words;
+                    shown.insert(QStringLiteral("copies"), copies); // none in a plan's line
+                    request = self->moveRequest(action, shown, to, id, caller);
+                }
+                const auto answer = [self,
+                                     json,
+                                     caller,
+                                     reply,
+                                     action,
+                                     dryRun,
+                                     back,
+                                     to,
+                                     done,
+                                     skipped,
+                                     room,
+                                     copies,
+                                     keepSource,
+                                     subject,
+                                     wouldSay,
+                                     request,
+                                     alone = moving.isEmpty() &&
+                                             copies.size() == 1](const KeptAtSource &kept) {
+                    if (self.isNull())
+                        return;
+                    if (dryRun) {
+                        // GT5: every check made, nothing asked; moves always ask.
+                        auto fields = envelope(action);
+                        fields.append({QStringLiteral("dryRun"), true});
+                        fields.append({QStringLiteral("would"), QStringLiteral("ask")});
+                        if (!back)
+                            fields.append({QStringLiteral("to"), to});
+                        fields.append({QStringLiteral("torrents"), done});
+                        fields.append(
+                            {QStringLiteral("copies"), copiesJson(copies, keepSource, kept)});
+                        fields.append({QStringLiteral("keepSource"), keepSource});
+                        fields.append({QStringLiteral("skipped"), skipped});
+                        fields.append({QStringLiteral("room"), room});
+                        fields.append(
+                            {QStringLiteral("outcome"), core::AnnounceMask::maskText(wouldSay)});
+                        reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
+                        return;
+                    }
+                    // C45 V14, C50 GT3: a move always asks, whatever its line says (never
+                    // allow). C61 FT7: the copies are said first, with what the move deletes.
+                    QVariantMap asking = request;
+                    if (const QString said = copiesSentence(copies, to, keepSource, alone, kept);
+                        !said.isEmpty())
+                        asking.insert(QStringLiteral("checks"),
+                                      QStringList{said} +
+                                          asking.value(QStringLiteral("checks")).toStringList());
+                    self->askFirst(json, caller, reply, action, subject, asking);
+                };
+                QStringList copyList;
+                for (const QVariant &copy : copies)
+                    if (deletesSource(copy.toMap(), keepSource))
+                        copyList << copy.toMap().value(QStringLiteral("hash")).toString();
+                if (copyList.isEmpty()) {
+                    answer({});
+                    return;
+                }
+                self->m_app->checkDelete(
+                    copyList, self.data(), [answer](const core::DeleteKeeps &check) {
+                        KeptAtSource kept;
+                        for (const core::DeleteKeeps::Torrent &torrent : check.torrents)
+                            kept.insert(torrent.hash, torrent.kept);
+                        answer(kept);
+                    });
                 return;
             }
 
@@ -1629,6 +1918,10 @@ void AgentDo::proceedMove(const QString &json,
             const qsizetype queuedBefore = job->queuedTitles().size();
             const QDateTime startedBefore = job->startedAt();
             controller->startNextBy(QStringLiteral("agent")); // C45 V18
+            // C61 FT2, FT4: the copies the ask named are pointed at and rechecked, their
+            // source copies deleted as each checks unless --keep-source.
+            if (!copies.isEmpty())
+                controller->useCopiesNext(keepSource);
             const bool started =
                 back ? controller->startBackOf(id)
                      : controller->startSelection(hashes, to, QStringLiteral("oneFolder"));
@@ -1651,6 +1944,8 @@ void AgentDo::proceedMove(const QString &json,
             core::ActionOutcome outcome;
             outcome.action = back ? QStringLiteral("moveBack") : QStringLiteral("move");
             outcome.hashes = moving;
+            for (const QVariant &copy : copies)
+                outcome.hashes << copy.toMap().value(QStringLiteral("hash")).toString();
             if (!back)
                 outcome.target = to;
             self->m_app->noteAgentAct(act, subject, outcome);
@@ -1666,14 +1961,16 @@ void AgentDo::proceedMove(const QString &json,
             fields.append({QStringLiteral("done"), done});
             fields.append({QStringLiteral("failed"), QJsonArray()});
             fields.append({QStringLiteral("skipped"), skipped});
+            if (!copies.isEmpty())
+                fields.append({QStringLiteral("keepSource"), keepSource});
             const QString said =
                 queued > queuedBefore
                     ? QStringLiteral(
                           "Queued behind the move of %1: %2 %3, omaseed moves follows it")
                           .arg(job->title(), many, where)
                     : QStringLiteral("Moving %1 %2: omaseed moves follows it").arg(many, where);
-            fields.append(
-                {QStringLiteral("outcome"), core::AnnounceMask::maskText(withLeftOut(said))});
+            fields.append({QStringLiteral("outcome"),
+                           core::AnnounceMask::maskText(withLeftOut(said, false))});
             reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
         });
 }
@@ -1688,7 +1985,14 @@ QVariantMap AgentDo::moveRequest(const QString &action,
     // ("to /data/music-new · 48.0 GB · 512 GB free there"), and that the move's own checks run.
     constexpr qsizetype kShown = 4;
     const bool back = action == QLatin1String("move-back");
-    const QStringList moving = words.value(QStringLiteral("moveHashes")).toStringList();
+    QStringList moving = words.value(QStringLiteral("moveHashes")).toStringList();
+    // C61 FT7: the copies already there are the move's too, each line saying so.
+    QSet<QString> copies;
+    for (const QVariant &copy : words.value(QStringLiteral("copies")).toList()) {
+        const QString hash = copy.toMap().value(QStringLiteral("hash")).toString();
+        copies.insert(hash);
+        moving << hash;
+    }
     const core::TorrentModel *model = m_app->engine()->torrents();
     const core::MoveRecord *record = back ? m_app->move()->history().find(moveId) : nullptr;
     QVariantMap request;
@@ -1706,7 +2010,9 @@ QVariantMap AgentDo::moveRequest(const QString &action,
         if (row < 0)
             continue;
         // A move back sends each to its own place: the line says which.
-        const QString line = record != nullptr && record->from.contains(hash)
+        const QString line = copies.contains(hash)
+                                 ? QStringLiteral("its copy already there, rechecked")
+                             : record != nullptr && record->from.contains(hash)
                                  ? QStringLiteral("back to %1").arg(record->from.value(hash))
                                  : QString();
         torrents.append(QVariantMap{{QStringLiteral("name"), model->torrentAt(row).name},
@@ -1731,8 +2037,9 @@ QVariantMap AgentDo::moveRequest(const QString &action,
         const QVariantMap line = value.toMap();
         // A plain fact ("Order: … goes alone") says nothing to allow or refuse on; one the
         // sheet always shows (a move running first) does.
+        // The copies' line (C61 FT7) is said by copiesSentence(), with what the move deletes.
         const QString kind = line.value(QStringLiteral("kind")).toString();
-        if (kind == QLatin1String("ok") ||
+        if (kind == QLatin1String("ok") || kind == QLatin1String("copies") ||
             (kind == QLatin1String("fact") && !line.value(QStringLiteral("always")).toBool()))
             continue;
         checks << line.value(QStringLiteral("text")).toString();
