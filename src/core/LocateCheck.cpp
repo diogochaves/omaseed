@@ -1,5 +1,7 @@
 #include "core/LocateCheck.hpp"
 
+#include "core/MountInfo.hpp"
+
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -63,22 +65,6 @@ Result present(const QList<ContentFile> &files, const QString &localFolder, cons
 
 namespace {
 
-/// "\\040" and the other octal escapes mountinfo and fstab write in a path.
-QString unescape(const QString &field)
-{
-    static const QRegularExpression octal(QStringLiteral("\\\\([0-7]{3})"));
-    QString out;
-    qsizetype last = 0;
-    auto it = octal.globalMatch(field);
-    while (it.hasNext()) {
-        const QRegularExpressionMatch m = it.next();
-        out += field.mid(last, m.capturedStart() - last);
-        out += QChar(m.captured(1).toInt(nullptr, 8));
-        last = m.capturedEnd();
-    }
-    return out + field.mid(last);
-}
-
 QStringList fieldOf(const QString &file, int index, bool comments)
 {
     QStringList out;
@@ -93,7 +79,7 @@ QStringList fieldOf(const QString &file, int index, bool comments)
             continue;
         const QStringList fields = line.split(space, Qt::SkipEmptyParts);
         if (fields.size() > index)
-            out << unescape(fields.at(index));
+            out << MountInfo::unescape(fields.at(index));
     }
     return out;
 }
@@ -116,8 +102,8 @@ bool atOrUnder(const QString &path, const QString &folder)
 Mounts readMounts(const QString &mountinfo, const QString &fstab)
 {
     Mounts mounts;
-    for (const QString &point : fieldOf(mountinfo, 4, false))
-        mounts.mounted << trimmed(point);
+    for (const MountInfo::Entry &entry : MountInfo::read(mountinfo))
+        mounts.mounted << trimmed(entry.mountPoint);
     for (const QString &target : fieldOf(fstab, 1, true))
         if (target.startsWith(QLatin1Char('/')))
             mounts.listed << trimmed(target);

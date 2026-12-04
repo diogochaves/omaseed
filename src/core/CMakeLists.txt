@@ -22,6 +22,8 @@ qt_add_library(omaseed-core STATIC
     ProcParent.hpp
     LocateCheck.cpp
     LocateCheck.hpp
+    MountInfo.cpp
+    MountInfo.hpp
     AgentText.cpp
     AgentText.hpp
     AgentWords.cpp
