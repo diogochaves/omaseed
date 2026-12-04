@@ -101,7 +101,8 @@ Item {
     /// Which folders and torrents get an area (the "big"), and the chips of the rest: a folder
     /// under `Theme.spaceSmallShare` of the scope's size, a torrent under that share of its
     /// folder's (a folder of many like-sized torrents keeps them all as blocks; a speck beside
-    /// a big one goes to the line). `revision` is only read, for a binding.
+    /// a big one goes to the line; the torrents' split comes with the groups, `drawn` and
+    /// `small`, TorrentFilterModel's kSpaceSmallShare). `revision` is only read, for a binding.
     function gather(revision: int, groups: var): var {
         const total = groups.reduce((sum, group) => sum + Math.max(0, group.bytes), 0);
         const floor = total * Theme.spaceSmallShare;
@@ -116,21 +117,20 @@ Item {
                 smallFolders.push(group);
                 continue;
             }
+            // The split is made in C++ once a poll (TorrentFilterModel BySpace, #314): reading
+            // every row back here held the window for half a second on thousands.
+            // (A grouping other than space's, for the turn the display switches, has none.)
+            const rows = group.drawn ?? [];
+            const sizes = group.drawnSizes ?? [];
             const drawn = [];
-            let weight = 0;
-            for (let row = group.first; row < group.first + group.count; ++row) {
-                const size = Math.max(0, root.filtered.data(root.filtered.index(row, 0),
-                                                            TorrentModel.SizeRole) ?? 0);
-                if (size < bytes * Theme.spaceSmallShare) {
-                    smallTorrents.push(row);
-                } else {
-                    drawn.push({
-                                   "row": row,
-                                   "weight": size
-                               });
-                    weight += size;
-                }
-            }
+            for (let i = 0; i < rows.length; ++i)
+                drawn.push({
+                               "row": rows[i],
+                               "weight": sizes[i]
+                           });
+            for (const row of group.small ?? [])
+                smallTorrents.push(row);
+            const weight = group.drawnBytes ?? 0;
             big.push({
                          "group": group,
                          "weight": weight,

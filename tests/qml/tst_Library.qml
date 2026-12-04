@@ -328,8 +328,10 @@ TestCase {
         waitForRendering(view);
         // Groups as the proxy gives them, one folder under the floor.
         const groups = [
-            { "key": "/a", "title": "/a", "line": "", "first": 0, "count": 2, "bytes": 9900, "question": 0 },
-            { "key": "/b", "title": "/b", "line": "", "first": 2, "count": 3, "bytes": 50, "question": 0 }
+            { "key": "/a", "title": "/a", "line": "", "first": 0, "count": 2, "bytes": 9900, "question": 0,
+              "drawn": [0, 1], "drawnSizes": [9000, 900], "drawnBytes": 9900, "small": [] },
+            { "key": "/b", "title": "/b", "line": "", "first": 2, "count": 3, "bytes": 50, "question": 0,
+              "drawn": [2, 3, 4], "drawnSizes": [20, 20, 10], "drawnBytes": 50, "small": [] }
         ];
         const layout = view.librarySpace.layOut(view.librarySpace.gather(0, groups), 400, 200);
         compare(layout.total, 9950);
@@ -341,6 +343,37 @@ TestCase {
         compare(folderChip.first, 2);
         compare(folderChip.count, 3);
         verify(folderChip.text.startsWith("/b · 3"));
+    }
+
+    // #314: gather() takes the blocks and the chips from the groups' lists (C++, once a poll),
+    // never reading a row back; the split is still the 1 % rule over the rows' own sizes.
+    function test_space_gathers_from_the_groups() {
+        App.setDisplay("space");
+        waitForRendering(view);
+        const groups = App.filtered.groups;
+        const gathered = view.librarySpace.gathered;
+        verify(gathered.big.length > 0);
+        const smallRows = [];
+        for (const area of gathered.big) {
+            const group = groups.find(g => g.key === area.group.key);
+            compare(area.drawn.map(d => d.row), group.drawn);
+            compare(area.drawn.map(d => d.weight), group.drawnSizes);
+            compare(area.weight, group.drawnBytes);
+            for (const row of group.small)
+                smallRows.push(row);
+            // The C++ split is the rule over the rows' sizes.
+            for (let row = group.first; row < group.first + group.count; ++row) {
+                const size = Math.max(0, App.filtered.data(App.filtered.index(row, 0), TorrentModel.SizeRole) ?? 0);
+                compare(group.drawn.indexOf(row) >= 0, size >= group.bytes * Theme.spaceSmallShare, "row " + row);
+            }
+            verify(group.health !== undefined);
+            const counted = Object.values(group.health).reduce((sum, slot) => sum + slot.count, 0);
+            compare(counted, group.count);
+        }
+        // The chips: the small folders first, one each, then the torrents of the drawn ones.
+        const torrentChips = gathered.chips.slice(groups.length - gathered.big.length);
+        compare(torrentChips.map(chip => chip.first), smallRows);
+        verify(torrentChips.every(chip => chip.count === 1 && !chip.folder));
     }
 
     // #309: thousands under 1 % measure a line's worth of chips, at once. The chips that fit

@@ -1,8 +1,11 @@
 #include "core/TorrentFilterModel.hpp"
 
+#include "core/AgentWords.hpp"
 #include "core/LocalDay.hpp"
 #include "core/RowWords.hpp"
 #include "core/SharedData.hpp"
+#include "core/SpaceSums.hpp"
+#include "core/StallProbe.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/TrackerModel.hpp"
 
@@ -13,6 +16,9 @@
 #include <numeric>
 
 namespace omaseed::core {
+
+// C58 SB4: Space's thin is `omaseed space`'s default.
+static_assert(TorrentFilterModel::kSpaceThinBelow == AgentWords::kDefaultSeeders);
 
 TorrentFilterModel::TorrentFilterModel(QObject *parent)
     : QSortFilterProxyModel(parent)
@@ -407,6 +413,7 @@ void TorrentFilterModel::releaseSort()
 
 void TorrentFilterModel::sortNow()
 {
+    const StallProbe::Span span("proxy.sort");
     // The sort compares each row about 2 log n times: read a numeric role once per row instead.
     // A held order reads the held places, not the role.
     const QAbstractItemModel *source = sourceModel();
@@ -1070,6 +1077,7 @@ void TorrentFilterModel::rebuildGroups()
 {
     if (m_spaceResorting)
         return;
+    const StallProbe::Span span("proxy.groups");
     const auto *source = qobject_cast<const TorrentModel *>(sourceModel());
     // C32 D12 a: the folders go the largest first, by the rows shown, which only this pass
     // counts. New sizes sort the rows again first (one more layoutChanged, the rest of this
@@ -1097,13 +1105,18 @@ void TorrentFilterModel::rebuildGroups()
         int first = 0;
         int question = AnyQuestion;
         ScopeFacts facts;
+        // BySpace (C58 SB11, #314): each row's size and the group's health split, so Space
+        // lays out from these lists instead of reading every row back in QML.
+        const bool space = m_groupBy == BySpace;
+        QList<qint64> runSizes;
+        SpaceSums::Sums runSums;
         const auto close = [&](int end) {
             const QString title = m_groupBy == ByQuestion ? ScopeSentence::questionWord(question)
                                   : current.isEmpty()     ? trGroups("no folder")
                                                           : current;
             const QString line = m_groupBy == ByQuestion ? ScopeSentence::groupLine(question, facts)
                                                          : ScopeSentence::folderLine(facts);
-            next.append(QVariantMap{
+            QVariantMap group{
                 {QStringLiteral("key"), current},
                 {QStringLiteral("title"), title},
                 {QStringLiteral("first"), first},
@@ -1111,7 +1124,32 @@ void TorrentFilterModel::rebuildGroups()
                 {QStringLiteral("line"), line},
                 {QStringLiteral("question"), m_groupBy == ByQuestion ? question : int(AnyQuestion)},
                 {QStringLiteral("bytes"), facts.bytes},
-            });
+            };
+            if (space) {
+                // C32 D12: a torrent under kSpaceSmallShare of its group's bytes goes to the
+                // chips; the rest are drawn. The same doubles as QML's, so the same split.
+                const double floor = double(facts.bytes) * kSpaceSmallShare;
+                QVariantList drawn;
+                QVariantList drawnSizes;
+                QVariantList small;
+                qint64 drawnBytes = 0;
+                for (int i = 0; i < runSizes.size(); ++i) {
+                    const qint64 size = runSizes.at(i);
+                    if (double(size) < floor) {
+                        small.append(first + i);
+                    } else {
+                        drawn.append(first + i);
+                        drawnSizes.append(size);
+                        drawnBytes += size;
+                    }
+                }
+                group.insert(QStringLiteral("drawn"), drawn);
+                group.insert(QStringLiteral("drawnSizes"), drawnSizes);
+                group.insert(QStringLiteral("drawnBytes"), drawnBytes);
+                group.insert(QStringLiteral("small"), small);
+                group.insert(QStringLiteral("health"), runSums.healthMap());
+            }
+            next.append(group);
         };
         for (int row = 0; row < count; ++row) {
             const Torrent &t = source->torrentAt(mapToSource(index(row, 0)).row());
@@ -1125,8 +1163,17 @@ void TorrentFilterModel::rebuildGroups()
                 first = row;
                 question = q;
                 facts = ScopeFacts();
+                runSizes.clear();
+                runSums = SpaceSums::Sums();
             }
             facts.add(t, q);
+            if (space) {
+                runSizes.append(std::max<qint64>(0, t.size));
+                runSums.add(t.size,
+                            t.completed,
+                            t.isPrivate,
+                            SpaceSums::healthOf(t.progress, t.numComplete, kSpaceThinBelow));
+            }
         }
         if (count > 0)
             close(count);

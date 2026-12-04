@@ -275,6 +275,8 @@ private slots:
     void isWordsNameStates();
     void groupsRunUnderTheQuestions();
     void spaceGroupsByFolderTheLargestFirst();
+    void spaceGroupsCarryDrawnAndSmallRows();
+    void spaceGroupsCarryHealthSplit();
     void aTorrentThatChangesGroupMoves();
     void aHeldOrderStillRegroups();
     void aLoggedFailureRegroupsAtOnce();
@@ -1506,6 +1508,117 @@ void TestFilterModel::spaceGroupsByFolderTheLargestFirst()
         {});
     QCOMPARE(groupKeys(m_proxy).first(), QStringLiteral("/data/misc"));
     QCOMPARE(visibleHashes(m_proxy).first(), QStringLiteral("4444"));
+    m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+}
+
+namespace {
+
+/// The six torrents in three folders, as spaceGroupsByFolderTheLargestFirst() puts them, each
+/// with `fields` of its own beside its save path.
+void spaceFolders(TorrentModel &source, const QHash<QString, QJsonObject> &fields = {})
+{
+    const QList<std::pair<const char *, const char *>> paths{{"1111", "/data/linux"},
+                                                             {"2222", "/data/films"},
+                                                             {"3333", "/data/linux"},
+                                                             {"4444", "/data/misc"},
+                                                             {"5555", "/data/films"},
+                                                             {"6666", "/data/linux"}};
+    QJsonObject partial;
+    for (const auto &[hash, path] : paths) {
+        QJsonObject torrent = fields.value(QLatin1String(hash));
+        torrent.insert(QStringLiteral("save_path"), QLatin1String(path));
+        partial.insert(QLatin1String(hash), torrent);
+    }
+    qbtfeed::partial(source, partial, {});
+}
+
+QList<int> ints(const QVariant &list)
+{
+    QList<int> out;
+    for (const QVariant &value : list.toList())
+        out << value.toInt();
+    return out;
+}
+
+QList<qint64> longs(const QVariant &list)
+{
+    QList<qint64> out;
+    for (const QVariant &value : list.toList())
+        out << value.toLongLong();
+    return out;
+}
+
+} // namespace
+
+// #314, C58 SB11: each space group carries Space's split, made once a poll: the rows drawn as
+// blocks (at or over 1 % of the group) with their sizes, and the rows under it, for the chips.
+void TestFilterModel::spaceGroupsCarryDrawnAndSmallRows()
+{
+    spaceFolders(m_source);
+    m_proxy.setGroupBy(TorrentFilterModel::BySpace);
+    // films: 2222 (4.2 GB) 5555 (300 B); linux: 1111 (1.4 GB) 6666 (400 B) 3333 (100 B);
+    // misc: 4444 (200 B) alone, so drawn: it is all of its group.
+    const QVariantList groups = m_proxy.groups();
+    QCOMPARE(groups.size(), 3);
+    const QVariantMap films = groups.at(0).toMap();
+    QCOMPARE(ints(films.value(QStringLiteral("drawn"))), QList<int>{0});
+    QCOMPARE(longs(films.value(QStringLiteral("drawnSizes"))), QList<qint64>{4209067950LL});
+    QCOMPARE(films.value(QStringLiteral("drawnBytes")).toLongLong(), 4209067950LL);
+    QCOMPARE(ints(films.value(QStringLiteral("small"))), QList<int>{1});
+    const QVariantMap linux = groups.at(1).toMap();
+    QCOMPARE(ints(linux.value(QStringLiteral("drawn"))), QList<int>{2});
+    QCOMPARE(ints(linux.value(QStringLiteral("small"))), (QList<int>{3, 4}));
+    const QVariantMap misc = groups.at(2).toMap();
+    QCOMPARE(ints(misc.value(QStringLiteral("drawn"))), QList<int>{5});
+    QCOMPARE(longs(misc.value(QStringLiteral("drawnSizes"))), QList<qint64>{200});
+    QVERIFY(misc.value(QStringLiteral("small")).toList().isEmpty());
+    // Every row is drawn or small, once.
+    for (const QVariant &value : groups) {
+        const QVariantMap group = value.toMap();
+        QCOMPARE(group.value(QStringLiteral("drawn")).toList().size() +
+                     group.value(QStringLiteral("small")).toList().size(),
+                 group.value(QStringLiteral("count")).toInt());
+    }
+
+    // Other groupings carry none of it.
+    m_proxy.setGroupBy(TorrentFilterModel::ByQuestion);
+    QVERIFY(!m_proxy.groups().at(0).toMap().contains(QStringLiteral("drawn")));
+    m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+}
+
+// C58 SB5, SB11: each space group splits its bytes and counts by swarm health, by the rule
+// `omaseed space` uses (core/SpaceSums), thin under 10.
+void TestFilterModel::spaceGroupsCarryHealthSplit()
+{
+    const auto swarm = [](double progress, int seeders) {
+        return QJsonObject{{QStringLiteral("progress"), progress},
+                           {QStringLiteral("num_complete"), seeders}};
+    };
+    spaceFolders(m_source,
+                 {{QStringLiteral("2222"), swarm(1.0, 12)},
+                  {QStringLiteral("5555"), swarm(0.5, 40)},
+                  {QStringLiteral("1111"), swarm(1.0, 1)},
+                  {QStringLiteral("6666"), swarm(1.0, 0)},
+                  {QStringLiteral("3333"), swarm(1.0, 9)},
+                  {QStringLiteral("4444"), swarm(1.0, -1)}});
+    m_proxy.setGroupBy(TorrentFilterModel::BySpace);
+    const QVariantList groups = m_proxy.groups();
+    const auto slot = [&groups](int group, const char *health) {
+        const QVariantMap split = groups.at(group).toMap().value(QStringLiteral("health")).toMap();
+        const QVariantMap one = split.value(QLatin1String(health)).toMap();
+        return std::pair<int, qint64>{one.value(QStringLiteral("count")).toInt(),
+                                      one.value(QStringLiteral("bytes")).toLongLong()};
+    };
+    using Slot = std::pair<int, qint64>;
+    QCOMPARE(slot(0, "wellSeeded"), (Slot{1, 4209067950LL}));
+    QCOMPARE(slot(0, "incomplete"), (Slot{1, 300}));
+    QCOMPARE(slot(0, "thin"), (Slot{0, 0}));
+    QCOMPARE(slot(1, "alone"), (Slot{1, 1404304589LL}));
+    QCOMPARE(slot(1, "notCounted"), (Slot{1, 400}));
+    QCOMPARE(slot(1, "thin"), (Slot{1, 100}));
+    QCOMPARE(slot(2, "unknown"), (Slot{1, 200}));
+    // Every word is there, zero or not.
+    QCOMPARE(groups.at(2).toMap().value(QStringLiteral("health")).toMap().size(), 6);
     m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
 }
 
