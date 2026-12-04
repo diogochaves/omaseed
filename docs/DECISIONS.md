@@ -3819,3 +3819,20 @@ zero-filled padding files a torrent names; X8 stands, the source is never change
 - **XC5 a.** With no path map to start from, the one save-path row comes from the folder most of
   the file's torrents are in when no torrent is under the file's default save path; from the
   default when some are. Every engine.
+
+## C63 — Tests never wear a drive for nothing (ruled 2026-12-04)
+
+The maintainer's ruling, from #328's B1: a builder made a drive look saturated by running synced
+writers on this machine's NVMe for minutes, and board 71's walk would have done it on every run.
+
+- **W1.** A test, walk or script writes to a real drive only what its check is about (a file
+  moved, a `.torrent` exported, a setting saved). Never load for its own sake.
+- **W2.** Load is faked. A busy or saturated disk is played from RAM: `OMASEED_TEST_DISKSTATS`
+  names a file read instead of `/proc/diskstats` (`DriveKind::Sources`), written by
+  `scripts/dev/fake-diskstats.py`, which refuses any folder that is not a tmpfs;
+  `OMASEED_TEST_ROTATIONAL` names its device as a hard disk. `app-box.sh` passes both through.
+- **W3.** Filler that only takes room goes on a tmpfs or is sparse.
+- **W4.** The app itself writes only when something changed (the move file on a change of
+  state, the week every 5 min at most, the bar's status file in `$XDG_RUNTIME_DIR`); a new
+  periodic write needs the same care.
+

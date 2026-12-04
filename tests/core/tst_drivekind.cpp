@@ -186,6 +186,17 @@ private slots:
         QCOMPARE(fromEnv.testRotational, QStringLiteral("loop0"));
     }
 
+    void testDiskstatsFromEnvironment()
+    {
+        // OMASEED_TEST_DISKSTATS (C63): a walk's fake counters instead of the kernel's.
+        qunsetenv("OMASEED_TEST_DISKSTATS");
+        QCOMPARE(DriveKind::Sources{}.diskstats, QStringLiteral("/proc/diskstats"));
+        qputenv("OMASEED_TEST_DISKSTATS", "/run/fake/diskstats");
+        const DriveKind::Sources fromEnv;
+        qunsetenv("OMASEED_TEST_DISKSTATS");
+        QCOMPARE(fromEnv.diskstats, QStringLiteral("/run/fake/diskstats"));
+    }
+
     void notAFolder()
     {
         const DriveKind kinds(sources());

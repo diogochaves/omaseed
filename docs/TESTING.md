@@ -100,6 +100,12 @@ step, so it is checked every time after.
   servers the scripts start themselves (`scripts/dev/detach.sh`: qBittorrent, the swarm's
   tracker and leecher) take none of their caller's descriptors, so a walk that restarts the
   playground (`error-walk.sh`) doesn't hand the lock to it either (#141).
+- **No writes a check doesn't need (DECISIONS C63).** Solid-state drives wear with every
+  write, so a test writes only the bytes its check is about. Load is faked, never made: a busy
+  or saturated disk is `scripts/dev/fake-diskstats.py` writing counters to a tmpfs, read through
+  `OMASEED_TEST_DISKSTATS` (with `OMASEED_TEST_ROTATIONAL` naming the device), never writers on a
+  real drive. Filler that only takes room (a full disk, a big file) goes on a tmpfs or is
+  sparse. Data a check reads back stays as small as the check allows.
 - **Anything with a window runs in a box.** Apps, test binaries outside `ctest`, the tray, the
   bar, notifications, the keyring: an omabox, never the desktop you are using.
 - **Test scripts are committed and re-runnable.** A script that builds test state (a library,

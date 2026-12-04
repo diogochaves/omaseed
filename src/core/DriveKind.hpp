@@ -51,11 +51,21 @@ public:
     /// `st_dev` of a folder (or its nearest existing parent) as "MAJ:MIN", "" if unreadable.
     using DeviceOf = std::function<QString(const QString &localPath)>;
 
+    /// `OMASEED_TEST_DISKSTATS` when set, else `fallback`.
+    static QString testDiskstatsOr(const QString &fallback)
+    {
+        const QString fake = qEnvironmentVariable("OMASEED_TEST_DISKSTATS");
+        return fake.isEmpty() ? fallback : fake;
+    }
+
     struct Sources
     {
         QString sysRoot = QStringLiteral("/sys");
         QString mountinfo = QStringLiteral("/proc/self/mountinfo");
-        QString diskstats = QStringLiteral("/proc/diskstats");
+        /// `OMASEED_TEST_DISKSTATS` names a stand-in for `/proc/diskstats` (DECISIONS C63): a
+        /// walk plays a saturated disk by rewriting that file's counters in RAM, so nothing is
+        /// written to a real drive to make it busy.
+        QString diskstats = testDiskstatsOr(QStringLiteral("/proc/diskstats"));
         DeviceOf deviceOf = deviceOfLocal;
         /// Device names read as a hard disk whatever sysfs says (comma-separated, "/dev/"
         /// optional): `OMASEED_TEST_ROTATIONAL`, so a walk's loop image stands in for one
