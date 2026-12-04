@@ -502,6 +502,14 @@
         </translation>
     </message>
     <message numerus="yes">
+        <location line="+3"/>
+        <source>%n programs</source>
+        <translation>
+            <numerusform>%n program</numerusform>
+            <numerusform>%n programs</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <location line="+2"/>
         <source>%n extras</source>
         <translation>

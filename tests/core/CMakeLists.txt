@@ -73,6 +73,11 @@ omaseed_add_test(tst_filekinds
     LIBRARIES omaseed::core
 )
 
+omaseed_add_test(tst_programcheck
+    SOURCES tst_programcheck.cpp
+    LIBRARIES omaseed::core
+)
+
 omaseed_add_test(tst_privatetrackers
     SOURCES tst_privatetrackers.cpp
     LIBRARIES omaseed::core

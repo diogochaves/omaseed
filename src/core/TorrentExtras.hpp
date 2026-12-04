@@ -15,8 +15,8 @@ namespace omaseed::core {
 /// - Info: `.nfo`, `.txt`, `.sfv`, `.md5`, `.srr`, at any depth.
 /// - Sample: a file or folder named `sample` or `samples` (a file's name without its extension),
 ///   or a file named `*-sample.*`.
-/// - Advert: `.url`, `.website`, `.html`, `.lnk`, `.exe` at the top level (directly in the
-///   torrent's folder), where trackers put them.
+/// - Advert: `.url`, `.website`, `.html` at the top level (directly in the torrent's folder),
+///   where trackers put them. `.exe` and `.lnk` are programs, a kind of their own (C57 AX3).
 /// - Image: `.jpg`, `.jpeg`, `.png`, only when the torrent is not an image set: fewer than 5 of
 ///   them, together less than 1 % of the torrent's size.
 /// A file is counted once, under the first of those that fits. A torrent of one file has no

@@ -138,6 +138,8 @@ qt_add_library(omaseed-core STATIC
     ErrorWords.hpp
     FileKinds.cpp
     FileKinds.hpp
+    ProgramCheck.cpp
+    ProgramCheck.hpp
     FilesViewState.cpp
     FilesViewState.hpp
     FilterCounts.cpp

@@ -1,5 +1,6 @@
-// DECISIONS C47 I5: each file's kind, by board 59 A1's table (59 itself unruled), extras first
-// as TorrentExtras counts them, and a split archive set counted as one.
+// DECISIONS C47 I5: each file's kind, by board 59 A1's table (59 itself never ruled), extras
+// first as TorrentExtras counts them, and a split archive set counted as one. C57 AX3: programs
+// are a kind of their own.
 
 #include "core/FileKinds.hpp"
 
@@ -40,8 +41,9 @@ private Q_SLOTS:
     void everyExtensionOfTheTable();
     void caseIgnored();
     void whatTorrentExtrasCountsIsAnExtra();
-    void aProgramDeepInsideIsOther();
-    void aTopLevelExeIsAnExtra();
+    void aProgramDeepInsideIsAProgram();
+    void aTopLevelExeIsAProgram();
+    void extrasComeBeforePrograms();
     void noExtensionIsOther();
     void aSplitRarSetIsOneArchive();
     void aNumberedSetIsOneArchive();
@@ -61,6 +63,10 @@ void TestFileKinds::everyExtensionOfTheTable_data()
     QTest::newRow("books") << "epub pdf mobi azw3 cbz cbr djvu" << "books";
     QTest::newRow("archives") << "zip rar 7z tar gz xz zst" << "archives";
     QTest::newRow("disc images") << "iso img bin cue nrg dmg" << "discImages";
+    // C57 AX2's row, all nineteen.
+    QTest::newRow("programs")
+        << "exe msi com scr pif bat cmd vbs vbe js jse wsf ps1 lnk jar apk appimage run sh"
+        << "programs";
 }
 
 void TestFileKinds::everyExtensionOfTheTable()
@@ -99,20 +105,30 @@ void TestFileKinds::whatTorrentExtrasCountsIsAnExtra()
     QCOMPARE(FileKinds::classify(withPoster).at(1), Kind::Extras);
 }
 
-void TestFileKinds::aProgramDeepInsideIsOther()
+void TestFileKinds::aProgramDeepInsideIsAProgram()
 {
-    // No program kind (59 A1's program row waits for board 59): below the top level an .exe is
-    // not an advert, so it is other.
+    // C57 AX3: programs are a kind of their own, at any depth.
     const QList<Kind> kinds = FileKinds::classify(
-        filesOf({QStringLiteral("Game/setup/install.exe"), QStringLiteral("Game/data.bin")}));
-    QCOMPARE(kinds.at(0), Kind::Other);
+        filesOf({QStringLiteral("Game/setup/install.exe"), QStringLiteral("Game/data.dat")}));
+    QCOMPARE(kinds.at(0), Kind::Programs);
 }
 
-void TestFileKinds::aTopLevelExeIsAnExtra()
+void TestFileKinds::aTopLevelExeIsAProgram()
 {
+    // C57 AX3: no longer an advert, so no longer an extra; `.html` still is one.
+    const QList<Kind> kinds = FileKinds::classify(filesOf({QStringLiteral("codec_pack.exe"),
+                                                           QStringLiteral("shortcut.lnk"),
+                                                           QStringLiteral("index.html"),
+                                                           QStringLiteral("Night Train.mkv")}));
+    QCOMPARE(kinds, (QList<Kind>{Kind::Programs, Kind::Programs, Kind::Extras, Kind::Video}));
+}
+
+void TestFileKinds::extrasComeBeforePrograms()
+{
+    // A sample stays an extra whatever its extension: extras are read first.
     const QList<Kind> kinds = FileKinds::classify(
-        filesOf({QStringLiteral("codec_pack.exe"), QStringLiteral("Night Train.mkv")}));
-    QCOMPARE(kinds, (QList<Kind>{Kind::Extras, Kind::Video}));
+        filesOf({QStringLiteral("Movie.mkv"), QStringLiteral("Sample/run.sh")}));
+    QCOMPARE(kinds, (QList<Kind>{Kind::Video, Kind::Extras}));
 }
 
 void TestFileKinds::noExtensionIsOther()
@@ -167,6 +183,9 @@ void TestFileKinds::namesAndWords()
     QVERIFY(!FileKinds::fromName(QStringLiteral("mixed")));
     QCOMPARE(FileKinds::word(Kind::Audio, false), QStringLiteral("audio file"));
     QCOMPARE(FileKinds::word(Kind::DiscImages, true), QStringLiteral("disc images"));
+    QCOMPARE(FileKinds::name(Kind::Programs), QStringLiteral("programs"));
+    QCOMPARE(FileKinds::word(Kind::Programs, false), QStringLiteral("program"));
+    QCOMPARE(FileKinds::word(Kind::Programs, true), QStringLiteral("programs"));
     QCOMPARE(FileKinds::word(Kind::Other, true), QStringLiteral("other files"));
 }
 

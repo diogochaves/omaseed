@@ -70,6 +70,9 @@ RowLayout {
             return qsTr("%n archives", "", count);
         case "discImages":
             return qsTr("%n disc images", "", count);
+        case "programs":
+            // DECISIONS C57 AX3: programs are a kind of their own.
+            return qsTr("%n programs", "", count);
         case "extras":
             return qsTr("%n extras", "", count);
         }
@@ -93,6 +96,8 @@ RowLayout {
             return qsTr("archive");
         case "discImages":
             return qsTr("disc image");
+        case "programs":
+            return qsTr("program");
         case "extras":
             return qsTr("extra");
         }
