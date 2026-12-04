@@ -5,6 +5,16 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Fixed
+
+- **Space no longer freezes the window on a large library.** On 3,500 torrents, opening Space
+  from the palette held the window for about half a second, and going back to the table for up
+  to almost a second. Space now takes its blocks from sums made once a poll, sorts once when it
+  opens, and the palette reads what you type once instead of once per torrent: opening it now
+  holds the window under a tenth of a second, and the way back isn't felt. (#314)
+
 ## v0.23.3 — 2026-12-04
 
 ### Fixed
