@@ -314,6 +314,9 @@ The pure parts are `core/MetadataLookup` (the schedule, the phases, the 200's pa
 Transmission the add sheet shows a magnet without files, with C25 K26's one dim line; its files are
 picked in details after the add.
 
+*Amended by C57 (AX10, 2026-12-03): the magnet's wait keeps these words per phase inside three
+groups, known now, coming with the list and meanwhile; D2 and D3 unchanged.*
+
 ## C6 — The weekly recap (board 22 T8, ruled with the console)
 
 Board [22](22-seed-console.html) draws T8 as one desktop notice on Sunday evening, off by
@@ -487,6 +490,9 @@ board left open, or what the API decided:
 *Engines (board 36 §7, C14; 2026-11-06, E5):* The file stays engine-neutral, but only a qBittorrent
 exports and imports torrents in v1 (C25 K33 a); an import into another engine is the later "move a
 library" step (C14 E10, #88).
+
+*Amended by C62 (XC5, 2026-12-03): with no path map, the one save-path row comes from the folder
+most of the file's torrents are in when none is under the default.*
 
 ## C10 — A server is tested before it is saved (#68, ruled 2026-10-15)
 
@@ -883,6 +889,10 @@ job's whole life, not 30 s. Set location keeps D2.
 - **Outside the window (M20):** the tray tooltip carries the job's line; the bar widget is
   unchanged (a docs/20 change, later).
 
+*Amended by C61 (FT1, FT2, 2026-12-03): M8 leaves a torrent out unless its whole copy is already at
+the target at its sizes; then the torrent is pointed at that copy and rechecked, with no room and
+no wave.*
+
 ## C16 — A better set location (board 43, ruled 2026-10-18)
 
 Board [43](43-better-set-location.html) L1–L12, all as recommended, and L13 (#101). Every move
@@ -930,6 +940,10 @@ D2's 30 s watch stays for renames and deletes.
   #102), and the probe torrent sent alone (M6). What can't run here: room (unless qBittorrent's
   figure for its default drive applies), the local writability check, the loose files' age,
   size and carry (their names are listed as staying behind), live bytes (L10).
+
+*Amended by C61 (FT1, FT2, FT8, 2026-12-03): every move, folder or selection, uses a complete copy
+already at the destination instead of leaving the torrent out; move back stays an ordinary move
+back.*
 
 ## C17 — Skipped files and the disk (board 44, ruled 2026-10-21)
 
@@ -995,6 +1009,9 @@ shows that space and frees it where it can see the disk.
   "not answering" or "unreachable" as the menu's reason.
 - **Busy disk (D12):** later, its own issue: say "busy writing to its disk" only when the local
   disk's activity shows it. #123.
+
+*Settled by C60 (BZ7, 2026-12-03): D12's words come only when the default save drive is measured
+saturated.*
 
 ## C18 — After a move (board 45, ruled 2026-10-21)
 
@@ -1283,6 +1300,11 @@ the call says so.
 - **Build order (H18):** frame (rail, title, status line, bands, ground) → library (questions,
   displays) → details → sheets and menus (move, add, the app menu, the action bar) → the console
   skin. Boards 47, 48 and 49 are drawn in this frame meanwhile.
+
+*Amended by C57 (2026-12-03): H7's four additions are settled by board 68.*
+
+*Amended by C59 (2026-12-03): H2's rail on the left and H15's status line at the foot are the
+defaults, one of two sides each.*
 
 ## C25 — Engines in the window, v2 (board 47, ruled 2026-10-22)
 
@@ -1798,6 +1820,9 @@ Diogo's answers, all as recommended, to the questions the v0.4.0 builders record
   every save, reads "This omaseed doesn't know that engine. A newer omaseed may.", and is never
   asked, its sheet's test included (the words: *ruled, Diogo, 2026-11-06: keep*, #234).
 
+*Amended by C57 (AX3, 2026-12-03): `.exe` and `.lnk` leave the extras' adverts (programs are a kind
+of their own); nothing unticked still holds.*
+
 ## C29 — v2-only in the free plan (#182, ruled 2026-10-23)
 
 Diogo's answer, as recommended. On a v2-only torrent, deleting a skipped file that holds
@@ -2230,6 +2255,9 @@ place: D2), docs/31 D5 (D6), C4 D1–D2 and C13's alternative-limits row (D8) an
   carry as M17 says). A record from before v0.5.0 has no list: its sheet still says the files
   stay, as does one whose disks omaseed can't see.
 
+*Amended by C59 (PL1, PL4, 2026-12-03): D3, D9 and D14 hold on the rail's inner edge, whichever
+side it sits on.*
+
 ## C33 — Releases ship what is ready (ruled 2026-11-04)
 
 v0.5.0 sat unreleased for two weeks: the plan was to finish the whole manual pass, build every
@@ -2596,6 +2624,10 @@ C14 E10, and it ends C25 K33 a for torrents (settings stay qBittorrent's only).
 
 The measurements behind it (Transmission 4.1.3, Deluge 2.2.0) are board 57 §2; their repros are
 `scripts/dev/research/88-engines-backup/`.
+
+*Amended by C62 (XC1–XC4, 2026-12-03): X5 gains three can't-be-kept kinds into Transmission and
+orders the block by weight; an import into Transmission may write the zero-filled padding files a
+hybrid names.*
 
 ## C41 — Plurals through Qt Linguist (ruled 2026-11-12)
 
@@ -3045,6 +3077,9 @@ The builders' calls, for Diogo to see in the Gate's look:
   accent or the line's colour. A stage's words wrap, two lines at most in the 440 px column,
   rather than elide.
 
+*Amended by C57 (2026-12-03): board 59 is superseded by board 68 and never ruled; programs are a
+kind of their own (AX3), and the magnet's wait gains three groups (AX10).*
+
 ## C48 — The guide as a skill (board 65, ruled 2026-11-20)
 
 Board [65](65-the-guide-as-a-skill.html), #286, AS1–AS11 all as recommended. omaseed ships one
@@ -3105,6 +3140,9 @@ per server in state.json. Skins and layouts stay apart; a layout's `rail.width` 
 skin's only when set (LY8). `omaseed check --layout NAME [SKIN]`, `layout list|clone|use`,
 `OMASEED_LAYOUT`; the skill (C48) gains a layouts page. Migration writes `mine` only when
 state.json differs from `omarchy`.
+
+*Amended by C59 (PL8, 2026-12-03): LY4's rail on the right and status line on top become the keys
+`rail.side` and `statusLine`; other new placements stay out.*
 
 ## C50 — What an agent may do (board 67, ruled 2026-11-21)
 
@@ -3289,6 +3327,9 @@ left to the build:
   at 1 s and doubles to 10 s, and holds at 2 s for a refused connection on this computer (Q16's
   note on the sync engine); `retryIn` follows it.
 
+*Amended by C61 (2026-12-03): GT2's "that's a move" refusal adds what a move would find at the
+destination; locate itself is unchanged.*
+
 ## C51 — A skin's accent is the accent (#287, ruled 2026-11-26)
 
 A user skin that cast another theme role as `roles.accent` repainted plates, edges and the
@@ -3432,6 +3473,9 @@ WebUI. Amends C45 V14 and C50 GT3.
   the torrent of the same content and size that has them elsewhere, and leaves the torrent where
   it was. Sending it would only change its save path, and the move would read as landed.
 
+*Amended by C61 (FT6, 2026-12-03): SF1's `splits-shared` doesn't apply to a torrent using a copy
+already at the destination; its sharers that stay keep the source copy.*
+
 ## C56 — The reformat's fixes: files that aren't the torrent's, placeholders, sharers (#341–#346, #325, #327; assumed 2026-12-03)
 
 **amends** C50 GT1 (remove only when the files are gone), C53 (delete), C55 SF1 (sharing checked
@@ -3472,3 +3516,306 @@ at the source only) and C15 M17 (empty folders after a folder's move only).
   with the window's own choices on that band, always asked.
 - **RF8 (#342).** A queue-order word refused for queueing off names the way: `omaseed do
   queueing on` when the Agents row allows Queueing, else that the person can allow it.
+
+*Amended by C61 (FT3, FT7, 2026-12-03): a copy already at the destination has its source copy
+deleted by RF2's and RF6's rules once its recheck passes; RF7 counts it as needing no room.*
+
+## C57 — The add window's four (board 68, ruled 2026-12-03)
+
+Board [68](68-the-add-windows-four.html), #172, AX1–AX12 all as recommended. It draws board 39's
+four additions on C47's two-column window: what's inside, a program check, a guessed category
+and the magnet's wait; no ready time. **Board 59 is superseded by it and is never ruled:** its
+calls A1–A12 are settled by C47 or carried here, and none of its ids is ruled on its own; the
+board stays as drawn. **Amends** C24 H7 (39's four additions are settled here; #172 closes with
+this build), C47 I5's note (programs get a kind of their own), C28's extras (`.exe` and `.lnk`
+leave the adverts; nothing unticked still holds) and C5 (board 29's wait words F1–F8 stand,
+inside AX10's groups; D2's half second and D3's times unchanged). C25 K13, K14, K26 and K27 are
+followed as they are.
+
+- **AX1 a.** The kind chips (C47 I5) are the type bar; nothing more is drawn (no byte bar, no
+  colour per kind). The board only adds the programs chip (AX3).
+- **AX2 a.** The program check speaks when the torrent's biggest kind is video or audio and any
+  file, at any depth, is a program (`exe msi com scr pif bat cmd vbs vbe js jse wsf ps1 lnk jar
+  apk appimage run sh`, 59 A1's row). A game, an app or a disc image never sets it off; a
+  one-file torrent that is itself a program has no video, so no line.
+- **AX3 a.** Programs are a kind of their own in `core/FileKinds`, no longer extras:
+  `TorrentExtras`' adverts keep `.url`, `.website` and `.html` and drop `.exe` and `.lnk`. In a
+  software torrent the chip is plain ("2 programs"). When AX2 speaks the chip turns yellow, the
+  Kind column says program in yellow, and one yellow line sits between the toolbar and the tree:
+  "A video with a program inside: PATH, SIZE. skip it" over the dim "A video plays without one. A
+  program in a video's torrent is how most torrent malware arrives." (music and several programs
+  in their own words, "skip them"). Skip it is the chip's box; skipped, the line reads "Skipped
+  NAME. undo" over "It won't download, so this torrent won't seed whole." Nothing is said about a
+  size; a pure `core/ProgramCheck` holds the rule and the words.
+- **AX4 a.** The program stays ticked until the person presses skip it, and add stays add (C28's
+  rule: nothing unticked behind their back; a chip's box never moves on its own).
+- **AX5 a.** Details › Files shows the same chip and line (one pane, one rule, C47 I3); its skip
+  it goes through `App.toggleFilesWanted` as a kind's box does. It covers every list that comes
+  after the add: a magnet on Transmission, one added stopped before its list, one added outside
+  omaseed.
+- **AX6 a.** A category is guessed from trackers only: the library's torrents on this server that
+  announce to any of the source's tracker hosts; when at least 3 of them, and at least 3 in 4,
+  share one category, that is the guess, else none. A magnet's `tr=` hosts are known at once; a
+  bare hash has none and gets no guess. Made once when the source loads and again after a server
+  switch (C12). A pure `core/CategoryGuess` (hosts in, the library's hash, hosts and category
+  rows, out a category and its counts, or none).
+- **AX7 a.** The guess is picked as a pick would be: Save to follows the category's folder, and
+  on a server with a temp folder C47 I12's first line follows its incomplete folder. One dim line
+  under Category | Tags says why, with a way back: "guessed: 7 of your 8 torrents from HOST are in
+  films · clear" (wrapped to two lines in the 440 px column, never elided). A pick of the
+  person's own, or clear, takes the line away; clear leaves no category. A typed save path is
+  never replaced.
+- **AX8 a.** Guessed: qBittorrent's category and Deluge's label ("… are labelled films · clear";
+  Save to stays the default, K27). Nothing on Transmission: its labels are tags in kind (K14),
+  and tags are never guessed.
+- **AX9 a.** No ready time in the add window: nothing knows the swarm before the add. The rows
+  display says "ready in …" once it is in (C24 H3).
+- **AX10 a.** The magnet's wait keeps today's card and headline (C5's words per phase, the
+  seconds at the head's right turning yellow at a minute) with three short groups under it.
+  **Known now:** the link's name (or none in the link), its tracker count with "not in your
+  library" (C5's duplicate check), and the guess when AX6 has one, pointing left. **Coming with
+  the list:** one dim line: its size (then the free line checks the room), its files and kinds,
+  the program check. **Meanwhile:** the phase's advice, led by "Fill in the left: what you pick
+  there stays when the list comes." No ghost tree, no peer count. When the list comes, the tree
+  takes the card's place. Built in `Views/AddFetchLine.qml`.
+- **AX11 a.** A batch keeps one column with no chips and no guess; a torrent AX2 would speak for
+  gets a yellow "a program inside" on its row. One by one opens it in its own window with AX3's
+  line; it is still added if the person doesn't.
+- **AX12 a.** A magnet on Transmission: nothing more in the add window (K26's line stays). Once
+  its list lands after the add, details › Files says it (AX5). No new notice.
+
+## C58 — Space by drive and by tracker (board 69, ruled 2026-12-03)
+
+Board [69](69-space-by-drive-and-tracker.html), #315's part 2, SB1–SB11 all as recommended. Space
+groups by folder, drive or tracker, each group showing its swarm health: the window's side of
+C52's `omaseed space`, from the same sums. It builds on C32 D12 (the space display) and C52.
+
+- **SB1 a.** The grouping is picked in the map's own line, "by folder · drive · tracker", by a
+  click or `b` (cycles); also a block in the display tool's menu. One choice for the whole
+  window, kept in state.json.
+- **SB2 a.** Inside every group, the torrents, the largest first, for all three groupings, as by
+  folder today; under 1 % of the group goes to the chips. Same keys (`j`/`k` block by block).
+- **SB3 a.** A 6 px health strip under every group's name, its pieces as wide as their bytes, in
+  any paint. A paint switch for the blocks, "paint state · health" in the map's line (`B`
+  flips): state (today's, the default) or health; in health paint the line over the map gives
+  the scope's split in words.
+- **SB4 a.** Thin ends at 10 seeders, fixed, as `omaseed space`'s default; the legend says
+  "thin: under 10". No setting.
+- **SB5 a.** Six healths (C52 S4, S7): well seeded (whole, 10 or more) green at 18 % under a 2 px
+  green line; thin (2 to 9) yellow the same way; alone (exactly 1, the person) red; no count
+  (0) red and striped, its fact line carrying S7's hint (private "replaced?", public "no count");
+  unknown (no count yet) the plain 8 % ground, no line; incomplete the downloading blue. Fact
+  lines: "4.2 GB · 38 seeders", "8.0 GB · only you", "· not asked yet", "· 62 %".
+- **SB6 a.** A click on a group's name goes to that place in the rail (the folder, the drive's
+  heading, the tracker); Space stays the display. It is the way into a drive's folders.
+- **SB7 a.** A click on a piece of a strip sets a filter word, `seeds:` + `well · thin · alone ·
+  nocount · unknown · incomplete`, inside the group's place. The word works in rows and table
+  too, and the palette offers it; `ctrl+a` then selects, with the action bar's guards. `esc` or
+  the token's × clears it. Nothing is selected by the click.
+- **SB8 a.** Under a drive's name, a second line: a bar of these torrents · not torrents · free,
+  and "5.6 TB torrents · 0.9 TB not torrents · 1.4 TB free of 8 TB" (C52 S2's drive, after the
+  path map), read off the UI thread at most once a minute. A drive omaseed can't see is the
+  group `elsewhere`, its line "omaseed can't see this drive".
+- **SB9 a.** "private" after a private tracker's name (a tracker is private when its torrents
+  are), and the private hint on no-count blocks. The order stays by size.
+- **SB10 a.** A torrent with several trackers sits under one, by C52 S3's rule (current tracker,
+  else the first real host in the rail's order, else trackerless); the groups add up to the
+  library and match `omaseed space` byte for byte.
+- **SB11 a.** The sums are made in C++, one list per poll, by the code behind `omaseed space`:
+  each group's key, title, bytes, count, health split (bytes and counts) and, for drives, size,
+  free and not-torrents. QML lays out only the blocks it draws (#314's once-a-poll redraw kept);
+  drives are read on a worker at most once a minute. Nothing per torrent in QML.
+
+## C59 — New placements: the rail on the right, the status line on top (board 70, ruled 2026-12-03)
+
+Board [70](70-new-placements.html), #289, PL1–PL10 all as recommended. Two placements become
+keys of C49's layout file. **Amends** C49 LY4 a (these two placements become keys; other new
+placements stay out), C24 H2 and H15 (the rail on the left and the status line at the foot are
+now the defaults, one of two sides each) and C32 D3, D9 and D14 (the rail's edge, tab, fold and
+the mark's menu, the same on the inner edge whichever side it is). Built after #288's build, as
+#289's own (PL10). Under the `omarchy` layout nothing is drawn differently.
+
+- **PL1 a.** `rail.side: "right"` moves the rail to the window's right edge, still full height,
+  the mark on top meeting the title bar's rule, settings at its foot. Its inner edge flips: the
+  hairline, the fold tab (› folds, ‹ unfolds, the tooltip unchanged), the drag and its bounds
+  (dragging left widens), the tooltips' side, the mark's menu (grows down and left), the
+  servers' overlay. Its rows read as today (glyph, name, count, left to right; folder indents
+  unchanged). Every face that has a rail draws it on that side; a skin never says a side.
+- **PL2 a.** Details right with the rail right is list · details · rail: the rail keeps the
+  window's edge, "right" still means right of the list, the folded "show details" column sits
+  between list and rail. The split's grip and `<` `>` work as today.
+- **PL3 a.** `h` and `l` follow the screen: with the rail right, `l` walks table → details → rail
+  and `h` back; with no details column, `l` from the table goes to the rail. The seed console's
+  `h` to the rail becomes `l`; in the rail `h` hands focus back. The `?` sheet's line reads in
+  the order drawn, from the layout. KEYS.md: "left · right across the rail, table and details,
+  in the order drawn". Every other key unchanged.
+- **PL4 a.** The rail's side changes no number: the 520 px auto-fold (the pane counted), the hand
+  fold that holds (C32 D9), and the details' auto dock (1100 px and 16:10, measured on the
+  window).
+- **PL5 a.** `statusLine: "top"` puts the status line as a second line under the title bar,
+  beside the rail; the title bar still meets the mark. Same height, contents, order and four
+  narrow steps; its hairline goes under it; it reads as a quiet band (the idle fill).
+- **PL6 a.** Only the line moves: what it opens (the server palette, the alt-speed picker, a
+  note's details) opens downward from it. The action bar and the docked notices stay at the
+  list's foot (C32 D17).
+- **PL7 a.** `speeds` keeps its two places and its give-way (C32 D2) with the line in either
+  position; the keys are independent and every pair is valid.
+- **PL8 a.** The file says `rail.side` (`"left"` default or `"right"`, inside the rail object)
+  and a top-level `statusLine` (`"bottom"` default or `"top"`). Missing means the default; any
+  other value is dropped with why (LY9). An older omaseed drops both as unknown and draws today's
+  window; `version` stays 1. The schema and the skill's layouts page gain both.
+- **PL9 a.** Two rows in Settings › Appearance › Arrangement that edit the layout file: Rail
+  (left · right, "Which side of the window the rail sits on.") above Details panel, and Status
+  line (bottom · top, "The server, the room and the sync: at the foot, or under the title bar.")
+  above Speeds. The first edit on `omarchy` clones it to `mine` (LY3); the change draws at once.
+  No shortcut.
+- **PL10 a.** Built after #288 lands, as #289's own build: the frame drawing a side and the line
+  on top, the keys, the two keys in the reader, schema, skill page, Settings rows and `check
+  --layout`. Proved by a stage of the layouts walk (a layout with both keys in a box: library,
+  seed, log, a narrow window, the alt-speed picker from the top, `h`/`l` walked) and visual
+  baselines for both placements.
+
+## C60 — When the drive is the bottleneck (board 71, ruled 2026-12-03)
+
+Board [71](71-when-the-drive-is-the-bottleneck.html), #328 with #123 folded in, BZ1–BZ8 all as
+recommended. omaseed measures the hard disks under active torrents and says on the status line
+when one is saturated, why, and the ways out; the window changes nothing on its own. It settles
+C17 D12 (BZ7; #123 closes with #328) and builds C44's drive reader, `DriveKind`, first (C44's P1
+measurement unchanged). C54 is untouched.
+
+- **BZ1 a.** Every drive under an active torrent's folder that omaseed sees is measured. Active:
+  downloading (queued too), checking, moving or uploading; the folder is the save path, or the
+  incomplete folder while downloading, through the path map. It is followed to its block device
+  through partitions, dm-crypt, LVM and md (C44 P2's rule); if any disk below has
+  `queue/rotational` 1, it is a hard disk. Busy is `io_ticks` from `/proc/diskstats`, read every
+  5 s by the running app, with writes per second and MB/s from the same line. Only hard disks can
+  be called saturated. Never a network share, never a server whose disks omaseed can't see.
+  `OMASEED_TEST_ROTATIONAL` reads a loop image as a hard disk for walks.
+- **BZ2 a.** Saturated from 90 % busy averaged over the last 30 s while at least one torrent
+  downloads or checks there; cleared after 60 s under 70 %, or when nothing downloads or checks
+  there. A drive busy only with seeding stays quiet.
+- **BZ3 a.** A yellow word on the status line after the network's warning, with the drive's
+  glyph: "FOLDER 98 % busy" (narrow: "disk 98 %" at step 2, the glyph alone at step 4). A click
+  or hover opens a small card above it with the reason and the ways out. The ↓ speed takes a
+  small yellow mark, its tooltip "slowed by FOLDER, 98 % busy". It goes when BZ2 clears it.
+- **BZ4 a.** No desktop notice; the bar widget is unchanged.
+- **BZ5 a.** The card says the drive by its folder (the save path's mount point as this machine
+  sees it, never the model), how busy, what competes counted (downloading, checking with the size
+  read, omaseed's moves to or from it, uploading), the queue's state in the engine's words, then
+  the way out in one line. When omaseed's torrents are few and the drive is still busy: "omaseed's
+  torrents use little of it; something else on this machine is busy there." Writes per second and
+  MB/s go in a dim line and `--json`, not the sentence.
+- **BZ6 a.** Two actions: "queue settings" opens Settings › ENGINE › Queue with the row lit
+  (qBittorrent's Queue torrents and active, Transmission's download queue, Deluge's active
+  downloading), and "show the N" filters the list to that drive's downloading torrents, all
+  selected, so the existing `s` stops them. Nothing new changes the server.
+- **BZ7 a.** While the server isn't answering (C17 D11's waiting) and its default save folder's
+  drive is saturated by BZ2, the line adds "busy writing to FOLDER" (the hero, the rail's
+  tooltip, the notice's body); the dim line keeps D11's seconds and adds "FOLDER 99 % busy".
+  Otherwise D11's words exactly; never on unreachable.
+- **BZ8 a.** `status --json` gains `drives[]` (each drive under an active torrent omaseed sees:
+  folder, kind `hdd|ssd|unknown`, busy over 30 s, writesPerSecond, mbPerSecond, saturated per
+  BZ2, and the counts downloading, checking, moving, uploading) and `whySlow`: null, or the
+  saturated drive with the window's sentence, the counts, C54 QD4's queueing and `ways[]`
+  (`queueing` with a suggested count, `stop-downloads` with the count). Plain status gives it
+  one yellow "Slow: …" line and a "Way out: …" naming `do queueing` and `do stop`. A read
+  (Reads in the Agents row); no new `do`.
+
+## C61 — A copy already there (board 72, ruled 2026-12-03)
+
+Board [72](72-a-copy-already-there.html), #330, FT1–FT8 all as recommended. A move that finds a
+torrent's files already at the destination points the torrent at that copy, lets a recheck prove
+it, and only then deletes the source copy, file by file. **Amends** C15 M8 and C16 (a file at the
+target leaves a torrent out unless FT1 finds the whole torrent there; then it is this case, every
+move, folder or selection, window or agent), C50 GT2's words (locate's "that's a move" refusal
+adds what the move would find), C55 SF1 (splits-shared doesn't apply here, FT6) and C56 RF2,
+RF6, RF7 (the source copy is deleted by RF2's rule; RF7's room counts these torrents as needing
+none).
+
+- **FT1 a.** A copy counts as already there when every wanted file is at its path below the
+  destination at exactly its size, read on this machine, and the torrent is complete with every
+  file at full size at the source (skipped files not required, GT2's find). Anything less leaves
+  the torrent out, as today, naming the difference: `differs-at-destination` ("11 of 12 at their
+  sizes; "NAME" is 212 MB there, 240 MB here"), `partly-at-destination` ("3 of its 9 files are
+  there"), and `cannot-compare` where omaseed can't see that disk. `exists-at-destination` stays
+  for a file there that is no candidate at all. An incomplete torrent keeps today's line.
+- **FT2 a.** omaseed stops the torrent, re-points it at the destination without moving (locate's
+  way on every engine), rechecks while stopped, and starts it again at 100 % if it was running.
+  Nothing is copied: these torrents need no room and take no place in the waves (M12); their
+  rechecks run smallest first as the engine's check queue allows.
+- **FT3 a.** Each torrent alone, right after its own recheck: the gate is omaseed's own reading
+  of the torrent at the destination, 100 %, not checking, no error. Then it deletes, at this
+  machine's paths, only the torrent's listed files at the source, each only if still at its size
+  noted in the plan and no torrent in the library owns that path (`FileOwnership`, read again
+  then). Files no torrent owns under its folder stay and are named (RF2's kept); the folders left
+  empty are removed, `rmdir` only, never the mount point or home (RF6, C15 M17). A file that
+  changed size stays, and the summary says so.
+- **FT4 a.** Deleted for good after the passing recheck, no trash, no 30-day keep. The sheet's
+  line carries a tick "then delete their copies in FROM", on by default; unticked, the torrents
+  are pointed and checked and the source copies left and listed. An agent says it with
+  `--keep-source` (a plan line's `"keepSource": true`).
+- **FT5 a.** Below 100 %, omaseed points the torrent back at the source and rechecks it there,
+  starts it again if it ran, and leaves the destination's copy as found; the torrent gets C2
+  D1's red block with the percentage and "download the rest there" (point it there again and let
+  it fill; the source stays) and "show both folders". After a quit, a lost session or server, the
+  job resumes as any move (C15 M13) and deletes only once omaseed reads the gate again (a cut
+  recheck is started again). A torrent found pointed elsewhere, or removed, gets no delete; the
+  summary says why.
+- **FT6 a.** The source copy stays while any torrent outside the move uses it (board 26's rule):
+  the line says "its copy in FROM stays: NAME seeds it" (C56 RF4's words). Sharers in the same
+  move each find the copy by FT1, and the source goes only when all have passed. No
+  `splits-shared` here. A copy at the destination another torrent already owns is shared from
+  then on, said in the line, never deleted by this.
+- **FT7 a.** One ask, the move's own (the sheet's move button; for an agent the Moves line, off ·
+  ask). The sheet gets one accent line for the case with FT4's tick, and the left-out line names
+  each difference. An agent's ask says it in one sentence with the bytes. A plan's window adds a
+  group "Use the copies in TO · N", a box per torrent, summed once ("points 100 torrents at the
+  copies there, rechecks each, then deletes their 1,240 files (812 GB) from FROM, each once it
+  checks. Files no torrent owns stay."). `--dry-run` lists them as `copies[]` (hash, name, from,
+  files, bytes, `deletes`, `keeps[]`, `sharedWith[]`), with `keepSource`; the left-out ones go in
+  `failed[]` with their codes. The call returns at the re-point; `omaseed moves` tells the end.
+- **FT8 a.** Said as a move, its own kind of landing. The band counts copies beside the moved
+  ("copies: 2 of 4 checked, 1 checking") and the summary the bytes deleted; the row reads checking
+  while it checks. The story: "Moved to TO", detail "used the copy already there, checked 100 % ·
+  its 12 files (3.4 GB) deleted from FROM" (and "· by an agent"); a "Checking in TO" line before
+  it. The journal one line per torrent in the same words; `omaseed moves` marks the record `used:
+  copy`. Move back (C16 L11) is an ordinary move back; a kept source copy makes it this case.
+
+## C62 — What a crossing can't carry (board 73, ruled 2026-12-03)
+
+Board [73](73-what-a-crossing-cant-carry.html), #257 and #259, XC1–XC5 all as recommended (XC2
+is b). Into Transmission, v2-only torrents and hybrids whose padding repeats a name are refused,
+and other hybrids of several files check short with no peers (board 73 §1, measured on
+Transmission 4.1.4 and Deluge 2.2.0); Deluge takes them all, so it gets no new line. **Amends**
+C40 X5 (three new can't-be-kept kinds, Transmission only, and the block's order; it still never
+blocks an import), C40's "nothing on disk moves" (XC2: an import into Transmission may add
+zero-filled padding files a torrent names; X8 stands, the source is never changed) and C9 D7
+(XC5). The rest of #259 is work, listed in board 73 §5.
+
+- **XC1 a.** Two new can't-be-kept lines on the import sheet, counted from each `.torrent`: "N
+  can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a
+  name" (red mark: they stay on the source only, and the "to import" count drops them), and "N
+  are hybrids of several files…" (yellow, its words per XC2). The refused ones are left out of
+  the add. The result repeats both, by name, never as Not done errors. `LibraryCrossing::losses`
+  gains the two kinds; the `.torrent` parse gains the padding names.
+- **XC2 b.** omaseed writes the padding files, then the check passes. Only where it sees the
+  torrent's folder (local, or a path map, C14 E11); only the files the `.torrent` names under its
+  own top folder's `.pad/`, each the size its name says, all zeros, sparse where the file system
+  allows. Never overwrites: a `.pad/` file already there of another size or with data leaves
+  that torrent stopped and short, as below. Written before its check, said on the sheet first
+  with their total size. Where omaseed can't see the folder, the torrent is left stopped short of
+  100 %, the sheet and result saying why and that starting it fetches the pieces from peers. On a
+  later crossing back to a qBittorrent the `.pad/` files are files no torrent owns (C56 RF1 lists
+  them; RF2's delete keeps them).
+- **XC3 a.** The can't-be-kept lines go by weight: torrents that can't be added, then torrents
+  that stay stopped or get padding, then names left behind, then the settings with no counterpart
+  in today's order (seeding-time limit, idle limit, the limit's action, automatic management,
+  incomplete folder).
+- **XC4 a.** A torrent saved without its top folder stays as now on Transmission: added, left
+  stopped, named in the result. New: a can't-be-kept line first, "N are saved without their top
+  folder: Transmission keeps one, so they stay stopped" (counted from the record's layout and
+  the `.torrent`). The way out stays the person's: put the files in a folder named as the
+  torrent, then locate it there (C50). No add-into-the-parent rename.
+- **XC5 a.** With no path map to start from, the one save-path row comes from the folder most of
+  the file's torrents are in when no torrent is under the file's default save path; from the
+  default when some are. Every engine.
