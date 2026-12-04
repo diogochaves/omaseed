@@ -389,6 +389,53 @@ moving_point outcome --ignore "$ADDED" --ignore "$CREATED" --ignore "$FREE"
 key Escape
 qbt app/setPreferences --data-urlencode 'json={"queueing_enabled":true}' >/dev/null
 
+# Board 68 (DECISIONS C57, #172): the add window loaded with "Night Train (1959)", a film with a
+# program inside (scripts/dev/program-torrent.py, never added), its program line and a guessed
+# category: four magnets nobody seeds on the film's tracker, added stopped, three in `films`
+# (nothing fetched or written but qBittorrent's record of them), taken off again after. The
+# free line follows the box's disk, so its band is left out.
+# The film's tracker (program-torrent.py's), as a magnet carries it.
+NIGHT_TRACKER="udp%3A%2F%2Ftracker.night-train.example%3A1337%2Fannounce"
+night_magnet() { printf 'magnet:?xt=urn:btih:%040d&dn=night-train-guess-%s&tr=%s' "$((6900 + $1))" "$1" "$NIGHT_TRACKER"; }
+mkdir -p "$home/Downloads"
+python3 -I "$repo/scripts/dev/program-torrent.py" "$home/Downloads/Night Train (1959).torrent" >/dev/null
+qbt torrents/createCategory -X POST -d category=films -d savePath=/home/sbx/Torrents/films >/dev/null
+for n in 1 2 3 4; do
+    category=films
+    [ "$n" = 4 ] && category=""
+    qbt torrents/add -X POST --data-urlencode "urls=$(night_magnet "$n")" -d stopped=true -d paused=true \
+        -d "category=$category" >/dev/null
+done
+sleep 3 # omaseed's next sync brings them and their tracker
+omabox run "${pass[@]}" -- "$BUILD/omaseed" "/home/sbx/Downloads/Night Train (1959).torrent" >/dev/null 2>&1 || true
+for _ in $(seq 1 15); do
+    omabox tree --window "$APP" --find "A video with a program inside" >/dev/null 2>&1 &&
+        omabox tree --window "$APP" --find "guessed:" >/dev/null 2>&1 && break
+    sleep 1
+done
+omabox pointer --window "$APP" -- move 300 900 >/dev/null
+omabox wait --timeout 10s still >/dev/null || true
+# free_band: the add sheet's free line (its needs, meter and room), the sheet's width.
+free_band() {
+    omabox tree --window "$APP" --json 2>/dev/null | python3 -c '
+import json, re, sys
+nodes = [n for n in json.load(sys.stdin) if n.get("w", 0) > 0]
+sheet = next((n for n in nodes if n.get("role") == "dialog" and n.get("name") == "Add torrent"), None)
+needs = next((n for n in nodes if (n.get("name") or "").startswith("needs ")), None)
+if sheet and needs:
+    print("%d,%d %dx%d" % (sheet["x"], needs["y"] - 6, sheet["w"], needs["h"] + 12))'
+}
+band="$(free_band)"
+add_loaded=(--window "$APP" -g "$(sheet_region "Add torrent" "$ADD_SHEET")")
+[ -n "$band" ] && add_loaded+=(--ignore "$band")
+omabox check point add-loaded "${add_loaded[@]}"
+key Escape Escape
+hashes=""
+for n in 1 2 3 4; do hashes="${hashes:+$hashes|}$(printf '%040d' "$((6900 + n))")"; done
+qbt torrents/delete -X POST -d "hashes=$hashes" -d deleteFiles=false >/dev/null
+qbt torrents/removeCategories -X POST -d categories=films >/dev/null
+sleep 3 # the library as it was, for what follows
+
 # Two servers, for the rail's servers head: the app again, with a second name for the same
 # qBittorrent, so both read connected.
 omabox run -- "$BUILD/omaseed" --quit >/dev/null 2>&1 || true

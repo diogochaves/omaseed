@@ -25,9 +25,12 @@
 # skip it and undo, and in a batch its row's "a program inside"; closed, never added. Then
 # board 68's guessed category (C57 AX6–AX7): four magnets nobody seeds on one tracker, added
 # stopped, three in `films`; a fifth on it opens the add window with films picked, its line and
-# Save to following, then clear; all of it taken off again.
-# OMASEED_MAGNET_WALK_FROM=program (or guess) runs that step alone, on a box with its own
-# qBittorrent.
+# Save to following, then clear; all of it taken off again. Then board 68's magnet wait (C57
+# AX10): a magnet nobody seeds on that tracker, its wait in three groups (known now with its
+# name, two trackers and the guess; coming with the list; meanwhile led by "Fill in the
+# left"), on a lookup clock 6 times faster, through "still looking" to "may never come".
+# OMASEED_MAGNET_WALK_FROM=program (or guess, or wait) runs that step alone, on a box with its
+# own qBittorrent.
 #
 #   scripts/dev/magnet-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                               # OUT_DIR/index.md says what to look for in each
@@ -477,12 +480,12 @@ guess_cleanup() {
     guess_api "torrents/delete" -X POST -d "hashes=$hashes" -d deleteFiles=false >/dev/null 2>&1 || true
     guess_api "torrents/removeCategories" -X POST -d categories=films >/dev/null 2>&1 || true
 }
-guess_line_gone() { ! omabox tree -b "$BOX" --window "$ADD_WIN" --find "guessed:" >/dev/null 2>&1; }
-guess_step() {
-    local n films_path
-    films_path="$HOME_IN_BOX/Torrents/films"
+# guess_setup PATH: the category films (saving to PATH) and the four stopped magnets on the
+# box's qBittorrent.
+guess_setup() {
+    local n
     guess_cleanup
-    guess_api "torrents/createCategory" -X POST -d category=films --data-urlencode "savePath=$films_path" >/dev/null
+    guess_api "torrents/createCategory" -X POST -d category=films --data-urlencode "savePath=$1" >/dev/null
     for n in 1 2 3 4; do
         local category=films
         [ "$n" = 4 ] && category=""
@@ -490,6 +493,12 @@ guess_step() {
         guess_api "torrents/add" -X POST --data-urlencode "urls=$(guess_magnet "$n")" \
             -d stopped=true -d paused=true -d "category=$category" >/dev/null
     done
+}
+guess_line_gone() { ! omabox tree -b "$BOX" --window "$ADD_WIN" --find "guessed:" >/dev/null 2>&1; }
+guess_step() {
+    local n films_path
+    films_path="$HOME_IN_BOX/Torrents/films"
+    guess_setup "$films_path"
     check "a guess: the four magnets are on the box's qBittorrent, stopped" guess_four
     sleep 3 # omaseed's next sync brings them and their tracker
     close_window main || true
@@ -505,6 +514,43 @@ guess_step() {
     else
         check "clear: its link in the line" false
     fi
+    cancel_add || true
+    sleep 1
+    guess_cleanup
+}
+
+# Board 68 §8 (DECISIONS C57 AX10, #172): the magnet's wait in three groups. The guess's four
+# magnets give the wait a guess to point to; a fifth, its own made-up hash, named and with a
+# second tracker, is only handed over: its lookup asks for a list nobody has (nothing is ever
+# written), and the window is closed. The box runs the lookup's clock 6 times faster
+# (OMASEED_LOOKUP_CLOCK_SCALE), so "still looking" comes in 2 s and "may never come" in 10 s.
+WAIT_NAME="Night Train (1959)"
+# url_quote TEXT [SAFE]: TEXT percent-encoded, SAFE left as it is ("/" when not given).
+url_quote() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=sys.argv[2]))' "$1" "${2-/}"; }
+wait_magnet() {
+    printf 'magnet:?xt=urn:btih:%040d&dn=%s&tr=%s&tr=%s' 6806 "$(url_quote "$WAIT_NAME")" \
+        "$(url_quote "$GUESS_TRACKER" "")" "$(url_quote "udp://tracker.open.example:1337/announce" "")"
+}
+wait_step() {
+    guess_setup "$HOME_IN_BOX/Torrents/films"
+    check "the wait: the four magnets are on the box's qBittorrent, stopped" guess_four
+    sleep 3 # omaseed's next sync brings them and their tracker
+    close_window main || true
+    sleep 1
+    open_in_box "$(wait_magnet)"
+    check "the wait: the add window read the magnet" add_shows "$WAIT_NAME"
+    check "the wait: known now (C57 AX10)" add_shows "Known now"
+    check "the wait: the link's name" add_shows "$WAIT_NAME · the link's name"
+    check "the wait: its trackers, not in the library" add_shows "2 trackers · not in your library"
+    check "the wait: the guess, pointing left" add_shows "category guessed: films · from its tracker, on the left"
+    check "the wait: coming with the list" add_shows "Coming with the list"
+    check "the wait: the size, files, kinds and program check to come" add_shows "its size, then the free line checks the room"
+    check "the wait: meanwhile" add_shows "Meanwhile"
+    check "the wait: meanwhile led by the left" add_shows "Fill in the left: what you pick there stays when the list comes."
+    step "The wait in three groups" "The add window for $WAIT_NAME: films picked on the left (guessed). On the right, Files with \"still looking\" (or \"fetching\") and its seconds; the card's headline, then KNOWN NOW: three green ticks, \"$WAIT_NAME · the link's name\", \"2 trackers · not in your library · About, below\", \"category guessed: films · from its tracker, on the left\"; COMING WITH THE LIST: one dim line after a dim ⋯, \"its size, then the free line checks the room · its files and kinds · the program check\"; MEANWHILE: \"Fill in the left: what you pick there stays when the list comes.\" then the phase's words. About this torrent under it."
+    check "the wait: may never come, after a minute on the lookup's clock" add_shows "The file list may never come"
+    check "the wait: the groups stay" add_shows "Known now"
+    step "The wait, may never come" "The same card at F4: the seconds \"no list after 1 min …\" in yellow, a yellow \"!\", \"The file list may never come\"; the three groups as before, Meanwhile now without \"Fill in the left\": \"A magnet nobody seeds never gets one. …\" and \"qBittorrent goes on looking until it restarts, …\"."
     cancel_add || true
     sleep 1
     guess_cleanup
@@ -533,7 +579,8 @@ finish_walk() {
 # unicode torrent gets the swarm's category and folder back.
 cleanup() {
     [ -z "$OUT" ] || "$repo/scripts/dev/look.sh" "$OUT" || true  # copies to Read (#251)
-    if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = guess ]; then
+    if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = guess ] ||
+        [ "${OMASEED_MAGNET_WALK_FROM:-}" = wait ]; then
         [ "$INTERACTIVE" = 1 ] || omabox down -b "$BOX" >/dev/null 2>&1 || true
         return 0
     fi
@@ -561,10 +608,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# OMASEED_MAGNET_WALK_FROM=program|guess: one of board 68's steps alone, on a box with its own
-# qBittorrent (app-box.sh --qbt --handlers); the playground is left as it is.
+# OMASEED_MAGNET_WALK_FROM=program|guess|wait: one of board 68's steps alone, on a box with its
+# own qBittorrent (app-box.sh --qbt --handlers); the playground is left as it is.
 case "${OMASEED_MAGNET_WALK_FROM:-}" in
-program | guess)
+program | guess | wait)
     BOX="${OMASEED_MAGNET_BOX:-magnet-walk}-qbt"
     omabox down -b "$BOX" >/dev/null 2>&1 || true
     if [ "$INTERACTIVE" = 0 ]; then
@@ -575,10 +622,18 @@ program | guess)
     fi
     program_args=(up -b "$BOX" --qbt --handlers)
     [ "$INTERACTIVE" = 1 ] && program_args+=(--interactive)
-    "$repo/scripts/dev/app-box.sh" "${program_args[@]}" >/dev/null
+    if [ "$OMASEED_MAGNET_WALK_FROM" = wait ]; then
+        OMASEED_LOOKUP_CLOCK_SCALE=6 "$repo/scripts/dev/app-box.sh" "${program_args[@]}" >/dev/null
+    else
+        "$repo/scripts/dev/app-box.sh" "${program_args[@]}" >/dev/null
+    fi
     # shellcheck disable=SC2016 # the box's $HOME, expanded inside the box
     HOME_IN_BOX="$(omabox run -b "$BOX" -- sh -c 'printf %s "$HOME"')"
-    if [ "$OMASEED_MAGNET_WALK_FROM" = program ]; then program_step; else guess_step; fi
+    case "$OMASEED_MAGNET_WALK_FROM" in
+    program) program_step ;;
+    guess) guess_step ;;
+    wait) wait_step ;;
+    esac
     finish_walk
     exit 0
     ;;
@@ -1242,6 +1297,9 @@ cancel_add || true
 program_step
 # Board 68: the guessed category (DECISIONS C57 AX6–AX7, #172).
 guess_step
+# Board 68: the magnet's wait in three groups (DECISIONS C57 AX10, #172); this box's lookup
+# clock already runs 6 times faster.
+wait_step
 
 # I2's fallback: a screen under 1200 logical px. `omabox mode` changes a headless box's screen
 # only; interactive, the narrow add is left to the person (Settings › Appearance › Add window,
