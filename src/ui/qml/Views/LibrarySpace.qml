@@ -20,7 +20,10 @@ import Omaseed.Kit
 // under 10" (SB4). A tracker whose torrents are all private says "private" (SB9). The groups,
 // their bytes and their split come from C++ once a poll (TorrentFilterModel, SB11). By drive,
 // each drive's second line under its strip says its torrents · not torrents · free (SB8,
-// SpaceDriveLine, from SpaceDrives' reading off the window's thread).
+// SpaceDriveLine, from SpaceDrives' reading off the window's thread). The line's "paint state ·
+// health" (SB3, a click or `B`) paints the blocks by their state or by their swarm's health
+// (SpaceTile, the health from C++); in the health paint the legend's line gives the scope's
+// split, "well seeded 42 % · thin 20 % · …".
 //
 // A face of the table (TorrentTable `face`), as the rows display is: the same proxy, grouped by
 // folder the largest first, the torrents the largest first inside each (App sets
@@ -68,6 +71,39 @@ Item {
     readonly property bool byFolder: root.filtered.spaceBy === TorrentFilterModel.SpaceByFolder
     /// Space by drive, once the drives are read: each group a drive, with its line (SB8).
     readonly property bool byDrive: root.filtered.spaceBy === TorrentFilterModel.SpaceByDrive
+    /// SB3: the blocks painted by their swarm's health (`App.spacePaint`, `B`).
+    readonly property bool healthPaint: App.spacePaint === "health"
+    /// The six healths, in core/SpaceSums' order.
+    readonly property var healthWords: ["wellSeeded", "thin", "alone", "notCounted", "unknown",
+        "incomplete"]
+    /// SB3: in the health paint, the scope's split as the legend's line says it, `[{word,
+    /// bytes, share}]` for every health that holds bytes, summed over the groups' splits (made
+    /// in C++ once a poll; nothing per torrent here). Empty in the state paint.
+    readonly property var scopeHealth: {
+        if (!root.healthPaint || !root.visible)
+            return [];
+        const sums = {};
+        let total = 0;
+        for (const group of root.filtered.groups) {
+            for (const word of root.healthWords) {
+                const bytes = Math.max(0, Number(((group.health ?? {})[word] ?? {}).bytes ?? 0));
+                sums[word] = (sums[word] ?? 0) + bytes;
+                total += bytes;
+            }
+        }
+        return root.healthWords.filter(word => (sums[word] ?? 0) > 0).map(word => ({
+                                                                                 "word": word,
+                                                                                 "bytes": sums[word],
+                                                                                 "share": sums[word]
+                                                                                 / total
+                                                                             }));
+    }
+
+    /// A health's share as the legend's line says it: "42 %", "under 1 %".
+    function shareText(share: real): string {
+        const percent = Math.round(100 * share);
+        return percent < 1 ? qsTr("under 1 %") : qsTr("%1 %").arg(percent);
+    }
 
     /// A drive group's entry in `App.spaceDrives` by its key (the drive's root), or null for
     /// `elsewhere` and a drive no reading has.
@@ -580,6 +616,75 @@ Item {
         }
 
         Text {
+            id: paintLabel
+
+            anchors.baseline: headWord.baseline
+            color: Theme.dimForeground
+            font.family: Theme.valueFamily
+            font.pixelSize: Theme.spaceLineSize
+            text: "· " + qsTr("paint")
+            textFormat: Text.PlainText
+        }
+
+        // C58 SB3: state · health, the one shown on the selected fill; a click picks (`B` flips).
+        Row {
+            id: paintRow
+
+            anchors.baseline: headWord.baseline
+            baselineOffset: paintRow.children.length > 0 ? paintRow.children[0].baselineOffset : 0
+            objectName: "spacePaint"
+
+            Repeater {
+                model: [["state", qsTr("state")], ["health", qsTr("health")]]
+
+                Item {
+                    id: paintWord
+
+                    required property var modelData
+                    readonly property bool on: App.spacePaint === paintWord.modelData[0]
+
+                    baselineOffset: paintText.baselineOffset
+                    height: paintText.implicitHeight
+                    objectName: "spacePaint_" + paintWord.modelData[0]
+                    width: paintText.implicitWidth + 2 * Theme.spaceChipPadX
+
+                    Accessible.checkable: true
+                    Accessible.checked: paintWord.on
+                    Accessible.name: qsTr("paint %1").arg(paintText.text)
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.onPressAction: App.setSpacePaint(paintWord.modelData[0])
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: paintWord.on ? Theme.on.selected.fill : "transparent"
+                    }
+
+                    Text {
+                        id: paintText
+
+                        color: paintWord.on ? Theme.on.selected.brightForeground :
+                                              Theme.dimForeground
+                        font.family: Theme.valueFamily
+                        font.pixelSize: Theme.spaceLineSize
+                        text: paintWord.modelData[1]
+                        textFormat: Text.PlainText
+                        x: Theme.spaceChipPadX
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+
+                        onClicked: {
+                            App.setSpacePaint(paintWord.modelData[0]);
+                            root.table.forceActiveFocus();
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
             anchors.baseline: headWord.baseline
             color: Theme.dimForeground
             elide: Text.ElideRight
@@ -596,28 +701,61 @@ Item {
                 return parts.length > 1 ? parts.join(" · ") : "";
             }
             textFormat: Text.PlainText
-            width: Math.max(0, headLine.width - headWord.width - headSize.width - byRow.width - 3
-                            * headLine.spacing)
+            width: Math.max(0, headLine.width - headWord.width - headSize.width - byRow.width
+                            - paintLabel.width - paintRow.width - 5 * headLine.spacing)
         }
     }
 
     // The legend (board 69's `#legend`): the strip's six healths, and where thin ends (SB4).
+    // In the health paint it says the scope's split (SB3): each health that holds bytes with
+    // its share, "well seeded 42 % · thin 20 % · … · thin: under 10".
     Row {
         id: legendLine
 
+        /// `[{word, share}]`: the six with no share, or the scope's split (share 0 to 1).
+        readonly property var entries: root.healthPaint ? root.scopeHealth : root.healthWords.map(
+                                                              word => ({
+                                                                           "word": word,
+                                                                           "share": -1
+                                                                       }))
+        /// The line's words, as it reads.
+        readonly property string words: legendLine.entries.map(entry => entry.share < 0
+                                                                 ? legendLine.wordOf(entry.word)
+                                                                 : qsTr("%1 %2").arg(
+                                                                       legendLine.wordOf(
+                                                                           entry.word)).arg(
+                                                                       root.shareText(
+                                                                           entry.share))).concat(
+                                            [legendThin.text]).join(" · ")
+
+        function wordOf(word: string): string {
+            return legendWords.wordOf(word);
+        }
+
+        Accessible.name: legendLine.words
+        Accessible.role: Accessible.StaticText
         objectName: "spaceLegend"
         spacing: Theme.spaceLineGap
         x: Theme.spaceInset
         y: headLine.y + headLine.height + Theme.spaceGap
 
+        HealthStrip {
+            id: legendWords
+
+            visible: false
+        }
+
         Repeater {
-            model: ["wellSeeded", "thin", "alone", "notCounted", "unknown", "incomplete"]
+            id: legendEntries
+
+            model: legendLine.entries
 
             Row {
                 id: legendEntry
 
-                required property string modelData
+                required property var modelData
 
+                objectName: "spaceLegend_" + legendEntry.modelData.word
                 spacing: Theme.space(4)
 
                 HealthStrip {
@@ -625,7 +763,7 @@ Item {
 
                     anchors.verticalCenter: parent.verticalCenter
                     health: ({
-                                 [legendEntry.modelData]: {
+                                 [legendEntry.modelData.word]: {
                                      "count": 1,
                                      "bytes": 1
                                  }
@@ -638,13 +776,19 @@ Item {
                     color: Theme.dimForeground
                     font.family: Theme.valueFamily
                     font.pixelSize: Theme.spaceLineSize
-                    text: swatch.wordOf(legendEntry.modelData)
+                    objectName: "spaceLegendWords"
+                    text: legendEntry.modelData.share < 0 ? swatch.wordOf(legendEntry.modelData.word) :
+                                                            qsTr("%1 %2").arg(swatch.wordOf(
+                                                                                  legendEntry.modelData.word)).arg(
+                                                                root.shareText(legendEntry.modelData.share))
                     textFormat: Text.PlainText
                 }
             }
         }
 
         Text {
+            id: legendThin
+
             color: Theme.dimForeground
             font.family: Theme.valueFamily
             font.pixelSize: Theme.spaceLineSize
@@ -882,6 +1026,7 @@ Item {
                 required property real tileW
                 required property real tileH
 
+                healthPaint: root.healthPaint
                 height: tileH
                 revision: root.revision
                 table: root.table

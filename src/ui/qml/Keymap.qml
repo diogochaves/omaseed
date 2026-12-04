@@ -509,6 +509,18 @@ QtObject {
             "about": qsTr("In space: group the map by folder, by drive or by tracker")
         },
         {
+            // DECISIONS C58 SB3: in space, `B` flips the blocks' paint, state · health.
+            "area": "table",
+            "key": "B",
+            "action": "spacePaint",
+            "label": qsTr("paint"),
+            "column": "view",
+            "rank": 3.6,
+            "helpKeys": "B",
+            "help": qsTr("space: paint state · health"),
+            "about": qsTr("In space: paint the blocks by their state or by their swarm's health")
+        },
+        {
             "area": "global",
             "key": "A",
             "action": "altSpeed",

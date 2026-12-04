@@ -362,6 +362,141 @@ TestCase {
         compare(App.spaceBy, "folder");
     }
 
+    /// The legend's words in the health paint, from the groups' splits: "well seeded 42 % · … ·
+    /// thin: under 10".
+    function healthLegendWords(): string {
+        const words = ["wellSeeded", "thin", "alone", "notCounted", "unknown", "incomplete"];
+        const names = {
+            "wellSeeded": "well seeded",
+            "thin": "thin",
+            "alone": "alone",
+            "notCounted": "no count",
+            "unknown": "unknown",
+            "incomplete": "incomplete"
+        };
+        const sums = {};
+        let total = 0;
+        for (const group of App.filtered.groups)
+            for (const word of words) {
+                const bytes = ((group.health ?? {})[word] ?? {}).bytes ?? 0;
+                sums[word] = (sums[word] ?? 0) + bytes;
+                total += bytes;
+            }
+        const parts = words.filter(word => sums[word] > 0).map(word => {
+            const percent = Math.round(100 * sums[word] / total);
+            return names[word] + " " + (percent < 1 ? "under 1 %" : percent + " %");
+        });
+        return parts.concat(["thin: under 10"]).join(" · ");
+    }
+
+    // DECISIONS C58 SB3: `B` flips the blocks' paint, state · health, as a click on the map's
+    // line does; the grouping stays. In the health paint the legend's line says the scope's
+    // split in words; in the state paint it names the six healths.
+    function test_B_flips_the_paint() {
+        App.setDisplay("space");
+        waitForRendering(view);
+        compare(App.spacePaint, "state");
+        const legend = findChild(view.librarySpace, "spaceLegend");
+        compare(legend.words, "well seeded · thin · alone · no count · unknown · incomplete · thin: under 10");
+        verify(findChild(view.librarySpace, "spacePaint_state").on);
+        keyClick(Qt.Key_B, Qt.ShiftModifier);
+        compare(App.spacePaint, "health");
+        compare(App.spaceBy, "folder", "B paints, b groups");
+        verify(findChild(view.librarySpace, "spacePaint_health").on);
+        verify(view.librarySpace.healthPaint);
+        tryCompare(legend, "words", testCase.healthLegendWords());
+        verify(legend.words.indexOf(" %") > 0);
+        // The split follows the scope: one folder alone.
+        App.filtered.folder = App.filtered.groups[0].key;
+        tryCompare(legend, "words", testCase.healthLegendWords());
+        App.filtered.folder = "";
+        // By tracker too.
+        App.setSpaceBy("tracker");
+        tryCompare(legend, "words", testCase.healthLegendWords());
+        App.setSpaceBy("folder");
+        keyClick(Qt.Key_B, Qt.ShiftModifier);
+        compare(App.spacePaint, "state");
+        // A click on the line picks too.
+        mouseClick(findChild(view.librarySpace, "spacePaint_health"));
+        compare(App.spacePaint, "health");
+        mouseClick(findChild(view.librarySpace, "spacePaint_state"));
+        compare(App.spacePaint, "state");
+        // `B` does nothing outside space.
+        App.setDisplay("table");
+        view.table.forceActiveFocus();
+        keyClick(Qt.Key_B, Qt.ShiftModifier);
+        compare(App.spacePaint, "state");
+    }
+
+    // SB5: in the health paint each block's ground and line are its health's (C++'s
+    // SpaceHealthRole): well seeded green, thin yellow, alone and no count red (no count
+    // striped), incomplete the downloading blue, each at the selected fill under a line of it;
+    // unknown the plain 8 % fill with no line. Its fact is the health's (SpaceFactRole).
+    function test_health_paint_colours() {
+        App.setDisplay("space");
+        App.setSpacePaint("health");
+        waitForRendering(view);
+        const colours = {
+            "wellSeeded": Theme.green,
+            "thin": Theme.yellow,
+            "alone": Theme.red,
+            "notCounted": Theme.red,
+            "incomplete": Theme.stateDownloading
+        };
+        const seen = {};
+        let checked = 0;
+        for (const t of view.librarySpace.layout.tiles) {
+            const tile = findChild(view.librarySpace, "spaceTile_" + t.row);
+            if (tile === null)
+                continue;
+            const health = App.filtered.data(App.filtered.index(t.row, 0), TorrentFilterModel.SpaceHealthRole);
+            compare(tile.health, health);
+            compare(tile.fact, App.filtered.data(App.filtered.index(t.row, 0), TorrentFilterModel.SpaceFactRole));
+            seen[health] = true;
+            const ground = findChild(tile, "spaceTileGround");
+            const line = findChild(tile, "spaceTileLine");
+            if (health === "unknown") {
+                verify(Qt.colorEqual(ground.fill, Theme.fill(Theme.fillHover)), t.row);
+                verify(!line.visible);
+            } else {
+                verify(Qt.colorEqual(ground.fill, Qt.alpha(colours[health], Theme.fillSelected)), health);
+                verify(Qt.colorEqual(line.color, colours[health]), health);
+                verify(line.visible);
+            }
+            compare(findChild(tile, "spaceTileStripes") !== null, health === "notCounted");
+            ++checked;
+        }
+        verify(checked > 0);
+        verify(Object.keys(seen).length > 1, JSON.stringify(seen));
+        // Back to the state paint: the state colours and the row's fact.
+        App.setSpacePaint("state");
+        waitForRendering(view);
+        const first = view.librarySpace.layout.tiles[0];
+        const tile = findChild(view.librarySpace, "spaceTile_" + first.row);
+        compare(tile.health, "");
+        verify(Qt.colorEqual(findChild(tile, "spaceTileLine").color, Theme[App.filtered.data(App.filtered.index(
+                                                                                        first.row, 0),
+                                                                                    TorrentModel.StateColorRoleRole)]));
+        compare(tile.fact, App.filtered.data(App.filtered.index(first.row, 0), TorrentFilterModel.RowFactRole));
+    }
+
+    // SB5's words on a block's line: "4.2 GB · 38 seeders" where it is tall enough for them.
+    function test_health_paint_fact_line() {
+        App.setDisplay("space");
+        App.setSpacePaint("health");
+        waitForRendering(view);
+        let checked = 0;
+        for (const t of view.librarySpace.layout.tiles) {
+            const tile = findChild(view.librarySpace, "spaceTile_" + t.row);
+            if (tile === null || tile.height < Theme.spaceTileFactHeight || tile.bytes <= 0)
+                continue;
+            compare(tile.line, App.sizeText(tile.bytes) + " · " + tile.fact);
+            ++checked;
+        }
+        verify(checked > 0);
+        App.setSpacePaint("state");
+    }
+
     Component {
         id: driveLineComponent
 
@@ -476,6 +611,20 @@ TestCase {
         tryVerify(same);
         App.setSpaceBy("folder");
         tryVerify(same);
+        // In the health paint a block's health follows its row the same way (C58 SB3).
+        App.setSpacePaint("health");
+        const healths = () => view.librarySpace.layout.tiles.map(t => {
+            const tile = findChild(view.librarySpace, "spaceTile_" + t.row);
+            return tile === null ? null : [tile.health, App.filtered.data(App.filtered.index(t.row, 0),
+                                                                        TorrentFilterModel.SpaceHealthRole)];
+        }).filter(pair => pair !== null);
+        const sameHealth = () => healths().length > 0 && healths().every(pair => pair[0] === pair[1]);
+        tryVerify(sameHealth);
+        App.filtered.folder = groups[1].key;
+        tryVerify(() => same() && sameHealth());
+        App.filtered.folder = "";
+        tryVerify(() => same() && sameHealth());
+        App.setSpacePaint("state");
     }
 
     function test_space_lays_out_by_halves_and_gathers_the_small() {
