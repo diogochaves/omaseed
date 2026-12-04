@@ -1653,7 +1653,10 @@ void TorrentFilesModel::updateKinds()
     };
     QHash<int, Tally> tallies;
     QList<TorrentFileEntry> entries;
+    QList<TorrentFileEntry> below; // the paths below the torrent's folder, for ProgramCheck
     QList<FileKinds::Kind> kinds;
+    QList<bool> wanted;
+    QList<int> fileIndexes;
     for (const Node &node : std::as_const(m_nodes)) {
         if (node.isFolder || node.kind < 0)
             continue;
@@ -1663,7 +1666,21 @@ void TorrentFilesModel::updateKinds()
         if (node.priority == int(FilePriority::Skip))
             ++tally.skipped;
         entries.append({node.path, node.size});
+        below.append(
+            {m_kindRoot.isEmpty() ? node.path : node.path.mid(m_kindRoot.size() + 1), node.size});
         kinds.append(FileKinds::Kind(node.kind));
+        wanted.append(node.priority != int(FilePriority::Skip));
+        fileIndexes.append(node.fileIndex);
+    }
+
+    // C57 AX2–AX5: the program check, its indexes turned into API file indexes.
+    ProgramCheck::Result check = ProgramCheck::check(below, kinds, wanted);
+    for (ProgramCheck::Program &program : check.programs)
+        program.index = fileIndexes.value(program.index, -1);
+    const QVariantMap checkMap = check.toMap();
+    if (checkMap != m_programCheck) {
+        m_programCheck = checkMap;
+        Q_EMIT programCheckChanged();
     }
 
     QList<int> present = tallies.keys();
@@ -1685,7 +1702,7 @@ void TorrentFilesModel::updateKinds()
     for (int kind : std::as_const(present)) {
         const Tally &tally = tallies[kind];
         const int count = FileKinds::units(FileKinds::Kind(kind), entries, kinds);
-        next.append(QVariantMap{
+        QVariantMap entry{
             {QStringLiteral("kind"), FileKinds::name(FileKinds::Kind(kind))},
             {QStringLiteral("count"), count},
             {QStringLiteral("files"), tally.files},
@@ -1695,7 +1712,11 @@ void TorrentFilesModel::updateKinds()
              : tally.skipped == tally.files ? 0
                                             : 1},
             {QStringLiteral("word"), FileKinds::word(FileKinds::Kind(kind), count != 1)},
-        });
+        };
+        // C57 AX3: the programs chip turns yellow when the check speaks.
+        if (kind == int(FileKinds::Kind::Programs))
+            entry.insert(QStringLiteral("warn"), check.speaks);
+        next.append(entry);
     }
     if (next == m_kinds)
         return;

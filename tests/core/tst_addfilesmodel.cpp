@@ -172,6 +172,16 @@ void TestAddFilesModel::extrasAreSaidAndMarkedNeverUnticked()
     QCOMPARE(model.extrasText(),
              QStringLiteral("4 extras: 2 NFOs, a checksum file and an advert (4 KB). Ticked, "
                             "so the torrent seeds whole."));
+    // C57 AX3: a top-level .exe or .lnk is a program, never an advert: the line leaves it out.
+    model.load({{QStringLiteral("disc.iso"), 900 * kMiB},
+                {QStringLiteral("a.nfo"), 1024},
+                {QStringLiteral("setup.exe"), 1024},
+                {QStringLiteral("player.lnk"), 1024},
+                {QStringLiteral("Visit our site.url"), 1024}});
+    QCOMPARE(model.extrasText(),
+             QStringLiteral("2 extras: an NFO and an advert (2 KB). Ticked, so the torrent seeds "
+                            "whole."));
+    QCOMPARE(model.extraIds(), QList<int>({1, 4}));
 
     // None: no line; a cleared sheet has none either.
     model.load({files.at(0), files.at(1)});

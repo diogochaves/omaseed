@@ -81,6 +81,10 @@ TestCase {
         compare(head.kindWords("video", 9), "9 videos");
         compare(head.kindWords("audio", 2), "2 audio files");
         compare(head.kindWords("discImages", 1), "1 disc image");
+        // DECISIONS C57 AX3: programs are a kind of their own.
+        compare(head.kindWords("programs", 1), "1 program");
+        compare(head.kindWords("programs", 2), "2 programs");
+        compare(head.kindWord("programs"), "program");
         compare(head.kindWords("other", 3), "3 other files");
     }
 

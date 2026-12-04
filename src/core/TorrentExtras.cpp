@@ -59,11 +59,10 @@ std::optional<Kind> kindByName(const QString &path)
     if (isSampleName(stemOf(name)) || name.toLower().contains(QLatin1String("-sample.")))
         return Kind::Sample;
 
-    static const QStringList adverts{QStringLiteral("url"),
-                                     QStringLiteral("website"),
-                                     QStringLiteral("html"),
-                                     QStringLiteral("lnk"),
-                                     QStringLiteral("exe")};
+    // C57 AX3: `.exe` and `.lnk` left the adverts; programs are a kind of their own
+    // (FileKinds), so C28's extras line never names a program.
+    static const QStringList adverts{
+        QStringLiteral("url"), QStringLiteral("website"), QStringLiteral("html")};
     if (parts.size() == 1 && adverts.contains(extension))
         return Kind::Advert;
     return std::nullopt;

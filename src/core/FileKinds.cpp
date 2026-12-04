@@ -35,6 +35,9 @@ const QHash<QString, Kind> &extensions()
         add(Kind::Books, "epub pdf mobi azw3 cbz cbr djvu");
         add(Kind::Archives, "zip rar 7z tar gz xz zst");
         add(Kind::DiscImages, "iso img bin cue nrg dmg");
+        // C57 AX2: 59 A1's programs row, all nineteen.
+        add(Kind::Programs,
+            "exe msi com scr pif bat cmd vbs vbe js jse wsf ps1 lnk jar apk appimage run sh");
         return made;
     }();
     return table;
@@ -78,6 +81,7 @@ QList<Kind> all()
             Kind::Books,
             Kind::Archives,
             Kind::DiscImages,
+            Kind::Programs,
             Kind::Extras,
             Kind::Other};
 }
@@ -99,6 +103,8 @@ QString name(Kind kind)
         return QStringLiteral("archives");
     case Kind::DiscImages:
         return QStringLiteral("discImages");
+    case Kind::Programs:
+        return QStringLiteral("programs");
     case Kind::Extras:
         return QStringLiteral("extras");
     case Kind::Other:
@@ -133,6 +139,8 @@ QString word(Kind kind, bool plural)
         return plural ? QStringLiteral("archives") : QStringLiteral("archive");
     case Kind::DiscImages:
         return plural ? QStringLiteral("disc images") : QStringLiteral("disc image");
+    case Kind::Programs:
+        return plural ? QStringLiteral("programs") : QStringLiteral("program");
     case Kind::Extras:
         return plural ? QStringLiteral("extras") : QStringLiteral("extra");
     case Kind::Other:
