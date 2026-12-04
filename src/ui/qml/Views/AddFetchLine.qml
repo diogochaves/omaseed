@@ -14,7 +14,16 @@ import Omaseed.Kit
 // While an add waits for the list (#193, `addWaiting`), fetching and slow say so instead.
 // Anything else draws nothing (`shown` false): "quiet" so a quick answer just shows the tree,
 // "done" because the tree is there, "unsupported" and "failed" because the sheet is today's
-// (D11 a). `summaryText` is what the Files head prints on its right, with the seconds.
+// (D11 a). `summaryText` is what the Files head prints on its right, with the seconds, which
+// turn yellow at a minute (`summaryWarn`).
+//
+// DECISIONS C57 AX10: under the headline, three short groups. **Known now**: the link's name
+// (or none in it), its trackers and whether the library has it (C5's duplicate check), and
+// the guessed category pointing left (AX6). **Coming with the list**: one dim line, the size,
+// the files and kinds, the program check. **Meanwhile**: the phase's words above, led by
+// "Fill in the left" while the list may still come. A private magnet (F5) has no "coming"
+// (its list never comes before the add); a link to a .torrent knows nothing yet (D8), so it
+// has no "known now".
 //
 // Hand-formatted (qmlformat rewrites typed function bodies).
 //
@@ -38,11 +47,26 @@ Rectangle {
     /// that stop once the sheet lets go.
     property string engineName: "qBittorrent"
     readonly property bool _qbt: root.engineName === "qBittorrent"
+    /// AX10 known now: the magnet's `dn=`, "" when the link has none.
+    property string linkName: ""
+    /// AX10 known now: the magnet's `tr=` count.
+    property int trackerCount: 0
+    /// AX10 known now: the duplicate check found it in the library (C5).
+    property bool inLibrary: false
+    /// AX10 known now: AX6's guess in a few words ("category guessed: films"), "" for none.
+    property string guessText: ""
 
     readonly property bool shown: ["waiting", "fetching", "slow", "never", "private"].indexOf(root.phase) >= 0
     readonly property bool isLink: root.kind === "url"
-    /// F4's summary is yellow: the likely cause is now the magnet, not the network.
+    /// F4's summary is yellow: the likely cause is now the magnet, not the network. The
+    /// seconds turn yellow at a minute in any phase that counts them (AX10).
     readonly property bool summaryWarn: root.phase === "never"
+                                        || (root.seconds >= 60 && ["fetching", "slow"].indexOf(root.phase) >= 0)
+
+    /// AX10's groups: a link's .torrent is not in yet, so nothing is known of it.
+    readonly property bool showKnown: root.shown && !root.isLink
+    /// F5's list never comes before the add.
+    readonly property bool showComing: root.shown && root.phase !== "private"
 
     /// "3 s", "24 s", "1 min 12 s".
     function durationText(total: int): string {
@@ -56,6 +80,42 @@ Rectangle {
     /// A key or a name inside a dim line, in the foreground colour (a binding: it repaints).
     function keyText(text: string): string {
         return "<font color=\"" + root.ink.foreground + "\">" + text + "</font>";
+    }
+
+    /// AX10 known now, each `{ text, note }` (plain words; the note is drawn dim after a dot).
+    readonly property var knownItems: {
+        if (!root.showKnown)
+            return [];
+        const items = [];
+        items.push(root.linkName.length > 0 ? { "text": root.linkName, "note": qsTr("the link's name") }
+                                            : { "text": qsTr("no name in the link"), "note": "" });
+        const trackers = root.trackerCount > 0 ? qsTr("%n tracker(s)", "", root.trackerCount)
+                                               : qsTr("no trackers in the link");
+        const library = root.inLibrary ? qsTr("already in your library") : qsTr("not in your library");
+        items.push({ "text": trackers + " · " + library, "note": qsTr("About, below") });
+        if (root.guessText.length > 0)
+            items.push({ "text": root.guessText, "note": qsTr("from its tracker, on the left") });
+        return items;
+    }
+
+    /// AX10 coming with the list: one dim line.
+    readonly property var comingItem: ({
+            "text": qsTr("its size, then the free line checks the room"),
+            "note": qsTr("its files and kinds · the program check")
+        })
+
+    /// AX10 meanwhile's lead, while what is picked on the left can still meet the list: not
+    /// once the add is out (#193), nor when the list may never come (F4) or can't (F5).
+    readonly property string meanwhileLead: !root.addWaiting && ["waiting", "fetching", "slow"].indexOf(root.phase) >= 0
+                                            ? qsTr("Fill in the left: what you pick there stays when the list comes.")
+                                            : ""
+
+    /// AX10 meanwhile: the phase's lines, the lead before the first.
+    readonly property var meanwhile: {
+        const lines = root.lines.slice();
+        if (root.meanwhileLead.length > 0 && lines.length > 0)
+            lines[0] = root.meanwhileLead + " " + lines[0];
+        return lines;
     }
 
     readonly property string summaryText: {
@@ -184,27 +244,104 @@ Rectangle {
                 wrapMode: Text.Wrap
             }
 
-            Repeater {
-                model: root.lines
+            // AX10 known now.
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.space(4)
+                objectName: "addFetchKnown"
+                spacing: Theme.space(2)
+                visible: root.showKnown
 
                 Label {
-                    id: lineLabel
-
-                    required property string modelData
-                    /// #79: the line's words for a screen reader, without its markup.
-                    readonly property string spoken: lineLabel.modelData.replace(/<[^>]*>/g, "")
-
-                    Accessible.name: lineLabel.spoken
+                    Accessible.name: text
                     Accessible.role: Accessible.StaticText
+                    ink: root.ink
+                    text: qsTr("Known now")
+                    tracked: true
+                }
+
+                Repeater {
+                    model: root.knownItems
+
+                    AddFetchItem {
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        ink: root.ink
+                        mark: Glyphs.check
+                        markColor: root.ink.green
+                        note: modelData.note
+                        objectName: "addFetchKnownItem"
+                        text: modelData.text
+                    }
+                }
+            }
+
+            // AX10 coming with the list.
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.space(4)
+                objectName: "addFetchComing"
+                spacing: Theme.space(2)
+                visible: root.showComing
+
+                Label {
+                    Accessible.name: text
+                    Accessible.role: Accessible.StaticText
+                    ink: root.ink
+                    text: qsTr("Coming with the list")
+                    tracked: true
+                }
+
+                AddFetchItem {
                     Layout.fillWidth: true
                     dim: true
                     ink: root.ink
-                    lineHeight: 1.1
-                    objectName: "addFetchLine"
-                    size: "caption"
-                    text: lineLabel.modelData
-                    textFormat: Text.StyledText
-                    wrapMode: Text.Wrap
+                    mark: Glyphs.lookup
+                    markColor: root.ink.dimForeground
+                    note: root.comingItem.note
+                    objectName: "addFetchComingItem"
+                    text: root.comingItem.text
+                }
+            }
+
+            // AX10 meanwhile: the phase's words (C5 F1-F8).
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.space(4)
+                objectName: "addFetchMeanwhile"
+                spacing: Theme.space(4)
+
+                Label {
+                    Accessible.name: text
+                    Accessible.role: Accessible.StaticText
+                    ink: root.ink
+                    text: qsTr("Meanwhile")
+                    tracked: true
+                }
+
+                Repeater {
+                    model: root.meanwhile
+
+                    Label {
+                        id: lineLabel
+
+                        required property string modelData
+                        /// #79: the line's words for a screen reader, without its markup.
+                        readonly property string spoken: lineLabel.modelData.replace(/<[^>]*>/g, "")
+
+                        Accessible.name: lineLabel.spoken
+                        Accessible.role: Accessible.StaticText
+                        Layout.fillWidth: true
+                        dim: true
+                        ink: root.ink
+                        lineHeight: 1.1
+                        objectName: "addFetchLine"
+                        size: "caption"
+                        text: lineLabel.modelData
+                        textFormat: Text.StyledText
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
         }

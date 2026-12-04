@@ -21,6 +21,17 @@
     </message>
 </context>
 <context>
+    <name>AddFetchLine</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/AddFetchLine.qml" line="+92"/>
+        <source>%n tracker(s)</source>
+        <translation>
+            <numerusform>%n tracker</numerusform>
+            <numerusform>%n trackers</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>AddRoomLine</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/AddRoomLine.qml" line="+78"/>
@@ -127,7 +138,7 @@
 <context>
     <name>DetailsFilesTab</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/DetailsFilesTab.qml" line="+399"/>
+        <location filename="../src/ui/qml/Views/DetailsFilesTab.qml" line="+417"/>
         <source>Sends in %n s.</source>
         <translation>
             <numerusform>Sends in %n s.</numerusform>
@@ -762,8 +773,8 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+884"/>
-        <location line="+2958"/>
+        <location filename="../src/ui/app/App.cpp" line="+886"/>
+        <location line="+3011"/>
         <location line="+35"/>
         <location line="+31"/>
         <source>%n torrents</source>
