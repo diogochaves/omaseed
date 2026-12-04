@@ -32,6 +32,32 @@ struct StoryMove
     QString folder; ///< a folder move's title ("games"), "" for a selection
     /// DECISIONS C45 V18 (#293): an agent started it (`omaseed do move`): "by an agent".
     bool byAgent = false;
+    /// DECISIONS C61 FT8 (#330's B2): it used the copy already at `to` (MoveRecord's
+    /// usedCopy): "used the copy already there, checked 100 %", and its source copy's fate.
+    bool usedCopy = false;
+    QString from{}; ///< its save path before: where the source copy was
+    int checkedPercent = 100;
+    QDateTime checkingAt{}; ///< "Checking in TO", the line before it
+    bool keptAsAsked = false;
+    QStringList sharedWith{}; ///< FT6: torrents that still seed the source copy
+    int filesDeleted = -1;    ///< -1: no delete answered (yet)
+    qint64 bytesDeleted = -1;
+    int keptFiles = 0; ///< RF2: files no torrent owns, kept at the source
+    int stayed = 0;    ///< FT3: files whose size changed, kept
+    QString refused{}; ///< why its source copy stays (this machine can't see it)
+};
+
+/// DECISIONS C61 FT5, FT8 (#330's B2): a copy already there being checked now, or one that
+/// checked short and was pointed back.
+struct StoryCopy
+{
+    QString to; ///< "" for none
+    QString from;
+    QDateTime checkingAt;
+    /// Short: when it read short, and what it read (-1: none); `stuck`: its check never ended.
+    QDateTime shortAt;
+    int percent = -1;
+    bool stuck = false;
 };
 
 struct StoryInput
@@ -55,6 +81,8 @@ struct StoryInput
     QString notMovedTo;
     QDateTime notMovedAt;
     QString notMovedEngine;
+    /// C61: a copy being checked now (the job's), or one that checked short.
+    StoryCopy copy;
     /// DECISIONS C38, C43: the torrent's entries in the story's record (StoryRecord::recordsFor),
     /// newest first: its renames, filing edits and places.
     QList<StoryEntry> entries;

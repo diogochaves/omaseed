@@ -24,6 +24,40 @@ QString counted(qint64 count, const char *one, const char *many)
     return (count == 1 ? tr(one) : tr(many)).arg(count);
 }
 
+/// DECISIONS C61 FT8 (board 72 §7): a copy used, its check and its source copy's fate: "used
+/// the copy already there, checked 100 % · its 12 files (3.4 GB) deleted from FROM · 2 files
+/// no torrent owns kept there · by an agent".
+QString copyWords(const StoryMove &move)
+{
+    QStringList parts{tr("used the copy already there, checked %1 %").arg(move.checkedPercent)};
+    if (move.filesDeleted > 0)
+        parts << counted(move.filesDeleted,
+                         "its %1 file (%2) deleted from %3",
+                         "its %1 files (%2) deleted from %3")
+                     .arg(Format::size(move.bytesDeleted), move.from);
+    if (move.keptAsAsked)
+        parts << tr("its copy in %1 kept, as asked").arg(move.from);
+    if (!move.sharedWith.isEmpty())
+        parts << (move.sharedWith.size() == 1 ? tr("its copy in %1 stays: %2 seeds it")
+                                                    .arg(move.from, move.sharedWith.constFirst())
+                                              : tr("its copy in %1 stays: %2 and %3 more seed it")
+                                                    .arg(move.from, move.sharedWith.constFirst())
+                                                    .arg(move.sharedWith.size() - 1));
+    else if (!move.refused.isEmpty())
+        parts << tr("its copy in %1 stays: this machine can't see it").arg(move.from);
+    if (move.stayed > 0)
+        parts << counted(move.stayed,
+                         "%1 file stayed: its size changed since the move was checked",
+                         "%1 files stayed: their size changed since the move was checked");
+    if (move.keptFiles > 0)
+        parts << counted(move.keptFiles,
+                         "%1 file no torrent owns kept there",
+                         "%1 files no torrent owns kept there");
+    if (move.byAgent)
+        parts << tr("by an agent"); // C45 V18
+    return parts.join(QStringLiteral(" · "));
+}
+
 // DECISIONS C38 R3: a folder as the dim line names it, "Disc 1/".
 QString folderWords(const QString &folder)
 {
@@ -221,6 +255,15 @@ QList<StoryEvent> TorrentStory::events(const StoryInput &input)
             : tr("into %1").arg(addedInto));
 
     for (const StoryMove &move : input.moves) {
+        if (move.usedCopy) {
+            // DECISIONS C61 FT8 (board 72 §7): pointed at the copy there, checked, then moved.
+            add(move.checkingAt,
+                StoryEvent::Kind::Move,
+                tr("Checking in %1").arg(move.to),
+                tr("pointed at the copy there; stopped while it checks"));
+            add(move.at, StoryEvent::Kind::Move, tr("Moved to %1").arg(move.to), copyWords(move));
+            continue;
+        }
         QString detail;
         if (!move.folder.isEmpty())
             detail =
@@ -255,6 +298,20 @@ QList<StoryEvent> TorrentStory::events(const StoryInput &input)
         add(t.completionOn, StoryEvent::Kind::Plain, tr("Finished downloading"), detail);
     }
 
+    // C61 FT5, FT8: a copy there being checked now, or one that checked short.
+    if (!input.copy.to.isEmpty()) {
+        const StoryCopy &copy = input.copy;
+        add(copy.checkingAt,
+            StoryEvent::Kind::Move,
+            tr("Checking in %1").arg(copy.to),
+            tr("pointed at the copy there; stopped while it checks"));
+        add(copy.shortAt,
+            StoryEvent::Kind::Warn,
+            copy.stuck         ? tr("Its copy in %1 never finished checking").arg(copy.to)
+            : copy.percent < 0 ? tr("Its copy in %1 couldn't be checked").arg(copy.to)
+                               : tr("Its copy in %1 checked %2 %").arg(copy.to).arg(copy.percent),
+            tr("pointed back at %1 · both copies kept").arg(copy.from));
+    }
     if (!input.failure.isEmpty())
         add(input.failureAt, StoryEvent::Kind::Warn, input.failure, tr("from qBittorrent's log"));
     // Board 46's words for a move that didn't happen (docs/32's "The move to …"), with the

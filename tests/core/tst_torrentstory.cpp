@@ -3,6 +3,8 @@
 
 #include "core/TorrentStory.hpp"
 
+#include "core/Format.hpp"
+
 #include <QRegularExpression>
 #include <QTest>
 #include <QTimeZone>
@@ -114,6 +116,9 @@ private slots:
     void finishedCountsTheWantedFiles();
     void aTorrentAddedCompleteNeverFinishes();
     void movesSayWithWhat();
+    void aCopyUsedSaysItsCheckAndWhatWent();
+    void aCopyKeptSaysWhy();
+    void aCopyCheckingOrShort();
     void theErrorAndTheFailureComeAtTheirLoggedTimes();
     void everythingIsNewestFirst();
     void twoAtTheSameSecondReadTheLaterStepFirst();
@@ -258,6 +263,116 @@ void TestTorrentStory::movesSayWithWhat()
     const QList<StoryEvent> agent = TorrentStory::events(input);
     QCOMPARE(agent.at(0).title, QStringLiteral("Moved to /data/music"));
     QCOMPARE(agent.at(0).detail, QStringLiteral("on its own · by an agent"));
+}
+
+// DECISIONS C61 FT8 (board 72 §7, #330's B2): "Checking in TO", then "Moved to TO" with the
+// copy's check and what went from the source.
+void TestTorrentStory::aCopyUsedSaysItsCheckAndWhatWent()
+{
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("QString::arg")));
+    StoryInput input;
+    input.now = at(24, 18, 0);
+    input.torrent = added(at(12, 9, 0));
+    StoryMove move{at(24, 16, 2), QStringLiteral("/mnt/backup/Archive"), 0, QString(), true};
+    move.usedCopy = true;
+    move.from = QStringLiteral("/mnt/media/Archive");
+    move.checkingAt = at(24, 15, 48);
+    move.filesDeleted = 12;
+    move.bytesDeleted = 3400 * kMiB;
+    move.keptFiles = 2;
+    input.moves = {move};
+    const QList<StoryEvent> events = TorrentStory::events(input);
+    QCOMPARE(
+        titles(events),
+        QStringList({"Moved to /mnt/backup/Archive", "Checking in /mnt/backup/Archive", "Added"}));
+    QCOMPARE(events.at(0).kind, StoryEvent::Kind::Move);
+    QCOMPARE(events.at(0).detail,
+             QStringLiteral("used the copy already there, checked 100 % · its 12 files (%1) "
+                            "deleted from /mnt/media/Archive · 2 files no torrent owns kept "
+                            "there · by an agent")
+                 .arg(Format::size(3400 * kMiB)));
+    QCOMPARE(events.at(1).detail,
+             QStringLiteral("pointed at the copy there; stopped while it checks"));
+    QCOMPARE(events.at(0).time, QStringLiteral("16:02"));
+    QCOMPARE(events.at(1).time, QStringLiteral("15:48"));
+
+    // One file, a changed size, by the window; its delete not answered yet says nothing.
+    move.byAgent = false;
+    move.filesDeleted = 1;
+    move.bytesDeleted = kMiB;
+    move.keptFiles = 0;
+    move.stayed = 1;
+    input.moves = {move};
+    QCOMPARE(TorrentStory::events(input).at(0).detail,
+             QStringLiteral("used the copy already there, checked 100 % · its 1 file (%1) deleted "
+                            "from /mnt/media/Archive · 1 file stayed: its size changed since the "
+                            "move was checked")
+                 .arg(Format::size(kMiB)));
+    move.filesDeleted = -1;
+    move.stayed = 0;
+    move.checkingAt = QDateTime(); // a record from before has no check time: no line
+    input.moves = {move};
+    const QList<StoryEvent> pending = TorrentStory::events(input);
+    QCOMPARE(pending.size(), 2);
+    QCOMPARE(pending.at(0).detail, QStringLiteral("used the copy already there, checked 100 %"));
+}
+
+void TestTorrentStory::aCopyKeptSaysWhy()
+{
+    StoryInput input;
+    input.now = at(24, 18, 0);
+    input.torrent = added(at(12, 9, 0));
+    StoryMove move{at(24, 16, 2), QStringLiteral("/b"), 0, QString(), false};
+    move.usedCopy = true;
+    move.from = QStringLiteral("/a");
+    move.keptAsAsked = true; // FT4: the tick off
+    input.moves = {move};
+    QCOMPARE(TorrentStory::events(input).at(0).detail,
+             QStringLiteral("used the copy already there, checked 100 % · its copy in /a kept, "
+                            "as asked"));
+    move.keptAsAsked = false; // FT6: a torrent outside the move still seeds it
+    move.sharedWith = {QStringLiteral("Night Market")};
+    input.moves = {move};
+    QCOMPARE(TorrentStory::events(input).at(0).detail,
+             QStringLiteral("used the copy already there, checked 100 % · its copy in /a stays: "
+                            "Night Market seeds it"));
+    move.sharedWith << QStringLiteral("Twin") << QStringLiteral("Other");
+    input.moves = {move};
+    QCOMPARE(TorrentStory::events(input).at(0).detail,
+             QStringLiteral("used the copy already there, checked 100 % · its copy in /a stays: "
+                            "Night Market and 2 more seed it"));
+    move.sharedWith.clear();
+    move.refused = QStringLiteral("this machine can't see the source folder: nothing deleted");
+    input.moves = {move};
+    QCOMPARE(TorrentStory::events(input).at(0).detail,
+             QStringLiteral("used the copy already there, checked 100 % · its copy in /a stays: "
+                            "this machine can't see it"));
+}
+
+// C61 FT5: a copy being checked now, and one that checked short (or never finished).
+void TestTorrentStory::aCopyCheckingOrShort()
+{
+    StoryInput input;
+    input.now = at(24, 18, 0);
+    input.torrent = added(at(12, 9, 0));
+    input.copy.to = QStringLiteral("/b");
+    input.copy.from = QStringLiteral("/a");
+    input.copy.checkingAt = at(24, 15, 48);
+    QList<StoryEvent> events = TorrentStory::events(input);
+    QCOMPARE(titles(events), QStringList({"Checking in /b", "Added"}));
+
+    input.copy.shortAt = at(24, 16, 9);
+    input.copy.percent = 96;
+    events = TorrentStory::events(input);
+    QCOMPARE(titles(events),
+             QStringList({"Its copy in /b checked 96 %", "Checking in /b", "Added"}));
+    QCOMPARE(events.at(0).kind, StoryEvent::Kind::Warn);
+    QCOMPARE(events.at(0).detail, QStringLiteral("pointed back at /a · both copies kept"));
+
+    input.copy.stuck = true;
+    input.copy.percent = -1;
+    QCOMPARE(TorrentStory::events(input).at(0).title,
+             QStringLiteral("Its copy in /b never finished checking"));
 }
 
 void TestTorrentStory::theErrorAndTheFailureComeAtTheirLoggedTimes()
