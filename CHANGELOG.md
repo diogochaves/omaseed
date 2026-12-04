@@ -17,7 +17,11 @@ before it will tag a release.
   background at most once a minute, and a folder this machine can't see is "elsewhere". Under
   every group's name, a thin strip shows its bytes by swarm health: well seeded, thin (under 10
   seeders), alone, no count, unknown and incomplete. A big group of like-sized torrents still
-  draws its 8 largest as blocks. (#315)
+  draws its 8 largest as blocks. By drive, a second line under each drive's name shows a bar
+  and "5.6 TB torrents · 0.9 TB not torrents · 1.4 TB free of 8 TB", so you see what on the
+  drive no torrent can download again; a drive omaseed can't see says so. `omaseed space` reads
+  its drives from that same reading, so asking it no longer reads every folder while the window
+  waits. (#315)
 
 ## v0.23.5 — 2026-12-04
 
