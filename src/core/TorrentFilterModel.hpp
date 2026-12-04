@@ -238,8 +238,17 @@ public:
     void setEngineName(const QString &name);
     /// The groups in the rows' order, `[{key, title, first, count, line, question, bytes}]`;
     /// empty while nothing groups. `question` is the group's Question (ByQuestion) or
-    /// AnyQuestion; `bytes` its torrents' size (ScopeFacts::bytes).
+    /// AnyQuestion; `bytes` its torrents' size (ScopeFacts::bytes). BySpace adds what Space
+    /// lays out (C58 SB11, #314), flat lists made once per poll: `drawn` (the rows of its
+    /// torrents at or over kSpaceSmallShare of `bytes`, in order), `drawnSizes` (their sizes),
+    /// `drawnBytes` (their sum), `small` (the other rows), and `health`, the bytes and counts
+    /// by swarm health (core/SpaceSums: `{wellSeeded: {count, bytes}, …}`).
     QVariantList groups() const { return m_groups; }
+    /// Under this share of its group a torrent is a chip, not a block (C32 D12); mirrors
+    /// Theme.spaceSmallShare, which Space uses for the groups themselves.
+    static constexpr double kSpaceSmallShare = 0.01;
+    /// Thin ends here (C58 SB4: fixed, as `omaseed space`'s default, AgentWords).
+    static constexpr int kSpaceThinBelow = 10;
     /// The key GroupRole gives a question: "needsYou", "arriving", "landedToday",
     /// "givingBack", "resting"; "" for AnyQuestion.
     static QString questionKey(int question);
