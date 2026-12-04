@@ -20,11 +20,12 @@
 #
 # OMASEED_BIG_BOX (default big-walk): the box's name. OMASEED_BIG_ONLY=space: stages L and S
 # alone, no plan (for measuring Space).
-# OMASEED_BIG_N (default 3500): the library's size. OMASEED_BIG_LIMIT_MS (default 500): the
-# longest stall a stage may have. 500 for a Debug build: a frame budget would flag the debug
-# build's own slowness, while #314 and #323 were seconds long; a Release build can be held to
-# less. OMASEED_BIG_BUILD (default build): the build folder whose omaseed runs (build-release
-# for a Release build).
+# OMASEED_BIG_N (default 3500): the library's size. OMASEED_BIG_LIMIT_MS: the longest stall
+# stage P may have; OMASEED_BIG_SPACE_LIMIT_MS: the same for S and S2. By the build's type:
+# Release 250 and 150 (S measured 85 ms, S2 under 50, after #314's fixes), Debug 500 and 300
+# (S 98, S2 54 measured, but a debug build's own slowness swings with the machine's load,
+# while #314 and #323 were seconds long). OMASEED_BIG_BUILD (default build): the build folder
+# whose omaseed runs (build-release for a Release build).
 #
 # Writes (DECISIONS C63): the box's HOME is in RAM (--big), the library's files are sparse in
 # it and its resume files there too; nothing of the library touches a drive. The walk's own
@@ -40,13 +41,21 @@ BOX="${OMASEED_BIG_BOX:-big-walk}"
 BOX_HOME=/home/sbx
 QBT="http://127.0.0.1:${OMASEED_BOX_QBT_PORT:-8090}/api/v2"
 N="${OMASEED_BIG_N:-3500}"
-LIMIT="${OMASEED_BIG_LIMIT_MS:-500}"
 BUILD="${OMASEED_BIG_BUILD:-build}"
 BUILD="${BUILD%/}"
+BUILD_TYPE="$(sed -n 's/^CMAKE_BUILD_TYPE:[A-Z]*=//p' "$BUILD/CMakeCache.txt" 2>/dev/null || true)"
+if [ "$BUILD_TYPE" = Release ]; then
+    LIMIT="${OMASEED_BIG_LIMIT_MS:-250}"
+    SPACE_LIMIT="${OMASEED_BIG_SPACE_LIMIT_MS:-150}"
+else
+    LIMIT="${OMASEED_BIG_LIMIT_MS:-500}"
+    SPACE_LIMIT="${OMASEED_BIG_SPACE_LIMIT_MS:-300}"
+fi
 # How long stage P waits for the rechecks to end (they run one at a time).
 RECHECK_S="${OMASEED_BIG_RECHECK_S:-60}"
 export OMASEED_STALL_LOG="$BOX_HOME/stalls.log"
-export OMASEED_STALL_MS="${OMASEED_STALL_MS:-200}"
+# Under the lowest limit, so a stall between the probe's threshold and a limit is never missed.
+export OMASEED_STALL_MS="${OMASEED_STALL_MS:-100}"
 INTERACTIVE=0
 OUT=""
 case "${1:-}" in
@@ -125,6 +134,7 @@ print("longest %d ms%s, %d over %d ms, %d ms stalled in all%s" % (
     NUMBERS+="- **$name**: $summary"$'\n'
 }
 under_limit() { [ "$LONGEST" -le "$LIMIT" ]; }
+under_space_limit() { [ "$LONGEST" -le "$SPACE_LIMIT" ]; }
 
 # qbt_states: "TOTAL CHECKING" from the box qBittorrent.
 qbt_states() {
@@ -162,10 +172,9 @@ home="$(omabox path -b "$BOX" --home)"
 if [ "$INTERACTIVE" = 0 ]; then
     mkdir -p "$OUT"
     # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
-    printf '# Big library walk %s\n\nBuild `%s` (%s, `%s`). %s generated torrents in the box qBittorrent. Stalls over %s ms on omaseed'"'"'s main thread; a stage fails over %s ms.\n\n' \
+    printf '# Big library walk %s\n\nBuild `%s` (%s, `%s`). %s generated torrents in the box qBittorrent. Stalls over %s ms on omaseed'"'"'s main thread; S and S2 fail over %s ms, P over %s ms.\n\n' \
         "$(date '+%Y-%m-%d %H:%M')" "$(git rev-parse --short HEAD)" \
-        "$(sed -n 's/^CMAKE_BUILD_TYPE:[A-Z]*=//p' "$BUILD/CMakeCache.txt")" "$BUILD" "$N" \
-        "$OMASEED_STALL_MS" "$LIMIT" >"$OUT/index.md"
+        "$BUILD_TYPE" "$BUILD" "$N" "$OMASEED_STALL_MS" "$SPACE_LIMIT" "$LIMIT" >"$OUT/index.md"
 fi
 
 check "the box qBittorrent has the $N torrents, none checking" until_settled 120
@@ -190,12 +199,12 @@ display space
 sleep 30 # several polls with Space drawn
 step "Space" "Space for the whole library: a size map by folder (the eight categories' folders and shared), then torrent; the window answered all along."
 stage "S, Space opened and held 30 s" "$from"
-check "S: no stall over $LIMIT ms with Space open" under_limit
+check "S: no stall over $SPACE_LIMIT ms with Space open" under_space_limit
 from="$(log_lines)"
 display table
 sleep 5
 stage "S2, back to the table" "$from"
-check "S2: no stall over $LIMIT ms going back to the table" under_limit
+check "S2: no stall over $SPACE_LIMIT ms going back to the table" under_space_limit
 
 # ---- P: a plan of 1,370 rechecks (#323) ---------------------------------------------------
 if [ "${OMASEED_BIG_ONLY:-}" != space ]; then
