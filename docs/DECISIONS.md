@@ -3632,6 +3632,25 @@ C52's `omaseed space`, from the same sums. It builds on C32 D12 (the space displ
 
 *The build calls in #349 for this board were ruled as built 2026-12-04.*
 
+*Built (#315), step 2 (2026-12-04): the grouping, the switch and the strip.* Calls made in the
+build, from the plan's settled open points:
+
+- `spaceBy` is kept in state.json's `displays` beside the displays (`"spaceBy": "folder"`), one
+  for the window; a state.json without it, or with a word this build doesn't know, reads folder.
+- A tracker is **private** when every torrent grouped under it is (its private flag); the
+  trackerless group never is. The word sits after the name, in magenta, as on the board.
+- Before the first reading of the drives lands, Space by drive groups **by folder** and its
+  line says "reading drives…". A folder new since the last reading (a torrent added to it) is
+  read alone at the next poll; the whole reading stays at most once a minute, and only while
+  Space shows by drive. A demo's drives are made up from the folder's first part, never read.
+- A folder the path map leaves out, or that isn't itself here (only a parent is), is
+  **elsewhere** (C52 S2), never the drive of its parent.
+- **One group** has no frame (C32 D12): its strip sits under the cursor's line instead.
+- `b` cycles folder → drive → tracker in space only; elsewhere the table leaves it unbound (the
+  rail's fold stays `ctrl+b`). "move this folder…" shows only by folder.
+- The legend's line names the six healths with a swatch each, then "thin: under 10", in every
+  paint (the health paint itself is step 4).
+
 ## C59 — New placements: the rail on the right, the status line on top (board 70, ruled 2026-12-03)
 
 Board [70](70-new-placements.html), #289, PL1–PL10 all as recommended. Two placements become
