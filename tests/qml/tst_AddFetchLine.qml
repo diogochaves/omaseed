@@ -147,6 +147,106 @@ TestCase {
         verify(line.lines[0].indexOf("it goes out once the server is up") > 0);
     }
 
+    function group(line, name) {
+        return findChild(line, name);
+    }
+
+    // DECISIONS C57 AX10: the three groups in every wait the list may still end.
+    function test_each_wait_has_its_groups() {
+        for (const phase of ["waiting", "fetching", "slow", "never"]) {
+            const line = testCase.make(phase, 12);
+            line.linkName = "Night Train (1959)";
+            line.trackerCount = 2;
+            compare(line.showKnown, true, phase);
+            compare(line.showComing, true, phase);
+            verify(testCase.group(line, "addFetchKnown").visible, phase);
+            verify(testCase.group(line, "addFetchComing").visible, phase);
+            verify(testCase.group(line, "addFetchMeanwhile").visible, phase);
+            compare(line.knownItems.length, 2, phase);
+            compare(line.knownItems[0].text, "Night Train (1959)", phase);
+            compare(line.knownItems[0].note, "the link's name", phase);
+            compare(line.knownItems[1].text, "2 trackers · not in your library", phase);
+            compare(line.knownItems[1].note, "About, below", phase);
+            compare(line.comingItem.text, "its size, then the free line checks the room", phase);
+            compare(line.comingItem.note, "its files and kinds · the program check", phase);
+            // C5's words stand, inside meanwhile.
+            compare(line.meanwhile.length, line.lines.length, phase);
+            verify(line.meanwhile[0].endsWith(line.lines[0]), phase);
+        }
+    }
+
+    // Meanwhile is led by "Fill in the left" while what is picked there can still meet the list.
+    function test_meanwhile_leads_with_the_left_while_the_list_may_come() {
+        const lead = "Fill in the left: what you pick there stays when the list comes.";
+        for (const phase of ["waiting", "fetching", "slow"]) {
+            const line = testCase.make(phase, 5);
+            compare(line.meanwhileLead, lead, phase);
+            verify(line.meanwhile[0].indexOf(lead + " ") === 0, phase);
+        }
+        // F4: it may never come; #193: the add is already out.
+        compare(testCase.make("never", 70).meanwhileLead, "");
+        const waiting = testCase.make("fetching", 4);
+        waiting.addWaiting = true;
+        compare(waiting.meanwhileLead, "");
+        verify(waiting.meanwhile[0].indexOf("goes out as soon as the list is in") > 0);
+    }
+
+    function test_no_name_in_the_link() {
+        const line = testCase.make("fetching", 2);
+        compare(line.knownItems[0].text, "no name in the link");
+        compare(line.knownItems[0].note, "");
+        compare(line.knownItems[1].text, "no trackers in the link · not in your library");
+        line.trackerCount = 1;
+        line.inLibrary = true;
+        compare(line.knownItems[1].text, "1 tracker · already in your library");
+    }
+
+    // AX6's guess, pointing left; none, no line.
+    function test_a_guess_points_left() {
+        const line = testCase.make("slow", 20);
+        compare(line.knownItems.length, 2);
+        line.guessText = "category guessed: films";
+        compare(line.knownItems.length, 3);
+        compare(line.knownItems[2].text, "category guessed: films");
+        compare(line.knownItems[2].note, "from its tracker, on the left");
+        const items = Array.from(findChild(line, "addFetchKnown").children).filter(child => child.objectName === "addFetchKnownItem");
+        compare(items.length, 3);
+        verify(items[2].spoken.indexOf("on the left") > 0);
+    }
+
+    // F5: the list never comes before the add, so nothing is coming with it.
+    function test_a_private_magnet_has_no_coming_group() {
+        const line = testCase.make("private");
+        line.linkName = "Night Train (1959)";
+        compare(line.showKnown, true);
+        compare(line.showComing, false);
+        verify(testCase.group(line, "addFetchKnown").visible);
+        verify(!testCase.group(line, "addFetchComing").visible);
+        verify(testCase.group(line, "addFetchMeanwhile").visible);
+        compare(line.meanwhileLead, "");
+        compare(line.meanwhile, line.lines);
+    }
+
+    // A link's .torrent is not in yet: nothing is known of it (D8).
+    function test_a_link_knows_nothing_yet() {
+        const line = testCase.make("fetching", 2, "url");
+        compare(line.showKnown, false);
+        compare(line.knownItems.length, 0);
+        verify(!testCase.group(line, "addFetchKnown").visible);
+        verify(testCase.group(line, "addFetchComing").visible);
+    }
+
+    // The seconds turn yellow at a minute.
+    function test_the_seconds_turn_yellow_at_a_minute() {
+        for (const phase of ["fetching", "slow"]) {
+            compare(testCase.make(phase, 59).summaryWarn, false, phase);
+            compare(testCase.make(phase, 60).summaryWarn, true, phase);
+        }
+        compare(testCase.make("never", 60).summaryWarn, true);
+        compare(testCase.make("waiting", 90).summaryWarn, false);
+        compare(testCase.make("private", 90).summaryWarn, false);
+    }
+
     // F8: a link to a .torrent, which qBittorrent downloads; a dead one never says so.
     function test_a_link() {
         const fetching = testCase.make("fetching", 2, "url");

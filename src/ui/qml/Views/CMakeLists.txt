@@ -15,6 +15,7 @@ qt_add_qml_module(omaseed-views
         AddGuessLine.qml
         AddDownloadsList.qml
         AddAboutBlock.qml
+        AddFetchItem.qml
         AddFetchLine.qml
         AddFlow.qml
         AddWindow.qml
