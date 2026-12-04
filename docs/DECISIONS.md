@@ -3961,6 +3961,26 @@ zero-filled padding files a torrent names; X8 stands, the source is never change
 
 *The build calls in #349 for this board were ruled as built 2026-12-04.*
 
+**Built (#257).** XC1–XC4: `TorrentShapes` reads every `.torrent`'s shape in one pass, on the
+thread pool beside the server's read, only into a Transmission from another engine's file;
+`LibraryCrossing::losses` counts the four kinds from it, and `PaddingFiles` writes the pads
+(checked all before any is written, created new and sized without data, so sparse). What the
+build settled:
+
+- The sheet's lines are `{text, mark}`: red only for "can't be added", yellow for the rest. The
+  plan gains a dim "left out, see below" row for them, and the "to import" count drops them.
+- The padded and short lines are counted with the run's own view of the folder (the rows' save
+  path through the path map, `FreeSpace::localPathFor`), and `torrentsImportLosses(rows)`
+  recounts them as a row changes (#349). The sheet reads no pad file: a conflict shows only in
+  the result.
+- The result says, by name: "N weren't sent…", "N hybrids got their padding written (zeros,
+  SIZE, sparse)…", "N hybrids stay stopped short of 100 %…" (a conflicting pad file, or a folder
+  out of sight), and "N are saved without their top folder…" in place of "not where the file
+  says" for those. The X5 lines the run counts follow, as before. None of them is a Not done.
+- A run cut off between a short hybrid's add and its follow-ups resumes it without its hold, but
+  a short torrent is never started anyway (a start needs a complete check), so nothing changes;
+  only the resumed result no longer names it as short.
+
 ## C63 — Tests never wear a drive for nothing (ruled 2026-12-04)
 
 The maintainer's ruling, from #328's B1: a builder made a drive look saturated by running synced

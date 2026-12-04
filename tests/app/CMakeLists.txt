@@ -116,10 +116,11 @@ omaseed_add_test(tst_app_transmissionbackup
 )
 
 # #88 (C40 X1, X4-X8): a torrents file imported into a Transmission in the app: the engine's
-# importer, the sheet's data, the result's words, the links finished later.
+# importer, the sheet's data, the result's words, the links finished later; v2 and hybrid
+# torrents (C62, #257) read with the English catalogue (C41).
 omaseed_add_test(tst_app_transmissionimport
     SOURCES tst_app_transmissionimport.cpp
-    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    LIBRARIES omaseed::app omaseed::core omaseed::i18n omaseed::integration Qt6::Network
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 

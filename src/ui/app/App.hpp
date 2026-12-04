@@ -2272,12 +2272,16 @@ public:
     /// file another engine wrote (docs/57 §5, DECISIONS C40 X4, X5) `crossing` true with
     /// `engine` (its name, which `sub` then ends with), `namesTitle` and
     /// `names: [{name, kind, to, left}]` (each source name and what it becomes),
-    /// `lostTitle`, `losses` (one counted line per thing the server can't keep) and `kept`
-    /// (the one line when it keeps everything). "" when the read is on its way, otherwise why
-    /// the file is refused.
+    /// `lostTitle`, `losses` (`[{text, mark}]`, one counted line per thing the server can't
+    /// keep) and `kept` (the one line when it keeps everything). "" when the read is on its
+    /// way, otherwise why the file is refused.
     Q_INVOKABLE QString readTorrentsImport(const QString &path);
     /// The "!" line for `rows` ([{from, to}]): how many save paths none of them covers.
     Q_INVOKABLE QString torrentsImportPathsNote(const QVariantList &rows) const;
+    /// The can't-be-kept lines for `rows` ([{from, to}]), `[{text, mark}]` (mark "red" or
+    /// "yellow"), recounted as the rows change: a hybrid's padding is written only where
+    /// this machine sees its folder (DECISIONS C62 XC2 b; #349). Undefined with no file read.
+    Q_INVOKABLE QVariant torrentsImportLosses(const QVariantList &rows) const;
     /// Imports what readTorrentsImport last read: `choice` = `{rows: [{from, to}], check}`.
     /// `torrentsImportFinished` says what it did.
     Q_INVOKABLE void applyTorrentsImport(const QVariantMap &choice);
@@ -2391,6 +2395,9 @@ private:
     std::chrono::milliseconds m_linksInterval = std::chrono::minutes(1);
     std::optional<omaseed::core::TorrentsBackup::Contents> m_torrentsFile;
     omaseed::core::TorrentsImport::Plan m_torrentsPlan;
+    /// Each .torrent's shape in the file read, by record id (C62 XC1, XC2, XC4): only into a
+    /// Transmission from another engine's file.
+    omaseed::core::LibraryCrossing::Shapes m_torrentsShapes;
     QString m_torrentsRunning;
     QString m_torrentsProgress;
     int m_torrentsRead = 0; ///< which read is the latest, so a slow one never opens the sheet

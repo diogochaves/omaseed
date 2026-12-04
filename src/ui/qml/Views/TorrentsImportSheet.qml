@@ -40,6 +40,9 @@ Sheet {
     /// The "!" line for some rows (App's count of the save paths none of them covers). A test
     /// can put its own here.
     property var notesFor: list => App.torrentsImportPathsNote(list)
+    /// The can't-be-kept lines for some rows, [{text, mark}] (App's, recounted as the rows
+    /// change: C62 XC2 b, #349); undefined keeps `info.losses`. A test can put its own here.
+    property var lossesFor: list => App.torrentsImportLosses(list)
 
     /// The import was sent; App says how it went with `torrentsImportFinished`.
     signal applied
@@ -48,7 +51,10 @@ Sheet {
     /// C40 X4, X5: the file is another engine's.
     readonly property bool crossing: sheet.info.crossing === true
     readonly property var names: sheet.info.names ?? []
-    readonly property var losses: sheet.info.losses ?? []
+    readonly property var losses: {
+        const fresh = sheet.crossing && sheet.revision >= 0 ? sheet.lossesFor(sheet.rows) : undefined;
+        return fresh ?? sheet.info.losses ?? [];
+    }
     /// How many names the block lists before "and N more".
     readonly property int namesShown: 8
     readonly property int importCount: sheet.info.importCount ?? 0
@@ -441,8 +447,12 @@ Sheet {
         delegate: RowLayout {
             id: lossRow
 
-            required property string modelData
+            required property var modelData
             required property int index
+            /// C62 XC1: red for torrents that can't be added, yellow for the rest; a plain
+            /// string is a yellow line.
+            readonly property bool red: lossRow.modelData.mark === "red"
+            readonly property string text: typeof lossRow.modelData === "string" ? lossRow.modelData : lossRow.modelData.text ?? ""
 
             Layout.fillWidth: true
             objectName: "lossRow-" + lossRow.index
@@ -450,9 +460,10 @@ Sheet {
 
             Label {
                 Layout.alignment: Qt.AlignTop
-                color: Theme.yellow
+                color: lossRow.red ? Theme.red : Theme.yellow
+                objectName: "lossMark"
                 size: "small"
-                text: "!"
+                text: lossRow.red ? Glyphs.close : "!"
             }
 
             Label {
@@ -462,7 +473,7 @@ Sheet {
                 dim: true
                 objectName: "lossText"
                 size: "small"
-                text: lossRow.modelData
+                text: lossRow.text
                 wrapMode: Text.WordWrap
             }
         }
