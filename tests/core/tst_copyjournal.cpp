@@ -65,6 +65,15 @@ void TestCopyJournal::usedAndKept()
              QStringLiteral("move: Lantern Festival used the copy in /mnt/backup/Archive, checked "
                             "100 %; its copy in /mnt/media/Archive stays: omaseed can't see that "
                             "disk from here"));
+    // Nothing went: its files were gone already, or each stayed.
+    copy.refused.clear();
+    copy.filesDeleted = 0;
+    copy.bytesDeleted = 0;
+    copy.stayed = 1;
+    QCOMPARE(CopyJournal::used(copy),
+             QStringLiteral("move: Lantern Festival used the copy in /mnt/backup/Archive, checked "
+                            "100 %; nothing deleted from /mnt/media/Archive; 1 stayed, its size "
+                            "changed since the move was checked"));
 }
 
 void TestCopyJournal::checkedShort()
@@ -75,6 +84,19 @@ void TestCopyJournal::checkedShort()
                                        96),
              QStringLiteral("move: Coastal Birdsong: the copy in /mnt/backup/Archive checked 96 %; "
                             "pointed back at /mnt/media/Archive; both kept"));
+    QCOMPARE(CopyJournal::checkedShort(QStringLiteral("Coastal Birdsong"),
+                                       QStringLiteral("/mnt/backup/Archive"),
+                                       QStringLiteral("/mnt/media/Archive"),
+                                       -1),
+             QStringLiteral("move: Coastal Birdsong: the copy in /mnt/backup/Archive didn't "
+                            "check; pointed back at /mnt/media/Archive; both kept"));
+    QCOMPARE(
+        CopyJournal::stuckShort(QStringLiteral("Coastal Birdsong"),
+                                QStringLiteral("/mnt/backup/Archive"),
+                                QStringLiteral("/mnt/media/Archive"),
+                                30),
+        QStringLiteral("move: Coastal Birdsong: the copy in /mnt/backup/Archive was still "
+                       "checking after 30 min; pointed back at /mnt/media/Archive; both kept"));
 }
 
 QTEST_GUILESS_MAIN(TestCopyJournal)

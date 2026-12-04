@@ -26,6 +26,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <algorithm>
 #include <memory>
 
 using omaseed::app::MoveController;
@@ -33,6 +34,31 @@ using omaseed::core::MoveJob;
 using omaseed::core::SyncEngine;
 
 namespace {
+
+/// The journal's move lines (qInfo "move: …"), while a test listens for them.
+QStringList g_journal;
+QtMessageHandler g_journalPrevious = nullptr;
+
+void journalListener(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (type == QtInfoMsg && message.startsWith(QLatin1String("move: ")))
+        g_journal << message;
+    if (g_journalPrevious != nullptr)
+        g_journalPrevious(type, context, message);
+}
+
+/// Listens to the journal until it goes out of scope.
+struct JournalListener
+{
+    JournalListener()
+    {
+        g_journal.clear();
+        g_journalPrevious = qInstallMessageHandler(journalListener);
+    }
+    ~JournalListener() { qInstallMessageHandler(g_journalPrevious); }
+    JournalListener(const JournalListener &) = delete;
+    JournalListener &operator=(const JournalListener &) = delete;
+};
 
 QJsonObject torrent(const QString &name, const QString &savePath, qint64 bytes)
 {
@@ -984,6 +1010,7 @@ private slots:
             put(at + u"/Single/s.flac", "single!!");
         }
         put(src + u"/Album/cover.jpg", "someone's"); // no torrent owns it: it stays (RF2)
+        const JournalListener journal;               // C61 FT8: one line per copy used (#330)
 
         ActionServer server; // every pointAt, recheck, stop and start: "Ok."
         QVERIFY(server.isListening());
@@ -1082,6 +1109,12 @@ private slots:
                  qPrintable(line));
         QVERIFY2(line.contains(QStringLiteral("1 copy kept in ") + src + u", as asked"),
                  qPrintable(line));
+        // Its journal line when it passed: kept, as asked.
+        QCOMPARE(g_journal,
+                 QStringList{QStringLiteral("move: Single used the copy in %1, checked 100 %; its "
+                                            "copy in %2 kept, as asked")
+                                 .arg(dst, src)});
+        g_journal.clear();
         m_move->closeSummary();
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));
 
@@ -1116,6 +1149,32 @@ private slots:
         QVERIFY2(line.contains(QStringLiteral("2 used the copies already there, checked")),
                  qPrintable(line));
         QVERIFY2(line.contains(QStringLiteral("16 B deleted from ") + src), qPrintable(line));
+        // One journal line each, once its delete answered: one deleted both files, the other
+        // found them gone; cover.jpg, no torrent's, kept.
+        QCOMPARE(g_journal.size(), 2);
+        const QString journalHead =
+            QStringLiteral("move: Album used the copy in %1, checked 100 %; ").arg(dst);
+        QVERIFY2(std::any_of(g_journal.cbegin(),
+                             g_journal.cend(),
+                             [&](const QString &one) {
+                                 return one.startsWith(
+                                     journalHead +
+                                     QStringLiteral("deleted its 2 files (16 B) from %1").arg(src));
+                             }),
+                 qPrintable(g_journal.join(u'\n')));
+        QVERIFY2(std::any_of(g_journal.cbegin(),
+                             g_journal.cend(),
+                             [&](const QString &one) {
+                                 return one.startsWith(
+                                     journalHead +
+                                     QStringLiteral("nothing deleted from %1").arg(src));
+                             }),
+                 qPrintable(g_journal.join(u'\n')));
+        QVERIFY2(std::all_of(g_journal.cbegin(),
+                             g_journal.cend(),
+                             [&](const QString &one) { return one.startsWith(journalHead); }),
+                 qPrintable(g_journal.join(u'\n')));
+        g_journal.clear();
         // #330: the details' block counts what landed, not the selection's title.
         QTRY_VERIFY(!m_move->lastMoveOf(first).isEmpty());
         QCOMPARE(m_move->lastMoveOf(first).value(QStringLiteral("others")).toInt(), 1);
@@ -1140,6 +1199,17 @@ private slots:
         QVERIFY2(line.contains(QStringLiteral("1 file stayed in ") + src +
                                u": its size changed since the move was checked"),
                  qPrintable(line));
+        // Its line, then the file that stayed with its own cause.
+        QCOMPARE(g_journal.size(), 2);
+        QCOMPARE(g_journal.at(0),
+                 QStringLiteral("move: Single used the copy in %1, checked 100 %; nothing "
+                                "deleted from %2; 1 stayed, its size changed since the move was "
+                                "checked")
+                     .arg(dst, src));
+        QVERIFY2(g_journal.at(1).startsWith(
+                     QStringLiteral("move: Single: stayed %1/Single/s.flac: ").arg(src)),
+                 qPrintable(g_journal.at(1)));
+        g_journal.clear();
 
         // #330's B2 (FT8): each record keeps its copies used, and their deletes once they
         // answer: the tick off as asked, the album's deletes and the file kept, the size that
@@ -1181,6 +1251,11 @@ private slots:
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
         QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
                  QStringLiteral("copies didn't move"));
+        // FT5: its journal line, nothing deleted.
+        QCOMPARE(g_journal,
+                 QStringList{QStringLiteral("move: Single: the copy in %1 checked 50 %; pointed "
+                                            "back at %2; both kept")
+                                 .arg(dst, src)});
         QCOMPARE(m_move->band().value(QStringLiteral("kind")).toString(), QStringLiteral("red"));
         m_move->closeSummary();
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));

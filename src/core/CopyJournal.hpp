@@ -11,9 +11,9 @@
 //     move: Night Market used the copy in /mnt/backup/Archive, checked 100 %; its copy in
 //           /mnt/media/Archive stays: Harbour Bells seeds it
 //
-// TODO(#330 B2): written by MoveController once B2 (which reworks it) is merged: `used()` where
-// deleteSourceOf() answers (it says the hash in today's words) and on MoveJob::copyChecked for
-// an entry that keeps its source; `checkedShort()` on MoveJob::copyShort.
+// Written by MoveController (#330): `used()` where deleteSourceOf() answers, and on
+// MoveJob::copyChecked for an entry that keeps its source; `checkedShort()` or `stuckShort()`
+// on MoveJob::copyShort.
 //
 // Pure Qt Core.
 
@@ -41,7 +41,12 @@ struct Used
 /// "move: NAME used the copy in TO, checked 100 %; deleted its 12 files (3.4 GB) from FROM".
 QString used(const Used &copy);
 
-/// FT5: "move: NAME: the copy in TO checked 96 %; pointed back at FROM; both kept".
+/// FT5: "move: NAME: the copy in TO checked 96 %; pointed back at FROM; both kept"; a
+/// percent below 0 (an error there): "the copy in TO didn't check".
 QString checkedShort(const QString &name, const QString &to, const QString &from, int percent);
+
+/// #330's B2, cause `copyStuck`: "move: NAME: the copy in TO was still checking after 30 min;
+/// pointed back at FROM; both kept".
+QString stuckShort(const QString &name, const QString &to, const QString &from, int minutes);
 
 } // namespace omaseed::core::CopyJournal

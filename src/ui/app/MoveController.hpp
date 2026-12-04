@@ -437,6 +437,10 @@ private:
     static void applyDeleted(core::UsedCopy &copy, const core::DeleteKeeps::SourceDeleted &result);
     /// The same, once the record exists: the delete may answer after the move ended.
     void noteCopyDeleted(const QString &hash, const core::DeleteKeeps::SourceDeleted &result);
+    /// DECISIONS C61 FT8 (#330): the journal's line for a copy used, `result` its source
+    /// copy's delete (null: kept, as asked or for a sharer).
+    static void journalCopyUsed(const core::MoveJob::Entry &entry,
+                                const core::DeleteKeeps::SourceDeleted *result);
     /// M17 (#203): the folders the torrents' own move left empty at its source, removed.
     void removeEmptied();
     void saveHistory();

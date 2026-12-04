@@ -3,6 +3,7 @@
 #include "ui/app/MoveWords.hpp"
 #include "ui/app/OwnershipRead.hpp"
 
+#include "core/CopyJournal.hpp"
 #include "core/DeleteKeeps.hpp"
 #include "core/EmptyFolders.hpp"
 #include "core/ErrorWords.hpp"
@@ -260,6 +261,13 @@ void MoveController::attachJob()
         const MoveJob::Entry *entry = m_job == nullptr ? nullptr : m_job->entry(hash);
         if (entry == nullptr)
             return;
+        // C61 FT8: the journal's line for it, a check that never ended in its own words.
+        qInfo().noquote()
+            << (entry->causeKey == QLatin1String("copyStuck")
+                    ? core::CopyJournal::stuckShort(
+                          entry->name, entry->to, entry->from, MoveJob::kCheckStuckSeconds / 60)
+                    : core::CopyJournal::checkedShort(
+                          entry->name, entry->to, entry->from, entry->checkedPercent));
         m_copyShorts.insert(m_serverId + QLatin1Char('\n') + hash, copyShortFrom(*entry));
         ++m_historyRevision;
         Q_EMIT historyChanged();
@@ -284,6 +292,13 @@ void MoveController::attachJob()
             this,
             &MoveController::deleteCopiedSources,
             Qt::QueuedConnection);
+    // C61 FT8: a copy that keeps its source (the tick off, a sharer outside the move) has its
+    // journal line now; one whose source goes has it when the delete answers.
+    connect(m_job.get(), &MoveJob::copyChecked, this, [this](const QString &hash) {
+        const MoveJob::Entry *entry = m_job == nullptr ? nullptr : m_job->entry(hash);
+        if (entry != nullptr && entry->keepSource)
+            journalCopyUsed(*entry, nullptr);
+    });
     connect(m_job.get(),
             &MoveJob::copyShort,
             this,
@@ -864,6 +879,35 @@ void MoveController::applyDeleted(core::UsedCopy &copy,
         if (!copy.sharedWith.contains(name))
             copy.sharedWith << name;
     }
+}
+
+void MoveController::journalCopyUsed(const MoveJob::Entry &entry,
+                                     const core::DeleteKeeps::SourceDeleted *result)
+{
+    core::CopyJournal::Used copy;
+    copy.name = entry.name;
+    copy.to = entry.to;
+    copy.from = entry.from;
+    copy.checkedPercent = entry.checkedPercent >= 0 ? entry.checkedPercent : 100;
+    copy.sharedWith = entry.sharedWith;
+    copy.keptAsAsked = entry.keepSource && entry.sharedWith.isEmpty();
+    if (result != nullptr) {
+        copy.refused = result->refused;
+        copy.filesDeleted = result->files;
+        copy.bytesDeleted = result->bytes;
+        copy.kept = int(result->kept.size());
+        // FT3's size changed, in its words; any other cause (a link, an error) is said on the
+        // file's own line after this one.
+        copy.stayed = int(
+            std::count_if(result->stayed.cbegin(), result->stayed.cend(), [](const auto &stayed) {
+                return stayed.second.contains(QLatin1String("size changed since the move"));
+            }));
+        for (const QString &name : result->sharedWith) {
+            if (!copy.sharedWith.contains(name))
+                copy.sharedWith << name;
+        }
+    }
+    qInfo().noquote() << core::CopyJournal::used(copy);
 }
 
 void MoveController::noteCopyDeleted(const QString &hash,
@@ -2433,11 +2477,13 @@ void MoveController::deleteSourceOf(const QString &hash)
         none.refused = core::DeleteKeeps::unseenSourceReason();
         m_sourceDeleted.insert(hash, none);
         noteCopyDeleted(hash, none);
+        journalCopyUsed(*entry, &none);
         bump();
         return;
     }
     m_deletingSource.insert(hash);
     const QString from = entry->from;
+    const MoveJob::Entry used = *entry; // its journal line, once the delete answers
     // FT3: the files as the plan noted them, each at the size it had then.
     QList<core::OwnershipFile> files;
     QStringList roots;
@@ -2475,7 +2521,7 @@ void MoveController::deleteSourceOf(const QString &hash)
     // file lists of the torrents that could own something there.
     auto read = std::make_shared<OwnershipRead>(m_hooks.engine->torrents());
     QPointer<MoveController> self(this);
-    const auto run = [self, read, hash, from, files, localFor, bounds, keep]() {
+    const auto run = [self, read, hash, from, used, files, localFor, bounds, keep]() {
         if (self.isNull())
             return;
         const QList<core::OwnershipTorrent> library = read->library;
@@ -2486,30 +2532,20 @@ void MoveController::deleteSourceOf(const QString &hash)
                     hash, from, files, library, localFor, {}, bounds, keep);
             },
             self.data(),
-            [self, hash, from](const core::DeleteKeeps::SourceDeleted &result) {
+            [self, hash, used](const core::DeleteKeeps::SourceDeleted &result) {
                 if (self.isNull())
                     return;
                 self->m_deletingSource.remove(hash);
                 self->m_sourceDeleted.insert(hash, result);
                 self->noteCopyDeleted(hash, result); // C61 FT8: its record, if made already
-                if (!result.refused.isEmpty()) {
-                    qInfo().noquote() << QStringLiteral("move: the copy of %1 in %2 stays: %3")
-                                             .arg(hash, from, result.refused);
-                } else {
-                    qInfo().noquote()
-                        << QStringLiteral("move: %1 used the copy already there; %2 files "
-                                          "(%3) deleted from %4, %5 stayed, %6 kept")
-                               .arg(hash)
-                               .arg(result.files)
-                               .arg(core::Format::size(result.bytes), from)
-                               .arg(result.stayed.size())
-                               .arg(result.kept.size());
-                    for (const auto &stayed : result.stayed)
-                        qInfo().noquote() << QStringLiteral("move: %1 stayed: %2")
-                                                 .arg(stayed.first, stayed.second);
-                    if (self->m_job != nullptr && self->m_job->entry(hash) != nullptr)
-                        self->m_job->noteSourceDeleted(hash, result.bytes);
-                }
+                journalCopyUsed(used, &result);
+                // Each file that stayed, with its own cause (a size changed, a link, an error).
+                for (const auto &stayed : result.stayed)
+                    qInfo().noquote() << QStringLiteral("move: %1: stayed %2: %3")
+                                             .arg(used.name, stayed.first, stayed.second);
+                if (result.refused.isEmpty() && self->m_job != nullptr &&
+                    self->m_job->entry(hash) != nullptr)
+                    self->m_job->noteSourceDeleted(hash, result.bytes);
                 self->bump();
                 self->deleteCopiedSources(); // the next one due
             });
