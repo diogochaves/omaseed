@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <cmath>
 
 namespace omaseed::core {
 
@@ -300,6 +301,22 @@ RowWords::of(const Torrent &t, int question, const RowTrouble &trouble, const QS
         break;
     }
     return words;
+}
+
+QString RowWords::spaceFact(const Torrent &torrent, const QString &health)
+{
+    if (health == QLatin1String("incomplete")) {
+        // Floored, so a torrent short of whole never says 100 %.
+        const int done = std::clamp(static_cast<int>(std::floor(torrent.progress * 100.0)), 0, 99);
+        return tr("%1 %").arg(done);
+    }
+    if (health == QLatin1String("unknown"))
+        return tr("not asked yet");
+    if (health == QLatin1String("notCounted"))
+        return torrent.isPrivate ? tr("replaced?") : tr("no count");
+    if (health == QLatin1String("alone"))
+        return tr("only you");
+    return QCoreApplication::translate("RowWords", "%n seeders", nullptr, torrent.numComplete);
 }
 
 QString RowWords::monogram(const QString &name)

@@ -176,6 +176,10 @@ public:
         RowFixRole,                        ///< RowWords::fix
         RowFixActionRole,                  ///< RowWords::fixAction
         MonogramRole,                      ///< RowWords::monogram of the name
+        /// Its swarm's health (DECISIONS C58 SB5): SpaceSums::healthOf() at kSpaceThinBelow,
+        /// "wellSeeded", "thin", "alone", "notCounted", "unknown" or "incomplete".
+        SpaceHealthRole,
+        SpaceFactRole, ///< RowWords::spaceFact for that health, Space's health paint
     };
     Q_ENUM(Role)
 

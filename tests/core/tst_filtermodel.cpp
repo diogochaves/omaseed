@@ -280,6 +280,7 @@ private slots:
     void spaceGroupsCarryDrawnAndSmallRows();
     void spaceGroupDrawsItsEightLargest();
     void spaceGroupsCarryHealthSplit();
+    void spaceHealthRole();
     void spaceByTrackerUsesOneHostPerTorrent();
     void spaceByDriveGroupsElsewhere();
     void spaceByTrackerMatchesAgentSums();
@@ -1656,6 +1657,62 @@ void TestFilterModel::spaceGroupsCarryHealthSplit()
     // Every word is there, zero or not.
     QCOMPARE(groups.at(2).toMap().value(QStringLiteral("health")).toMap().size(), 6);
     m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+}
+
+// C58 SB3, SB5: each row's health is a role (the one its group's split counts it under, 10
+// seeders for thin), and its fact in the health paint the board's words: seeders, "only you",
+// S7's hint (private "replaced?", public "no count"), "not asked yet", the percent done.
+void TestFilterModel::spaceHealthRole()
+{
+    const auto swarm = [](double progress, int seeders, bool isPrivate = false) {
+        return QJsonObject{{QStringLiteral("progress"), progress},
+                           {QStringLiteral("num_complete"), seeders},
+                           {QStringLiteral("private"), isPrivate}};
+    };
+    spaceFolders(m_source,
+                 {{QStringLiteral("2222"), swarm(1.0, 38)},
+                  {QStringLiteral("5555"), swarm(0.629, 40)},
+                  {QStringLiteral("1111"), swarm(1.0, 1)},
+                  {QStringLiteral("6666"), swarm(1.0, 0, true)},
+                  {QStringLiteral("3333"), swarm(1.0, 4)},
+                  {QStringLiteral("4444"), swarm(1.0, -1)}});
+    QCOMPARE(m_proxy.roleNames().value(TorrentFilterModel::SpaceHealthRole), "spaceHealth");
+    QCOMPARE(m_proxy.roleNames().value(TorrentFilterModel::SpaceFactRole), "spaceFact");
+    const auto at = [this](const char *hash, int role) {
+        for (int row = 0; row < m_proxy.rowCount(); ++row) {
+            if (m_proxy.hashAt(row) == QLatin1String(hash))
+                return m_proxy.data(m_proxy.index(row, 0), role).toString();
+        }
+        return QStringLiteral("(no row)");
+    };
+    const int health = TorrentFilterModel::SpaceHealthRole;
+    const int fact = TorrentFilterModel::SpaceFactRole;
+    QCOMPARE(at("2222", health), QStringLiteral("wellSeeded"));
+    QCOMPARE(at("2222", fact), QStringLiteral("38 seeders"));
+    QCOMPARE(at("3333", health), QStringLiteral("thin"));
+    QCOMPARE(at("3333", fact), QStringLiteral("4 seeders"));
+    QCOMPARE(at("1111", health), QStringLiteral("alone"));
+    QCOMPARE(at("1111", fact), QStringLiteral("only you"));
+    QCOMPARE(at("6666", health), QStringLiteral("notCounted"));
+    QCOMPARE(at("6666", fact), QStringLiteral("replaced?"));
+    QCOMPARE(at("4444", health), QStringLiteral("unknown"));
+    QCOMPARE(at("4444", fact), QStringLiteral("not asked yet"));
+    QCOMPARE(at("5555", health), QStringLiteral("incomplete"));
+    QCOMPARE(at("5555", fact), QStringLiteral("62 %"));
+    // A public tracker's no count says S7's other hint; 99.9 % done is never 100 %.
+    spaceFolders(m_source,
+                 {{QStringLiteral("6666"), swarm(1.0, 0, false)},
+                  {QStringLiteral("5555"), swarm(0.999, 40)}});
+    QCOMPARE(at("6666", fact), QStringLiteral("no count"));
+    QCOMPARE(at("5555", fact), QStringLiteral("99 %"));
+    // The role follows the source: a change to the swarm names it.
+    QSignalSpy changed(&m_proxy, &QAbstractItemModel::dataChanged);
+    spaceFolders(m_source, {{QStringLiteral("3333"), swarm(1.0, 12)}});
+    QCOMPARE(at("3333", health), QStringLiteral("wellSeeded"));
+    bool named = false;
+    for (const QList<QVariant> &args : std::as_const(changed))
+        named = named || args.at(2).value<QList<int>>().contains(health);
+    QVERIFY(named);
 }
 
 namespace {
