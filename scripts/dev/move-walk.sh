@@ -1532,6 +1532,7 @@ PY
 # only a file's data, so a hole moves at once and no band is seen; a link to the file alone
 # fails the move. /tmp/fast is another tmpfs, so qBittorrent still copies, for real.
 BIG_RAM=/dev/shm/move-walk-big
+# shellcheck disable=SC2016 # $1-$3 are the box shell's own arguments, expanded in the box
 in_box sh -c 'mkdir -p "$1" && mv "$3"/* "$1"/ && rmdir "$3" && ln -s "$1" "$3" &&
     head -c "$2" /dev/zero >"$1/Big Feature.bin"' sh "$BIG_RAM" "$FULL" "$BIG" ||
     { echo "could not put the big folder in the box's RAM" >&2; exit 1; }
