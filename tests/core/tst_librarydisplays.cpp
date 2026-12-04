@@ -23,6 +23,7 @@ private slots:
     void unknownNamesAreDropped();
     void theShelvesReadAsSpace();
     void spaceByIsKeptForTheWindow();
+    void spacePaintIsKeptForTheWindow();
 };
 
 void TestLibraryDisplays::aScopesKeyIsItsNarrowestPlace()
@@ -171,6 +172,30 @@ void TestLibraryDisplays::spaceByIsKeptForTheWindow()
     const QJsonObject unknown{{"library", "space"}, {"spaceBy", "category"}};
     QCOMPARE(LibraryDisplays::fromJson(unknown, QStringLiteral("rows")).spaceBy(),
              QStringLiteral("folder"));
+}
+
+// DECISIONS C58 SB3: Space's paint, state or health, is kept beside spaceBy the same way; a
+// state.json from before it (or a word this build doesn't know) reads as state.
+void TestLibraryDisplays::spacePaintIsKeptForTheWindow()
+{
+    QCOMPARE(LibraryDisplays::spacePaintNames(),
+             QStringList({QStringLiteral("state"), QStringLiteral("health")}));
+    LibraryDisplays displays(QStringLiteral("space"));
+    QCOMPARE(displays.spacePaint(), QStringLiteral("state"));
+    QVERIFY(displays.setSpacePaint(QStringLiteral("health")));
+    QVERIFY(!displays.setSpacePaint(QStringLiteral("health")));
+    QVERIFY(!displays.setSpacePaint(QStringLiteral("size")));
+    const QJsonObject json = displays.toJson();
+    QCOMPARE(json.value(QStringLiteral("spacePaint")).toString(), QStringLiteral("health"));
+    QCOMPARE(LibraryDisplays::fromJson(json, QStringLiteral("rows")).spacePaint(),
+             QStringLiteral("health"));
+    QCOMPARE(LibraryDisplays::fromJson(json, QStringLiteral("rows")), displays);
+    const QJsonObject before{{"library", "space"}, {"spaceBy", "drive"}};
+    QCOMPARE(LibraryDisplays::fromJson(before, QStringLiteral("rows")).spacePaint(),
+             QStringLiteral("state"));
+    const QJsonObject unknown{{"library", "space"}, {"spacePaint", "size"}};
+    QCOMPARE(LibraryDisplays::fromJson(unknown, QStringLiteral("rows")).spacePaint(),
+             QStringLiteral("state"));
 }
 
 QTEST_GUILESS_MAIN(TestLibraryDisplays)

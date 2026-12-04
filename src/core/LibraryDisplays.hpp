@@ -69,12 +69,19 @@ public:
     /// Picks `by`; false when that changed nothing (or it is not one of spaceByNames()).
     bool setSpaceBy(const QString &by);
 
+    /// How Space paints its blocks (DECISIONS C58 SB3): "state" (the default) or "health".
+    /// One choice for the window, kept beside spaceBy.
+    static QStringList spacePaintNames();
+    QString spacePaint() const { return m_spacePaint; }
+    /// Picks `paint`; false when that changed nothing (or it is not one of spacePaintNames()).
+    bool setSpacePaint(const QString &paint);
+
     /// `{"library": "rows", "scopes": {"folder:/data/films": "space", …}, "spaceBy":
-    /// "folder"}`.
+    /// "folder", "spacePaint": "state"}`.
     QJsonObject toJson() const;
     /// The reverse, each name through canonical(); a missing or unknown library display reads
-    /// as `fallback`, unknown scope entries are dropped, and a missing or unknown `spaceBy`
-    /// reads as "folder".
+    /// as `fallback`, unknown scope entries are dropped, a missing or unknown `spaceBy` reads
+    /// as "folder" and a missing or unknown `spacePaint` as "state".
     static LibraryDisplays fromJson(const QJsonObject &json, const QString &fallback);
 
     bool operator==(const LibraryDisplays &other) const = default;
@@ -83,6 +90,7 @@ private:
     QString m_library;
     QHash<QString, QString> m_scopes;
     QString m_spaceBy = QStringLiteral("folder");
+    QString m_spacePaint = QStringLiteral("state");
 };
 
 } // namespace omaseed::core

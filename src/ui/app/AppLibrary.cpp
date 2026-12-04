@@ -59,10 +59,13 @@ void App::setUpLibraryDisplays()
     // The walks pick their display explicitly (scripts/dev): every scope starts on it.
     const QString forced = LibraryDisplays::canonical(qEnvironmentVariable("OMASEED_DISPLAY"));
     if (LibraryDisplays::isName(forced)) {
-        // It pins the display, not what space groups by (C58 SB1): that is kept.
+        // It pins the display, not what space groups by or paints (C58 SB1, SB3): those are
+        // kept.
         const QString by = m_displays.spaceBy();
+        const QString paint = m_displays.spacePaint();
         m_displays = LibraryDisplays(forced);
         m_displays.setSpaceBy(by);
+        m_displays.setSpacePaint(paint);
         m_displaysUnsaved = true;
     }
 
@@ -122,6 +125,20 @@ void App::cycleSpaceBy()
 {
     const QStringList names = LibraryDisplays::spaceByNames();
     setSpaceBy(names.at((names.indexOf(m_displays.spaceBy()) + 1) % names.size()));
+}
+
+void App::setSpacePaint(const QString &paint)
+{
+    if (!m_displays.setSpacePaint(paint))
+        return;
+    saveDisplays();
+    Q_EMIT spacePaintChanged();
+}
+
+void App::flipSpacePaint()
+{
+    setSpacePaint(m_displays.spacePaint() == QLatin1String("health") ? QStringLiteral("state")
+                                                                     : QStringLiteral("health"));
 }
 
 bool App::spaceDrivesReading() const
@@ -218,6 +235,7 @@ void App::resetDisplays(bool existingInstall)
     updateDisplay();
     applySpaceBy();
     Q_EMIT spaceByChanged();
+    Q_EMIT spacePaintChanged();
 }
 
 void App::saveDisplays()
