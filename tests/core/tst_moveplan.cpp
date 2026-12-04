@@ -938,6 +938,40 @@ private slots:
         QVERIFY(plan.canMove());
     }
 
+    void aKeptSourceMakesMoveBackUseIt()
+    {
+        // DECISIONS C61 FT8 (#330's B2): a copy used with its source copy kept (FT4's tick
+        // off) goes back as an ordinary move back (C16 L11), and finds that kept copy at its
+        // old place: the move back is itself this case, nothing copied.
+        QList<ContentFile> files;
+        const QString games = m_archive + QStringLiteral("/games");
+        const QString fast = m_fast + QStringLiteral("/games");
+        Torrent copy = torrent(QStringLiteral("Album"), fast, 300);
+        copy.progress = 1.0;
+        files = listOf(
+            {{QStringLiteral("Album/01.flac"), 100}, {QStringLiteral("Album/02.flac"), 200}});
+        lay(fast, files);  // where the move put it, on the copy it found
+        lay(games, files); // the source copy, kept
+        const Torrent other = torrent(QStringLiteral("Fine"), fast, 6);
+        MovePlan::Input in =
+            selection({copy, other}, {copy.hash, other.hash}, QString(), MovePlan::Rule::EachOwn);
+        in.targets = {{copy.hash, games}, {other.hash, games}};
+        in.expectedAt = {{copy.hash, fast}, {other.hash, fast}};
+        in.contents.insert(copy.hash, files);
+        MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->kind, MovePlan::Item::Kind::UseCopy);
+        QCOMPARE(plan.item(copy.hash)->to, games);
+        QCOMPARE(plan.useCopy(), QStringList({copy.hash}));
+        QCOMPARE(plan.toMove(), QStringList({other.hash}));
+        QVERIFY(plan.canMove());
+
+        // Deleted after its check (the tick on): an ordinary move back, the data copied.
+        QDir(games + QStringLiteral("/Album")).removeRecursively();
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->kind, MovePlan::Item::Kind::Move);
+        QCOMPARE(plan.toMove(), QStringList({other.hash, copy.hash}));
+    }
+
     void aCopyNeedsNoRoom()
     {
         // FT2, C56 RF7: a copy there counts nothing against the drive.

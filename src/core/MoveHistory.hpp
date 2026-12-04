@@ -31,6 +31,33 @@
 
 namespace omaseed::core {
 
+/// DECISIONS C61 FT8 (#330's B2): a torrent of the move that used the copy already at its
+/// target instead of being copied there: its check, and what became of its source copy. The
+/// delete may answer after the move ends (B1): the record is updated then.
+struct UsedCopy
+{
+    int checkedPercent = 100;
+    QDateTime checkingAt; ///< when it was first rechecked there ("Checking in TO")
+    /// FT4: the source copy was kept because the move said so (the tick off, `--keep-source`).
+    bool keptAsAsked = false;
+    /// FT6: torrents outside the move that still use the source copy, which stays for them.
+    QStringList sharedWith;
+    /// FT3: the source copy's files deleted and their bytes; -1 while the delete hasn't
+    /// answered (or never will: kept).
+    int filesDeleted = -1;
+    qint64 bytesDeleted = -1;
+    /// RF2: files no torrent owns left beside them at the source.
+    int keptFiles = 0;
+    /// FT3: files of its list that stayed (their size changed since the move was checked).
+    int stayed = 0;
+    /// Why nothing was deleted (DeleteKeeps' refusal: this machine can't see the source).
+    QString refused;
+
+    QJsonObject toJson() const;
+    static UsedCopy fromJson(const QJsonObject &object);
+    bool operator==(const UsedCopy &other) const = default;
+};
+
 struct MoveRecord
 {
     QString id;      ///< unique within the history
@@ -61,6 +88,10 @@ struct MoveRecord
     /// DECISIONS C56 RF6 (#343), M17: the empty folders the move removed at its source
     /// (`omaseed moves` says how many). 0 in a record from before.
     int foldersRemoved = 0;
+    /// DECISIONS C61 FT8: the torrents that used a copy already there, by hash (each is in
+    /// `from` and `to` too: a copy used is a move, and goes back as one). Empty in a record
+    /// from before.
+    QHash<QString, UsedCopy> usedCopy;
 
     QJsonObject toJson() const;
     static MoveRecord fromJson(const QJsonObject &object);

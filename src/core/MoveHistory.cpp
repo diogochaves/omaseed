@@ -32,6 +32,44 @@ QString norm(const QString &path)
 
 } // namespace
 
+QJsonObject UsedCopy::toJson() const
+{
+    QJsonObject out{{QStringLiteral("checkedPercent"), checkedPercent}};
+    if (checkingAt.isValid())
+        out.insert(QStringLiteral("checkingAt"), checkingAt.toString(Qt::ISODate));
+    if (keptAsAsked)
+        out.insert(QStringLiteral("keptAsAsked"), true);
+    if (!sharedWith.isEmpty())
+        out.insert(QStringLiteral("sharedWith"), QJsonArray::fromStringList(sharedWith));
+    if (filesDeleted >= 0)
+        out.insert(QStringLiteral("filesDeleted"), filesDeleted);
+    if (bytesDeleted >= 0)
+        out.insert(QStringLiteral("bytesDeleted"), bytesDeleted);
+    if (keptFiles > 0)
+        out.insert(QStringLiteral("keptFiles"), keptFiles);
+    if (stayed > 0)
+        out.insert(QStringLiteral("stayed"), stayed);
+    if (!refused.isEmpty())
+        out.insert(QStringLiteral("refused"), refused);
+    return out;
+}
+
+UsedCopy UsedCopy::fromJson(const QJsonObject &object)
+{
+    UsedCopy copy;
+    copy.checkedPercent = object.value(QStringLiteral("checkedPercent")).toInt(100);
+    copy.checkingAt =
+        QDateTime::fromString(object.value(QStringLiteral("checkingAt")).toString(), Qt::ISODate);
+    copy.keptAsAsked = object.value(QStringLiteral("keptAsAsked")).toBool();
+    copy.sharedWith = object.value(QStringLiteral("sharedWith")).toVariant().toStringList();
+    copy.filesDeleted = object.value(QStringLiteral("filesDeleted")).toInt(-1);
+    copy.bytesDeleted = object.value(QStringLiteral("bytesDeleted")).toInteger(-1);
+    copy.keptFiles = object.value(QStringLiteral("keptFiles")).toInt();
+    copy.stayed = object.value(QStringLiteral("stayed")).toInt();
+    copy.refused = object.value(QStringLiteral("refused")).toString();
+    return copy;
+}
+
 QJsonObject MoveRecord::toJson() const
 {
     QJsonObject out{{QStringLiteral("id"), id},
@@ -59,6 +97,12 @@ QJsonObject MoveRecord::toJson() const
         out.insert(QStringLiteral("by"), by);
     if (foldersRemoved > 0)
         out.insert(QStringLiteral("foldersRemoved"), foldersRemoved);
+    if (!usedCopy.isEmpty()) {
+        QJsonObject copies;
+        for (auto it = usedCopy.cbegin(); it != usedCopy.cend(); ++it)
+            copies.insert(it.key(), it.value().toJson());
+        out.insert(QStringLiteral("usedCopy"), copies);
+    }
     return out;
 }
 
@@ -85,6 +129,9 @@ MoveRecord MoveRecord::fromJson(const QJsonObject &object)
     record.replaced = object.value(QStringLiteral("replaced")).toVariant().toStringList();
     record.by = object.value(QStringLiteral("by")).toString();
     record.foldersRemoved = object.value(QStringLiteral("foldersRemoved")).toInt();
+    const QJsonObject copies = object.value(QStringLiteral("usedCopy")).toObject();
+    for (auto it = copies.constBegin(); it != copies.constEnd(); ++it)
+        record.usedCopy.insert(it.key(), UsedCopy::fromJson(it.value().toObject()));
     return record;
 }
 
@@ -157,6 +204,7 @@ bool MoveHistory::backDone(const QString &id,
         record.to.remove(hash);
         record.names.remove(hash);
         record.hadAutoTmm.removeAll(hash);
+        record.usedCopy.remove(hash);
     }
     // C32 D19: what went back is no longer the move's to carry back.
     const qsizetype files = record.carriedFiles.size();

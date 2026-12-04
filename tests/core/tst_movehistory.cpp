@@ -136,6 +136,43 @@ private Q_SLOTS:
         QCOMPARE(MoveRecord::fromJson(old).by, QString());
     }
 
+    // DECISIONS C61 FT8 (#330's B2): a copy used keeps its check and what became of its source
+    // copy; a record from before has none, and one that used none writes no key.
+    void keepsTheCopiesUsed()
+    {
+        MoveRecord moved = record(
+            QStringLiteral("c"), {QStringLiteral("h1"), QStringLiteral("h2")}, "/lib", "/fast");
+        omaseed::core::UsedCopy deleted;
+        deleted.checkingAt = kNow.addSecs(-600);
+        deleted.filesDeleted = 12;
+        deleted.bytesDeleted = 3400000000;
+        deleted.keptFiles = 2;
+        deleted.stayed = 1;
+        omaseed::core::UsedCopy kept;
+        kept.keptAsAsked = true;
+        kept.sharedWith = {QStringLiteral("Twin")};
+        kept.refused = QStringLiteral("this machine can't see it");
+        moved.usedCopy.insert(QStringLiteral("h1"), deleted);
+        moved.usedCopy.insert(QStringLiteral("h2"), kept);
+        const MoveRecord back = MoveRecord::fromJson(moved.toJson());
+        QCOMPARE(back.usedCopy.size(), 2);
+        QCOMPARE(back.usedCopy.value(QStringLiteral("h1")), deleted);
+        QCOMPARE(back.usedCopy.value(QStringLiteral("h2")), kept);
+        QCOMPARE(back.usedCopy.value(QStringLiteral("h2")).filesDeleted, -1); // not yet / never
+        QCOMPARE(back.usedCopy.value(QStringLiteral("h2")).checkedPercent, 100);
+
+        const MoveRecord plain = record(QStringLiteral("p"), {QStringLiteral("h1")}, "/x", "/y");
+        QVERIFY(!plain.toJson().contains(QLatin1String("usedCopy")));
+        QVERIFY(MoveRecord::fromJson(plain.toJson()).usedCopy.isEmpty());
+
+        // Moved back: it leaves the record with its torrent.
+        MoveHistory history;
+        history.add(moved, kNow);
+        QVERIFY(history.backDone(QStringLiteral("c"), {QStringLiteral("h1")}));
+        QCOMPARE(history.find(QStringLiteral("c"))->usedCopy.keys(),
+                 QStringList{QStringLiteral("h2")});
+    }
+
     void lastForIsTheNewestThatMovedIt()
     {
         MoveHistory history;
