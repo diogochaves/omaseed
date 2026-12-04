@@ -2878,4 +2878,75 @@ TestCase {
         compare(searches.count, 1);
         compare(searches.signalArguments[0][0], words);
     }
+
+    // ---- DECISIONS C57 AX3, AX4, AX11: the program check -------------------------------
+
+    /// Writes "Night Train (1959)": a ~2 MB film and Codec/codec_pack.exe, invented pieces,
+    /// into the harness's own folder; its path.
+    function programTorrent() {
+        const files = [["Night Train (1959).mkv"], ["Codec", "codec_pack.exe"]];
+        const sizes = [2097152, 1468006];
+        const str = text => text.length + ":" + text;
+        let list = "l";
+        for (let i = 0; i < files.length; ++i)
+            list += "d6:lengthi" + sizes[i] + "e4:pathl" + files[i].map(str).join("") + "ee";
+        list += "e";
+        const pieces = Math.ceil((sizes[0] + sizes[1]) / 262144);
+        const info = "d5:files" + list + str("name") + str("Night Train (1959)")
+                + "12:piece lengthi262144e" + str("pieces") + str("p".repeat(20 * pieces)) + "e";
+        verify(TestFiles.write("Night Train (1959).torrent", "d4:info" + info + "e")); // qmllint disable unqualified
+        return TestFiles.folder() + "/Night Train (1959).torrent"; // qmllint disable unqualified
+    }
+
+    function test_a_program_in_a_film_gets_the_line_and_stays_ticked() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.programTorrent(), "file");
+        tryCompare(sheet, "showFiles", true, 5000);
+        // AX4: nothing unticked on load, and add stays add.
+        compare(App.addFiles.wantedCount, 2);
+        const box = () => findChild(sheet.filesPaneHead, "filesKindBox_programs");
+        compare(box().wanted, 2);
+        verify(box().warn, "the programs chip is yellow");
+        const line = findChild(sheet, "addProgramLine");
+        tryVerify(() => line.visible);
+        compare(line.lineText, "A video with a program inside: Codec/codec_pack.exe, 1.40 MB.");
+        compare(line.linkText, "skip it");
+        verify(sheet.actions[2].text.indexOf("stopped") < 0, sheet.actions[2].text);
+
+        // Skip it is the chip's box.
+        line.activateLink();
+        compare(App.addFiles.wantedCount, 1);
+        compare(box().wanted, 0);
+        tryCompare(line, "skipped", true);
+        compare(line.lineText, "Skipped codec_pack.exe.");
+        compare(line.linkText, "undo");
+        // Undo ticks it back.
+        line.activateLink();
+        compare(App.addFiles.wantedCount, 2);
+        tryCompare(line, "skipped", false);
+        compare(box().wanted, 2);
+        testCase.resetFilesView();
+    }
+
+    function test_the_demo_film_has_no_program_line() {
+        const sheet = testCase.openTorrent(addSheetComponent);
+        verify(!findChild(sheet, "addProgramLine").visible);
+        testCase.resetFilesView();
+    }
+
+    // AX11: a batch marks the torrent on its row; no chips, no guess.
+    function test_a_batch_marks_a_program_inside() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openList([testCase.programTorrent(), testCase.freshMagnet], "drop");
+        compare(sheet.batchMode, true);
+        tryVerify(() => sheet.batchRows[0].state === "ok", 5000);
+        tryVerify(() => sheet.batchRows[0].program === true, 5000);
+        compare(sheet.batchRows[1].program, false, "a magnet is never looked up in a batch");
+        waitForRendering(sheet);
+        const row = findChild(sheet.batchList, "batchRow0");
+        const mark = findChild(row, "batchProgram");
+        verify(mark.visible);
+        compare(mark.text, "a program inside");
+        verify(!findChild(sheet, "addProgramLine").visible, "no line in a batch");
+    }
 }

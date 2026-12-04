@@ -13,6 +13,7 @@
 #include "core/PeerInput.hpp"
 #include "core/PrivateTrackers.hpp"
 #include "core/ProblemLog.hpp"
+#include "core/ProgramCheck.hpp"
 #include "core/RemovedKeep.hpp"
 #include "core/RenamePlan.hpp"
 #include "core/ServerLog.hpp"
@@ -2423,6 +2424,12 @@ QVariantMap App::torrentFileMap(const QString &token,
     map[QStringLiteral("infoHashV1")] = parsed.infoHashV1;
     map[QStringLiteral("infoHashV2")] = parsed.infoHashV2;
     map[QStringLiteral("fileCount")] = int(parsed.files.size());
+    // DECISIONS C57 AX11: a batch row marks "a program inside" when AX2 would speak, every
+    // file ticked as the add window opens them (AX4).
+    map[QStringLiteral("programInside")] =
+        ProgramCheck::check(
+            parsed.files, FileKinds::classify(parsed.files), QList<bool>(parsed.files.size(), true))
+            .speaks;
 
     // DECISIONS C47 I15: everything a .torrent says about itself. A fact it leaves out has no
     // key (its row is left out); the comment is always there, empty for "none".

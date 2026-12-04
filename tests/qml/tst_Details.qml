@@ -3067,6 +3067,39 @@ TestCase {
         App.loadDemo(16); // the priorities back as the demo has them
     }
 
+    // DECISIONS C57 AX3, AX5: a program in a video's torrent gets the add window's chip and
+    // line in details › Files too, its skip it the chip's box through toggleFilesWanted, and the
+    // Kind column says program in yellow.
+    function test_programLineSkipsThroughTheChipsBox() {
+        const view = testCase.filesView();
+        const files = App.details.files;
+        view.width = 1000;
+        const line = findChild(view, "filesProgramLine");
+        verify(!line.visible, "a film with no program says nothing");
+        files.renameLocal("Big Buck Bunny 4K/LICENSE.txt", "Big Buck Bunny 4K/codec_pack.exe");
+        const path = "Big Buck Bunny 4K/codec_pack.exe";
+        verify(files.rowOfPath(path) >= 0);
+        tryVerify(() => line.visible);
+        verify(line.lineText.indexOf("A video with a program inside: codec_pack.exe") === 0,
+               line.lineText);
+        compare(line.linkText, "skip it");
+        verify(findChild(view, "filesKindBox_programs").warn);
+        waitForRendering(view);
+        const kind = findChild(view, "fileKind_" + files.rowOfPath(path));
+        compare(kind.text, "program");
+        verify(Qt.colorEqual(kind.color, Theme.yellow), "the Kind column in yellow");
+
+        line.activateLink();
+        compare(files.priority(files.rowOfPath(path)), 0);
+        tryCompare(line, "skipped", true);
+        compare(line.lineText, "Skipped codec_pack.exe.");
+        line.activateLink();
+        compare(files.priority(files.rowOfPath(path)), 1);
+        tryCompare(line, "skipped", false);
+        view.width = 340;
+        App.loadDemo(16); // the demo's own files back
+    }
+
     // C47 I4: the toolbar's hide skipped hides them, and the cursor keeps its file.
     function test_hideSkippedFromTheToolbar() {
         const view = testCase.filesView();

@@ -81,6 +81,7 @@ qt_add_qml_module(omaseed-views
         EmptyState.qml
         EverythingPalette.qml
         FilesPaneHead.qml
+        FilesProgramLine.qml
         FilesToolbar.qml
         FilteredEmpty.qml
         FirstRunPage.qml

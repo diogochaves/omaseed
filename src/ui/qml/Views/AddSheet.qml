@@ -227,7 +227,7 @@ Sheet {
     /// choices travel with the add.
     readonly property bool batchMode: sheet.batch.length > 1
     /// The batch as its list draws it: `text`, `map`, `name`, `sizeText`, `flag`, `warn`,
-    /// `out`, and `state` ("ok", "reading", "bad", "library", "twice"). Only "ok" is added.
+    /// `program` (C57 AX11's "a program inside"), `out`, and `state` ("ok", "reading", "bad", "library", "twice"). Only "ok" is added.
     readonly property var batchRows: {
         const library = App.torrents.count; // a new library row can turn one into "library"
         const seen = [];
@@ -240,6 +240,7 @@ Sheet {
                 "sizeText": map.sizeText || "",
                 "flag": "",
                 "warn": false,
+                "program": false,
                 "out": false,
                 "state": "ok",
                 "library": library
@@ -276,6 +277,9 @@ Sheet {
             } else if (map.fileCount > 1) {
                 row.flag = qsTr("%1 files").arg(map.fileCount);
             }
+            // DECISIONS C57 AX11: no chips and no guess in a batch; a torrent the program
+            // check speaks for is marked on its row.
+            row.program = !row.out && map.programInside === true;
             seen.push(key);
             return row;
         });
@@ -2368,6 +2372,21 @@ Sheet {
                             visible: sheet.showFiles && !sheet.singleFile
 
                             onFilterDone: filesTree.forceActiveFocus()
+                        }
+
+                        // DECISIONS C57 AX3–AX4: a program in a video's or an album's torrent,
+                        // between the toolbar and the tree. Skip it and undo are the programs
+                        // chip's box; the file stays ticked until it is pressed.
+                        FilesProgramLine {
+                            id: programLine
+
+                            Layout.fillWidth: true
+                            check: App.addFiles.tree.programCheck
+                            objectName: "addProgramLine"
+                            visible: sheet.showFiles && programLine.speaks
+
+                            onSkipRequested: App.addFiles.toggleKindWanted("programs")
+                            onUndoRequested: App.addFiles.toggleKindWanted("programs")
                         }
 
                         // docs/29 F1, F3-F5, F7, F8: the lookup's wait, where the tree will be.

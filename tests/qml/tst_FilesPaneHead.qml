@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Omaseed
+import Omaseed.Kit
 import Omaseed.Views
 
 // Board 64 (DECISIONS C47 I5, I7): `Views/FilesPaneHead.qml`, the file pane's kinds and count,
@@ -205,5 +206,45 @@ TestCase {
         const box = findChild(head, "filesKindBox_video");
         compare(box.Accessible.name, "download every video");
         compare(box.tip, "skip every video");
+    }
+
+    // DECISIONS C57 AX3: the programs chip turns yellow when the program check speaks (its
+    // `warn`), and stays plain in a software torrent.
+    function test_the_programs_chip_yellow_only_when_it_warns() {
+        const head = testCase.make();
+        const kinds = warn => [
+                    {
+                        "kind": "video",
+                        "count": 1,
+                        "files": 1,
+                        "bytes": 2e9,
+                        "wanted": 2,
+                        "word": "videos"
+                    },
+                    {
+                        "kind": "programs",
+                        "count": 1,
+                        "files": 1,
+                        "bytes": 1.4e6,
+                        "wanted": 2,
+                        "word": "program",
+                        "warn": warn
+                    }
+                ];
+        head.kinds = kinds(true);
+        waitForRendering(head);
+        compare(findChild(head, "filesKindText_programs").text, "1 program");
+        verify(Qt.colorEqual(findChild(head, "filesKindChip_programs").border.color, Theme.yellow));
+        verify(Qt.colorEqual(findChild(head, "filesKindText_programs").color, Theme.yellow));
+        verify(findChild(head, "filesKindBox_programs").warn);
+        verify(!Qt.colorEqual(findChild(head, "filesKindChip_video").border.color, Theme.yellow),
+               "only the programs chip");
+
+        head.kinds = kinds(false);
+        waitForRendering(head);
+        verify(!Qt.colorEqual(findChild(head, "filesKindChip_programs").border.color, Theme.yellow),
+               "plain in a software torrent");
+        verify(Qt.colorEqual(findChild(head, "filesKindText_programs").color, Theme.foreground));
+        verify(!findChild(head, "filesKindBox_programs").warn);
     }
 }
