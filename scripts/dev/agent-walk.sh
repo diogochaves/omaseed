@@ -757,12 +757,12 @@ check "dry run: exit 0, the line would ask, $TF_NAME a copy, nothing left out" a
      and ((.lines[0].skipped // []) | length) == 0"
 asking plan-copy "do" --plan "$TW/plan-copy.json" --json
 check "the plan: one ask opens" ask_open
-plan_copy_group() { ask_has "Use the copies in $TW/there · 1"; }
-check "the plan's window: the group 'Use the copies in …/there · 1'" plan_copy_group
+# The group's head is drawn, elided in its middle, not on the accessibility tree: the step's
+# shot shows it; its box is on the tree.
 plan_copy_box() {
     omabox tree -b "$BOX" --window "$ASK" 2>/dev/null | grep "check box \"$TF_NAME\"" >/dev/null
 }
-check "…$TF_NAME its box" plan_copy_box
+check "the plan's window: $TF_NAME's box" plan_copy_box
 step "The plan's copies" "'An agent asks to run a plan': one group 'Use the copies in …/there · 1', $TF_NAME ticked with '1 file · 30.0 KB', and 'Points it at the copy there and rechecks it, then deletes its 1 file (30.0 KB) from …/in once it checks.'; the foot '1 copy ticked'."
 for _ in 1 2 3 4 5 6; do
     ask_focused "allow these" 2>/dev/null && break
