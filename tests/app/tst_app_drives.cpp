@@ -9,9 +9,13 @@
 #include "FakeTransmission.hpp"
 #include "SeesDisks.hpp"
 
+#include "core/AgentAnswers.hpp"
+#include "core/AgentText.hpp"
 #include "core/GlobalState.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
+#include "core/engines/EngineClient.hpp"
+#include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
 #include "ui/app/DriveRead.hpp"
 
@@ -25,8 +29,11 @@
 
 #include <memory>
 
+using omaseed::app::AgentService;
 using omaseed::app::App;
 using omaseed::app::DriveRead;
+namespace Answers = omaseed::core::AgentAnswers;
+namespace Text = omaseed::core::AgentText;
 using omaseed::core::DriveKind;
 
 namespace {
@@ -288,6 +295,8 @@ private slots:
     void transmissionsDrivesInItsQueueWords();
     void delugesDrivesInItsQueueWords();
     void aServerWhoseDisksArentSeenListsNothing();
+    void statusSaysTheDrivesAndWhySlow();
+    void aSilentServerOnASaturatedDriveSaysIt();
 
 private:
     std::unique_ptr<QTemporaryDir> m_home;
@@ -493,6 +502,162 @@ void TestAppDrives::aServerWhoseDisksArentSeenListsNothing()
         QVERIFY(disks.step(app, 99, 40000));
     QVERIFY(app.drives().isEmpty());
     QVERIFY(app.slowDrive().isEmpty());
+    app.engine()->stop();
+}
+
+// C60 BZ8: status --json gains drives[] (what the window reads) and whySlow (its card's
+// words, the counts, the queueing, the ways); plain status a yellow "Slow:" and "Way out:".
+void TestAppDrives::statusSaysTheDrivesAndWhySlow()
+{
+    Qbt qbt;
+    Disks disks;
+    App app;
+    disks.attach(app);
+    qputenv("OMASEED_SERVER_URL", qbt.server.url().toString().toUtf8());
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    QVERIFY(QTest::qWaitFor([&app]() { return app.torrents()->count() == 23; }, 5000));
+    QVERIFY(QTest::qWaitFor([&app]() { return app.queueingNow().has_value(); }, 5000));
+    QVERIFY(seesdisks::seeTheDisks(app));
+    AgentService service(&app);
+
+    // Under 30 s of readings: listed, nothing slow yet.
+    QVERIFY(disks.step(app, 96, 40000));
+    QJsonObject status = QJsonDocument::fromJson(Answers::status(service.statusInput())).object();
+    QJsonArray drives = status.value(QLatin1String("drives")).toArray();
+    QCOMPARE(drives.size(), 2);
+    QVERIFY(status.value(QLatin1String("whySlow")).isNull());
+    QVERIFY(!Text::lines(status, {}).contains(QStringLiteral("Slow:")));
+
+    for (int i = 0; i < 6; ++i)
+        QVERIFY(disks.step(app, 96, 40000));
+    status = QJsonDocument::fromJson(Answers::status(service.statusInput())).object();
+    drives = status.value(QLatin1String("drives")).toArray();
+    QCOMPARE(drives.size(), 2);
+    const QJsonObject ssd = drives.at(0).toObject();
+    QCOMPARE(ssd.value(QLatin1String("folder")).toString(), QStringLiteral("/"));
+    QCOMPARE(ssd.value(QLatin1String("kind")).toString(), QStringLiteral("ssd"));
+    QCOMPARE(ssd.value(QLatin1String("saturated")).toBool(), false);
+    const QJsonObject hdd = drives.at(1).toObject();
+    QCOMPARE(hdd.value(QLatin1String("folder")).toString(), QStringLiteral("/srv"));
+    QCOMPARE(hdd.value(QLatin1String("kind")).toString(), QStringLiteral("hdd"));
+    QCOMPARE(hdd.value(QLatin1String("busy")).toInt(), 96);
+    QCOMPARE(hdd.value(QLatin1String("writesPerSecond")).toInt(), 20);
+    QVERIFY(hdd.value(QLatin1String("mbPerSecond")).isDouble());
+    QCOMPARE(hdd.value(QLatin1String("saturated")).toBool(), true);
+    QCOMPARE(hdd.value(QLatin1String("torrents")).toObject(),
+             (QJsonObject{{QStringLiteral("downloading"), 17},
+                          {QStringLiteral("checking"), 1},
+                          {QStringLiteral("moving"), 1},
+                          {QStringLiteral("uploading"), 0}}));
+
+    const QJsonObject why = status.value(QLatin1String("whySlow")).toObject();
+    QCOMPARE(why.value(QLatin1String("folder")).toString(), QStringLiteral("/srv"));
+    QCOMPARE(why.value(QLatin1String("busy")).toInt(), 96);
+    QCOMPARE(why.value(QLatin1String("sentence")).toString(),
+             app.slowDrive().value(QStringLiteral("sentence")).toString());
+    QCOMPARE(why.value(QLatin1String("torrents")).toObject(),
+             hdd.value(QLatin1String("torrents")).toObject());
+    QCOMPARE(why.value(QLatin1String("queueing")).toObject().value(QLatin1String("on")).toBool(),
+             false);
+    QCOMPARE(why.value(QLatin1String("ways")).toArray(),
+             (QJsonArray{QJsonObject{{QStringLiteral("way"), QStringLiteral("queueing")},
+                                     {QStringLiteral("downloads"), 15}},
+                         QJsonObject{{QStringLiteral("way"), QStringLiteral("stop-downloads")},
+                                     {QStringLiteral("torrents"), 17}}}));
+
+    const QString text = Text::lines(status, {});
+    QVERIFY2(text.contains(QStringLiteral("  Slow: /srv is 96 % busy: 17 downloading at once")),
+             qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("  Way out: queueing on with a few active (do queueing "
+                                          "on --downloads 15), or\n    stop the downloads there "
+                                          "until the recheck ends (do stop).\n")),
+             qPrintable(text));
+    app.engine()->stop();
+}
+
+// C60 BZ7: a server that stops answering (a timeout, D11's waiting) while its default save
+// folder's drive is saturated says "busy writing to FOLDER" (the hero's headline, the line the
+// notice's body takes, status's problem) and the dim line adds "FOLDER N % busy"; once the
+// drive is quiet, D11's words exactly; refused, never.
+void TestAppDrives::aSilentServerOnASaturatedDriveSaysIt()
+{
+    Qbt qbt;
+    Disks disks;
+    App app;
+    disks.attach(app);
+    qputenv("OMASEED_SERVER_URL", qbt.server.url().toString().toUtf8());
+    using namespace std::chrono_literals;
+    app.client()->setTimeout(300ms);
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    QVERIFY(QTest::qWaitFor([&app]() { return app.torrents()->count() == 23; }, 5000));
+    QVERIFY(seesdisks::seeTheDisks(app));
+    for (int i = 0; i < 7; ++i)
+        QVERIFY(disks.step(app, 96, 40000));
+    QCOMPARE(app.driveRead()->defaultDrive()->folder, QStringLiteral("/srv"));
+    QVERIFY(app.driveRead()->defaultDrive()->saturated);
+
+    const auto problem = [&app]() {
+        return app.serverProblem(app.globalState()->lastError(),
+                                 app.globalState()->retryInSeconds(),
+                                 app.globalState()->silentSeconds());
+    };
+    qbt.server.hold = true; // takes the connection, never answers: a timeout
+    QVERIFY(QTest::qWaitFor([&app]() { return app.property("serverWaiting").toBool(); }, 8000));
+    // The reads go on, the torrents as the last poll left them.
+    QVERIFY(app.driveRead()->isRunning());
+    QVERIFY(disks.step(app, 96, 40000));
+    QVariantMap words = problem();
+    QCOMPARE(words.value(QStringLiteral("kind")).toString(), QStringLiteral("waiting"));
+    QCOMPARE(words.value(QStringLiteral("headline")).toString(),
+             QStringLiteral("%1 isn't answering · busy writing to /srv").arg(app.serverName()));
+    QVERIFY2(words.value(QStringLiteral("line"))
+                 .toString()
+                 .contains(QStringLiteral(". It is busy writing to /srv. omaseed keeps asking.")),
+             qPrintable(words.value(QStringLiteral("line")).toString()));
+    QVERIFY2(
+        words.value(QStringLiteral("retry")).toString().startsWith(QStringLiteral("waiting · ")),
+        qPrintable(words.value(QStringLiteral("retry")).toString()));
+    QVERIFY2(words.value(QStringLiteral("retry"))
+                 .toString()
+                 .endsWith(QStringLiteral(" s · /srv 96 % busy")),
+             qPrintable(words.value(QStringLiteral("retry")).toString()));
+    QCOMPARE(words.value(QStringLiteral("busyFolder")).toString(), QStringLiteral("/srv"));
+    AgentService service(&app);
+    const Answers::Server server = service.currentServer();
+    QVERIFY(server.problem.has_value());
+    QVERIFY(server.problem->headline.endsWith(QStringLiteral(" · busy writing to /srv")));
+
+    // Quiet again (BZ2's minute under 70 %): D11's words exactly.
+    for (int i = 0; i < 14; ++i)
+        QVERIFY(disks.step(app, 20, 40000));
+    QVERIFY(!app.driveRead()->defaultDrive()->saturated);
+    words = problem();
+    QCOMPARE(words.value(QStringLiteral("kind")).toString(), QStringLiteral("waiting"));
+    QCOMPARE(words.value(QStringLiteral("headline")).toString(),
+             QStringLiteral("%1 isn't answering").arg(app.serverName()));
+    QVERIFY(words.value(QStringLiteral("line"))
+                .toString()
+                .contains(QStringLiteral("It may be busy writing to its disk.")));
+    QVERIFY(!words.value(QStringLiteral("retry")).toString().contains(QStringLiteral("busy")));
+
+    // Saturated again, but nothing listens any more: refused is unreachable, never busy.
+    for (int i = 0; i < 7; ++i)
+        QVERIFY(disks.step(app, 96, 40000));
+    QVERIFY(app.driveRead()->defaultDrive()->saturated);
+    qbt.server.close();
+    QVERIFY(QTest::qWaitFor(
+        [&problem]() {
+            return problem().value(QStringLiteral("kind")).toString() ==
+                   QLatin1String("unreachable");
+        },
+        8000));
+    words = problem();
+    QVERIFY(!words.value(QStringLiteral("headline")).toString().contains(QStringLiteral("busy")));
+    QVERIFY(!words.value(QStringLiteral("line")).toString().contains(QStringLiteral("busy")));
+    QVERIFY(words.value(QStringLiteral("busyFolder")).toString().isEmpty());
     app.engine()->stop();
 }
 

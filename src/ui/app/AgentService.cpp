@@ -27,6 +27,7 @@
 #include "integration/SkinWords.hpp"
 #include "ui/app/AgentDo.hpp"
 #include "ui/app/App.hpp"
+#include "ui/app/DriveRead.hpp"
 #include "ui/app/MoveController.hpp"
 
 #include <QDateTime>
@@ -617,6 +618,40 @@ Answers::StatusInput AgentService::statusInput() const
                 server.count = list->data(at, ServerListModel::LastCountRole).toInt();
         }
         input.servers.append(server);
+    }
+
+    // C60 BZ8: the drives the window reads (DriveRead, every 5 s), and the saturated one's
+    // words. A read: nothing is measured for status, nothing changes.
+    if (const DriveRead *read = m_app->driveRead()) {
+        const auto torrentsOf = [](const core::DriveLoad &load) {
+            return Answers::DriveTorrents{
+                load.downloading, load.checking, load.moving, load.uploading};
+        };
+        for (const core::DriveReading &reading : read->watch().drives()) {
+            Answers::DriveNow drive;
+            drive.folder = reading.folder;
+            drive.kind = core::DriveKind::kindName(reading.kind);
+            if (reading.busy)
+                drive.busy = reading.busyPercent();
+            drive.writesPerSecond = qRound64(reading.writesPerSecond);
+            drive.mbPerSecond = reading.mbPerSecond();
+            drive.saturated = reading.saturated;
+            drive.torrents = torrentsOf(reading.load);
+            input.drives.append(drive);
+        }
+        const std::optional<core::DriveReading> slowest = read->watch().slowest();
+        const std::optional<core::WhySlow> why = read->whySlow();
+        if (slowest && why) {
+            Answers::WhySlowNow now;
+            now.folder = why->folder;
+            now.busy = why->busy;
+            now.sentence = why->sentence;
+            now.torrents = torrentsOf(slowest->load);
+            now.somethingElse = why->somethingElse;
+            for (const core::SlowWay &way : why->ways)
+                now.ways.append(Answers::SlowWayNow{way.way, way.count});
+            input.whySlow = now;
+        }
     }
     return input;
 }
