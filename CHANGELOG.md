@@ -14,6 +14,13 @@ before it will tag a release.
   programs chip and one yellow line in the add window and in details › Files, saying which
   file and why it matters, with **skip it** (and **undo**). Nothing is unticked for you. In a
   batch, its row says "a program inside". (#172)
+- **The add window guesses a category from your library.** When at least 3 of your torrents
+  from the same tracker, and at least 3 in 4 of them, are in one category, a new torrent from
+  that tracker starts with it picked, and Save to follows as if you had picked it. A dim line
+  says why ("guessed: 3 of your 4 torrents from tracker.example are in films") with **clear**
+  to take it back; your own pick, or a save path you typed, always wins. On Deluge it guesses
+  the label (Save to stays as it is); Transmission's labels are never guessed, and neither is
+  anything in a batch or for a bare info hash. (#172)
 
 ## v0.23.5 — 2026-12-04
 
