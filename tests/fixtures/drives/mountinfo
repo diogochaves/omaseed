@@ -1,0 +1,7 @@
+22 1 0:21 / / rw,relatime shared:1 - btrfs /dev/nvme0n1p2 rw,ssd
+40 22 254:0 / /mnt/archive rw,relatime shared:20 - ext4 /dev/mapper/archive rw
+41 22 254:1 / /mnt/media\040library rw,relatime shared:21 - xfs /dev/mapper/vg-media rw
+42 22 0:50 / /mnt/share rw,relatime shared:22 - nfs4 server:/export rw
+43 22 7:0 / /mnt/loop rw,relatime shared:23 - ext4 /dev/loop0 rw
+44 22 0:60 / /mnt/remote rw,relatime shared:24 - fuse.sshfs user@host:/ rw
+45 22 0:70 / /mnt/ram rw,relatime shared:25 - tmpfs tmpfs rw

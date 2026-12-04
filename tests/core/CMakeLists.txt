@@ -88,6 +88,12 @@ omaseed_add_test(tst_freespace
     LIBRARIES omaseed::core
 )
 
+omaseed_add_test(tst_drivekind
+    SOURCES tst_drivekind.cpp
+    LIBRARIES omaseed::core
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
+)
+
 # DECISIONS C47 I8–I10 (#275): the temp folder per engine, and the room downloads promise.
 omaseed_add_test(tst_tempfolder
     SOURCES tst_tempfolder.cpp
