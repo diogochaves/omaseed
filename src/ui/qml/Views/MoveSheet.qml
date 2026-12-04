@@ -671,10 +671,13 @@ Sheet {
             required property var modelData
 
             Layout.fillWidth: true
+            // The sheet's width, not its lines' unwrapped one.
+            Layout.preferredWidth: 1
             spacing: Theme.space(2)
 
             MoveCheckLine {
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
                 line: checkItem.modelData
                 // C18 D7: a later move in the way is undone first, from its own sheet.
                 linkText: checkItem.modelData.link ?? ""
@@ -698,18 +701,41 @@ Sheet {
 
             // DECISIONS C61 FT4 (board 72 §6): under the copies' accent line, the tick that
             // deletes their source copies once each checks, on by default.
-            Toggle {
+            // Its words wrap beside it (a Toggle's own text doesn't).
+            RowLayout {
+                Layout.fillWidth: true
                 Layout.leftMargin: Theme.space(20)
-                checked: root.deleteCopies
-                objectName: "moveDeleteCopies"
-                text: root.deleteCopies ? checkItem.modelData.tickOn ?? "" : checkItem.modelData.tickOff ?? ""
+                Layout.preferredWidth: 1
+                spacing: Theme.space(8)
                 visible: checkItem.modelData.tick === true
 
-                onToggled: root.deleteCopies = checked
+                Toggle {
+                    Accessible.name: tickWords.text
+                    Layout.alignment: Qt.AlignTop
+                    checked: root.deleteCopies
+                    objectName: "moveDeleteCopies"
+
+                    onToggled: root.deleteCopies = checked
+                }
+
+                Label {
+                    id: tickWords
+
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    size: "small"
+                    text: root.deleteCopies ? checkItem.modelData.tickOn ?? "" : checkItem.modelData.tickOff ?? ""
+                    wrapMode: Text.Wrap
+
+                    TapHandler {
+                        onTapped: root.deleteCopies = !root.deleteCopies
+                    }
+                }
             }
 
             Label {
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
                 Layout.leftMargin: Theme.space(56)
                 dim: true
                 size: "caption"

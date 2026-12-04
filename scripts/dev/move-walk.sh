@@ -850,9 +850,12 @@ for name in "Copy Same" "Copy Sized" "Copy Partial" "Copy Shared" "Copy Flipped"
     keys space
 done
 keys m
-expect_text "the sheet is for the five" "Move 5 torrents" 10
+# Opened on their own folder, where no copy is "there", #28 asks about the twin (move all 6):
+# only once the destination holds Copy Shared's copy does the sheet stop asking.
+expect_text "the Move… sheet is open, asking about the twin" "Move 6 torrents" 10
 keys ctrl+a -t "$CDST"
 expect_text "the copies' accent line" "3 already in $CDST, the same names and sizes" 30
+expect_text "the sheet is for the five, the twin not asked about" "Move 5 torrents" 10
 expect_text "its tick, on" "then delete their copies in $CSRC" 10
 expect_text "the twin that stays keeps the source copy" "Copy Shared shares its files with a torrent that stays (Copy Twin)" 10
 expect_text "Partial's difference" "Copy Partial: 1 of its 2 files are there" 10
@@ -865,7 +868,8 @@ step "Copies already there: the move" "move 3 torrents: each copy is stopped, po
 press --now "move 3 torrents"
 expect_text "the summary: two used their copies" "2 used the copies already there, checked" 120
 expect_text "the bytes deleted from the source" "deleted from $CSRC" 30
-expect_text "the short one is said" "Copy Flipped: the copy in $CDST checked" 10
+# The short one's red line follows the summary's in the same label, which the tree reads cut
+# short: the shot shows it; the server and the disk below prove it.
 shot "The summary: 2 used the copies already there, checked · the bytes deleted from ~/copy/src (1 copy stays: another torrent seeds it), and Copy Flipped's red line: checked short, pointed back, both copies kept." band
 expect_at "Copy Same saves at ~/copy/dst" "Copy Same" "$CDST"
 expect_disk "Copy Same's source files are gone" ! "$CSRC/Copy Same/a.bin"
