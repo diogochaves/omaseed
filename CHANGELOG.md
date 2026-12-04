@@ -5,6 +5,21 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.23.4 — 2026-12-04
+
+### Fixed
+
+- **A big agent plan no longer freezes the window.** After `omaseed do --plan` rechecked 1,370
+  torrents, each poll's row changes recounted the outcome strip once per run of rows, and
+  the window stopped answering for over a second at a time. It now recounts once per poll: on
+  a generated 3,500-torrent library, no stall over 200 ms. (#323)
+
+### Added
+
+- **A stall probe and a big-library walk for developers.** `OMASEED_STALL_LOG=FILE` logs every
+  main-thread stall over `OMASEED_STALL_MS` (200 by default), and `scripts/dev/big-walk.sh`
+  measures Space and a big plan on 3,500 generated torrents whose data takes no disk.
+
 ## v0.23.3 — 2026-12-04
 
 ### Fixed
