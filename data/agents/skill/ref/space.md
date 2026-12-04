@@ -33,6 +33,19 @@ reads do (ref: library.md): 4 for not-current or first-sync.
 Sums carry no torrent names; ask --group only for the group the question
 needs.
 
+## A slow drive: status
+
+status --json: drives[] {folder, kind (hdd, ssd, unknown), busy (% over
+30 s; null at first), writesPerSecond, mbPerSecond, saturated, torrents
+{downloading, checking, moving, uploading}}: each drive under an active
+torrent this machine sees. saturated: a hard disk 90 % busy while
+something downloads or checks there. whySlow: null, or that drive's
+{folder, busy, sentence, torrents, somethingElse, queueing, ways[]}:
+{way: queueing, downloads} is do queueing on --downloads N; {way:
+stop-downloads, torrents} is do stop on its downloads. somethingElse:
+omaseed writes little of it; no do helps. Each do is gated as ever
+(ref: library.md); never act unasked.
+
 ## Whose files
 
   omaseed files HASH... [--server NAME] --json

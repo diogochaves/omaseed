@@ -26,7 +26,7 @@ model's provider: read what the question needs.
   omaseed errors --json     each torrent that needs them: why, and its fix
   omaseed moves --json      the move running, the last ones that landed
   omaseed log --json        qBittorrent's warnings, the last 50
-Didn't finish, stuck, slow or missing: errors first, then moves.
+Didn't finish, stuck or missing: errors first, then moves. Slow: ref: space.md
 status's questions.needsYou above 0: errors has the answer.
 
 ## Their space
