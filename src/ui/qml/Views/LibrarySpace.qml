@@ -507,6 +507,8 @@ Item {
             id: byRow
 
             anchors.baseline: headWord.baseline
+            // A Row has no baseline of its own: its words'.
+            baselineOffset: byRow.children.length > 0 ? byRow.children[0].baselineOffset : 0
             objectName: "spaceBy"
 
             Repeater {
@@ -739,6 +741,8 @@ Item {
                 Row {
                     id: label
 
+                    // A narrow group's words stop at its frame, as one elided line did.
+                    clip: true
                     height: Theme.spaceFolderHead
                     objectName: "spaceFolderLabel"
                     spacing: Theme.space(4)
