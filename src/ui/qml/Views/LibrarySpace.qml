@@ -732,8 +732,6 @@ Item {
             return legendWords.wordOf(word);
         }
 
-        Accessible.name: legendLine.words
-        Accessible.role: Accessible.StaticText
         objectName: "spaceLegend"
         spacing: Theme.spaceLineGap
         x: Theme.spaceInset
@@ -782,6 +780,9 @@ Item {
                                                                                   legendEntry.modelData.word)).arg(
                                                                 root.shareText(legendEntry.modelData.share))
                     textFormat: Text.PlainText
+
+                    Accessible.name: text
+                    Accessible.role: Accessible.StaticText
                 }
             }
         }
