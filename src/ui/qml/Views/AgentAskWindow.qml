@@ -779,6 +779,9 @@ Window {
             Label {
                 required property string modelData
 
+                // Spoken: what the ask checked is what it asks about (and the walks read it).
+                Accessible.name: text
+                Accessible.role: Accessible.StaticText
                 Layout.fillWidth: true
                 objectName: "askCheck"
                 size: "caption"
