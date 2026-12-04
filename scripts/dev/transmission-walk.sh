@@ -285,7 +285,7 @@ shot() {
 
 # app_logged TEXT: omaseed's own output in the box (app-box.sh runs it with Qt's log on
 # stderr) has a line holding TEXT.
-app_logged() { omabox log -b "$BOX" run 2>/dev/null | grep -qF -- "$1"; }
+app_logged() { omabox log -b "$BOX" run 2>/dev/null | grep -F -- "$1" >/dev/null; }
 
 # expect_logged "WHAT" TEXT [SECONDS]: wait until omaseed has logged TEXT.
 expect_logged() {
@@ -374,7 +374,7 @@ printf 'A text file for the Transmission walk.\n%.0s' $(seq 1 40) >"$WALK/src/$N
 printf 'notes\n' >"$WALK/src/$NAME/notes.txt"
 head -c $((3 * 1024 * 1024)) /dev/urandom >"$WALK/src/$NAME/sample.bin"
 transmission-create -c "omaseed transmission walk" -o "$WALK/$NAME.torrent" "$WALK/src/$NAME" >/dev/null
-cp -r "$WALK/src/$NAME" "$IN/"
+cp -R "$WALK/src/$NAME" "$IN/"
 HASH="$(transmission-show "$WALK/$NAME.torrent" | sed -n 's/^ *Hash v1: *//p')"
 [ -n "$HASH" ] || { echo "no infohash read from the walk's .torrent" >&2; exit 1; }
 # The big one (zeros: only its size matters), no copy-on-write where the file system has it.
@@ -614,7 +614,7 @@ table_on "$NAME"
 keys d
 expect_text "the delete confirm is open" "Delete this torrent?" 10
 keys Tab Tab space
-if omabox tree -b "$BOX" --window omaseed --find "also delete files" 2>/dev/null | grep -q '\[[^]]*checked'; then
+if omabox tree -b "$BOX" --window omaseed --find "also delete files" 2>/dev/null | grep '\[[^]]*checked' >/dev/null; then
     pass "the toggle is on"
 else
     fail "the toggle \"also delete files from disk\" is not on"

@@ -229,7 +229,7 @@ tr_torrent() {
     mkdir -p "$TW/src/$name" "$TW/in"
     for spec in "$@"; do head -c "${spec#*:}" /dev/urandom >"$TW/src/$name/${spec%%:*}"; done
     transmission-create -c "omaseed agent walk" -o "$TW/$name.torrent" "$TW/src/$name" >/dev/null
-    cp -r "$TW/src/$name" "$TW/in/"
+    cp -R "$TW/src/$name" "$TW/in/"
     hash="$(transmission-show "$TW/$name.torrent" | sed -n 's/^ *Hash v1: *//p')"
     trpc torrent_add "{\"metainfo\":\"$(base64 -w0 "$TW/$name.torrent")\",\"download_dir\":\"$TW/in\"}" >/dev/null
     echo "$hash"
@@ -291,7 +291,7 @@ collect() {
 }
 ask_open() { omabox wait -b "$BOX" --timeout 20s window "$ASK" >/dev/null 2>&1; }
 ask_keys() { omabox keys -b "$BOX" --window "$ASK" --wait "$@" >/dev/null 2>&1 || true; }
-ask_shown() { omabox windows -b "$BOX" 2>/dev/null | grep -q '"omaseed · agent"'; }
+ask_shown() { omabox windows -b "$BOX" 2>/dev/null | grep '"omaseed · agent"' >/dev/null; }
 # ask_gone SECONDS: until the ask's window is gone.
 ask_gone() {
     for _ in $(seq 1 $(($1 * 2))); do
@@ -303,7 +303,7 @@ ask_gone() {
 }
 # ask_focused TEXT: the ask's button whose name starts with TEXT has the keyboard.
 ask_focused() {
-    omabox tree -b "$BOX" --window "$ASK" 2>/dev/null | grep -q "button \"$1[^\"]*\" \[focused" ||
+    omabox tree -b "$BOX" --window "$ASK" 2>/dev/null | grep "button \"$1[^\"]*\" \[focused" >/dev/null ||
         { echo "  (no focused button \"$1…\" in the ask)" >&2; return 1; }
 }
 # allow_ask BUTTON: V17's only way to allow: tab to the button (refuse is first, BUTTON next),
@@ -320,7 +320,7 @@ said() { grep -qF "$2" "$ANSWERS/$1.err" || { echo "  ($1.err: $(head -c 300 "$A
 # cursor_on NAME: the jump palette puts the cursor on NAME (its story in the details pane).
 cursor_on() { omabox keys -b "$BOX" --window "$MAIN" ctrl+k -t "$1" Return >/dev/null; sleep 1.5; }
 # logged TEXT: omaseed's own output in the box has TEXT (the journal line, C45 V18).
-logged() { omabox log -b "$BOX" run 2>/dev/null | grep -qF "$1" || { echo "  (no \"$1\" in omaseed's log)" >&2; return 1; }; }
+logged() { omabox log -b "$BOX" run 2>/dev/null | grep -F "$1" >/dev/null || { echo "  (no \"$1\" in omaseed's log)" >&2; return 1; }; }
 # main_has TEXT [SECONDS [SHOT]]: until the main window's tree has TEXT (the ask's window has
 # the same class, so the main one is picked by its title); SHOT, a shot the moment it does.
 main_has() {
@@ -684,7 +684,7 @@ check "help agents --for gemini: the policy file's rules with the address" gemin
 echo "2. switched to the playground; $BROKEN breaks"
 switched() {
     omabox run -b "$BOX" -- busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed \
-        io.github.diogochaves.omaseed.Status SwitchServer s playground | grep -q true
+        io.github.diogochaves.omaseed.Status SwitchServer s playground | grep true >/dev/null
 }
 check "Status.SwitchServer playground" switched
 check "status: on the playground, reachable" until_answer 60 status2 \

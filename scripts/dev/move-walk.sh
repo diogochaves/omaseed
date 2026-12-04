@@ -89,7 +89,7 @@ table_on() {
     done
     keys -t "$1"
     for _ in $(seq 1 60); do
-        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qE 'label "0 of [0-9]+"' || break
+        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E 'label "0 of [0-9]+"' >/dev/null || break
         sleep 0.25
     done
     keys Tab
@@ -202,7 +202,7 @@ expect_brief() {
 expect_tree() {
     local what="$1" text="$2" limit="${3:-10}"
     for _ in $(seq 1 "$limit"); do
-        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qF -- "$text" && { pass "$what"; return 0; }
+        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F -- "$text" >/dev/null && { pass "$what"; return 0; }
         sleep 1
     done
     fail "$what (after ${limit}s no $text in the window's tree)"
@@ -212,7 +212,7 @@ expect_tree() {
 expect_tree_re() {
     local what="$1" pattern="$2" limit="${3:-10}"
     for _ in $(seq 1 "$limit"); do
-        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qE -- "$pattern" && { pass "$what"; return 0; }
+        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E -- "$pattern" >/dev/null && { pass "$what"; return 0; }
         sleep 1
     done
     fail "$what (after ${limit}s no /$pattern/ in the tree)"
@@ -308,7 +308,7 @@ expect_checked() {
     local what="$1" name="$2" limit="${3:-10}"
     for _ in $(seq 1 "$limit"); do
         omabox tree -b "$BOX" --window omaseed --find "$name" 2>/dev/null |
-            grep -qF "radio button \"$name\" [checked]" && { pass "$what"; return 0; }
+            grep -F "radio button \"$name\" [checked]" >/dev/null && { pass "$what"; return 0; }
         sleep 1
     done
     fail "$what (after ${limit}s \"$name\" is not a checked radio button)"
@@ -331,7 +331,7 @@ for node in json.load(sys.stdin):
 
 # no_tree "WHAT" STRING: the window's tree, as text, doesn't hold STRING.
 no_tree() {
-    if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qF -- "$2"; then
+    if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F -- "$2" >/dev/null; then
         fail "$1 ($2 is in the window's tree)"
     else
         pass "$1"
@@ -783,7 +783,7 @@ expect_text "…and says why" "it is not selected" 5
 shot "The cursor one row down: the strip offers show, a dim line under its words, \"it is not selected\" (C30 F8, F10)." show
 press show
 expect_text "show put the cursor back on it" "Handheld Pack 040" 5
-for _ in $(seq 1 10); do omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qF 'button "show"' || break; sleep 0.5; done
+for _ in $(seq 1 10); do omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F 'button "show"' >/dev/null || break; sleep 0.5; done
 no_tree "…and show went (F11)" 'button "show"'
 keys Escape
 no_text "esc closed the strip" "Handheld Pack 040 moved to $SEL/one"
@@ -991,7 +991,7 @@ no_text "the palette is closed" "set location"
 table_on "Short Film 021"
 keys Return
 expect_tree "the actions menu says move…" 'menu item "move…"' 10
-if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qF 'menu item "move folder…"'; then
+if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F 'menu item "move folder…"' >/dev/null; then
     fail "the actions menu still offers move folder…"
 fi
 pass "the actions menu offers no move folder…"
@@ -1521,7 +1521,7 @@ else
 fi
 shot "After the recheck: Recheck Two seeding, Recheck Three stopped, Recheck Four seeding in ~/rk/locked." after
 # Move again took the summary's place, as retry does: a band it left is closed.
-if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qF 'link "close"'; then press close top; fi
+if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F 'link "close"' >/dev/null; then press close top; fi
 
 step "A folder qBittorrent can't write" "The box's ~/locked/music exists, read-only. The sheet warns (yellow, not a block); enter sends the smallest alone; qBittorrent answers 200 and logs \"Permission denied\"; the job stops there: \"qBittorrent can't write to …\"."
 mkdir -p "$home/locked/music"

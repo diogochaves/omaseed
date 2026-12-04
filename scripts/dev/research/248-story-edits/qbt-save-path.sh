@@ -62,8 +62,8 @@ PY
 api torrents/add -F torrents=@/home/sbx/r248.torrent -F savepath=/home/sbx/Torrents/r248 \
     -F skip_checking=true -F seedMode=true -F autoTMM=false >/dev/null
 for _ in $(seq 1 30); do
-    api "torrents/info?hashes=$HASH" | grep -q '"progress":1' &&
-        ! api "torrents/info?hashes=$HASH" | grep -q '"state":"checking' && break
+    api "torrents/info?hashes=$HASH" | grep '"progress":1' >/dev/null &&
+        ! api "torrents/info?hashes=$HASH" | grep '"state":"checking' >/dev/null && break
     sleep 0.5
 done
 echo "qBittorrent $(api app/version) (WebUI API $(api app/webapiVersion)), $MIB MiB"

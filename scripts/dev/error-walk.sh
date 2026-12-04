@@ -77,7 +77,7 @@ import json, sys
 print(next(t["hash"] for t in json.load(sys.stdin) if sys.argv[1] in t["name"]))' "$1"
 }
 
-window_shown() { omabox hyprctl -b "$BOX" -j clients | grep -q "\"class\": \"$APP_ID\""; }
+window_shown() { omabox hyprctl -b "$BOX" -j clients | grep "\"class\": \"$APP_ID\"" >/dev/null; }
 
 # launch: (re)start the app in the box and wait for its window and first sync.
 launch() {
@@ -137,7 +137,7 @@ PY
 
 one_notice_with_reason() {
     [ "$(errored_notices | wc -l)" = 1 ] &&
-        errored_notices | grep -qF "\"body\": \"Can't write to its save folder: Permission denied, opening $BROKEN\""
+        errored_notices | grep -F "\"body\": \"Can't write to its save folder: Permission denied, opening $BROKEN\"" >/dev/null
 }
 NOTICES_BEFORE=1
 # no_new_notice: no errored notice since NOTICES_BEFORE was counted; else each one sent, on stderr.
@@ -153,7 +153,7 @@ no_new_notice() {
 # it; the window's tree names a table row only by its torrent) are the proof.
 app_back() {
     for _ in $(seq 1 $(($1 * 2))); do
-        omabox log -b "$BOX" run --grep "server back" 2>/dev/null | grep -q "server back" && return 0
+        omabox log -b "$BOX" run --grep "server back" 2>/dev/null | grep "server back" >/dev/null && return 0
         omabox tree -b "$BOX" --window "$APP_ID" --find "missing" >/dev/null 2>&1 && return 0
         sleep 0.5
     done
@@ -166,7 +166,7 @@ broken_stopped() {
     local hash
     hash="$(hash_of "$BROKEN")"
     for _ in $(seq 1 20); do
-        curl -fs "$PLAY/torrents/info?filter=stopped&hashes=$hash" | grep -q "\"$hash\"" && return 0
+        curl -fs "$PLAY/torrents/info?filter=stopped&hashes=$hash" | grep "\"$hash\"" >/dev/null && return 0
         sleep 0.5
     done
     return 1
@@ -176,7 +176,7 @@ broken_running() {
     local hash
     hash="$(hash_of "$BROKEN")"
     for _ in $(seq 1 20); do
-        curl -fs "$PLAY/torrents/info?filter=stopped&hashes=$hash" | grep -q "\"$hash\"" || return 0
+        curl -fs "$PLAY/torrents/info?filter=stopped&hashes=$hash" | grep "\"$hash\"" >/dev/null || return 0
         sleep 0.5
     done
     return 1

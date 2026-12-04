@@ -204,7 +204,7 @@ for node in json.load(sys.stdin):
     # shellcheck disable=SC2086 # "X Y"
     omabox click -b "$BOX" --window "$APP_ID" $at >/dev/null
 }
-app_logged() { omabox log -b "$BOX" run 2>/dev/null | grep -qF -- "$1"; }
+app_logged() { omabox log -b "$BOX" run 2>/dev/null | grep -F -- "$1" >/dev/null; }
 # has_text TEXT: a node of the app's tree whose name holds TEXT anywhere.
 has_text() {
     omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null | python3 -c '

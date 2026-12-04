@@ -530,7 +530,7 @@ if [ -n "${TRAY_X:-}" ]; then
     tray_menu_open
     step "The tray's menu" "D10 (T1): show omaseed, the figures, servers with ✓ public · 0 torrents and private · 5 torrents, then the alternative limits, pause torrents, add torrent…, settings…, and quit last after a separator." "$TRAY_MENU"
     # private's row by its name: its figure is whatever the box's private holds.
-    PRIVATE_ROW="$(tray_rows | cut -f3 | grep -m1 '^private · ' || true)"
+    PRIVATE_ROW="$(grep -m1 '^private · ' < <(tray_rows | cut -f3) || true)"
     if [ -n "$PRIVATE_ROW" ] && tray_menu_row "$PRIVATE_ROW"; then
         omabox click -b "$BOX" "$TRAY_ROW_X" "$TRAY_ROW_Y" >/dev/null
         settle

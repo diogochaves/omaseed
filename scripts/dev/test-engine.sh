@@ -318,7 +318,7 @@ drpc() {
 deluge_login() {
   DELUGE_PASS="$DELUGE_PASS" python3 -c '
 import json, os; print(json.dumps({"method":"auth.login","params":[os.environ["DELUGE_PASS"]],"id":1}))' |
-    curl -fs -c "$JAR" -H 'Content-Type: application/json' --data @- "$RPC" | grep -q '"result": *true'
+    curl -fs -c "$JAR" -H 'Content-Type: application/json' --data @- "$RPC" | grep '"result": *true' >/dev/null
 }
 
 deluge_config() {
@@ -414,7 +414,7 @@ deluge_start() {
   deluge_login || { echo "deluge-web refuses DELUGE_TEST_PASS; reset --deluge makes a new one" >&2; exit 1; }
   # default_daemon connects it at start; a deluge-web started before the daemon needs this.
   for _ in $(seq 1 40); do
-    drpc web.connected | grep -q '"result": *true' && break
+    drpc web.connected | grep '"result": *true' >/dev/null && break
     drpc web.connect '["omaseed0test0daemon"]' >/dev/null || true
     sleep 0.25
   done
@@ -435,7 +435,7 @@ deluge_status() {
   fi
   echo "running (deluged pid $(cat "$PIDFILE"), deluge-web pid $(cat "$WEB_PIDFILE"))"
   deluge_login || { echo "deluge-web refuses DELUGE_TEST_PASS" >&2; return 1; }
-  drpc web.connected | grep -q '"result": *true' || { echo "deluge-web has no daemon connected" >&2; return 1; }
+  drpc web.connected | grep '"result": *true' >/dev/null || { echo "deluge-web has no daemon connected" >&2; return 1; }
   drpc core.get_torrents_status '[{}, ["name","state","progress"]]' | python3 -c '
 import json, sys
 torrents = json.load(sys.stdin)["result"]

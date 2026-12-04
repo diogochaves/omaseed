@@ -92,11 +92,11 @@ grep -qx "omaseed-$VERSION/CMakeLists.txt" <<<"$TAR_LISTING" || fail "CMakeLists
 echo "==> SHA256SUMS"
 grep -qE "^[0-9a-f]{64}  omaseed-${VERSION//./\\.}\.tar\.gz$" "$SUMS" || fail "SHA256SUMS has the wrong line format"
 (cd "$CLONE/dist" && sha256sum --check --status SHA256SUMS) || fail "SHA256SUMS does not verify against the tarball"
-head -n1 "$NOTES" | grep -qxF "# omaseed $TAG" || fail "RELEASE_NOTES.md title is wrong: $(head -n1 "$NOTES")"
+head -n1 "$NOTES" | grep -xF "# omaseed $TAG" >/dev/null || fail "RELEASE_NOTES.md title is wrong: $(head -n1 "$NOTES")"
 grep -qxF -- "- A bullet wrapped over two lines." "$NOTES" || fail "RELEASE_NOTES.md did not unwrap the changelog's lines"
-grep -A1 -xF "kept" "$NOTES" | grep -qxF "as is" || fail "RELEASE_NOTES.md unwrapped a code block"
-echo "$OUTPUT" | grep -qF \
-    "gh release create $TAG dist/omaseed-$VERSION.tar.gz dist/SHA256SUMS --title $TAG --notes-file dist/RELEASE_NOTES.md" ||
+grep -A1 -xF "kept" "$NOTES" | grep -xF "as is" >/dev/null || fail "RELEASE_NOTES.md unwrapped a code block"
+echo "$OUTPUT" | grep -F \
+    "gh release create $TAG dist/omaseed-$VERSION.tar.gz dist/SHA256SUMS --title $TAG --notes-file dist/RELEASE_NOTES.md" >/dev/null ||
     fail "did not print the expected gh release create command"
 
 # ---- publish --------------------------------------------------------------------------------
@@ -143,20 +143,20 @@ PATH="$WORK/bin:$PATH" OMASEED_RELEASE_ARCHIVE_URL="file://$WORK/github-archive.
 
 echo "==> The tag, on origin, carries the bumped versions and no checksum"
 git -C "$ORIGIN" rev-parse -q --verify "refs/tags/$TAG" >/dev/null || fail "$TAG was not pushed"
-git -C "$ORIGIN" show "$TAG:CMakeLists.txt" | grep -qE "^[[:space:]]*VERSION[[:space:]]+$VERSION\$" ||
+git -C "$ORIGIN" show "$TAG:CMakeLists.txt" | grep -E "^[[:space:]]*VERSION[[:space:]]+$VERSION\$" >/dev/null ||
     fail "the tagged CMakeLists.txt is not at $VERSION"
 TAGGED_PKGBUILD="$(git -C "$ORIGIN" show "$TAG:packaging/arch/PKGBUILD")"
 grep -qx "pkgver=$VERSION" <<<"$TAGGED_PKGBUILD" || fail "the tagged PKGBUILD is not at pkgver=$VERSION"
 grep -qx "pkgrel=1" <<<"$TAGGED_PKGBUILD" || fail "the tagged PKGBUILD is not at pkgrel=1"
 grep -qx "sha256sums=('SKIP')" <<<"$TAGGED_PKGBUILD" || fail "the tagged PKGBUILD carries a checksum"
-git -C "$ORIGIN" show "$TAG:packaging/arch/PKGBUILD.local" | grep -qx "pkgver=$VERSION" ||
+git -C "$ORIGIN" show "$TAG:packaging/arch/PKGBUILD.local" | grep -x "pkgver=$VERSION" >/dev/null ||
     fail "the tagged PKGBUILD.local is not at pkgver=$VERSION"
-git -C "$ORIGIN" show "$TAG:plugin/manifest.json" | grep -qE "\"version\": \"$VERSION\"" ||
+git -C "$ORIGIN" show "$TAG:plugin/manifest.json" | grep -E "\"version\": \"$VERSION\"" >/dev/null ||
     fail "the tagged plugin manifest is not at $VERSION"
 
 echo "==> main, on origin, has GitHub's archive checksum in the PKGBUILD, after the tag"
 ARCHIVE_SHA="$(sha256sum "$WORK/github-archive.tar.gz" | cut -d' ' -f1)"
-git -C "$ORIGIN" show "main:packaging/arch/PKGBUILD" | grep -qx "sha256sums=('$ARCHIVE_SHA')" ||
+git -C "$ORIGIN" show "main:packaging/arch/PKGBUILD" | grep -x "sha256sums=('$ARCHIVE_SHA')" >/dev/null ||
     fail "origin's main PKGBUILD does not carry the archive checksum $ARCHIVE_SHA"
 [[ "$(git -C "$ORIGIN" rev-parse "main^")" == "$(git -C "$ORIGIN" rev-parse "$TAG^{commit}")" ]] ||
     fail "the checksum commit is not the one right after the tag"
@@ -256,11 +256,11 @@ echo "==> The tag and the branch are on origin; the checksum commit is on the br
 git -C "$ORIGIN" rev-parse -q --verify "refs/tags/$MAINT_TAG" >/dev/null || fail "$MAINT_TAG was not pushed"
 [[ "$(git -C "$ORIGIN" rev-parse main)" == "$MAIN_ON_ORIGIN" ]] || fail "the maintenance release moved origin's main"
 MAINT_SHA="$(sha256sum "$WORK/github-archive.tar.gz" | cut -d' ' -f1)"
-git -C "$ORIGIN" show "release/99.0:packaging/arch/PKGBUILD" | grep -qx "sha256sums=('$MAINT_SHA')" ||
+git -C "$ORIGIN" show "release/99.0:packaging/arch/PKGBUILD" | grep -x "sha256sums=('$MAINT_SHA')" >/dev/null ||
     fail "origin's release/99.0 PKGBUILD does not carry the archive checksum"
 [[ "$(git -C "$ORIGIN" rev-parse "release/99.0^")" == "$(git -C "$ORIGIN" rev-parse "$MAINT_TAG^{commit}")" ]] ||
     fail "the checksum commit is not the one right after $MAINT_TAG"
-git -C "$ORIGIN" show "$MAINT_TAG:CMakeLists.txt" | grep -qE "^[[:space:]]*VERSION[[:space:]]+$MAINT\$" ||
+git -C "$ORIGIN" show "$MAINT_TAG:CMakeLists.txt" | grep -E "^[[:space:]]*VERSION[[:space:]]+$MAINT\$" >/dev/null ||
     fail "the tagged CMakeLists.txt is not at $MAINT"
 [[ "$(git -C "$ORIGIN" log -1 --format=%s "release/99.0")" == "Set the $MAINT_TAG checksum in PKGBUILD" ]] ||
     fail "the branch's last commit is not the checksum's"

@@ -292,7 +292,7 @@ expect_no_text() {
 # expect_node "WHAT" PATTERN: a line of the window's tree matches PATTERN (grep -E): a node's
 # role, name and state, e.g. 'button "test" \[focused'.
 expect_node() {
-    if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qE -- "$2"; then
+    if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E -- "$2" >/dev/null; then
         pass "$1"
     else
         fail "$1 (no node matching $2 in the window)"
@@ -421,9 +421,9 @@ if ! "$TEST_SERVER" status --deluge >/dev/null 2>&1; then
     fi
 fi
 remove_walk_torrents
-dq 'r is True' web.connected | grep -qx True || { echo "deluge-web has no daemon and the walk could not connect it" >&2; exit 1; }
+dq 'r is True' web.connected | grep -x True >/dev/null || { echo "deluge-web has no daemon and the walk could not connect it" >&2; exit 1; }
 DVER="$(dq 'r' daemon.get_version)"
-dq '"Label" in r' core.get_enabled_plugins | grep -qx True || { echo "the playground's Label plugin is off; the walk needs it on" >&2; exit 1; }
+dq '"Label" in r' core.get_enabled_plugins | grep -x True >/dev/null || { echo "the playground's Label plugin is off; the walk needs it on" >&2; exit 1; }
 
 # The torrent under test: a folder of three files (one in a subfolder), its .torrent made by
 # transmission-create (v1, no tracker), its data copied where it is added. Fresh random bytes
@@ -433,7 +433,7 @@ printf 'A text file for the Deluge walk.\n%.0s' $(seq 1 40) >"$WALK/src/$NAME/Do
 printf 'notes\n' >"$WALK/src/$NAME/notes.txt"
 head -c $((3 * 1024 * 1024)) /dev/urandom >"$WALK/src/$NAME/sample.bin"
 transmission-create -c "omaseed deluge walk" -o "$WALK/$NAME.torrent" "$WALK/src/$NAME" >/dev/null
-cp -r "$WALK/src/$NAME" "$IN/"
+cp -R "$WALK/src/$NAME" "$IN/"
 HASH="$(infohash "$WALK/$NAME.torrent")"
 [ -n "$HASH" ] || { echo "no infohash read from the walk's .torrent" >&2; exit 1; }
 # The magnet's torrent: three files only its metadata peer knows (nobody has their bytes).

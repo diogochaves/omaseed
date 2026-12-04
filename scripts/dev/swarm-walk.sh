@@ -66,7 +66,7 @@ launch() {
     omabox run -b "$BOX" -- pkill -x omaseed >/dev/null 2>&1 || true
     omabox run -b "$BOX" --pass OMASEED_DISPLAY -d -- ./build/omaseed >/dev/null
     for _ in $(seq 1 40); do
-        omabox hyprctl -b "$BOX" -j clients | grep -q '"class": "io.github.diogochaves.omaseed"' && break
+        omabox hyprctl -b "$BOX" -j clients | grep '"class": "io.github.diogochaves.omaseed"' >/dev/null && break
         sleep 0.25
     done
     sleep 2.5

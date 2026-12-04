@@ -12,7 +12,7 @@ command -v shellcheck >/dev/null || { echo "shellcheck: not installed" >&2; exit
 files=()
 while IFS= read -r -d '' f; do
     [[ -f "$f" ]] || continue
-    if [[ "$f" == *.sh ]] || head -n1 "$f" | grep -qE '^#!.*[/ ](ba)?sh([[:space:]]|$)'; then
+    if [[ "$f" == *.sh ]] || head -n1 "$f" | grep -E '^#!.*[/ ](ba)?sh([[:space:]]|$)' >/dev/null; then
         files+=("$f")
     fi
 done < <(git ls-files -z)

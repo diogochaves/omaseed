@@ -160,7 +160,7 @@ take_off() {
     done
 }
 
-window_shown() { omabox hyprctl -b "$BOX" -j clients | grep -q "\"class\": \"$APP_ID\""; }
+window_shown() { omabox hyprctl -b "$BOX" -j clients | grep "\"class\": \"$APP_ID\"" >/dev/null; }
 window_hidden() { ! window_shown; }
 
 # wait_window [SECONDS]: until the app's window is mapped.
@@ -258,7 +258,7 @@ add_shows() {
     return 1
 }
 # add_focus_on NAME: the add window's control called NAME has the keyboard.
-add_focus_on() { omabox tree -b "$BOX" --window "$ADD_WIN" --find "$1" 2>/dev/null | grep -q "\"$1\".*\[focused"; }
+add_focus_on() { omabox tree -b "$BOX" --window "$ADD_WIN" --find "$1" 2>/dev/null | grep "\"$1\".*\[focused" >/dev/null; }
 # close_window main|add: what super+w does to that window. Hyprland 0.56's close takes the
 # window in a table: given a bare string, it ignores it and closes the active window.
 close_window() {
@@ -512,7 +512,7 @@ wait_window 15 || true
 # dup_sheet: until the duplicate sheet is up (the first sync comes first: the app just started).
 dup_sheet() {
     for _ in $(seq 1 40); do
-        omabox tree -b "$BOX" --find "Already on" 2>/dev/null | grep -q '^dialog "Already on' && return 0
+        omabox tree -b "$BOX" --find "Already on" 2>/dev/null | grep '^dialog "Already on' >/dev/null && return 0
         sleep 0.25
     done
     return 1
@@ -808,7 +808,7 @@ for n in json.load(sys.stdin):
 # step 6 finds an empty library.
 sheet_named() {
     for _ in $(seq 1 40); do
-        omabox tree -b "$BOX" --find "$1" 2>/dev/null | grep -q '^dialog "Add torrent"' && return 0
+        omabox tree -b "$BOX" --find "$1" 2>/dev/null | grep '^dialog "Add torrent"' >/dev/null && return 0
         sleep 0.25
     done
     return 1
@@ -822,7 +822,7 @@ check "the early add went in" box_appears "$SAMPLER_HASH"
 check "and finished" box_finished "$SAMPLER_HASH"
 sleep 4 # a few more syncs: 5.3.0 fell over on the first one after the metadata came
 check "the box's qBittorrent is still up after an add before the list (#193)" box_up
-if app_log | grep -q "waits for its file list first"; then
+if app_log | grep "waits for its file list first" >/dev/null; then
     check "the add waited for the list" true
 else
     # The list came before enter: the step saw nothing to hold, and says so instead of failing.
@@ -930,11 +930,11 @@ for line in sys.stdin:
         rows.append((int(m.group(2)), m.group(1)))
 print("\n".join(name for _, name in sorted(rows)))'
 }
-sheet_up() { omabox tree -b "$BOX" --find "Add torrent" 2>/dev/null | grep -q 'dialog "Add torrent"'; }
+sheet_up() { omabox tree -b "$BOX" --find "Add torrent" 2>/dev/null | grep 'dialog "Add torrent"' >/dev/null; }
 # sheet_for NAME: until the add sheet is up with NAME in it.
 sheet_for() {
     for _ in $(seq 1 40); do
-        omabox tree -b "$BOX" --find "$1" 2>/dev/null | grep -q '^dialog "Add torrent"' && return 0
+        omabox tree -b "$BOX" --find "$1" 2>/dev/null | grep '^dialog "Add torrent"' >/dev/null && return 0
         sleep 0.25
     done
     return 1
@@ -978,7 +978,7 @@ double_click_add_stopped() {
 }
 # no_refused_add: no "add failed" in the box's run logs (the app's among them: `omabox log
 # run` reads only the latest run, an xdg-open here).
-no_refused_add() { ! cat "$(omabox path -b "$BOX")"/home/run-*.log 2>/dev/null | grep -q 'add failed'; }
+no_refused_add() { ! cat "$(omabox path -b "$BOX")"/home/run-*.log 2>/dev/null | grep 'add failed' >/dev/null; }
 
 keys s
 sleep 0.5

@@ -77,7 +77,7 @@ launch() {
     sleep 2.5
 }
 
-window_shown() { omabox hyprctl -b "$BOX" -j clients | grep -q "\"class\": \"$APP_ID\""; }
+window_shown() { omabox hyprctl -b "$BOX" -j clients | grep "\"class\": \"$APP_ID\"" >/dev/null; }
 
 # notices: every Notify call on the box's bus so far, as JSON (app, icon, summary, body,
 # actions, hints), and every ActionInvoked key under "invoked".

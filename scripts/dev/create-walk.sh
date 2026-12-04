@@ -193,12 +193,12 @@ wait_for() {
 # no_key_shown "where": the passkey is in no accessible text of the window (C27 CR5).
 no_key_shown() {
     check "the passkey isn't in the window's text ($1)" \
-        "$(all_text | grep -qF -- "$KEY" && echo shown || echo hidden)" hidden
+        "$(all_text | grep -F -- "$KEY" >/dev/null && echo shown || echo hidden)" hidden
 }
 
 # a_dialog: a sheet is up (the add sheet, the create sheet).
 a_dialog() {
-    omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -qE '^[[:space:]]*dialog "(Add torrent|Create a torrent)'
+    omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E '^[[:space:]]*dialog "(Add torrent|Create a torrent)' >/dev/null
 }
 
 # close_sheets: esc until no sheet is up (a guarded sheet takes two, a field's text one more).

@@ -60,7 +60,7 @@ print(hashlib.sha1(d[i:-1]).hexdigest())' "$home/r162.torrent")"
 api torrents/add -F torrents=@/home/sbx/r162.torrent -F savepath=/home/sbx/Torrents/r162 \
     -F skip_checking=true -F seedMode=true >/dev/null
 for _ in $(seq 1 30); do
-    api "torrents/info?hashes=$HASH" | grep -q '"progress":1' && break
+    api "torrents/info?hashes=$HASH" | grep '"progress":1' >/dev/null && break
     sleep 0.5
 done
 echo "qBittorrent $(api app/version), $MIB MiB, hash $HASH"

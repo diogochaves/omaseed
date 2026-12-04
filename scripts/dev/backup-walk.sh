@@ -1071,7 +1071,7 @@ if [ "$count" = 5 ]; then pass "still 5 torrents on the target"; else fail "the 
 step "A stray file under a renamed file's old name" "The album is taken off the target (its files stay), and a stray file is put where its first track was called before the rename. Imported again (tab to \"to\", ~/Moved), the rename would move the stray file over the real track (#64, #67): it is not sent, and the album stays stopped."
 ALBUM_DIR="$MOVED_DIR/Field Recordings Vol. 3 [FLAC]"
 target_api torrents/delete -d "hashes=$ALBUM" -d deleteFiles=false >/dev/null
-gone() { ! target_api torrents/info | grep -q "$ALBUM"; }
+gone() { ! target_api torrents/info | grep "$ALBUM" >/dev/null; }
 wait_for "the album is off the target" 20 gone
 # shellcheck disable=SC2016 # expanded by the box's sh
 in_box sh -c 'printf "a stray file, not the album'"'"'s" >"$1"' sh "$ALBUM_DIR/01 - Harbour at Dawn.flac"

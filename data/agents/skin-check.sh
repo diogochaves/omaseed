@@ -78,7 +78,7 @@ if [ -n "${OMASEED_CHECK_THEMES:-}" ]; then
         # shellcheck disable=SC2016 # expanded by the box's sh
         if ! omabox run -- sh -c '[ -d "$HOME/.config/omarchy/themes/$1" ] || [ -d "$OMARCHY_PATH/themes/$1" ]' sh "$theme"; then
             [ -d "$themes_dir/$theme" ] || die "no theme called $theme (omarchy-theme-list lists them)"
-            cp -rL "$themes_dir/$theme" "$home/.config/omarchy/themes/$theme"
+            cp -RL "$themes_dir/$theme" "$home/.config/omarchy/themes/$theme"
         fi
     done
 else
