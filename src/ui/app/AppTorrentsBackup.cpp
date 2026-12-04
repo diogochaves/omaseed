@@ -827,8 +827,8 @@ QVariantMap App::torrentsImportInfo()
         paths.append(QVariantMap{{QStringLiteral("from"), r.from},
                                  {QStringLiteral("to"), r.to},
                                  {QStringLiteral("source"), r.source}});
-    if (paths.isEmpty())
-        paths.append(QVariantMap{{QStringLiteral("from"), file.manifest.savePath},
+    if (paths.isEmpty()) // C62 XC5: the default only when some torrent is under it
+        paths.append(QVariantMap{{QStringLiteral("from"), TorrentsImportPlan::firstRowFrom(file)},
                                  {QStringLiteral("to"), QString()},
                                  {QStringLiteral("source"), QString()}});
 

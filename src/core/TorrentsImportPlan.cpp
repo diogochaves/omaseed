@@ -119,6 +119,32 @@ TorrentsImportPlan::prefill(const TorrentsBackup::Contents &contents,
     return rows;
 }
 
+QString TorrentsImportPlan::firstRowFrom(const TorrentsBackup::Contents &contents)
+{
+    const QString fallback = cleanFolder(contents.manifest.savePath);
+    QStringList order;
+    QHash<QString, int> counts;
+    for (const TorrentRecord &r : contents.records) {
+        const QString clean = cleanFolder(r.savePath);
+        if (clean.isEmpty())
+            continue;
+        if (under(clean, fallback))
+            return fallback;
+        if (!counts.contains(clean))
+            order.append(clean);
+        ++counts[clean];
+    }
+    QString best = fallback;
+    int bestCount = 0;
+    for (const QString &path : std::as_const(order)) {
+        if (counts.value(path) > bestCount) {
+            best = path;
+            bestCount = counts.value(path);
+        }
+    }
+    return best;
+}
+
 // ---- the journal ----------------------------------------------------------------------------
 
 QString TorrentsImportPlan::Journal::keyFor(const TorrentsManifest &manifest)

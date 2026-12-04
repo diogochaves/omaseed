@@ -38,6 +38,7 @@ using omaseed::core::TorrentFile;
 using omaseed::core::TorrentRecord;
 using omaseed::core::TorrentsBackup;
 using omaseed::core::TorrentsImport;
+using omaseed::core::TorrentsImportPlan;
 using omaseed::core::TorrentsManifest;
 
 namespace {
@@ -769,6 +770,56 @@ private Q_SLOTS:
             contents, target, QStringLiteral("box"), target, QStringLiteral("box"));
         QCOMPARE(rows.size(), 1); // only the backwards row for /home/d
         QCOMPARE(rows.constFirst().from, QStringLiteral("/home/d"));
+    }
+
+    // C62 XC5: with no path map, the one row starts from the default when some torrent is
+    // under it, else from the save path most torrents have.
+    void firstRowFromDefault()
+    {
+        TorrentsBackup::Contents contents;
+        contents.manifest.savePath = QStringLiteral("/data/");
+        contents.records = {record(hashOf('a'), QStringLiteral("/mnt/a")),
+                            record(hashOf('b'), QStringLiteral("/mnt/a")),
+                            record(hashOf('c'), QStringLiteral("/data/films"))};
+        QCOMPARE(TorrentsImportPlan::firstRowFrom(contents), QStringLiteral("/data"));
+    }
+
+    void firstRowFromMostUsed()
+    {
+        TorrentsBackup::Contents contents;
+        contents.manifest.savePath = QStringLiteral("/data");
+        contents.records = {record(hashOf('a'), QStringLiteral("/mnt/a/films")),
+                            record(hashOf('b'), QStringLiteral("/mnt/a/music")),
+                            record(hashOf('c'), QStringLiteral("/mnt/a/music/")),
+                            record(hashOf('d'), QStringLiteral("/mnt/a/films/x"))};
+        // The exact path, not the parent all four share.
+        QCOMPARE(TorrentsImportPlan::firstRowFrom(contents), QStringLiteral("/mnt/a/music"));
+
+        contents.records.clear();
+        QCOMPARE(TorrentsImportPlan::firstRowFrom(contents), QStringLiteral("/data"));
+    }
+
+    void firstRowTie()
+    {
+        TorrentsBackup::Contents contents;
+        contents.manifest.savePath = QStringLiteral("/data");
+        contents.records = {record(hashOf('a'), QStringLiteral("/mnt/b")),
+                            record(hashOf('b'), QStringLiteral("/mnt/a")),
+                            record(hashOf('c'), QStringLiteral("/mnt/a")),
+                            record(hashOf('d'), QStringLiteral("/mnt/b"))};
+        QCOMPARE(TorrentsImportPlan::firstRowFrom(contents), QStringLiteral("/mnt/b"));
+    }
+
+    void firstRowFolderBoundary()
+    {
+        TorrentsBackup::Contents contents;
+        contents.manifest.savePath = QStringLiteral("/data");
+        contents.records = {record(hashOf('a'), QStringLiteral("/data-old")),
+                            record(hashOf('b'), QStringLiteral("/data-old")),
+                            record(hashOf('c'), QStringLiteral("/database"))};
+        QCOMPARE(TorrentsImportPlan::firstRowFrom(contents), QStringLiteral("/data-old"));
+        contents.records.append(record(hashOf('d'), QStringLiteral("/data")));
+        QCOMPARE(TorrentsImportPlan::firstRowFrom(contents), QStringLiteral("/data"));
     }
 
     // ---- the plan (D8 a, §7) -----------------------------------------------------------
