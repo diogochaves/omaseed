@@ -52,33 +52,32 @@ do --list --json: lines[] {kind, level, actions}.
 HASH: errors' hash or its first 8+ chars. MOVE: moves' id.
 Never: rename, categories, tags, adds, other settings, servers, quit.
 
-- locate HASH... --to FOLDER: for missing files. FOLDER holds its own
-  folder or file (its name); nothing moves, then a recheck. Every
-  wanted file must be there at its size, else not-found. Partial:
-  the rest is set location, in the window.
-- remove HASH...: never its files; if they're gone (placeholders
-  too) or all seeded by one that stays (keptFor[] as with[]), else
-  not-removable. Kept 30 days.
-- delete HASH...: torrents and files, for good; other files
-  there stay (kept[] {path, size}), unless foldersUnchecked.
+- locate HASH... --to FOLDER: missing files. FOLDER holds its folder
+  or file; nothing moves; a recheck. Each wanted file at its size,
+  else not-found.
+- move: files all at FOLDER at their sizes: pointed there, rechecked,
+  then the source copy deleted (--keep-source: kept); dry run's
+  copies[] (deletes, keeps[], sharedWith[]).
+- remove HASH...: never its files; only if gone or all seeded by one
+  staying (keptFor[]), else not-removable. Kept 30 days.
+- delete HASH...: torrents and files, for good; other files there
+  stay (kept[] {path, size}), unless foldersUnchecked.
 - Torrents on the same files go in one delete or move line, else
   shares-files or splits-shared; two landing on one file:
   lands-on-same-file. refused[] {hash, name, with[]}.
-- stop spares checking or moving torrents; start goes through the
-  queue. top, bottom (given order), up, down need queueing on,
-  else queueing-off. A set first: queueing on, top in order, start.
-- --dry-run: all checks, nothing asked or done; would: run or ask;
-  the real run's exit.
+- stop spares checking or moving ones; start queues. top, bottom
+  (given order), up, down need queueing on, else queueing-off.
+- --dry-run: all checks, nothing done; would: run or ask; same exit.
 
 The answer: action, asked, answer (allowed, refused, no-answer,
 not-asked), done[], failed[] {hash, name, code, message}, outcome; a
 move adds job and room[], locate found and files, remove kept,
-delete bytes, freed (on disk);
-move, stop to down skipped[] {hash, name, why}. A move's why:
-exists-at-destination (set it aside, move, merge),
+delete bytes, freed; move, stop to down skipped[] {hash, name, why}.
+A move's why: exists-at-destination (set it aside, move, merge),
+differs-at-destination, partly-at-destination, cannot-compare,
 already-there, spans, moved-since, into-itself, no-place. room[]
-{drive, needs, room}: incomplete at full size if
-preallocated, summed per plan; over room: no-room.
+{drive, needs, room}: incomplete at full size if preallocated,
+summed per plan; over: no-room.
 
 ## A plan: one ask for many
 
