@@ -13,6 +13,13 @@ import Omaseed.Kit
 // (SpaceChip), folders first, "… n more" past the room. The map is laid out by board 51's
 // `treemap()`: halves by size, split along the longer side. It never scrolls.
 //
+// Board 69 (DECISIONS C58): the map groups by folder, drive or tracker (`App.spaceBy`; SB1, the
+// map's line "by folder · drive · tracker", a click or `b`), its torrents the largest first in
+// every grouping (SB2). Each group's name has its health strip under it (SB3, Kit/HealthStrip),
+// the one group's under the cursor's line; the legend's line names the six healths, "thin:
+// under 10" (SB4). A tracker whose torrents are all private says "private" (SB9). The groups,
+// their bytes and their split come from C++ once a poll (TorrentFilterModel, SB11).
+//
 // A face of the table (TorrentTable `face`), as the rows display is: the same proxy, grouped by
 // folder the largest first, the torrents the largest first inside each (App sets
 // TorrentFilterModel::BySpace for the display), the table's cursor, selection and keys (j/k go
@@ -47,6 +54,12 @@ Item {
     /// count, bytes, x, y, w, h, head, framed}]` and `tiles: [{row, x, y, w, h}]`, in `map`'s
     /// coordinates.
     readonly property var layout: root.layOut(root.gathered, map.width, map.height)
+
+    /// What a framed group's head holds: its words, then its health strip.
+    readonly property int groupHead: Theme.spaceFolderHead + Theme.spaceHealthHeight
+                                     + Theme.spaceTileGap
+    /// Space by folder (also while the drives are first read): "move this folder…" offered.
+    readonly property bool byFolder: root.filtered.spaceBy === TorrentFilterModel.SpaceByFolder
 
     /// The group holding the cursor, or null.
     readonly property var cursorFolder: {
@@ -193,10 +206,12 @@ Item {
             const fy = area.y + gap;
             const fw = Math.max(0, area.w - 2 * gap);
             const fh = Math.max(0, area.h - 2 * gap);
-            const head = framed && fh >= 2 * Theme.spaceFolderHead ? Theme.spaceFolderHead : 0;
+            const head = framed && fh >= 2 * root.groupHead ? root.groupHead : 0;
             folders.push({
                              "key": group.key,
                              "title": group.title,
+                             "private": group.private === true,
+                             "health": group.health ?? ({}),
                              "line": group.line,
                              "first": group.first,
                              "count": group.count,
@@ -257,6 +272,7 @@ Item {
     function chipWidth(text: string): real {
         return Math.min(Math.ceil(chipMetrics.advanceWidth(text)), Theme.spaceChipMaxWidth) + 2
                 * Theme.spaceChipPadX;
+
     }
 
     /// How many of `all` (gathered chips, in order) fit a line `room` wide: every one when they
@@ -471,6 +487,79 @@ Item {
         }
 
         Text {
+            id: headSize
+
+            anchors.baseline: headWord.baseline
+            color: Theme.dimForeground
+            font.family: Theme.valueFamily
+            font.pixelSize: Theme.spaceLineSize
+            objectName: "spaceHeadSize"
+            text: (root.layout.count === 1 ? qsTr("%1 in 1 torrent").arg(App.sizeText(
+                                                                             root.layout.total)) :
+                                             qsTr("%1 in %2 torrents").arg(App.sizeText(
+                                                                               root.layout.total)).arg(
+                                                 root.layout.count)) + " · " + qsTr("by")
+            textFormat: Text.PlainText
+        }
+
+        // C58 SB1: folder · drive · tracker, the one shown on the selected fill; a click picks.
+        Row {
+            id: byRow
+
+            anchors.baseline: headWord.baseline
+            objectName: "spaceBy"
+
+            Repeater {
+                model: [["folder", qsTr("folder")], ["drive", qsTr("drive")], ["tracker", qsTr(
+                                                                                   "tracker")]]
+
+                Item {
+                    id: byWord
+
+                    required property var modelData
+                    readonly property bool on: App.spaceBy === byWord.modelData[0]
+
+                    baselineOffset: byText.baselineOffset
+                    height: byText.implicitHeight
+                    objectName: "spaceBy_" + byWord.modelData[0]
+                    width: byText.implicitWidth + 2 * Theme.spaceChipPadX
+
+                    Accessible.checkable: true
+                    Accessible.checked: byWord.on
+                    Accessible.name: qsTr("by %1").arg(byText.text)
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.onPressAction: App.setSpaceBy(byWord.modelData[0])
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: byWord.on ? Theme.on.selected.fill : "transparent"
+                    }
+
+                    Text {
+                        id: byText
+
+                        color: byWord.on ? Theme.on.selected.brightForeground : Theme.dimForeground
+                        font.family: Theme.valueFamily
+                        font.pixelSize: Theme.spaceLineSize
+                        text: byWord.modelData[1]
+                        textFormat: Text.PlainText
+                        x: Theme.spaceChipPadX
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+
+                        onClicked: {
+                            App.setSpaceBy(byWord.modelData[0]);
+                            root.table.forceActiveFocus();
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
             anchors.baseline: headWord.baseline
             color: Theme.dimForeground
             elide: Text.ElideRight
@@ -478,18 +567,70 @@ Item {
             font.pixelSize: Theme.spaceLineSize
             objectName: "spaceHeadLine"
             text: {
-                const parts = [root.layout.count === 1 ? qsTr("%1 in 1 torrent").arg(App.sizeText(
-                                                                                         root.layout.total)) :
-                                                         qsTr("%1 in %2 torrents").arg(App.sizeText(
-                                                                                           root.layout.total)).arg(
-                                                             root.layout.count), qsTr(
-                                   "by folder, then torrent")];
+                const parts = [""];
+                // The drives are read off the window's thread; until then, by folder.
+                if (App.spaceDrivesReading)
+                    parts.push(qsTr("reading drives…"));
                 if (root.cursorName.length > 0)
                     parts.push(qsTr("the cursor on %1").arg(root.cursorName));
-                return parts.join(" · ");
+                return parts.length > 1 ? parts.join(" · ") : "";
             }
             textFormat: Text.PlainText
-            width: Math.max(0, headLine.width - headWord.width - headLine.spacing)
+            width: Math.max(0, headLine.width - headWord.width - headSize.width - byRow.width - 3
+                            * headLine.spacing)
+        }
+    }
+
+    // The legend (board 69's `#legend`): the strip's six healths, and where thin ends (SB4).
+    Row {
+        id: legendLine
+
+        objectName: "spaceLegend"
+        spacing: Theme.spaceLineGap
+        x: Theme.spaceInset
+        y: headLine.y + headLine.height + Theme.spaceGap
+
+        Repeater {
+            model: ["wellSeeded", "thin", "alone", "notCounted", "unknown", "incomplete"]
+
+            Row {
+                id: legendEntry
+
+                required property string modelData
+
+                spacing: Theme.space(4)
+
+                HealthStrip {
+                    id: swatch
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    health: ({
+                                 [legendEntry.modelData]: {
+                                     "count": 1,
+                                     "bytes": 1
+                                 }
+                             })
+                    height: Theme.spaceHealthHeight
+                    width: Theme.spaceHealthSwatch
+                }
+
+                Text {
+                    color: Theme.dimForeground
+                    font.family: Theme.valueFamily
+                    font.pixelSize: Theme.spaceLineSize
+                    text: swatch.wordOf(legendEntry.modelData)
+                    textFormat: Text.PlainText
+                }
+            }
+        }
+
+        Text {
+            color: Theme.dimForeground
+            font.family: Theme.valueFamily
+            font.pixelSize: Theme.spaceLineSize
+            objectName: "spaceLegendThin"
+            text: qsTr("thin: under %1").arg(root.filtered.spaceThinBelow)
+            textFormat: Text.PlainText
         }
     }
 
@@ -497,11 +638,12 @@ Item {
     Item {
         id: folderLine
 
-        height: folderWords.implicitHeight
+        // Room for the one group's strip, whether it shows or not: the map never moves.
+        height: folderWords.implicitHeight + Theme.spaceTileGap + Theme.spaceHealthHeight
         objectName: "spaceFolderLine"
         width: parent.width - 2 * Theme.spaceInset
         x: Theme.spaceInset
-        y: headLine.y + headLine.height + Theme.spaceGap
+        y: legendLine.y + legendLine.height + Theme.spaceGap
 
         Text {
             id: folderWords
@@ -531,7 +673,7 @@ Item {
             objectName: "spaceMoveFolder"
             text: qsTr("move this folder…")
             textFormat: Text.PlainText
-            visible: root.cursorFolder !== null && root.cursorFolder.key.length > 0
+            visible: root.byFolder && root.cursorFolder !== null && root.cursorFolder.key.length > 0
 
             MouseArea {
                 id: moveFolderPointer
@@ -542,6 +684,16 @@ Item {
 
                 onClicked: root.moveFolderRequested(root.cursorFolder.key)
             }
+        }
+
+        // One group has no frame (the line names it): its strip under the line (SB3).
+        HealthStrip {
+            health: root.cursorFolder !== null ? root.cursorFolder.health ?? ({}) : ({})
+            height: Theme.spaceHealthHeight
+            objectName: "spaceOneStrip"
+            visible: root.layout.folders.length === 1
+            width: parent.width
+            y: folderWords.implicitHeight + Theme.spaceTileGap
         }
     }
 
@@ -582,34 +734,94 @@ Item {
                     color: "transparent"
                 }
 
-                // Its words over its blocks; a click puts the cursor on its first.
-                Text {
-                    color: Theme.dimForeground
-                    elide: Text.ElideMiddle
-                    font.family: Theme.valueFamily
-                    font.letterSpacing: Theme.spaceFolderLabelTracking
-                    font.pixelSize: Theme.spaceFolderLabelSize
-                    height: frame.modelData.head
+                // Its words over its blocks, then its health strip (SB3); a click on the words
+                // puts the cursor on its first.
+                Row {
+                    id: label
+
+                    height: Theme.spaceFolderHead
                     objectName: "spaceFolderLabel"
-                    text: qsTr("%1 · %2").arg(frame.modelData.title).arg(App.sizeText(
-                                                                             frame.modelData.bytes))
-                    textFormat: Text.PlainText
-                    verticalAlignment: Text.AlignVCenter
+                    spacing: Theme.space(4)
                     visible: frame.modelData.head > 0
                     width: parent.width
 
-                    Accessible.name: text
+                    Accessible.name: labelTitle.text + (frame.modelData.private ? " "
+                                                                                  + labelPrivate.text :
+                                                                                  "") + " "
+                                     + labelSize.text
                     Accessible.role: Accessible.Button
                     Accessible.onPressAction: root.table.moveCursorTo(frame.modelData.first)
 
-                    MouseArea {
-                        anchors.fill: parent
+                    Text {
+                        id: labelTitle
 
-                        onClicked: {
-                            root.table.forceActiveFocus();
-                            root.table.moveCursorTo(frame.modelData.first);
-                        }
+                        color: Theme.dimForeground
+                        elide: Text.ElideMiddle
+                        font.family: Theme.valueFamily
+                        font.letterSpacing: Theme.spaceFolderLabelTracking
+                        font.pixelSize: Theme.spaceFolderLabelSize
+                        height: parent.height
+                        objectName: "spaceFolderTitle"
+                        text: frame.modelData.title
+                        textFormat: Text.PlainText
+                        verticalAlignment: Text.AlignVCenter
+                        width: Math.min(implicitWidth, Math.max(0, label.width
+                                                                - labelSize.implicitWidth - (
+                                                                    labelPrivate.visible
+                                                                    ? labelPrivate.implicitWidth
+                                                                      + label.spacing : 0)
+                                                                - label.spacing))
                     }
+
+                    // C58 SB9: every torrent on this tracker is private.
+                    Text {
+                        id: labelPrivate
+
+                        color: Theme.magenta
+                        font.family: Theme.valueFamily
+                        font.letterSpacing: Theme.spaceFolderLabelTracking
+                        font.pixelSize: Theme.spaceFolderLabelSize
+                        height: parent.height
+                        objectName: "spaceFolderPrivate"
+                        text: qsTr("private")
+                        textFormat: Text.PlainText
+                        verticalAlignment: Text.AlignVCenter
+                        visible: frame.modelData.private
+                    }
+
+                    Text {
+                        id: labelSize
+
+                        color: Theme.dimForeground
+                        font.family: Theme.valueFamily
+                        font.letterSpacing: Theme.spaceFolderLabelTracking
+                        font.pixelSize: Theme.spaceFolderLabelSize
+                        height: parent.height
+                        text: qsTr("· %1").arg(App.sizeText(frame.modelData.bytes))
+                        textFormat: Text.PlainText
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                MouseArea {
+                    height: Theme.spaceFolderHead
+                    visible: label.visible
+                    width: parent.width
+
+                    onClicked: {
+                        root.table.forceActiveFocus();
+                        root.table.moveCursorTo(frame.modelData.first);
+                    }
+                }
+
+                HealthStrip {
+                    health: frame.modelData.health
+                    height: Theme.spaceHealthHeight
+                    objectName: "spaceFolderStrip"
+                    visible: label.visible
+                    width: parent.width - 2 * Theme.spaceTileGap
+                    x: Theme.spaceTileGap
+                    y: Theme.spaceFolderHead
                 }
             }
         }

@@ -14,7 +14,9 @@ import Omaseed.Kit
 // at its top, so the block always shows the one in use. Those rows carry "sort:<role>" and
 // "sort:reverse"; `sortWord` is the order's short name, for the tool's word ("rows · added").
 // Space has no sort block: size lays its map out, the largest first (board 51 D12 a), so the
-// footer says that, and the tool's word is "space" alone.
+// footer says that, and the tool's word is "space" alone. In its place, a "group by" block
+// (DECISIONS C58 SB1): folder, drive, tracker, the one Space shows checked (`spaceBy`), their
+// rows carrying "by:folder", "by:drive", "by:tracker"; `b` cycles them too.
 Menu {
     id: root
 
@@ -23,6 +25,8 @@ Menu {
     /// The list's sort: a Torrent role name and a Qt.SortOrder (App.filtered's).
     property string sortRole: ""
     property int sortOrder: Qt.DescendingOrder
+    /// What Space groups by: "folder", "drive" or "tracker" (App.spaceBy).
+    property string spaceBy: "folder"
     /// C25 K13: the tags column's name in the engine's word ("labels" on Transmission).
     property string tagsWord: qsTr("tags")
     /// …and the categories' ("label" on Deluge).
@@ -146,8 +150,29 @@ Menu {
                 "checked": root.current === "space"
             },
         ];
-        if (root.current === "space")
+        if (root.current === "space") {
+            rows.push({
+                "separator": true
+            });
+            rows.push({
+                "caption": true,
+                "text": qsTr("group by")
+            });
+            const by = [["folder", qsTr("folder")], ["drive", qsTr("drive")], ["tracker", qsTr("tracker")]];
+            for (const [key, text] of by) {
+                const on = root.spaceBy === key;
+                rows.push({
+                    "text": text,
+                    "glyph": on ? Glyphs.radioOn : Glyphs.radioOff,
+                    "glyphColor": on ? Theme.accent : Theme.dimForeground,
+                    "action": "by:" + key,
+                    "note": on ? qsTr("b cycles") : "",
+                    "checked": on,
+                    "radio": true
+                });
+            }
             return rows;
+        }
         rows.push({
             "separator": true
         });

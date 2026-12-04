@@ -740,6 +740,11 @@ ThemeBase {
     /// Below this share of the scope's size a folder is gathered in that line, and a torrent
     /// below it of its folder's.
     readonly property real spaceSmallShare: 0.01
+    /// A group's health strip (board 69 `.hs`, DECISIONS C58 SB3): 6 px under its name, its
+    /// pieces 1 px apart; the legend's swatches are as wide as this many strips are tall.
+    readonly property int spaceHealthHeight: n("spaceHealthHeight", 6)
+    readonly property int spaceHealthGap: hairWidth
+    readonly property int spaceHealthSwatch: n("spaceHealthSwatch", 10)
     /// A block that needs you takes the accent edge (board 46 `.card.needs`, the console's);
     /// Omarchy's says it by its red line alone.
     readonly property bool spaceNeedsEdge: token("line", "needsEdge", false)
