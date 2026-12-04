@@ -41,6 +41,7 @@ qt_add_qml_module(omaseed-kit
         Chip.qml
         ConfirmDialog.qml
         DayGrid.qml
+        DriveBar.qml
         FaceLoader.qml
         Field.qml
         FocusRing.qml

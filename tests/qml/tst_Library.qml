@@ -362,6 +362,93 @@ TestCase {
         compare(App.spaceBy, "folder");
     }
 
+    Component {
+        id: driveLineComponent
+
+        SpaceDriveLine {
+            height: Theme.spaceDriveLineHeight
+            width: 600
+        }
+    }
+
+    /// A drive's line as SpaceDriveLine says it, from its entry in App.spaceDrives.
+    function driveWords(drive: var): string {
+        return App.sizeText(drive.torrentBytes) + " torrents · " + App.sizeText(drive.notTorrents)
+                + " not torrents · " + App.sizeText(drive.free) + " free of " + App.sizeText(
+                    drive.total);
+    }
+
+    // DECISIONS C58 SB8: by drive, under each drive's name and strip, a bar and the words
+    // "N torrents · N not torrents · N free of N" from SpaceDrives' reading (the demo's drives
+    // are made up: 8 TB, 1.4 TB free). Not torrents is the drive's used bytes less its torrents'.
+    function test_drive_line_says_torrents_not_torrents_free() {
+        App.setDisplay("space");
+        App.setSpaceBy("drive");
+        tryVerify(() => App.filtered.spaceBy === TorrentFilterModel.SpaceByDrive);
+        tryVerify(() => App.spaceDrives.length > 0);
+        waitForRendering(view);
+        for (const drive of App.spaceDrives)
+            compare(drive.notTorrents, Math.max(0, drive.total - drive.free - drive.torrentBytes));
+        const folders = view.librarySpace.layout.folders;
+        let checked = 0;
+        folders.forEach((folder, i) => {
+                            const drive = view.librarySpace.driveOf(folder.key, App.spaceDrives);
+                            verify(drive !== null, folder.key);
+                            const line = folders.length === 1
+                                       ? findChild(view.librarySpace, "spaceOneDriveLine")
+                                       : findChild(findChild(view.librarySpace, "spaceFolder_" + i),
+                                                   "spaceDriveLine");
+                            verify(line !== null);
+                            if (folders.length > 1 && folder.head === 0)
+                                return; // too small for its head: no words, no line
+                            verify(line.visible);
+                            compare(line.words, testCase.driveWords(drive));
+                            compare(findChild(line, "spaceDriveWords").text, line.words);
+                            const bar = findChild(line, "spaceDriveBar");
+                            verify(bar.visible);
+                            fuzzyCompare(findChild(bar, "driveBarTorrents").width, bar.width
+                                         * drive.torrentBytes / drive.total, 0.5);
+                            fuzzyCompare(findChild(bar, "driveBarNotTorrents").x, findChild(bar,
+                                                                                            "driveBarTorrents").width,
+                                         0.01);
+                            ++checked;
+                        });
+        verify(checked > 0);
+        // The blocks start under the line: the head holds the name, the strip and the line.
+        compare(view.librarySpace.groupHead, Theme.spaceFolderHead + Theme.spaceHealthHeight + 2
+                * Theme.spaceTileGap + Theme.spaceDriveLineHeight);
+        // By tracker, no drive line.
+        App.setSpaceBy("tracker");
+        waitForRendering(view);
+        compare(view.librarySpace.driveHead, 0);
+        verify(!findChild(findChild(view.librarySpace, "spaceFolder_0"), "spaceDriveLine").visible);
+        App.setSpaceBy("folder");
+    }
+
+    // SB8: a drive omaseed can't see (the group `elsewhere`, C52 S2) says so, with no bar.
+    function test_elsewhere_line() {
+        compare(view.librarySpace.driveOf("elsewhere", App.spaceDrives), null);
+        const line = createTemporaryObject(driveLineComponent, testCase, {
+                                               "drive": null
+                                           });
+        verify(!line.seen);
+        compare(line.words, "omaseed can't see this drive");
+        compare(findChild(line, "spaceDriveWords").text, "omaseed can't see this drive");
+        verify(!findChild(line, "spaceDriveBar").visible);
+        const seen = createTemporaryObject(driveLineComponent, testCase, {
+                                               "drive": {
+                                                   "root": "/mnt/a",
+                                                   "total": 8000,
+                                                   "free": 1400,
+                                                   "torrentBytes": 5600,
+                                                   "notTorrents": 1000
+                                               }
+                                           });
+        verify(seen.seen);
+        verify(findChild(seen, "spaceDriveBar").visible);
+        compare(seen.words, testCase.driveWords(seen.drive));
+    }
+
     // The map's layout, on rows of known sizes: board 51's halves, the 1 % floor, the chips.
     // A block names its row's torrent after other torrents come to its row (a scope, another
     // grouping): its words were kept from the first torrent there, as a QModelIndex for the
