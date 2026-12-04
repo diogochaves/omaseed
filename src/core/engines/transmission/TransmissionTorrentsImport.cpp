@@ -1,11 +1,13 @@
 #include "core/engines/transmission/TransmissionTorrentsImport.hpp"
 
 #include "core/ApiError.hpp"
+#include "core/PaddingFiles.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/engines/transmission/TransmissionEngine.hpp"
 #include "core/engines/transmission/TransmissionRpc.hpp"
 #include "core/engines/transmission/TransmissionTranslate.hpp"
 
+#include <QDir>
 #include <QJsonArray>
 
 #include <algorithm>
@@ -107,11 +109,37 @@ QJsonArray numbers(const QList<int> &list)
 
 // ---- the pure half --------------------------------------------------------------------------
 
-TransmissionTorrentsImport::Plan TransmissionTorrentsImport::plan(
-    const TorrentsBackup::Contents &contents, const Here &here, const Journal &journal)
+TransmissionTorrentsImport::Plan
+TransmissionTorrentsImport::plan(const TorrentsBackup::Contents &contents,
+                                 const Here &here,
+                                 const Journal &journal,
+                                 const LibraryCrossing::Shapes &shapes)
 {
     // Nothing to create first: a label is there once a torrent carries it.
-    return TorrentsImportPlan::plan(contents, here, journal);
+    Plan p = TorrentsImportPlan::plan(contents, here, journal);
+    if (shapes.isEmpty())
+        return p;
+    QList<int> add;
+    add.reserve(p.add.size());
+    for (const int i : std::as_const(p.add)) {
+        const TorrentRecord &r = contents.records.at(i);
+        const auto shape = shapes.constFind(r.id);
+        if (shape != shapes.constEnd() && shape->cantAdd()) {
+            p.cantAdd.append(i); // C62 XC1: Transmission refuses it; never sent
+            p.addBytes -= r.size;
+            continue;
+        }
+        add.append(i);
+        if (shape == shapes.constEnd() || shape->pads.isEmpty())
+            continue;
+        // C62 XC4: one saved without its top folder stays stopped whatever its padding, and
+        // has no folder of its own to hold it.
+        if (shape->multiFile && r.layout == QLatin1String("NoSubfolder"))
+            continue;
+        p.pads.insert(r.id, shape->pads); // C62 XC2 b
+    }
+    p.add = add;
+    return p;
 }
 
 QStringList TransmissionTorrentsImport::labelsHere(const TorrentsManifest &manifest,
@@ -330,6 +358,8 @@ void TransmissionTorrentsImport::start(const TorrentsBackup::Contents &contents,
     m_contents = contents;
     m_plan = plan;
     m_outcome.losses = losses(contents, plan); // C40 X5: the result repeats them
+    for (const int i : plan.cantAdd)
+        m_outcome.cantAdd.append(contents.records.at(i).name); // C62 XC1: by name, not errors
 
     // Another file's unfinished torrents are not this run's; the links waiting for their
     // details stay whatever file they came from (C40 X7).
@@ -569,6 +599,9 @@ void TransmissionTorrentsImport::sendAdd(int index)
         // A file a qBittorrent exported before #71 may carry piece layers libtorrent's
         // readers refuse (DECISIONS C9).
         bytes = TorrentFile::repairPieceLayers(bytes);
+        // C62 XC2 b: the padding before the add, so Transmission's own check finds it.
+        if (m_plan.pads.contains(r.id))
+            writePads(*item, bytes);
     }
     const QJsonObject params =
         addParams(r, item->savePath, labelsHere(m_contents.manifest, r), bytes);
@@ -596,6 +629,10 @@ void TransmissionTorrentsImport::sendAdd(int index)
                 } else {
                     m_journal.stages.insert(rec.id, kStageAdded);
                     ++m_outcome.added;
+                    if (item->padded)
+                        m_outcome.padded.append(rec.name);
+                    if (item->shortOfPads)
+                        m_outcome.shortHybrids.append(rec.name);
                 }
                 m_items.append(*item);
             }
@@ -603,6 +640,47 @@ void TransmissionTorrentsImport::sendAdd(int index)
             // already there, as it is (the daemon drops what the add said).
             pumpAdds();
         });
+}
+
+void TransmissionTorrentsImport::writePads(Item &item, const QByteArray &metainfo) const
+{
+    const TorrentRecord &r = item.record;
+    // Its top folder as the record names it: the files are where the source left them,
+    // under a renamed top folder too, and Transmission is told that name after the add.
+    QString top;
+    const TorrentFile parsed = TorrentFile::parse(metainfo);
+    if (parsed.isValid()) {
+        const std::optional<QStringList> wanted =
+            namesWanted(r, &parsed, TorrentsBackup::namesUnder(parsed, kOriginal));
+        if (wanted && !wanted->isEmpty()) {
+            top = wanted->constFirst().section(QLatin1Char('/'), 0, 0);
+            const QString under = top + QLatin1Char('/');
+            const bool one =
+                std::all_of(wanted->cbegin(), wanted->cend(), [&under](const QString &n) {
+                    return n.startsWith(under);
+                });
+            if (!one || top == QLatin1String(".") || top == QLatin1String(".."))
+                top.clear();
+        }
+    }
+    // The daemon's folder on this machine, through the path map (C14 E11); "" unseen.
+    const QString local =
+        m_options.localPathFor ? m_options.localPathFor(item.savePath) : QString();
+    if (!local.isEmpty() && !top.isEmpty()) {
+        const QString localTop = QDir(local).filePath(top);
+        const PaddingFiles::Check check = PaddingFiles::check(localTop, m_plan.pads.value(r.id));
+        QString why;
+        if (check.ok() && PaddingFiles::write(localTop, check, &why)) {
+            item.padded = !check.write.isEmpty();
+            return;
+        }
+        if (!why.isEmpty())
+            qWarning("TransmissionTorrentsImport: %s", qPrintable(why));
+    }
+    // C62 XC2 b: out of sight, or a pad file there with something else in it: added, kept
+    // stopped short of 100 % (starting it fetches the pieces from peers).
+    item.keepStopped = true;
+    item.shortOfPads = true;
 }
 
 void TransmissionTorrentsImport::followUps(int at)

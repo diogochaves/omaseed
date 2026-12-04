@@ -22,6 +22,7 @@
 
 #include "core/LibraryCrossing.hpp"
 #include "core/PathMap.hpp"
+#include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
 
 #include <QHash>
@@ -106,6 +107,13 @@ public:
         qint64 skippedBytes = 0;
         QStringList categories; ///< to create first
         QStringList tags;       ///< to create first
+        /// Record indexes a Transmission can't add (v2-only, a padding that repeats a name):
+        /// taken out of `add`, never sent, never journalled (C62 XC1). Only when the plan
+        /// was made with the .torrents' shapes.
+        QList<int> cantAdd;
+        /// The pad files to write before each add, by record id (C62 XC2 b): a torrent with
+        /// BEP-47 padding that keeps its top folder. Only when made with the shapes.
+        QHash<QString, QList<TorrentFileEntry>> pads;
 
         int count() const { return int(add.size() + magnets.size() + finish.size()); }
     };
@@ -163,6 +171,14 @@ public:
         /// Torrents whose files are not where the file says, because the target can't name
         /// them so (a Transmission keeps a torrent's top folder): added, left stopped.
         QStringList misplaced;
+        /// Torrents a Transmission can't add, never sent (C62 XC1), by name.
+        QStringList cantAdd;
+        /// Torrents whose padding omaseed wrote before their add (C62 XC2 b), by name.
+        QStringList padded;
+        /// Torrents with padding omaseed couldn't write (their folder not seen here, or a
+        /// pad file already there with something else in it): added, left stopped and short
+        /// (C62 XC2 b), by name.
+        QStringList shortHybrids;
         int linksWaiting = 0; ///< links whose details have not arrived yet (C40 X7)
         /// Torrents whose label could not be set: Deluge's Label plugin is off (C40 X6).
         int labelsNotSet = 0;

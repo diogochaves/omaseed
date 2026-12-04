@@ -46,6 +46,15 @@
 // file: `finishLinks`, called at a later start or poll, does them for every link whose
 // details arrived, asks for its check and starts it if it is complete and was started.
 //
+// Shapes (C62 XC1, XC2 b, XC4; #257). A plan made with the .torrents' shapes leaves out what
+// Transmission refuses (v2-only, a padding that repeats a name): `Outcome::cantAdd` names
+// them, nothing is sent or journalled for them. A torrent with BEP-47 padding counts its pad
+// files as files on a Transmission, and qBittorrent and Deluge never write them: before its
+// add, where this machine sees its folder, the pad files are written zero-filled (sparse)
+// under its top folder as the record names it (PaddingFiles: never over anything), so its
+// check passes (`Outcome::padded`). Where the folder is out of sight, or a pad file is there
+// with something else in it, it is added and kept stopped, short (`Outcome::shortHybrids`).
+//
 // What a Transmission can't keep (a seeding-time limit, the limit's action, automatic
 // management, an incomplete folder of its own) is not sent; `Outcome::losses` counts it as
 // the sheet did beforehand (C40 X5).
@@ -99,10 +108,14 @@ public:
 
     // ---- the pure half ---------------------------------------------------------------------
 
-    /// The plan for a Transmission: TorrentsImportPlan's, with nothing to create first.
+    /// The plan for a Transmission: TorrentsImportPlan's, with nothing to create first. With
+    /// the .torrents' `shapes` (TorrentShapes::read, by record id), what Transmission can't
+    /// add leaves `add` for `cantAdd` (C62 XC1), and each other torrent with padding that
+    /// keeps its top folder gets its `pads` (C62 XC2 b, XC4). Without them, as before.
     static Plan plan(const TorrentsBackup::Contents &contents,
                      const Here &here,
-                     const Journal &journal = Journal());
+                     const Journal &journal = Journal(),
+                     const LibraryCrossing::Shapes &shapes = {});
     /// `record`'s labels as a Transmission takes them (C40 X4): its own for a Transmission's
     /// file; for a qBittorrent's the category, then the tags; a Deluge's one label.
     /// Transmission refuses a comma in a label, so one goes as a space; no label twice.
@@ -187,6 +200,8 @@ private:
         bool keepStopped = false; ///< a rename refused or its names misplaced: never started
         bool refused = false;     ///< a rename was refused: the later ones are dropped
         bool verify = false;      ///< a check is asked: a rename was sent, or it is resumed
+        bool padded = false;      ///< its padding was written before its add (C62 XC2 b)
+        bool shortOfPads = false; ///< its padding couldn't be written: stays stopped, short
     };
     /// What the check needs of a torrent once its steps are done.
     struct Tracked
@@ -203,6 +218,9 @@ private:
     void addBatch();
     void pumpAdds();
     void sendAdd(int index);
+    /// C62 XC2 b: `item`'s padding written under its top folder as the record wants it, as
+    /// this machine sees it; `keepStopped` and `shortOfPads` when it can't be.
+    void writePads(Item &item, const QByteArray &metainfo) const;
     void followUps(int at);
     void applyNames(const std::shared_ptr<Item> &item, std::function<void()> then);
     void settleFollowUp(const Item &item);
