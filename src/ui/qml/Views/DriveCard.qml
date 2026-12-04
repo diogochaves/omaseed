@@ -211,7 +211,8 @@ Item {
         Flow {
             Layout.fillWidth: true
             spacing: Theme.space(14)
-            visible: queueLink.visible || showLink.visible
+            // From the links' own conditions: their `visible` reads false while the card is hidden.
+            visible: !root.somethingElse || root.showCount > 0
 
             CardLink {
                 id: queueLink

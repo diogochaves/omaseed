@@ -584,6 +584,10 @@ TestCase {
         compare(card.downloading, 312);
         compare(card.checkingSize, "412 GB");
         compare(card.showCount, 3);
+        // Opened from hidden, both links are there (a row hidden by its links' own visibility
+        // would never come back).
+        verify(card.queueLink.visible);
+        verify(card.showLink.visible);
         mouseClick(word);
         verify(!line.driveCardPinned);
         line._driveHoverOpen = false;
