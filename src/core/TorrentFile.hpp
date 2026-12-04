@@ -32,6 +32,11 @@ public:
     QString name;
     qint64 totalSize = 0;
     QList<TorrentFileEntry> files;
+    /// BEP-47 pad files (`attr` holding 'p'), in the order the info lists them, each with its
+    /// path under the torrent's root as `files` has it (libtorrent's are `.pad/<size>`). Kept
+    /// apart so `files` stays qBittorrent's numbering; Transmission counts them as files
+    /// (DECISIONS C62 XC1, XC2).
+    QList<TorrentFileEntry> padFiles;
 
     /// Lowercase hex SHA-1 of the original "info" dict bytes. Empty only when parsing failed.
     QString infoHashV1;
@@ -65,6 +70,10 @@ public:
     /// The info dict carries v1 "pieces": v1-only or hybrid. A v2-only torrent still has an
     /// `infoHashV1` (the SHA-1 of its info bytes) but no v1 metadata.
     bool hasV1() const { return m_hasV1; }
+    /// BEP-52 v2 only: a v2 info hash and no v1 metadata (Transmission reads none, C62 XC1).
+    bool isV2Only() const { return !m_hasV1 && !infoHashV2.isEmpty(); }
+    /// v1 and v2 metadata in one info dict.
+    bool isHybrid() const { return m_hasV1 && !infoHashV2.isEmpty(); }
 
     /// The id qBittorrent (libtorrent 2's `info_hash_t::get_best()`) keys a torrent by in
     /// maindata: its v2 infohash cut to its first 40 hex digits (BEP-52's truncated form)
