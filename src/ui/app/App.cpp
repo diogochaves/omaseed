@@ -1957,68 +1957,85 @@ void App::checkWeeklyRecap()
 
 // --- T4.4: palettes ------------------------------------------------------------------------
 
-bool App::matchesQuery(const QString &text, const QString &query)
+namespace {
+
+/// The jump palette's query, read once for the whole library (#314: it was split with a regex
+/// and lowered for every torrent, and every torrent's tracker URL parsed, on each keystroke).
+struct JumpQuery
 {
-    // The same rule as `Kit/Fuzzy.qml`'s `match()`, reimplemented here because the jump
-    // palette searches the whole library (App.torrents), not something a QML delegate can
-    // hand a JS array of in one binding: every whitespace-separated word of `query` is
-    // either a substring of `text` or hits it as a subsequence, case-insensitive.
-    const QString haystack = text.toLower();
-    const QStringList words =
-        query.toLower().split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-    for (const QString &word : words) {
-        if (haystack.contains(word))
-            continue;
-        qsizetype at = 0;
-        bool hit = true;
-        for (const QChar ch : word) {
-            const qsizetype found = haystack.indexOf(ch, at);
-            if (found < 0) {
-                hit = false;
-                break;
+    /// Its whitespace-separated words, lowered.
+    QStringList words;
+    /// The query as a hash prefix (lowered hex, one word), or "" when it can't be one.
+    QString hexPrefix;
+    /// Each tracker URL's host, as torrents share a handful of them.
+    mutable QHash<QString, QString> hosts;
+
+    explicit JumpQuery(const QString &query)
+    {
+        static const QRegularExpression spaces(QStringLiteral("\\s+"));
+        words = query.toLower().split(spaces, Qt::SkipEmptyParts);
+        // A hash is 40 (v1) or 64 (v2) hex characters, so a subsequence match on it is almost
+        // free: "fed" finds an f, then an e, then a d somewhere in nearly every hash in the
+        // library (spec §4 Fig. 12 promises "also matches hash", not "matches noise"). Only a
+        // prefix counts, which is how a hash is ever typed or pasted-and-trimmed.
+        const QString word = query.trimmed().toLower();
+        const bool hex = !word.isEmpty() && std::all_of(word.cbegin(), word.cend(), [](QChar ch) {
+            return (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')) ||
+                   (ch >= QLatin1Char('a') && ch <= QLatin1Char('f'));
+        });
+        if (hex)
+            hexPrefix = word;
+    }
+
+    /// The same rule as `Kit/Fuzzy.qml`'s `match()`, here because the jump palette searches
+    /// the whole library (App.torrents), not something a QML delegate can hand a JS array of
+    /// in one binding: every word is either a substring of `text` or hits it as a
+    /// subsequence, case-insensitive.
+    bool matches(const QString &text) const
+    {
+        const QString haystack = text.toLower();
+        for (const QString &word : words) {
+            if (haystack.contains(word))
+                continue;
+            qsizetype at = 0;
+            for (const QChar ch : word) {
+                at = haystack.indexOf(ch, at);
+                if (at < 0)
+                    return false;
+                ++at;
             }
-            at = found + 1;
         }
-        if (!hit)
-            return false;
+        return true;
     }
-    return true;
-}
 
-bool App::matchesHashPrefix(const QString &hash, const QString &query)
-{
-    // A hash is 40 (v1) or 64 (v2) hex characters, so a subsequence match on it is almost
-    // free: "fed" finds an f, then an e, then a d somewhere in nearly every hash in the
-    // library (spec §4 Fig. 12 promises "also matches hash", not "matches noise"). Only a
-    // prefix counts, which is how a hash is ever typed or pasted-and-trimmed.
-    if (hash.isEmpty() || query.isEmpty())
-        return false;
-    const QString word = query.trimmed().toLower();
-    if (word.isEmpty() || word.contains(QLatin1Char(' ')))
-        return false;
-    for (const QChar ch : word) {
-        const bool hex = (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')) ||
-                         (ch >= QLatin1Char('a') && ch <= QLatin1Char('f'));
-        if (!hex)
-            return false;
+    bool hashStartsWith(const QString &hash) const
+    {
+        return !hexPrefix.isEmpty() && !hash.isEmpty() && hash.toLower().startsWith(hexPrefix);
     }
-    return hash.toLower().startsWith(word);
-}
 
-bool App::matchesTorrent(const core::Torrent &torrent, const QString &query)
-{
-    return matchesQuery(torrent.name, query) || matchesHashPrefix(torrent.infohashV1, query) ||
-           matchesHashPrefix(torrent.infohashV2, query) ||
-           matchesQuery(torrent.trackerHostKey(), query);
-}
+    /// The jump palette's whole per-torrent test: name and tracker fuzzy, hash by prefix.
+    bool matches(const Torrent &torrent) const
+    {
+        if (matches(torrent.name) || hashStartsWith(torrent.infohashV1) ||
+            hashStartsWith(torrent.infohashV2))
+            return true;
+        auto host = hosts.constFind(torrent.tracker);
+        if (host == hosts.cend())
+            host = hosts.insert(torrent.tracker, torrent.trackerHostKey());
+        return matches(*host);
+    }
+};
+
+} // namespace
 
 QVariantList App::jumpMatches(const QString &query, int limit) const
 {
     QVariantList rows;
+    const JumpQuery jump(query);
     const TorrentModel *model = m_engine->torrents();
     for (int i = 0; i < model->count() && rows.size() < limit; ++i) {
         const Torrent &torrent = model->torrentAt(i);
-        if (!matchesTorrent(torrent, query))
+        if (!jump.matches(torrent))
             continue;
 
         const QString category =
@@ -2039,10 +2056,11 @@ QVariantList App::jumpMatches(const QString &query, int limit) const
 
 int App::jumpMatchCount(const QString &query) const
 {
+    const JumpQuery jump(query);
     const TorrentModel *model = m_engine->torrents();
     int total = 0;
     for (int i = 0; i < model->count(); ++i) {
-        if (matchesTorrent(model->torrentAt(i), query))
+        if (jump.matches(model->torrentAt(i)))
             ++total;
     }
     return total;

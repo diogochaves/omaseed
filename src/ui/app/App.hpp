@@ -1213,11 +1213,6 @@ Q_SIGNALS:
     /// on `hashes` in response.
 
 private:
-    static bool matchesQuery(const QString &text, const QString &query);
-    /// True when `query` is a non-empty hex string and `hash` starts with it.
-    static bool matchesHashPrefix(const QString &hash, const QString &query);
-    /// The jump palette's whole per-torrent test: name/tracker fuzzy, hash by prefix.
-    static bool matchesTorrent(const core::Torrent &torrent, const QString &query);
     // --- end T4.4 ------------------------------------------------------------------------
     // --- T4.2: add flow ---------------------------------------------------------------------
     // Everything the add sheet (spec §3 Fig. 5) and the duplicate sheet (Fig. 10) need from
