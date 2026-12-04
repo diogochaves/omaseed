@@ -20,7 +20,9 @@
 # both lines would ask) and a real plan, one ask with a torrent unticked (Done: 2 of 3 · 1
 # rechecking; the journal's plan line and a line per torrent, #304); a copy already there
 # (C61, #330): do move's dry run lists it in copies[] with what it deletes, the ask says so,
-# allowed it is pointed there and 100 % on the daemon, and --keep-source keeps its source; help
+# allowed it is pointed there and 100 % on the daemon, and --keep-source keeps its source; a
+# plan's move line on a copy there: one ask, its group "Use the copies in TO · 1", run as the
+# dry run said (#330's C2); help
 # agents (the address on show, --for gemini). The skill (C48, #286): `skill` prints the map
 # (plain and --json), `skill library` the exit-code table with do's and the missing-files
 # path; in the box's home `skill link` links ~/.agents and ~/.claude to omaseed's skill folder and leaves a folder of the box's own at
@@ -87,6 +89,8 @@ TC_NAME="agent-walk-c"
 # C61 (#330): each with a whole copy already where it is moved to (1h2).
 TD_NAME="agent-walk-d"
 TE_NAME="agent-walk-e"
+# C61 FT7 (#330's C2): a whole copy already there, moved by a plan's line (1h3).
+TF_NAME="agent-walk-f"
 # The ask's two minutes, shortened so the walk sees one go unanswered (app-box.sh passes it).
 export OMASEED_ASK_TIMEOUT_MS="${OMASEED_ASK_TIMEOUT_MS:-20000}"
 INTERACTIVE=0
@@ -355,7 +359,7 @@ cleanup() {
     fi
     rm -rf -- "$WRITABLE"
     local hash
-    for hash in ${TA:-} ${TB:-} ${TC:-} ${TD:-} ${TE:-}; do
+    for hash in ${TA:-} ${TB:-} ${TC:-} ${TD:-} ${TE:-} ${TF:-}; do
         trpc torrent_remove "{\"ids\":[\"$hash\"],\"delete_local_data\":true}" >/dev/null 2>&1 || true
     done
     rm -rf -- "${TW:?}"
@@ -391,6 +395,7 @@ TB="$(tr_torrent "$TB_NAME" c.bin:204800)"
 TC="$(tr_torrent "$TC_NAME" d.bin:102400)"
 TD="$(tr_torrent "$TD_NAME" e.bin:51200)"
 TE="$(tr_torrent "$TE_NAME" f.bin:40960)"
+TF="$(tr_torrent "$TF_NAME" g.bin:30720)"
 
 echo "starting the box"
 if [ "$INTERACTIVE" = 1 ]; then
@@ -736,6 +741,42 @@ check "on the daemon: $TE_NAME in $TW/there, 100 % after the recheck" \
     tr_until 60 "$TE" "t and t[\"download_dir\"].rstrip(\"/\") == \"$TW/there\" and t[\"percent_done\"] == 1"
 check "on disk: both copies of $TE_NAME there" \
     test -f "$TW/in/$TE_NAME/f.bin" -a -f "$TW/there/$TE_NAME/f.bin"
+
+# ---- 1h3. a plan's move line on a copy already there (DECISIONS C61 FT7, #330's C2) ----------
+# The line's dry run lists the copy, nothing left out; the plan's window says it in a group of
+# its own, "Use the copies in TO · 1", with its box; allowed, it runs as the dry run said.
+echo "1h3. --plan: a move line whose torrent's whole copy is already there"
+cp -R "$TW/src/$TF_NAME" "$TW/there/"
+check "$TF_NAME complete where it is" tr_until 30 "$TF" 't and t["percent_done"] == 1'
+printf '{"lines": [{"action": "move", "torrents": ["%s"], "to": "%s"}]}\n' \
+    "${TF:0:8}" "$TW/there" >"$TW/plan-copy.json"
+word plan-copy-dry "do" --plan "$TW/plan-copy.json" --dry-run --json
+check "dry run: exit 0, the line would ask, $TF_NAME a copy, nothing left out" answered 0 plan-copy-dry.json \
+    ".lines[0].would == \"ask\" and (.lines[0].torrents | length) == 1
+     and .lines[0].torrents[0].hash == \"$TF\" and .lines[0].torrents[0].copy == true
+     and ((.lines[0].skipped // []) | length) == 0"
+asking plan-copy "do" --plan "$TW/plan-copy.json" --json
+check "the plan: one ask opens" ask_open
+plan_copy_group() { ask_has "Use the copies in $TW/there · 1"; }
+check "the plan's window: the group 'Use the copies in …/there · 1'" plan_copy_group
+plan_copy_box() {
+    omabox tree -b "$BOX" --window "$ASK" 2>/dev/null | grep "check box \"$TF_NAME\"" >/dev/null
+}
+check "…$TF_NAME its box" plan_copy_box
+step "The plan's copies" "'An agent asks to run a plan': one group 'Use the copies in …/there · 1', $TF_NAME ticked with '1 file · 30.0 KB', and 'Points it at the copy there and rechecks it, then deletes its 1 file (30.0 KB) from …/in once it checks.'; the foot '1 copy ticked'."
+for _ in 1 2 3 4 5 6; do
+    ask_focused "allow these" 2>/dev/null && break
+    ask_keys Tab
+done
+if ask_focused "allow these"; then omabox keys -b "$BOX" --window "$ASK" Return >/dev/null 2>&1 || true; fi
+collect plan-copy
+check "allowed: exit 0, $TF_NAME done as a copy, Done: 1 of 1" answered 0 plan-copy.json \
+    ".answer == \"allowed\" and .lines[0].done[0].hash == \"$TF\" and .lines[0].done[0].copy == true
+     and .outcome == \"Done: 1 of 1 · by an agent\""
+check "the journal: a line per torrent, the copy said" \
+    logged "agent: move on $TF_NAME to $TW/there, using the copy there, in the plan"
+check "on the daemon: $TF_NAME in $TW/there, 100 % after the recheck" \
+    tr_until 60 "$TF" "t and t[\"download_dir\"].rstrip(\"/\") == \"$TW/there\" and t[\"percent_done\"] == 1"
 check "Moves off again" gate moves off
 
 # ---- 1i. help agents (C50 GT7, #297) ---------------------------------------------------------
