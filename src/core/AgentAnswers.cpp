@@ -646,9 +646,17 @@ landedOf(const MoveHistory &history, int count, const QHash<QString, QString> *s
         move.started = record.startedAt;
         move.finished = record.finishedAt;
         move.foldersRemoved = record.foldersRemoved;
-        for (auto it = record.from.constBegin(); it != record.from.constEnd(); ++it)
-            move.torrents.append(
-                {it.key(), record.names.value(it.key()), it.value(), record.to.value(it.key())});
+        for (auto it = record.from.constBegin(); it != record.from.constEnd(); ++it) {
+            MovedTorrent torrent;
+            torrent.hash = it.key();
+            torrent.name = record.names.value(it.key());
+            torrent.from = it.value();
+            torrent.to = record.to.value(it.key());
+            // TODO(#330 B2): DECISIONS C61 FT8's `used: copy` from the record's copies used
+            // (MoveRecord::usedCopy, B2's), once it is on main: torrent.usedCopy = {checked,
+            // files and bytes deleted, kept, sharedWith, kept as asked}.
+            move.torrents.append(torrent);
+        }
         std::sort(move.torrents.begin(),
                   move.torrents.end(),
                   [](const MovedTorrent &a, const MovedTorrent &b) {
@@ -734,13 +742,32 @@ QByteArray moves(const MovesInput &input)
     QJsonArray landed;
     for (const LandedMove &move : input.landed) {
         QJsonArray torrents;
-        for (const MovedTorrent &torrent : move.torrents)
-            torrents.append(QJsonObject{
+        for (const MovedTorrent &torrent : move.torrents) {
+            QJsonObject one{
                 {QStringLiteral("hash"), torrent.hash},
                 {QStringLiteral("name"), torrent.name},
                 {QStringLiteral("from"), torrent.from},
                 {QStringLiteral("to"), torrent.to},
-            });
+            };
+            // DECISIONS C61 FT8: a copy used is a move, marked `used: copy`, with its check
+            // and what its source copy lost (deleted null while nothing went).
+            if (const auto &copy = torrent.usedCopy) {
+                one.insert(QStringLiteral("used"), QStringLiteral("copy"));
+                one.insert(QStringLiteral("checked"), copy->checkedPercent);
+                one.insert(QStringLiteral("deleted"),
+                           copy->filesDeleted < 0
+                               ? QJsonValue()
+                               : QJsonValue(QJsonObject{
+                                     {QStringLiteral("files"), copy->filesDeleted},
+                                     {QStringLiteral("bytes"), copy->bytesDeleted},
+                                 }));
+                one.insert(QStringLiteral("kept"), copy->kept);
+                one.insert(QStringLiteral("keptAsAsked"), copy->keptAsAsked);
+                one.insert(QStringLiteral("sharedWith"),
+                           QJsonArray::fromStringList(copy->sharedWith));
+            }
+            torrents.append(one);
+        }
         QJsonValue back;
         if (move.back) {
             QJsonArray by;

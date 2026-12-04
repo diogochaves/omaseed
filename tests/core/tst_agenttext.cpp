@@ -214,6 +214,7 @@ private slots:
     void dismissedLine();
     void logAsTheBoard();
     void movesAsTheBoard();
+    void movesSayACopyUsed();
     void pausedSaysTheBand();
     void doAnswerSaysTheOutcome();
     void doAnswerSaysWhatFailed();
@@ -502,6 +503,75 @@ void TestAgentText::movesAsTheBoard()
     const QString colour = lines(movesBoard(), true);
     QVERIFY(colour.contains(QStringLiteral("\x1b[34mrunning\x1b[0m  \x1b[1mgames\x1b[0m → ")));
     QVERIFY(colour.contains(QStringLiteral("\x1b[32mlanded \x1b[0m  \x1b[1m3 torrents\x1b[0m")));
+}
+
+// DECISIONS C61 FT8 (board 72 §8): moves marks a copy used, its check and what its source lost.
+void TestAgentText::movesSayACopyUsed()
+{
+    Answers::MovesInput input = movesBoard();
+    input.running.clear();
+    input.kept = 1;
+    input.landed.removeFirst();
+    Answers::MovedTorrent torrent;
+    torrent.hash = QStringLiteral("71ad02bc");
+    torrent.name = QStringLiteral("Lantern Festival");
+    torrent.from = QStringLiteral("/mnt/media/Archive");
+    torrent.to = QStringLiteral("/data/archive");
+    Answers::MovedTorrent::UsedCopy copy;
+    copy.filesDeleted = 12;
+    copy.bytesDeleted = qint64(34) << 27; // 4.25 GiB
+    copy.kept = 2;
+    torrent.usedCopy = copy;
+    input.landed[0].torrents = {torrent};
+
+    const QJsonObject answer = QJsonDocument::fromJson(Answers::moves(input)).object();
+    const QJsonObject one = answer.value(QLatin1String("landed"))
+                                .toArray()
+                                .first()
+                                .toObject()
+                                .value(QLatin1String("torrents"))
+                                .toArray()
+                                .first()
+                                .toObject();
+    QCOMPARE(one.value(QLatin1String("used")).toString(), QStringLiteral("copy"));
+    QCOMPARE(one.value(QLatin1String("checked")).toInt(), 100);
+    QCOMPARE(
+        one.value(QLatin1String("deleted")).toObject(),
+        (QJsonObject{{QStringLiteral("files"), 12}, {QStringLiteral("bytes"), qint64(34) << 27}}));
+    QCOMPARE(one.value(QLatin1String("kept")).toInt(), 2);
+    QVERIFY2(lines(input, false, 200)
+                 .contains(QStringLiteral("         used the copy there, checked 100 % · 12 files "
+                                          "(4.25 GB) deleted from /mnt/media/Archive · 2 files no "
+                                          "torrent owns kept\n")),
+             qPrintable(lines(input, false, 200)));
+
+    // Kept for a sharer outside the move: nothing deleted, said; a move of others names it.
+    copy.filesDeleted = -1;
+    copy.bytesDeleted = -1;
+    copy.kept = 0;
+    copy.sharedWith = {QStringLiteral("Night Market")};
+    input.landed[0].torrents[0].usedCopy = copy;
+    Answers::MovedTorrent other = torrent;
+    other.hash = QStringLiteral("5b17d3f0");
+    other.name = QStringLiteral("Harbour Bells");
+    other.usedCopy.reset();
+    input.landed[0].torrents << other;
+    QCOMPARE(QJsonDocument::fromJson(Answers::moves(input))
+                 .object()
+                 .value(QLatin1String("landed"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("torrents"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("deleted")),
+             QJsonValue());
+    QVERIFY2(lines(input, false, 200)
+                 .contains(QStringLiteral("         Lantern Festival: used the copy there, checked "
+                                          "100 % · its copy stays there: Night Market seeds it\n")),
+             qPrintable(lines(input, false, 200)));
 }
 
 void TestAgentText::pausedSaysTheBand()

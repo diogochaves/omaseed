@@ -533,6 +533,80 @@ QString backWords(const QJsonObject &back, const QString &serverName, const Text
 
 } // namespace
 
+namespace {
+
+/// DECISIONS C61 FT8 (board 72 §8): a landed move's copies used, "used the copy there,
+/// checked 100 % · 12 files (3.4 GB) deleted from FROM", named when the move had others;
+/// several summed. "" when it used none.
+QString usedCopyWords(const QJsonObject &move)
+{
+    QList<QJsonObject> copies;
+    const QJsonArray torrents = move.value(QLatin1String("torrents")).toArray();
+    for (const QJsonValue &value : torrents)
+        if (value.toObject().value(QLatin1String("used")).toString() == QLatin1String("copy"))
+            copies << value.toObject();
+    if (copies.isEmpty())
+        return {};
+    qint64 files = 0;
+    qint64 bytes = 0;
+    qint64 kept = 0;
+    int shortOf = 100;
+    int deleted = 0;
+    int asked = 0;
+    QStringList froms;
+    QStringList seeders;
+    for (const QJsonObject &copy : std::as_const(copies)) {
+        shortOf = std::min(shortOf, copy.value(QLatin1String("checked")).toInt());
+        kept += copy.value(QLatin1String("kept")).toInteger();
+        const QJsonValue gone = copy.value(QLatin1String("deleted"));
+        if (gone.isObject()) {
+            ++deleted;
+            files += gone.toObject().value(QLatin1String("files")).toInteger();
+            bytes += gone.toObject().value(QLatin1String("bytes")).toInteger();
+            const QString from = copy.value(QLatin1String("from")).toString();
+            if (!froms.contains(from))
+                froms << from;
+        }
+        asked += copy.value(QLatin1String("keptAsAsked")).toBool() ? 1 : 0;
+        for (const QJsonValue &name : copy.value(QLatin1String("sharedWith")).toArray())
+            if (!seeders.contains(name.toString()))
+                seeders << name.toString();
+    }
+    const bool one = copies.size() == 1;
+    QStringList said;
+    said << (one ? (torrents.size() > 1
+                        ? copies.constFirst().value(QLatin1String("name")).toString() +
+                              QStringLiteral(": ")
+                        : QString()) +
+                       QStringLiteral("used the copy there, checked %1 %").arg(shortOf)
+                 : QStringLiteral("%1 used the copy there, checked %2 %")
+                       .arg(copies.size())
+                       .arg(shortOf));
+    const QString from = froms.size() == 1 ? froms.constFirst() : QStringLiteral("where they were");
+    if (deleted > 0)
+        said << QStringLiteral("%1 %2 (%3) deleted from %4")
+                    .arg(Format::count(files),
+                         files == 1 ? QStringLiteral("file") : QStringLiteral("files"),
+                         Format::size(bytes),
+                         from);
+    if (kept > 0)
+        said << count(kept,
+                      QStringLiteral("file no torrent owns kept"),
+                      QStringLiteral("files no torrent owns kept"));
+    if (!seeders.isEmpty())
+        said << QStringLiteral("%1 there: %2 seed%3 %4")
+                    .arg(one ? QStringLiteral("its copy stays") : QStringLiteral("copies stay"),
+                         seeders.join(QStringLiteral(", ")),
+                         seeders.size() == 1 ? QStringLiteral("s") : QString(),
+                         one ? QStringLiteral("it") : QStringLiteral("them"));
+    if (asked > 0)
+        said << (one ? QStringLiteral("its copy kept, as asked")
+                     : QStringLiteral("%1 kept, as asked").arg(asked));
+    return said.join(QStringLiteral(" · "));
+}
+
+} // namespace
+
 QString moves(const QJsonObject &answer, const TextStyle &style)
 {
     const QJsonObject server = answer.value(QLatin1String("server")).toObject();
@@ -623,6 +697,9 @@ QString moves(const QJsonObject &answer, const TextStyle &style)
                         move,
                         landedWhen(move.value(QLatin1String("finished")), style),
                         style);
+        // DECISIONS C61 FT8: the copies it used, checked there, and what their sources lost.
+        if (const QString copies = usedCopyWords(move); !copies.isEmpty())
+            out += wrap(copies, style.width, kMoveIndent, kMoveIndent);
         // The move's id, its first 8 characters (as a torrent's hash is named): what do
         // move-back takes, for an agent that reads the lines without --json (C45 V15).
         const QString id = move.value(QLatin1String("id")).toString().left(8);

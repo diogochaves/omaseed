@@ -327,6 +327,18 @@ struct MovedTorrent
     QString name;
     QString from;
     QString to;
+    /// DECISIONS C61 FT8: it used the copy already at `to` (moves says `used: copy`): its
+    /// check there and what became of its copy at `from`.
+    struct UsedCopy
+    {
+        int checkedPercent = 100;
+        int filesDeleted = -1;    ///< -1 while the delete hasn't answered, or nothing went
+        qint64 bytesDeleted = -1; ///< as filesDeleted
+        int kept = 0;             ///< RF2: files no torrent owns left beside them
+        QStringList sharedWith;   ///< FT6: its copy at `from` stays for them
+        bool keptAsAsked = false; ///< FT4: kept, as the move said (the tick, --keep-source)
+    };
+    std::optional<UsedCopy> usedCopy;
 };
 
 /// What a move back would do now (MoveHistory::check, C18 D7).
