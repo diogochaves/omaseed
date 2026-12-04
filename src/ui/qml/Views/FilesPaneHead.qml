@@ -177,8 +177,11 @@ RowLayout {
                 readonly property string kind: chip.modelData.kind
                 readonly property bool on: root.files !== null && root.files.kindFilter
                                            === chip.kind
+                /// DECISIONS C57 AX3: the programs chip, yellow when the program check speaks
+                /// (plain in a software torrent).
+                readonly property bool warn: chip.modelData.warn === true
 
-                border.color: Theme.fill(Theme.borderIdle)
+                border.color: chip.warn ? Theme.yellow : Theme.fill(Theme.borderIdle)
                 border.width: Theme.hairWidth
                 color: "transparent"
                 implicitHeight: Theme.railRowHeight
@@ -212,13 +215,14 @@ RowLayout {
                         tooltip: chipTip
                         visible: root.boxes
                         wanted: chip.modelData.wanted
+                        warn: chip.warn
                         width: Theme.space(20)
 
                         onClicked: root.kindTicked(chip.kind)
                     }
 
                     Rectangle {
-                        color: Theme.fill(Theme.borderIdle)
+                        color: chip.warn ? Theme.yellow : Theme.fill(Theme.borderIdle)
                         height: parent.height
                         visible: root.boxes
                         width: Theme.hairWidth
@@ -253,7 +257,7 @@ RowLayout {
                                 anchors.baseline: parent.verticalCenter
                                 anchors.baselineOffset: Math.round(font.pixelSize / 3)
                                 color: chip.on ? Theme.on.selected.brightForeground :
-                                                 Theme.foreground
+                                                 chip.warn ? Theme.yellow : Theme.foreground
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.font.small
                                 objectName: "filesKindText_" + chip.kind

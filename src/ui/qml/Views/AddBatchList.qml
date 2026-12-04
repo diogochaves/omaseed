@@ -17,7 +17,8 @@ import Omaseed.Kit
 Rectangle {
     id: root
 
-    /// `AddSheet.batchRows`: `name`, `flag`, `warn` (the flag in yellow), `sizeText`, `out`.
+    /// `AddSheet.batchRows`: `name`, `flag`, `warn` (the flag in yellow), `program` (DECISIONS
+    /// C57 AX11: "a program inside" in yellow before the flag), `sizeText`, `out`.
     required property var rows
     property int cursorIndex: 0
 
@@ -100,7 +101,8 @@ Rectangle {
             }
 
             // #77: a screen reader finds the torrent by its name; the flag says the rest.
-            Accessible.description: row.modelData.flag ?? ""
+            Accessible.description: (row.modelData.program === true ? qsTr("a program inside") + " · "
+                                                                     : "") + (row.modelData.flag ?? "")
             Accessible.name: row.modelData.name
             hasCursor: root.activeFocus && row.index === root.cursorIndex
             height: Theme.railRowHeight
@@ -131,6 +133,19 @@ Rectangle {
                     font.pixelSize: Theme.font.small
                     objectName: "batchName"
                     text: row.modelData.name
+                }
+
+                // DECISIONS C57 AX11: the program check speaks for this torrent; one by one
+                // opens it in its own window, with the line.
+                Text {
+                    Accessible.name: text
+                    Accessible.role: Accessible.StaticText
+                    color: row.blockInk.yellow
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.font.caption
+                    objectName: "batchProgram"
+                    text: qsTr("a program inside")
+                    visible: row.modelData.program === true
                 }
 
                 Text {

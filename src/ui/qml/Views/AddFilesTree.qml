@@ -75,6 +75,9 @@ Rectangle {
     readonly property alias scrollBar: scrollBar
     /// The model's tree: its sort, filter, folds and view.
     readonly property TorrentFilesModel tree: root.model ? root.model.tree : null
+    /// DECISIONS C57 AX3: the program check speaks; the Kind column says program in yellow.
+    readonly property bool programWarn: root.tree !== null && root.tree.programCheck.speaks
+                                        === true
     readonly property bool flat: root.tree !== null && root.tree.flat
     /// The path under the cursor, kept to find the row again after the rows move.
     property string _cursorPath: ""
@@ -443,6 +446,7 @@ Rectangle {
             /// ticked.
             required property bool extra
             /// C47 I5: "video", "subtitle"; a folder "videos" or "mixed".
+            required property string kind
             required property string kindText
             /// C47 I6: the file's folder inside the torrent, dim after its name in flat.
             required property string folderPath
@@ -775,7 +779,9 @@ Rectangle {
                     Accessible.name: text
                     Accessible.role: Accessible.StaticText
                     Layout.preferredWidth: root.kindWidth
-                    color: row.blockInk.dimForeground
+                    // C57 AX3: a program, when the check speaks, in yellow.
+                    color: root.programWarn && row.kind === "programs" ? row.blockInk.yellow
+                                                                       : row.blockInk.dimForeground
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.font.caption

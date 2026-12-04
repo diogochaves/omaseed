@@ -146,6 +146,7 @@ private slots:
     void findsADuplicateInTheLibrary();
     void findsNoDuplicateForAnUnknownHash();
     void loadsATorrentsFilesForThePicker();
+    void marksAProgramInsideAFilm();
     void demoTorrentOpensThePicker();
 
     void addsATorrentFileWithItsOptions();
@@ -399,6 +400,83 @@ void TestAppAdd::loadsATorrentsFilesForThePicker()
     // A token that names nothing (a magnet has none) empties the picker.
     app.loadAddFiles(QString());
     QCOMPARE(app.addFiles()->fileCount(), 0);
+}
+
+namespace {
+
+/// Bencodes a multi-file `.torrent` named `name` of `files` (path segments, size), with
+/// invented pieces: nothing to download, only its file list to read.
+QByteArray programTorrentBytes(const QByteArray &name,
+                               const QList<std::pair<QList<QByteArray>, qint64>> &files)
+{
+    const auto str = [](const QByteArray &text) {
+        return QByteArray::number(text.size()) + ':' + text;
+    };
+    QByteArray list = "l";
+    qint64 total = 0;
+    for (const auto &[path, size] : files) {
+        list += "d6:lengthi" + QByteArray::number(size) + "e4:pathl";
+        for (const QByteArray &segment : path)
+            list += str(segment);
+        list += "ee";
+        total += size;
+    }
+    list += 'e';
+    const qint64 pieces = (total + 262143) / 262144;
+    return "d4:infod5:files" + list + str("name") + str(name) + "12:piece lengthi262144e" +
+           str("pieces") + str(QByteArray(int(20 * pieces), 'p')) + "ee";
+}
+
+} // namespace
+
+// DECISIONS C57 AX4, AX11: a .torrent's map says whether the program check would speak, and
+// the program stays at normal priority until the person skips it.
+void TestAppAdd::marksAProgramInsideAFilm()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto write = [&dir](const QString &fileName, const QByteArray &bytes) {
+        QFile file(dir.filePath(fileName));
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size()
+                   ? file.fileName()
+                   : QString();
+    };
+    const QString film = write(QStringLiteral("film.torrent"),
+                               programTorrentBytes("Night Train (1959)",
+                                                   {{{"Night Train (1959).mkv"}, 2000000},
+                                                    {{"Codec", "codec_pack.exe"}, 1400000}}));
+    // A program in a program's torrent (an app) is what the torrent is: no mark.
+    const QString tool =
+        write(QStringLiteral("tool.torrent"),
+              programTorrentBytes("Tool", {{{"setup.exe"}, 3000000}, {{"readme.txt"}, 1000}}));
+    QVERIFY(!film.isEmpty() && !tool.isEmpty());
+
+    App app;
+    QSignalSpy parsed(&app, &App::addableParsed);
+    app.parseAddable(tool);
+    QVERIFY(parsed.wait(10000));
+    QVERIFY(parsed.first().first().toMap().value(QStringLiteral("valid")).toBool());
+    QCOMPARE(parsed.first().first().toMap().value(QStringLiteral("programInside")).toBool(), false);
+
+    parsed.clear();
+    app.parseAddable(film);
+    QVERIFY(parsed.wait(10000));
+    const QVariantMap map = parsed.first().first().toMap();
+    QVERIFY(map.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(map.value(QStringLiteral("programInside")).toBool(), true);
+
+    // AX4: loaded, nothing is unticked; the add sends no choices, so all download at normal.
+    app.loadAddFiles(map.value(QStringLiteral("token")).toString());
+    AddFilesModel *files = app.addFiles();
+    QCOMPARE(files->fileCount(), 2);
+    QCOMPARE(files->wantedCount(), 2);
+    QVERIFY(!files->isCustomised());
+    QVERIFY(files->tree()->programCheck().value(QStringLiteral("speaks")).toBool());
+    // Skipped, the program goes at priority 0 and the film stays at normal.
+    files->toggleKindWanted(QStringLiteral("programs"));
+    QVERIFY(files->isCustomised());
+    QCOMPARE(files->priorityList(), (QVariantList{1, 0}));
+    QVERIFY(files->tree()->programCheck().value(QStringLiteral("skipped")).toBool());
 }
 
 void TestAppAdd::demoTorrentOpensThePicker()

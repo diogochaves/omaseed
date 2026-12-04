@@ -71,7 +71,8 @@ Item {
     /// The filter field let go of the keyboard (`enter`, `esc`, `↓`).
     signal filterDone
     /// The head's box for `kind` was pressed (C47 I5): the pane skips or ticks every file of
-    /// it, as the header's tick does (C19 T1).
+    /// it, as the header's tick does (C19 T1). The program line's skip it and undo are the
+    /// programs chip's box (DECISIONS C57 AX5), so they come here as `kindTicked("programs")`.
     signal kindTicked(string kind)
     /// A click on a row's tick (#42, docs/27): `wanted` is what the tick showed (2 ticked,
     /// 1 mixed, 0 skipped); the pane skips a full or a mixed one and ticks back an empty one
@@ -93,6 +94,9 @@ Item {
     signal headerClicked(string key)
 
     readonly property int count: root.model ? root.model.count : 0
+    /// DECISIONS C57 AX3: the program check speaks; the Kind column says program in yellow.
+    readonly property bool programWarn: root.model !== null && root.model.programCheck.speaks
+                                        === true
     /// The caret is in the toolbar's filter field.
     readonly property bool filterEditing: toolbar.filterField.editing
     /// The pane's toolbar (C47 I4), for the pane's keys: `toolbar.run(action)`.
@@ -386,6 +390,20 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: filterBar.bottom
+
+        // DECISIONS C57 AX5: the add window's program line, the same rule on every list that
+        // comes after the add (a magnet on Transmission, one added stopped, one added outside
+        // omaseed).
+        FilesProgramLine {
+            id: programLine
+
+            check: root.model !== null ? root.model.programCheck : ({})
+            objectName: "filesProgramLine"
+            width: parent.width
+
+            onSkipRequested: root.kindTicked("programs")
+            onUndoRequested: root.kindTicked("programs")
+        }
 
         // U1: what waits, Undo and Send now, the line running down the window.
         Notice {
@@ -718,6 +736,7 @@ Item {
             required property bool expanded
             required property bool rowSelected
             required property int wanted
+            required property string kind
             required property string kindText
             required property string folderPath
             /// C47 I6: in flat, the file's folder, dim after its name.
@@ -910,7 +929,9 @@ Item {
 
                 DetailsCell {
                     Layout.preferredWidth: root.kindWidth
-                    color: row.ink.dimForeground
+                    // C57 AX3: a program, when the check speaks, in yellow.
+                    color: root.programWarn && row.kind === "programs" ? row.ink.yellow
+                                                                       : row.ink.dimForeground
                     objectName: "fileKind_" + row.index
                     text: row.kindText
                     visible: root.showKind

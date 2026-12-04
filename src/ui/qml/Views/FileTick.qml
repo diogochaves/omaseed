@@ -20,6 +20,9 @@ Item {
     /// The row the cell sits on (its TableRow's `ink`, docs/DECISIONS.md C30 F1); null is the
     /// window.
     property Ink ink: null
+    /// DECISIONS C57 AX3: the programs chip's box when the program check speaks: the mark in
+    /// yellow while it rests.
+    property bool warn: false
 
     signal clicked
 
@@ -71,7 +74,9 @@ Item {
 
     Text {
         anchors.centerIn: parent
-        color: mouse.containsMouse ? root._hot : root.wanted === 0 ? root._dim : root._foreground
+        color: mouse.containsMouse ? root._hot : root.wanted === 0 ? root._dim : root.warn
+                                                                                 ? Theme.yellow
+                                                                                 : root._foreground
         font.family: Theme.fontFamily
         font.pixelSize: Theme.font.small
         objectName: "fileTickGlyph"
