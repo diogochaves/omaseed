@@ -50,6 +50,41 @@ QByteArray threeHashes()
     return QByteArray(32, '1') + QByteArray(32, '2') + QByteArray(32, '3');
 }
 
+/// A hybrid .torrent's bytes (v1 "files" and "pieces", meta version 2) of 16 KiB pieces,
+/// libtorrent's way: a BEP-47 pad file `.pad/<size>` after each file that doesn't end on a
+/// piece boundary, the last one too. The v2 "file tree" is left out: the parser reads the
+/// v1 list first, and the hashes are not checked.
+QByteArray hybridTorrent(const QList<qint64> &sizes)
+{
+    const qint64 piece = 16384;
+    bencode::List files;
+    qint64 total = 0;
+    for (qsizetype i = 0; i < sizes.size(); ++i) {
+        const qint64 size = sizes.at(i);
+        files.append(bencode::Value(bencode::Dict{
+            {"length", bencode::Value(size)},
+            {"path",
+             bencode::Value(bencode::List{bencode::Value(QByteArray::number(i) + ".bin")})}}));
+        total += size;
+        if (const qint64 pad = (piece - size % piece) % piece; pad > 0) {
+            files.append(bencode::Value(bencode::Dict{
+                {"attr", bencode::Value(QByteArray("p"))},
+                {"length", bencode::Value(pad)},
+                {"path",
+                 bencode::Value(bencode::List{bencode::Value(QByteArray(".pad")),
+                                              bencode::Value(QByteArray::number(pad))})}}));
+            total += pad;
+        }
+    }
+    const bencode::Value info(
+        bencode::Dict{{"files", bencode::Value(files)},
+                      {"meta version", bencode::Value(qint64(2))},
+                      {"name", bencode::Value(QByteArray("hy"))},
+                      {"piece length", bencode::Value(piece)},
+                      {"pieces", bencode::Value(QByteArray(int(total / piece) * 20, 'p'))}});
+    return bencode::encode(bencode::Value(bencode::Dict{{"info", info}}));
+}
+
 QByteArray readFile(const QString &path)
 {
     QFile file(path);
@@ -71,6 +106,7 @@ private slots:
     void multiFileUnicodePathsJoinWithSlash();
     void magnetLinkIncludesHashNameAndTrackers();
     void padFilesAreLeftOut();
+    void padFilesOfAHybridAreKeptApart(); // #257, C62 XC1
     void filesKeepTheirMetainfoOrder();
     void torrentIdIsV1WhenPresentAndTruncatedV2Otherwise();
     void torrentIdOfAHybridIsItsTruncatedV2Hash();
@@ -202,6 +238,40 @@ void TestTorrentFile::padFilesAreLeftOut()
     QCOMPARE(torrent.files.at(0).path, QStringLiteral("disc/one.bin"));
     QCOMPARE(torrent.files.at(1).path, QStringLiteral("notes.txt"));
     QCOMPARE(torrent.totalSize, qint64(25000));
+    QCOMPARE(torrent.padFiles.size(), 1);
+    QVERIFY(!torrent.isHybrid());
+}
+
+// C62 XC1, XC2: a hybrid's pad files, named after their size, kept beside the files (which
+// stay qBittorrent's numbering); two of one size share a name.
+void TestTorrentFile::padFilesOfAHybridAreKeptApart()
+{
+    const TorrentFile hybrid = TorrentFile::parse(hybridTorrent({20000, 50000, 70000}));
+    QVERIFY(hybrid.isValid());
+    QVERIFY(hybrid.isHybrid());
+    QVERIFY(!hybrid.isV2Only());
+    QVERIFY(hybrid.multiFile);
+    QCOMPARE(hybrid.files.size(), 3);
+    QCOMPARE(hybrid.files.at(1).path, QStringLiteral("1.bin"));
+    QCOMPARE(hybrid.totalSize, qint64(140000));
+    const QList<omaseed::core::TorrentFileEntry> pads{{QStringLiteral(".pad/12768"), 12768},
+                                                      {QStringLiteral(".pad/15536"), 15536},
+                                                      {QStringLiteral(".pad/11920"), 11920}};
+    QCOMPARE(hybrid.padFiles, pads);
+
+    // Two files of one size: two paddings of one name.
+    const TorrentFile twice = TorrentFile::parse(hybridTorrent({100000, 100000, 16384}));
+    QCOMPARE(twice.padFiles.size(), 2);
+    QCOMPARE(twice.padFiles.at(0), twice.padFiles.at(1));
+    QCOMPARE(twice.padFiles.at(0).path, QStringLiteral(".pad/14688"));
+
+    // A v1 torrent is neither; a v2-only one has no v1 metadata.
+    const TorrentFile v1 = TorrentFile::parse(
+        readFile(QStringLiteral(OMASEED_FIXTURES_DIR "/single_file_v1.torrent")));
+    QVERIFY(!v1.isHybrid() && !v1.isV2Only() && v1.padFiles.isEmpty());
+    const TorrentFile v2 =
+        TorrentFile::parse(readFile(QStringLiteral(OMASEED_FIXTURES_DIR "/v2_stub.torrent")));
+    QVERIFY(v2.isV2Only() && !v2.isHybrid() && v2.padFiles.isEmpty());
 }
 
 void TestTorrentFile::filesKeepTheirMetainfoOrder()

@@ -102,16 +102,19 @@ TorrentFile TorrentFile::parse(const QByteArray &data, QString *errorMessage)
     if (filesValue.isList()) {
         result.multiFile = true;
         for (const Value &entry : filesValue.toList()) {
-            // BEP-47 pad files ("attr" containing 'p') only align the next file to a piece
-            // boundary. qBittorrent hides them and numbers the real files without them.
-            if (entry.value("attr").toString().contains('p'))
-                continue;
             QStringList pathParts;
             for (const Value &part : entry.value("path").toList())
                 pathParts.append(utf8(part.toString()));
             TorrentFileEntry file;
             file.path = pathParts.join(QLatin1Char('/'));
             file.size = entry.value("length").toInteger();
+            // BEP-47 pad files ("attr" containing 'p') only align the next file to a piece
+            // boundary. qBittorrent hides them and numbers the real files without them; they
+            // are kept apart for what Transmission makes of them (C62 XC1, XC2).
+            if (entry.value("attr").toString().contains('p')) {
+                result.padFiles.append(file);
+                continue;
+            }
             result.files.append(file);
             result.totalSize += file.size;
         }
