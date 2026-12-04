@@ -1136,12 +1136,14 @@ private slots:
         QVERIFY(QFile::exists(src + u"/Album/01.flac"));
         QCOMPARE(m_move->job()->entry(first)->deletedBytes, qint64(-1));
         pass(second, QStringLiteral("Album"));
-        QTRY_VERIFY(!QFile::exists(src + u"/Album/01.flac"));
+        // The delete runs off the main thread, file by file: wait until both have reported
+        // before reading the disk, or 01 can be gone while 02 is still due.
+        QTRY_VERIFY(m_move->job()->entry(first)->deletedBytes >= 0);
+        QTRY_VERIFY(m_move->job()->entry(second)->deletedBytes >= 0);
+        QVERIFY(!QFile::exists(src + u"/Album/01.flac"));
         QVERIFY(!QFile::exists(src + u"/Album/02.flac"));
         QVERIFY(QFile::exists(src + u"/Album/cover.jpg")); // RF2: no torrent's, kept
         QVERIFY(QFile::exists(dst + u"/Album/01.flac"));   // the copy used
-        QTRY_VERIFY(m_move->job()->entry(first)->deletedBytes >= 0);
-        QTRY_VERIFY(m_move->job()->entry(second)->deletedBytes >= 0);
         // One at a time: one deletes both files, the other finds them gone.
         QCOMPARE(m_move->job()->summary().bytesDeleted, qint64(16));
         QVERIFY(m_move->job()->entry(first)->deletedBytes == 16 ||
