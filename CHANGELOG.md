@@ -5,6 +5,16 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.22.1 — 2026-12-04
+
+### Changed
+
+- **Tests never wear a drive for nothing.** A busy disk is now played from RAM:
+  `OMASEED_TEST_DISKSTATS` names a file omaseed reads instead of `/proc/diskstats`, written by
+  `scripts/dev/fake-diskstats.py` on a tmpfs, so no test makes load with real writes. The move and
+  Deluge walks keep their big files in RAM too; each run wrote over 2 GiB to the drive, now a few
+  MB. (#351, DECISIONS C63)
+
 ## v0.22.0 — 2026-12-04
 
 ### Added
