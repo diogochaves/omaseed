@@ -1360,10 +1360,11 @@ void TestAppDeluge::aDeleteKeepsWhatIsntTheTorrents()
                              5000);
     QCOMPARE(daemon.lastOf(QStringLiteral("core.remove_torrents"))->params.at(1),
              QJsonValue(false));
-    QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data + QLatin1Char('/') + own.first()), 5000);
+    // omaseed deletes its own files one after another on a worker: wait for each.
     for (const QString &file : own)
-        QVERIFY(!QFile::exists(data + QLatin1Char('/') + file));
-    QVERIFY(!QFileInfo::exists(data + QStringLiteral("/Fixture Pack/disc 1")));
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data + QLatin1Char('/') + file), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(data + QStringLiteral("/Fixture Pack/disc 1")),
+                             5000);
     QVERIFY(QFile::exists(extra));
 }
 

@@ -1072,10 +1072,12 @@ void TestAppTransmission::aDeleteKeepsWhatIsntTheTorrents()
                  ->params.value(QStringLiteral("delete_local_data"))
                  .toBool(),
              false);
-    QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data + QLatin1Char('/') + own.first()), 5000);
+    // omaseed deletes its own files one after another on a worker: wait for each, not only the
+    // first, or a busy machine sees the later ones still there.
     for (const QString &file : own)
-        QVERIFY(!QFile::exists(data + QLatin1Char('/') + file));
-    QVERIFY(!QFileInfo::exists(data + QStringLiteral("/Fixture Pack/disc 1")));
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data + QLatin1Char('/') + file), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(data + QStringLiteral("/Fixture Pack/disc 1")),
+                             5000);
     QVERIFY(QFile::exists(extra));
 }
 
