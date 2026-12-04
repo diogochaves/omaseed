@@ -9,7 +9,10 @@
 # torrents · N not torrents · N free of N", against `df` in the box and `omaseed space`'s
 # torrent bytes, rounded as the app rounds, 32 MiB that is no torrent's among the
 # not torrents of the box's /tmp, and elsewhere's "omaseed can't see this drive"; and the
-# grouping kept across a quit, read back in the box's state.json.
+# grouping kept across a quit, read back in the box's state.json. The health paint (SB3, SB5):
+# `B` (and a click on "paint health") paints the blocks by health, a shot per grouping, the
+# blocks' facts ("38 seeders", "only you", "no count", a percent) and the legend's
+# split in words; the paint kept across the quit too. OMASEED_SPACE_WALK_BOX names the box.
 #
 #   scripts/dev/space-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                              # OUT_DIR/index.md says what to look for in each
@@ -38,7 +41,7 @@ export OMASEED_DISPLAY=space
 cd "$repo"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 APP_ID=io.github.diogochaves.omaseed
-BOX=b69w-space
+BOX="${OMASEED_SPACE_WALK_BOX:-b69w-space}"
 BOX_HOME=/home/sbx
 QBT="http://127.0.0.1:${OMASEED_BOX_QBT_PORT:-8090}/api/v2"
 # The two trackers' ports, in the box only (it reaches none of this machine's servers on them).
@@ -292,6 +295,45 @@ sys.exit(0 if lines.get("elsewhere") == "omaseed can\x27t see this drive" else 1
 saved_by() {
     jq -r '.displays.spaceBy // "folder"' "$(omabox path -b "$BOX" --home)/.config/omaseed/state.json" 2>/dev/null
 }
+saved_paint() {
+    jq -r '.displays.spacePaint // "state"' "$(omabox path -b "$BOX" --home)/.config/omaseed/state.json" 2>/dev/null
+}
+
+# paint_is WORD: the paint switch's radio "paint WORD" is the checked one (C58 SB3).
+paint_is() { grep -F -- "\"paint $1\" [checked]" <<<"$(tree)" >/dev/null; }
+until_paint() {
+    for _ in $(seq 1 10); do paint_is "$1" && return 0; sleep 0.5; done
+    echo "  (the switch isn't on \"paint $1\")" >&2
+    return 1
+}
+
+# legend_split: in the health paint the legend's line says the scope's split, "well seeded N %
+# · … · thin: under 10" (SB3), and its shares add up to about 100.
+legend_split() {
+    omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null | python3 -I -c '
+import json, re, sys
+pat = re.compile(r"^(well seeded|thin|alone|no count|unknown|incomplete) ([0-9]+|under 1) %$")
+parts = [n["name"] for n in json.load(sys.stdin)
+         if n.get("role") != "image" and pat.match(n.get("name") or "")]  # the swatches are images
+shares = [int(m) for p in parts for m in re.findall(r" ([0-9]+) %$", p)]
+print("  legend: %s" % " · ".join(parts), file=sys.stderr)
+sys.exit(0 if parts and 96 <= sum(shares) <= 104 else 1)'
+}
+
+# blocks_say WORD…: some block of the map says each of the health paint's facts (SB5) on its
+# words' line, "4 MB · 38 seeders" (where it is tall enough for the fact).
+blocks_say() {
+    omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null | python3 -I -c '
+import json, re, sys
+names = [n.get("name") or "" for n in json.load(sys.stdin)]
+ok = True
+for word in sys.argv[1:]:
+    pat = re.compile(r"· ([0-9.]+ )?" + re.escape(word) + "$")
+    if not any(pat.search(name) for name in names):
+        print("  (no block says \"%s\")" % word, file=sys.stderr)
+        ok = False
+sys.exit(0 if ok else 1)' "$@"
+}
 
 # num_complete_ready: the box qBittorrent has heard the trackers' counts (a 38 among them).
 num_complete_ready() {
@@ -461,6 +503,17 @@ check "Space by folder, the switch on \"by folder\"" until_by folder
 check "by folder: every group has its health strip" strip_per_group
 step "By folder" "Space, its line \"by folder · drive · tracker\" with folder lit; the groups films, music, images, papers, misc, partial (and the away folder), largest first, each with a 6 px health strip under its name: green, yellow, red, red striped, plain, blue as their bytes go."
 
+# SB3: `B` paints the blocks by health; the legend's line says the split.
+check "the paint is state at first" until_paint state
+key shift+b
+check "B: paint health" until_paint health
+check "health paint: the legend says the scope's split" legend_split
+check "health paint: blocks say seeders, only you, no count and a percent" \
+    blocks_say seeders "only you" "no count" "%"
+step "By folder, health paint" "The same map, its blocks painted by health: green well seeded, yellow thin, red alone, red striped no count, blue the partial ones, each block's line its fact (\"38 seeders\", \"only you\", \"no count\", \"0 %\"; a private one's \"replaced?\" where a block is tall enough); \"paint health\" lit in the line, and the legend's line the split, \"well seeded N % · thin N % · … · thin: under 10\"."
+key shift+b
+check "B again: paint state" until_paint state
+
 # SB8: a file that is no torrent's, written whole in the box's /tmp (RAM) before the drives are
 # first read: the sparse torrents' holes (counted as torrent bytes, using no room) plus 32 MiB.
 apparent="$(omabox run -b "$BOX" -- du -sB1 --apparent-size /tmp/space-walk | cut -f1)"
@@ -482,6 +535,12 @@ check "by drive: /tmp's line says df's size and room and space's torrents ($TMP_
 check "by drive: /tmp's not torrents count the 32 MiB file" not_torrents_has_the_file "$TMP_ROOT"
 check "by drive: elsewhere says omaseed can't see this drive" elsewhere_line
 step "By drive" "Space by drive: the box's /tmp (a RAM disk), the box HOME's drive with the six papers, and elsewhere (the one saved to a folder the box doesn't have), each with its strip; under it each drive's second line, a bar (torrents bright, not torrents dim, free the plain ground) and \"N torrents · N not torrents · N free of N\"; elsewhere's line \"omaseed can't see this drive\", no bar."
+key shift+b
+check "by drive, B: paint health" until_paint health
+check "by drive, health paint: the legend says the split" legend_split
+step "By drive, health paint" "By drive, the blocks painted by health as by folder, the drives' lines unchanged."
+key shift+b
+check "by drive, B again: paint state" until_paint state
 omabox run -b "$BOX" -- rm -rf /tmp/space-walk-other >/dev/null
 
 key b
@@ -496,18 +555,27 @@ check "the strips name well seeded, thin, alone, no count, incomplete" \
     strips_name "well seeded" thin alone "no count" incomplete
 check "by tracker: each group's bytes are omaseed space --by tracker's" trackers_match_cli
 step "By tracker" "Space by tracker: 127.0.0.2, then 127.0.0.1 with \"private\" after it in magenta, then trackerless; each group's strip (127.0.0.1's: well, thin, alone, no count; 127.0.0.2's the same plus incomplete; trackerless: unknown)."
+omabox click -b "$BOX" --window "$APP_ID" --find "paint health" >/dev/null
+check "by tracker, a click on \"health\" in the line: paint health" until_paint health
+check "by tracker, health paint: the legend says the split" legend_split
+check "by tracker, health paint: the trackerless notes say no count" blocks_say "no count"
+step "By tracker, health paint" "By tracker, the blocks painted by health: 127.0.0.2's images green and yellow (\"38 seeders\", \"4 seeders\"), Away.iso blue \"0 %\"; trackerless's notes red striped \"no count\" (qBittorrent says 0 with no tracker, never unknown); 127.0.0.1 private, its blocks green, yellow, red, a striped one too small for words."
 
 key b
 check "b again: back to by folder" until_by folder
+check "b keeps the paint: health" paint_is health
 omabox click -b "$BOX" --window "$APP_ID" --find "by tracker" >/dev/null
 check "a click on \"tracker\" in the line: by tracker" until_by tracker
 sleep 1
 check "state.json keeps spaceBy tracker" test "$(saved_by)" = tracker
+check "state.json keeps spacePaint health" test "$(saved_paint)" = health
 
 "$APP_BOX" restart -b "$BOX" >/dev/null
 check "after a quit and a start: still by tracker" until_by tracker
-check "and state.json still says tracker" test "$(saved_by)" = tracker
-step "By tracker after a restart" "The same map as By tracker, after omaseed quit and started again: the grouping kept."
+check "after a quit and a start: still paint health" until_paint health
+check "and state.json still says tracker and health" \
+    test "$(saved_by) $(saved_paint)" = "tracker health"
+step "By tracker after a restart" "The same map as By tracker, health paint, after omaseed quit and started again: the grouping and the paint kept."
 
 if [ "$INTERACTIVE" = 0 ]; then
     printf '\n## Checks\n\n%s' "$CHECKS" >>"$OUT/index.md"

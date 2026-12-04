@@ -20,7 +20,8 @@
 #
 # OMASEED_BIG_BOX (default big-walk): the box's name. OMASEED_BIG_ONLY=space: stages L and S
 # alone, no plan (for measuring Space). OMASEED_BIG_SPACE_BY (folder, drive or tracker; default
-# folder): what Space groups by (C58 SB1), written in the box's state.json before stage L.
+# folder): what Space groups by (C58 SB1), and OMASEED_BIG_SPACE_PAINT (state or health; default
+# state) how it paints (SB3), written in the box's state.json before stage L.
 # OMASEED_BIG_N (default 3500): the library's size. OMASEED_BIG_LIMIT_MS: the longest stall
 # stage P may have; OMASEED_BIG_SPACE_LIMIT_MS: the same for S and S2. By the build's type:
 # Release 250 and 150 (S measured 85 ms, S2 under 50, after #314's fixes), Debug 500 and 300
@@ -186,7 +187,8 @@ omabox run -b "$BOX" -- "$repo/$BUILD/omaseed" --quit >/dev/null 2>&1 || true
 omabox wait -b "$BOX" --timeout 20s window omaseed --gone >/dev/null || true
 state="$home/.config/omaseed/state.json"
 [ -s "$state" ] || echo '{}' >"$state"
-jq --arg by "${OMASEED_BIG_SPACE_BY:-folder}" '.agents.fixes = "allow" | .displays.spaceBy = $by' \
+jq --arg by "${OMASEED_BIG_SPACE_BY:-folder}" --arg paint "${OMASEED_BIG_SPACE_PAINT:-state}" \
+    '.agents.fixes = "allow" | .displays.spaceBy = $by | .displays.spacePaint = $paint' \
     "$state" >"$state.new" && mv "$state.new" "$state"
 rm -f -- "$home/stalls.log"
 "$APP_BOX" restart -b "$BOX" --build "$BUILD" >/dev/null
