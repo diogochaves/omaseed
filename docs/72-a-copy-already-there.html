@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board 72 · A copy already there</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ------------------------------------------------------------------
+   docs/72: A copy already there (2026-12-03, #330).
+   A proposal amending C15 M8, C50 GT2's words and C55 SF1, resting on
+   C56 RF2 for the delete. Board 67's page kit and mock styles, every
+   colour a Theme role, base size 14 in the mocks' scale. No box crops:
+   the case isn't built, so every sheet, band and terminal is a mock.
+   Self-contained: no external fonts or assets. Names and folders are
+   invented.
+   ------------------------------------------------------------------ */
+:root {
+  --accent:#5492f8; --bg:#11111b; --bg-dark:#0d0d14; --bg-light:#1b1b2b;
+  --fg:#b9c5ef; --fg-dark:#8b94b3; --fg-bright:#cbd4f3;
+  --green:#7dd676; --red:#ee5681; --yellow:#f6d58c; --cyan:#7cd6e8;
+  --f4: color-mix(in srgb, var(--fg) 4%, transparent);
+  --f8: color-mix(in srgb, var(--fg) 8%, transparent);
+  --f18: color-mix(in srgb, var(--fg) 18%, transparent);
+  --f22: color-mix(in srgb, var(--fg) 22%, transparent);
+  --b40: color-mix(in srgb, var(--fg) 40%, transparent);
+  --hairline: color-mix(in srgb, var(--fg) 12%, transparent);
+  --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { background:var(--bg-dark); }
+body { margin:0; background:var(--bg-dark); color:var(--fg); font:400 13px/1.6 var(--mono); -webkit-font-smoothing:antialiased; }
+body::before { content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top, 0px); z-index:60; background:var(--bg-dark); }
+main { max-width:1180px; margin:0 auto; padding-block:32px 72px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); display:grid; gap:32px; }
+main > * { min-width:0; }
+h1,h2,h3 { margin:0; font-weight:600; color:var(--fg-bright); text-wrap:balance; }
+h1 { font-size:26px; } h2 { font-size:17px; } h3 { font-size:13px; }
+p, li { max-width:88ch; }
+p { margin:0; }
+ul, ol { margin:0; padding-left:20px; display:grid; gap:4px; }
+code, kbd { font:inherit; color:var(--fg-bright); background:var(--f4); padding:0 4px; overflow-wrap:anywhere; }
+b { color:var(--fg-bright); font-weight:600; }
+a { color:var(--accent); }
+.eyebrow { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); }
+.dim { color:var(--fg-dark); }
+.lead { font-size:14px; color:var(--fg); max-width:90ch; }
+section { display:grid; gap:14px; border-top:1px solid var(--hairline); padding-top:22px; min-width:0; }
+.sec-head { display:grid; gap:4px; }
+figure { margin:0; display:grid; gap:6px; align-content:start; min-width:0; }
+figcaption { font-size:11.5px; color:var(--fg-dark); max-width:100ch; }
+figcaption b { color:var(--fg); font-weight:500; }
+.src { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid var(--hairline); color:var(--fg-dark); margin-right:6px; }
+.src.mock { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap:22px; align-items:start; }
+.cols > * { min-width:0; }
+.shot { border:1px solid var(--hairline); display:block; max-width:100%; height:auto; }
+.note { border-left:2px solid var(--accent); padding:6px 12px; background:var(--f4); font-size:12px; max-width:100ch; }
+.note.warn { border-color:var(--yellow); }
+.facts li::marker { color:var(--accent); }
+.flags { display:flex; flex-wrap:wrap; gap:8px; }
+.flag { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); border:1px solid var(--hairline); padding:2px 9px; }
+.flag.hot { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.flag.ok { color:var(--green); border-color:color-mix(in srgb, var(--green) 45%, transparent); }
+.item { display:grid; gap:10px; min-width:0; }
+.item h3 .id { color:var(--accent); margin-right:6px; }
+.recl { font-size:12.4px; border-left:2px solid var(--green); padding:6px 12px; background:var(--f4); max-width:100ch; }
+.recl b { color:var(--green); }
+.rec-tag { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid color-mix(in srgb, var(--green) 40%, transparent); color:var(--green); margin-left:8px; vertical-align:2px; }
+.scroll { overflow-x:auto; max-width:100%; }
+table.t { border-collapse:collapse; width:100%; font-size:12px; min-width:760px; color:var(--fg); }
+.t th, .t td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--hairline); vertical-align:top; }
+.t th { font-weight:500; color:var(--fg-dark); font-size:10px; letter-spacing:.1em; text-transform:uppercase; white-space:nowrap; background:var(--bg-dark); }
+.t td:first-child { color:var(--fg-bright); }
+.t .y { color:var(--green); } .t .n { color:var(--fg-dark); } .t .m { color:var(--yellow); }
+.steps { counter-reset:s; list-style:none; padding:0; gap:10px; }
+.steps li { counter-increment:s; display:grid; grid-template-columns:28px 1fr; gap:8px; max-width:100ch; }
+.steps li::before { content:counter(s); color:var(--accent); font-weight:600; }
+.block { margin:0; padding:10px 12px; background:var(--bg); border:1px solid var(--hairline); font:inherit; font-size:11.5px; line-height:1.55; color:var(--fg); white-space:pre; }
+.opts { display:grid; gap:6px; padding-left:0; list-style:none; }
+.opts li { display:grid; grid-template-columns:22px 1fr; gap:6px; }
+.opts li > b:first-child { color:var(--accent); }
+.opts li.rec > b:first-child { color:var(--green); }
+
+/* ---------- terminals (mock) ---------- */
+.term { background:var(--bg); border:1px solid var(--hairline); min-width:0; }
+.term .tbar { display:flex; justify-content:space-between; gap:10px; padding:3px 12px; font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); border-bottom:1px solid var(--hairline); }
+.term pre { margin:0; padding:10px 12px; font:inherit; font-size:11.5px; line-height:1.55; white-space:pre; overflow-x:auto; color:var(--fg); }
+.term .p { color:var(--fg-dark); } .term .c { color:var(--fg-bright); }
+.term .r { color:var(--red); } .term .y { color:var(--yellow); } .term .g { color:var(--green); }
+.term .a { color:var(--accent); } .term .d { color:var(--fg-dark); } .term .b { color:var(--fg-bright); font-weight:600; }
+.term .k { color:var(--cyan); }
+
+/* ---------- the switches over the mocks ---------- */
+.ctl { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:12px; }
+.ctl .lab { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); margin-right:4px; }
+/* ---------- the switches over the mocks ---------- */
+.ctl { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:12px; }
+.ctl .lab { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); margin-right:4px; }
+.ctl .grp { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.ctl button { font:inherit; font-size:12px; padding:1px 9px; border:1px solid var(--hairline); color:var(--fg); background:transparent; cursor:pointer; }
+.ctl button[aria-pressed="true"] { background:var(--f18); border-color:transparent; color:var(--fg-bright); }
+
+/* ---------- the ask window (mock), in the two skins ---------- */
+.ask { background:var(--bg); border:1px solid var(--accent); max-width:460px; min-width:0; display:grid; }
+.ask .ah { padding:12px 16px 10px; border-bottom:1px solid var(--hairline); display:grid; gap:2px; }
+.ask .ah .wt { font-size:10px; color:var(--fg-dark); letter-spacing:.08em; }
+.ask .ah b { font-size:14px; }
+.ask .ab { padding:12px 16px; display:grid; gap:10px; font-size:12px; }
+.ask .names { display:grid; gap:2px; padding:8px 10px; background:var(--f4); }
+.ask .names span { overflow-wrap:anywhere; color:var(--fg-bright); }
+.ask .names small { color:var(--fg-dark); font-size:11px; }
+.ask .who { color:var(--fg-dark); font-size:11.4px; }
+.ask .who code { background:transparent; padding:0; color:var(--fg); }
+.ask .warnl { padding:6px 10px; background:color-mix(in srgb, var(--yellow) 8%, transparent); color:var(--yellow); font-size:11.4px; }
+.ask .af { display:flex; justify-content:space-between; gap:10px; align-items:center; flex-wrap:wrap; padding:10px 16px 12px; border-top:1px solid var(--hairline); }
+.ask .keys { font-size:10.5px; color:var(--fg-dark); }
+.ask .btns { display:flex; gap:8px; }
+.btn { font-size:12px; padding:2px 12px; border:1px solid var(--b40); color:var(--fg); }
+.btn.go { border-color:var(--accent); color:var(--accent); }
+.ask.con { --fl:"Chakra Petch", "Rajdhani", system-ui, sans-serif; --fv:"Share Tech Mono", "JetBrains Mono", ui-monospace, monospace; font-family:var(--fv); clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+.ask.con .ah b { font:700 13px var(--fl); letter-spacing:.16em; text-transform:uppercase; }
+.ask.con .ah b em { font-style:normal; font-weight:500; letter-spacing:0; color:var(--cyan); font-size:11px; margin-left:8px; }
+.ask.con .names { clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px)); background:color-mix(in srgb, var(--bg-light) 70%, var(--bg)); }
+.ask.con .names span { font:600 12px var(--fl); letter-spacing:.04em; }
+.ask.con .btn { font:600 11px var(--fl); letter-spacing:.16em; text-transform:uppercase; }
+
+/* ---------- the decision sheet (board 52's) ---------- */
+.dec { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap:14px; }
+.q { display:grid; gap:8px; border:1px solid var(--hairline); padding:14px; min-width:0; align-content:start; }
+.q fieldset { border:0; margin:0; padding:0; display:grid; gap:6px; min-width:0; }
+.q legend { padding:0; color:var(--fg-bright); font-weight:500; margin-bottom:4px; }
+.q .id { color:var(--accent); font-weight:600; }
+.opt { display:grid; grid-template-columns:18px 1fr; gap:8px; align-items:start; font-size:12.4px; cursor:pointer; }
+.opt input { margin:3px 0 0; accent-color:var(--accent); }
+.opt .rec { color:var(--green); font-size:10px; letter-spacing:.1em; text-transform:uppercase; margin-left:6px; }
+.out { display:grid; gap:8px; }
+.out textarea { width:100%; min-height:150px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:10px; resize:vertical; }
+.out button { font:inherit; justify-self:start; color:var(--bg); background:var(--accent); border:0; padding:6px 14px; cursor:pointer; }
+.out .ok { color:var(--green); font-size:12px; }
+#free { width:100%; min-height:70px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:8px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* ---------- board 67: the ask for a plan (GT4) ---------- */
+.ask.wide { max-width:620px; }
+.pl { display:grid; gap:8px; }
+.pg { display:grid; gap:2px; padding:8px 10px; background:var(--f4); }
+.pg .ph { display:flex; justify-content:space-between; gap:10px; font-size:11.4px; }
+.pg .ph b { font-size:12px; }
+.pg .ph span { color:var(--fg-dark); }
+.pg .pr { display:grid; grid-template-columns:18px minmax(0, 1fr); gap:6px; font-size:11.6px; align-items:start; }
+.pg .pr .cb { width:12px; height:12px; border:1px solid var(--b40); margin-top:3px; display:inline-grid; place-items:center; font-size:9px; line-height:1; color:var(--bg); }
+.pg .pr .cb.on { background:var(--accent); border-color:var(--accent); }
+.pg .pr .nm { color:var(--fg-bright); overflow-wrap:anywhere; }
+.pg .pr .nm small { color:var(--fg-dark); font-size:10.8px; margin-left:6px; }
+.pg.allowed { opacity:.72; }
+.pg.allowed .pr { grid-template-columns:18px minmax(0, 1fr); }
+.pg .more { color:var(--fg-dark); font-size:11px; padding-left:24px; }
+.ask.con .pg { clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px)); background:color-mix(in srgb, var(--bg-light) 70%, var(--bg)); }
+.ask.con .pg .ph b { font:600 12px var(--fl); letter-spacing:.1em; text-transform:uppercase; }
+.flow { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap:8px; }
+.flow div { border:1px solid var(--hairline); padding:8px 10px; font-size:11.6px; }
+.flow div b { display:block; margin-bottom:2px; color:var(--accent); font-size:10px; letter-spacing:.12em; text-transform:uppercase; }
+
+/* ---------- board 72: the move sheet (mock), as MoveSheet.qml draws it ---------- */
+.sheet { background:var(--bg); border:1px solid var(--hairline); max-width:640px; min-width:0; display:grid; }
+.sheet .sh { padding:12px 16px 10px; border-bottom:1px solid var(--hairline); display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+.sheet .sh b { font-size:14px; }
+.sheet .sh span { font-size:10px; color:var(--fg-dark); }
+.sheet .sb { padding:12px 16px; display:grid; gap:10px; font-size:12px; }
+.field { display:grid; gap:3px; }
+.field .fl { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); }
+.field .fv { display:flex; justify-content:space-between; gap:8px; border:1px solid var(--b40); padding:3px 8px; color:var(--fg-bright); }
+.field .fv span:last-child { color:var(--fg-dark); }
+.cl { display:grid; grid-template-columns:16px minmax(0, 1fr); gap:6px; font-size:11.8px; align-items:start; }
+.cl .g { text-align:center; }
+.cl.ok .g { color:var(--green); } .cl.bad .g { color:var(--red); } .cl.warn .g { color:var(--yellow); } .cl.copy .g { color:var(--accent); } .cl.fact .g { color:var(--fg-dark); }
+.cl .tx { display:grid; gap:2px; min-width:0; }
+.cl .tx > span:first-child { color:var(--fg-bright); }
+.cl.bad .tx > span:first-child { color:var(--red); }
+.cl .nt { color:var(--fg-dark); font-size:11.2px; }
+.cl .ln { color:var(--accent); font-size:11.2px; }
+.cl .tick { display:flex; gap:6px; align-items:center; font-size:11.4px; color:var(--fg); margin-top:3px; }
+.cl .tick .cb { width:12px; height:12px; border:1px solid var(--b40); display:inline-grid; place-items:center; font-size:9px; line-height:1; color:var(--bg); }
+.cl .tick .cb.on { background:var(--accent); border-color:var(--accent); }
+.sheet .sf { display:flex; justify-content:space-between; gap:10px; align-items:center; flex-wrap:wrap; padding:10px 16px 12px; border-top:1px solid var(--hairline); }
+.sheet .sf .keys { font-size:10.5px; color:var(--fg-dark); }
+.sheet .sf .btns { display:flex; gap:8px; }
+.sheet .before { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); margin-top:2px; }
+
+/* ---------- board 72: the band (mock), board 35's box ---------- */
+.band { --k:var(--accent); background:var(--bg); border:1px solid var(--hairline); border-left:3px solid var(--k); max-width:760px; display:grid; gap:4px; padding:10px 14px 12px; position:relative; font-size:12px; }
+.band.green { --k:var(--green); } .band.red { --k:var(--red); } .band.yellow { --k:var(--yellow); }
+.band .bh { display:flex; justify-content:space-between; gap:10px; align-items:baseline; flex-wrap:wrap; }
+.band .bh b { color:var(--k); font-size:12.6px; }
+.band .bh .tag { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--k); border:1px solid color-mix(in srgb, var(--k) 45%, transparent); padding:0 5px; }
+.band .bl { color:var(--fg); }
+.band .ba { color:var(--red); }
+.band .acts { display:flex; gap:14px; flex-wrap:wrap; font-size:11.4px; color:var(--accent); margin-top:2px; }
+.band .prog { position:absolute; left:0; right:0; bottom:0; height:2px; background:var(--f8); }
+.band .prog i { display:block; height:2px; background:var(--k); }
+
+/* ---------- board 72: the story (mock) ---------- */
+.story { background:var(--bg); border:1px solid var(--hairline); padding:10px 14px; display:grid; gap:8px; max-width:620px; font-size:12px; }
+.story .ev { display:grid; grid-template-columns:70px minmax(0, 1fr); gap:10px; }
+.story .ev .t { color:var(--fg-dark); font-size:11px; }
+.story .ev b { color:var(--accent); font-weight:500; }
+.story .ev .d { color:var(--fg-dark); font-size:11.2px; display:block; }
+
+/* ---------- board 72: the timeline of one torrent ---------- */
+.tl { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap:0; border:1px solid var(--hairline); }
+.tl div { padding:8px 10px; font-size:11.4px; border-right:1px solid var(--hairline); }
+.tl div:last-child { border-right:0; }
+.tl div b { display:block; color:var(--accent); font-size:10px; letter-spacing:.12em; text-transform:uppercase; margin-bottom:2px; }
+.tl div.gate b { color:var(--green); }
+.tl div.del b { color:var(--yellow); }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:12px">
+    <div class="eyebrow">omaseed · board 72 · 2026-12-03 · a proposal · #330 · builds on boards 42, 43, 26, 67 / C15, C16, C50, C55, C56</div>
+    <h1>A copy already there</h1>
+    <p class="lead">A move finds the torrent's files already at the destination: copies made earlier, often as loose files. Today omaseed leaves the torrent out (with a reason since v0.20.1), and an agent's <code>do locate</code> refuses it as a move. The way out is by hand: compare both copies, delete the one at the destination, move again, and wait for every byte to be copied a second time. This board makes that its own case, <b>FT1 to FT8</b>: notice a copy that matches by name and size, point the torrent at it, let a <b>recheck</b> prove it, and only then delete the old copy, file by file, as C56 RF2 deletes.</p>
+    <div class="flags"><span class="flag hot">a proposal · amends C15 M8, C50 GT2's words, C55 SF1</span><span class="flag">move sheet · do move · a plan's move line</span><span class="flag ok">nothing is deleted before a passing recheck</span><span class="flag ok">only the torrent's own files, at their sizes</span><span class="flag">one ask for a whole plan</span></div>
+  </header>
+
+  <!-- 1 -->
+  <section id="case">
+    <div class="sec-head"><div class="eyebrow">1 · the case</div><h2>A move back after a reformat, and copies already waiting</h2></div>
+    <p>A drive is emptied, reformatted and filled again. Most torrents move back through omaseed. Some had been copied over by hand beforehand, often as loose files because their names on disk had been changed. When the move reaches them, their files are already at the destination, byte for byte the same, and the move can't use them:</p>
+    <ol class="steps">
+      <li><span><b>The move sheet</b> leaves the torrent out in red: the destination <q>already has a file with their file's name</q> and qBittorrent would keep that file and report the move as done (C15 M8, a guard against a torrent that ends up on the wrong data).</span></li>
+      <li><span><b>An agent's <code>do move</code></b> leaves it out with the same reason: <q>move it aside, move, then merge it back</q>.</span></li>
+      <li><span><b>An agent's <code>do locate</code></b> refuses: the files aren't missing, they are at the source, and putting them elsewhere is a move.</span></li>
+    </ol>
+    <p>All three are right to refuse what they're asked. None of them offers the obvious thing: <b>the copy at the destination is the torrent's data, if a recheck says so</b>. Then the torrent can simply live there, and the copy at the source is a duplicate.</p>
+    <div class="note warn"><b>The heart of it is a delete.</b> v0.21.0 just fixed a delete that took files no torrent owned (#346, C56 RF2). Anything here that removes the source copy must be at least that careful: which files, when, what if the check fails or the server is lost halfway, what if another torrent uses those files, and how a plan of a hundred torrents asks once. §4 and §5 are that ruling.</div>
+  </section>
+
+  <!-- 2 -->
+  <section id="today">
+    <div class="sec-head"><div class="eyebrow">2 · today</div><h2>Left out, with a reason and no way through</h2></div>
+    <div class="cols">
+      <figure><div class="sheet">
+        <div class="sh"><b>Move 3 torrents</b><span>esc</span></div>
+        <div class="sb">
+          <div class="field"><span class="fl">new path on attic</span><span class="fv"><span>/mnt/backup/Archive</span><span>places · browse</span></span></div>
+          <div class="before">before anything moves</div>
+          <div class="cl ok"><span class="g">✓</span><span class="tx"><span>Room on /mnt/backup: 2.1 TB free, 1.4 GB needed.</span></span></div>
+          <div class="cl bad"><span class="g">✕</span><span class="tx"><span>2 left out: /mnt/backup/Archive already has a file with their file's name (Lantern Festival Field Recordings: a folder of 3.4 GB no torrent owns; Coastal Birdsong Vol. 2: a folder of 640 MB no torrent owns). qBittorrent would keep that file and report the move as done.</span></span></div>
+        </div>
+        <div class="sf"><span class="keys">tab · ↵ · esc</span><span class="btns"><span class="btn">cancel</span><span class="btn">show the 1</span><span class="btn go">move 1</span></span></div>
+      </div><figcaption><span class="src mock">mock</span><b>The sheet as built.</b> The words are today's (<code>ErrorWords::forLeftOut</code>, #161's <q>what is there and whose</q>). Nothing says whether the folder there is the same data.</figcaption></figure>
+      <figure><div class="term"><div class="tbar"><span>an agent, today</span><span>mock</span></div><pre><span class="p">$</span> <span class="c">omaseed do move 71ad02bc --to /mnt/backup/Archive</span>
+<span class="r">Not moved: Lantern Festival Field Recordings: its folder</span>
+<span class="r">Lantern Festival Field Recordings is already in /mnt/backup/Archive</span>
+<span class="r">(a folder of 3.4 GB no torrent owns): move it aside, move, then</span>
+<span class="r">merge it back.</span>
+
+<span class="p">$</span> <span class="c">omaseed do locate 71ad02bc --to /mnt/backup/Archive</span>
+<span class="r">Not located: Lantern Festival Field Recordings's files aren't</span>
+<span class="r">missing: they are in /mnt/media/Archive. Putting them in</span>
+<span class="r">/mnt/backup/Archive is a move: omaseed do move 71ad02bc --to</span>
+<span class="r">/mnt/backup/Archive.</span></pre></div><figcaption><span class="src mock">mock</span><b>A loop.</b> The move sends it to <q>move it aside</q>, the locate sends it back to the move. By hand: <code>diff -rq</code> both copies, delete the destination's, move again: the same bytes copied a second time across drives.</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section id="notice">
+    <div class="sec-head"><div class="eyebrow">3 · FT1 and FT2 · noticing, and using the copy</div><h2>Same names and sizes is a candidate; the recheck is the proof</h2></div>
+
+    <div class="item"><h3><span class="id">FT1</span>What counts as already there<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Every wanted file, at its path below the destination, at exactly its size, read on this machine; the torrent complete.</b> The same find as <code>do locate</code> (C50 GT2: each file's relative path as the torrent lists it, skipped files not required), but stricter: the torrent must be finished at the source and every file there at its full size, because the old copy will be deleted on the strength of it. Anything less leaves the torrent out, as today, <b>with the difference named</b>: <code>differs-at-destination</code> (<q>11 of 12 at their sizes; "Bells 07.flac" is 212 MB there, 240 MB here</q>), <code>partly-at-destination</code> (<q>3 of its 9 files are there</q>), and, where omaseed can't see that disk (no local server, no path map), <code>cannot-compare</code> (<q>a folder by its name is there; omaseed can't compare sizes from here</q>). An incomplete torrent keeps today's line: the case is for finished data.</span></li>
+        <li><b>b</b><span>Names alone are enough (the server's listing, <code>app/getDirectoryContent</code>); the recheck decides. Works on a remote server too, but a folder of the right name with different files would be pointed at, checked at 0 %, and pointed back: a slow no for every near miss.</span></li>
+        <li><b>c</b><span>omaseed hashes both copies itself before offering. Certain before anything happens, but it reads every byte twice (both drives) for what the recheck reads once, and it's a hasher omaseed doesn't have.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">FT2</span>How the torrent comes to use it<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Stop, re-point, recheck while stopped, start again.</b> omaseed stops the torrent, points it at the destination <b>without moving anything</b> (the re-point <code>do locate</code> already uses, proved on all three engines: Transmission's <code>move: false</code>, qBittorrent's and Deluge's set-location over files already there), then rechecks. Stopped, the engine writes nothing into the copy while it checks, so a copy that fails isn't <q>repaired</q> with downloads into a folder that may not be the torrent's. At 100 % the torrent starts again if it was running before. Nothing is copied: these torrents need <b>no room</b> on the destination and take <b>no place in the move's waves</b> (M12); their rechecks run beside them, smallest first, as the engine's check queue allows.</span></li>
+        <li><b>b</b><span>Let the engine's own move do it. Engines differ: qBittorrent keeps the file there and reports done (C15 M8), Transmission replaces it with the torrent's (C25 K23, the source copied over the good copy). No proof either way.</span></li>
+        <li><b>c</b><span>Only widen <code>do locate</code> to take a torrent whose files aren't missing. It re-points and rechecks, but leaves the source copy for the person, offers nothing in the window, and a hundred of them stay by hand.</span></li>
+      </ul>
+    </div>
+    <p class="recl"><b>Recommended: FT1 a, FT2 a.</b> A candidate only when every file is there at its size; the proof is the engine's own hash check, made while nothing can write to the copy.</p>
+  </section>
+
+  <!-- 4 -->
+  <section id="source">
+    <div class="sec-head"><div class="eyebrow">4 · FT3, FT4 and FT5 · the copy at the source</div><h2>Deleted only after a passing recheck, only what is the torrent's</h2></div>
+    <div class="tl">
+      <div><b>1 · plan</b>FT1's find: 12 of 12, same names and sizes. The source's 12 files and their sizes are noted.</div>
+      <div><b>2 · ask</b>The sheet, or the agent's one window (FT7).</div>
+      <div><b>3 · point</b>Stop, re-point at the destination, recheck. Saved in the move's job file.</div>
+      <div class="gate"><b>4 · the gate</b>omaseed itself reads the torrent at the destination, 100 %, not checking.</div>
+      <div class="del"><b>5 · delete</b>The 12 files at the source, each still at its noted size, none another torrent's; then empty folders.</div>
+      <div><b>6 · start</b>Started again if it was running. The story, the journal, the band count it.</div>
+    </div>
+
+    <div class="item"><h3><span class="id">FT3</span>Which files go, and when<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Each torrent alone, right after its own recheck reads 100 %; only its own listed files.</b> The gate is omaseed's own reading after the re-point: the torrent's save path is the destination, progress 100 %, not checking, no error. Then, at this machine's paths, omaseed deletes <b>the files of the torrent's list at the source</b>, each only if it is still <b>at the size noted in the plan</b> and <b>no torrent still listed in the library owns that path</b> (FileOwnership, read again at that moment). It deletes nothing else: files under the torrent's folder that no torrent owns (a subtitle, an NFO added later) <b>stay, and are named</b> (C56 RF2's <q>kept</q>). Then it removes the folders that leaves empty, <code>rmdir</code> only, up to and never including the drive's mount point or the home folder (C56 RF6, C15 M17). A file that changed size since the plan stays, and the summary says so.</span></li>
+        <li><b>b</b><span>After the whole move's rechecks have all passed, all at once. One failure holds back every other torrent's delete, and a move of a hundred keeps a hundred duplicates for hours.</span></li>
+        <li><b>c</b><span>Before the recheck, trusting names and sizes. Fast, and a copy that differs inside a file of the same size (a re-encode, a damaged sector) leaves the torrent with no good copy anywhere.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">FT4</span>For good, or kept a while<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>For good, after the recheck; the person may keep it.</b> The recheck has hashed every piece of the copy there against the <code>.torrent</code>: the copy at the source holds nothing the other doesn't, and keeping it would hold its whole size on the drive the move was meant to free. Remove's 30 days (GT6) keeps a <code>.torrent</code> of a few KB, not the data. The sheet's line carries a tick <b>then delete their copies in FROM</b>, on by default; untick it and the torrents are pointed and checked, the source copies left and listed. An agent says so with <code>--keep-source</code> (a plan line's <code>"keepSource": true</code>).</span></li>
+        <li><b>b</b><span>Into the drive's trash (<code>.Trash-UID</code> on the same drive: a rename, no copy), pruned after 30 days. A way back, but the room comes back only in a month, and omaseed would own a trash it doesn't today.</span></li>
+        <li><b>c</b><span>Never: point and check, and tell the person where the old copy is. Safe, and the hundred duplicates are the person's to find and delete by hand, the very thing #330 asks to end.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">FT5</span>A recheck that fails, or a server lost halfway<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Point back and keep both; a lost moment is read again, never guessed.</b> Below 100 %: omaseed points the torrent back at the source and rechecks it there (the source copy was never touched), starts it again if it was running, and leaves the copy at the destination as it found it. The torrent gets C2 D1's red block with the percentage and two ways on: <b>download the rest there</b> (point it at the destination again and let it fill the copy; the source stays, the person deletes it later) and <b>show both folders</b>. If omaseed quits, the session ends or the server is lost halfway, the job resumes as any move (C15 M13): the step is in its file, and the delete waits until omaseed itself reads the gate again (a recheck that was cut short is started again). A torrent found pointed anywhere else, or removed, gets no delete: both copies stay, and the summary says why.</span></li>
+        <li><b>b</b><span>Leave it at the destination and let it download what's missing there. Quietly turns a near copy into the torrent's data, and writes into a folder the person may have meant to keep as it was.</span></li>
+        <li><b>c</b><span>Stop and ask the person each time. Hours into a move, the band waits on a question that has one sensible answer.</span></li>
+      </ul>
+    </div>
+    <div class="cols">
+      <figure><div class="term"><div class="tbar"><span>what is deleted, said in the record</span><span>mock</span></div><pre><span class="b">Lantern Festival Field Recordings</span> · used the copy in /mnt/backup/Archive
+  checked 100 % at 16:02 · 12 files, 3.4 GB
+  <span class="y">deleted</span> from /mnt/media/Archive/Lantern Festival Field Recordings/
+    01 Dusk.flac 284 MB … 12 Close.flac 301 MB   <span class="d">(12, at their sizes)</span>
+  <span class="g">kept</span>  Lantern Festival Field Recordings/cover.jpg 2.1 MB
+            Lantern Festival Field Recordings/notes.txt 4 KB
+        <span class="d">no torrent owns them</span>
+  folders removed: none (the folder still holds the 2 kept)</pre></div><figcaption><span class="src mock">mock</span><b>The job's record</b> (the band's details). Every deleted file and every kept one, as RF2's delete reports.</figcaption></figure>
+      <figure><div class="term"><div class="tbar"><span>a copy that fails</span><span>mock</span></div><pre><span class="b">Coastal Birdsong Vol. 2</span> · the copy in /mnt/backup/Archive
+  <span class="r">checked 96 %: 3 pieces differ in "Shoreline.flac"</span>
+  pointed back at /mnt/media/Archive · checked 100 % · seeding
+  <span class="g">both copies kept</span>
+  <span class="a">download the rest there</span> · <span class="a">show both folders</span></pre></div><figcaption><span class="src mock">mock</span><b>Nothing lost.</b> The torrent is where it was, working; the destination's copy is as it was found; the person decides.</figcaption></figure>
+    </div>
+    <p class="recl"><b>Recommended: FT3 a, FT4 a, FT5 a.</b> Each torrent's source copy goes the moment its own recheck passes, and nothing but its own files at their noted sizes. A failure points it home and keeps both; a lost moment is read again before anything is deleted.</p>
+  </section>
+
+  <!-- 5 -->
+  <section id="shared">
+    <div class="sec-head"><div class="eyebrow">5 · FT6 · files another torrent uses</div><h2>Nothing on disk splits, so nothing is refused; the source stays for whoever still uses it</h2></div>
+    <div class="item"><h3><span class="id">FT6</span>Sharers at the source, and an owner at the destination<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>The source copy stays while any torrent outside the move uses it.</b> Board 26's rule finds sharers (the same content path, one under the other, a no-root torrent's files overlapping). A sharer <b>in the same move</b> finds the same copy there by FT1, so both are pointed and checked, and the source copy goes only when <b>every</b> sharer has passed. A sharer <b>that stays</b> keeps seeding the source: this torrent still uses the copy there, its source files are not deleted, and the line says so (<q>its copy in FROM stays: NAME seeds it</q>, as C56 RF4 words it). C55 SF1's <code>splits-shared</code> doesn't apply: a move that copies would split one copy into two; here both copies already exist and nothing is copied. At the <b>destination</b>, a copy another torrent already owns (a twin from another tracker) is shared from then on, board 26's way, said in the line and never deleted by anything here.</span></li>
+        <li><b>b</b><span>Refuse it as SF1 does, <code>splits-shared</code>, until the sharers move together. Correct for a copying move, needlessly strict here: the person has to move a torrent they meant to leave.</span></li>
+        <li><b>c</b><span>Leave out any torrent with a sharer, with that reason. Simple, and cross-seeded libraries, where this happens most, get no help.</span></li>
+      </ul>
+    </div>
+    <p class="recl"><b>Recommended: FT6 a.</b> The delete's question is per file, <q>does a torrent still use this?</q>, asked at the moment of deleting. A sharer that stays keeps its files; sharers that move together free them together.</p>
+  </section>
+
+  <!-- 6 -->
+  <section id="ask">
+    <div class="sec-head"><div class="eyebrow">6 · FT7 · how it asks</div><h2>Part of the move's own ask, with the delete said in files and bytes</h2></div>
+    <div class="item"><h3><span class="id">FT7</span>The window's sheet, an agent's ask, a plan of a hundred<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>One ask, the move's.</b> A move always removes its source once the copy has landed; this is the same move, landed by proof instead of by copying, so it rides on the move's own consent: the sheet's <b>move</b> button, and for an agent the Moves line (off · ask, never allow: GT3). The sheet gets one accent line for the case and its tick (FT4); the left-out line names each difference (FT1). An agent's ask says it in one sentence with the bytes. A plan's window adds a group, <b>Use the copies in TO · N</b>, a box per torrent, its sentence summed once: <q>points 100 torrents at the copies there, rechecks each, then deletes their 1,240 files (812 GB) from FROM, each once it checks. Files no torrent owns stay.</q> A hundred, one ask. <code>--dry-run</code> lists them as <code>copies[]</code>, and the room check of RF7 counts them as needing none.</span></li>
+        <li><b>b</b><span>A second ask for the deletes, after the rechecks. Hours later, for a hundred torrents, on a question already answered by the recheck; an agent's call has long since returned.</span></li>
+        <li><b>c</b><span>Also require the Delete line (C53 DF2) for the source copies. Treats a duplicate as a library delete; with Delete off (its default), every such move would keep its source, and the agent couldn't tell why without reading Settings.</span></li>
+      </ul>
+    </div>
+
+    <div class="ctl" role="group" aria-label="Which ask">
+      <span class="grp"><span class="lab">show</span><button type="button" data-ask="sheet" aria-pressed="true">the window's sheet</button><button type="button" data-ask="one" aria-pressed="false">an agent's do move</button><button type="button" data-ask="plan" aria-pressed="false">a plan of 100</button></span>
+    </div>
+    <figure><div id="askpane"></div><figcaption id="askcap"></figcaption></figure>
+    <p class="recl"><b>Recommended: FT7 a.</b> The person consents once, to a move; what that move will delete is in front of them, in files and bytes, before they say yes.</p>
+  </section>
+
+  <!-- 7 -->
+  <section id="after">
+    <div class="sec-head"><div class="eyebrow">7 · FT8 · while it runs, after, and back</div><h2>Counted in the band, told in the story, and a move back like any other</h2></div>
+    <div class="item"><h3><span class="id">FT8</span>The band, the story, the journal, and a move back<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Said everywhere a move is said, as its own kind of landing.</b> The band counts the copies beside the moved (<q>copies: 2 of 4 checked, 1 checking</q>) and the summary the bytes deleted. The row's status reads <q>checking</q> while it checks; its story: <q>Moved to TO</q>, detail <q>used the copy already there, checked 100 % · its 12 files (3.4 GB) deleted from FROM</q> (and <q>· by an agent</q>). The journal one line per torrent, the same words. <code>omaseed moves</code> marks the record <code>used: copy</code>. <b>Move back</b> (C16 L11) is an ordinary move back: the engine copies the data to its old place, checked as any move; if the source copy was kept (FT4's tick), the move back finds it there and is itself this case.</span></li>
+        <li><b>b</b><span>No move back for these: the old copy is gone, so <q>back</q> would be a full copy. True, and the same as any move back after a move.</span></li>
+      </ul>
+    </div>
+    <div class="ctl" role="group" aria-label="The band">
+      <span class="grp"><span class="lab">band</span><button type="button" data-band="run" aria-pressed="true">running</button><button type="button" data-band="done" aria-pressed="false">landed</button><button type="button" data-band="fail" aria-pressed="false">one copy failed</button><button type="button" data-band="lost" aria-pressed="false">after a restart</button></span>
+    </div>
+    <figure><div id="bandpane"></div><figcaption><span class="src mock">mock</span><b>Board 35's box, under the hero</b> (C15 M10). Accent while it runs, green at the end; a failed copy is the summary's red line, as any failed torrent is.</figcaption></figure>
+    <div class="cols">
+      <figure><div class="story">
+        <div class="ev"><span class="t">today 16:02</span><span><b>Moved to /mnt/backup/Archive</b> · by an agent<span class="d">used the copy already there, checked 100 % · its 12 files (3.4 GB) deleted from /mnt/media/Archive · 2 files no torrent owns kept there</span></span></div>
+        <div class="ev"><span class="t">today 15:48</span><span><b>Checking in /mnt/backup/Archive</b><span class="d">pointed at the copy there; stopped while it checks</span></span></div>
+        <div class="ev"><span class="t">12 Sep</span><span><b>Moved to /mnt/media/Archive</b><span class="d">from ~/Downloads</span></span></div>
+      </div><figcaption><span class="src mock">mock</span><b>The row's story</b> (C38, C43), the move's place line in the accent.</figcaption></figure>
+      <figure><div class="term"><div class="tbar"><span>journalctl --user -t omaseed</span><span>mock</span></div><pre>15:47 agent: move on 38 torrents to /mnt/backup/Archive (34 move,
+      4 use the copy there), allowed in the window (claude, pid 48213)
+16:02 move: Lantern Festival Field Recordings used the copy in
+      /mnt/backup/Archive, checked 100 %; deleted its 12 files
+      (3.4 GB) from /mnt/media/Archive; kept 2 no torrent owns
+16:09 move: Coastal Birdsong Vol. 2: the copy in /mnt/backup/Archive
+      checked 96 %; pointed back at /mnt/media/Archive; both kept
+16:11 move: Night Market Field Recordings used the copy in
+      /mnt/backup/Archive, checked 100 %; its copy in
+      /mnt/media/Archive stays: another torrent seeds it</pre></div><figcaption><span class="src mock">mock</span><b>The journal.</b> One line for the ask, one per torrent as it lands.</figcaption></figure>
+    </div>
+    <p class="recl"><b>Recommended: FT8 a.</b> It's a move: it shows where moves show, says what it deleted where deletes are said, and goes back the way every move goes back.</p>
+  </section>
+
+  <!-- 8 -->
+  <section id="worked">
+    <div class="sec-head"><div class="eyebrow">8 · worked through</div><h2>An agent moves a library back, some of it already there</h2></div>
+    <div class="cols">
+      <figure><div class="term"><div class="tbar"><span>the dry run</span><span>mock</span></div><pre><span class="p">$</span> <span class="c">omaseed do move 71ad02bc 5b17d3f0 e50f9a13 \
+    --to /mnt/backup/Archive --dry-run</span>
+Move 3 on attic to /mnt/backup/Archive · dry run, nothing done
+  <span class="a">use the copy there</span>  1
+    Lantern Festival Field Recordings · 12 of 12 files, same names and sizes
+    would point it there and recheck, then delete its 12 files (3.4 GB)
+    in /mnt/media/Archive; 2 files no torrent owns would stay
+  <span class="r">left out</span>  2
+    Harbour Bells at Dawn: its files in /mnt/backup/Archive differ: 11 of
+    12 at their sizes; "Bells 07.flac" is 212 MB there, 240 MB here
+    Rain on Tin Roofs: 3 of its 9 files are in /mnt/backup/Archive
+<span class="y">Would ask</span>: moves always ask.</pre></div><figcaption><span class="src mock">mock</span><b>Without --json.</b> Exit 0: it would ask. The two left out are said, not dropped (#324).</figcaption></figure>
+      <figure><div class="term"><div class="tbar"><span>for real, then later</span><span>mock</span></div><pre><span class="p">$</span> <span class="c">omaseed do move 71ad02bc --to /mnt/backup/Archive</span>
+Asking in omaseed's window… moves always ask.
+<span class="g">Allowed.</span> Lantern Festival Field Recordings: pointed at the copy
+in /mnt/backup/Archive, rechecking. Its copy in /mnt/media/Archive
+goes once it checks: omaseed moves shows it.
+
+<span class="p">$</span> <span class="c">omaseed moves</span>
+today 16:02 · id 3e9f20a1 · Lantern Festival Field Recordings
+  → /mnt/backup/Archive · <span class="a">used the copy there</span>, checked 100 %
+  12 files (3.4 GB) deleted from /mnt/media/Archive · by an agent
+  move back: omaseed do move-back 3e9f20a1
+
+<span class="p">$</span> <span class="c">omaseed do locate 5b17d3f0 --to /mnt/backup/Archive</span>
+<span class="r">Not located: Harbour Bells at Dawn's files aren't missing: they are</span>
+<span class="r">in /mnt/media/Archive. Putting them in /mnt/backup/Archive is a move,</span>
+<span class="r">and its files there differ: 11 of 12 at their sizes.</span></pre></div><figcaption><span class="src mock">mock</span><b>The call returns at the re-point</b>; the check and the delete happen in the move's job, and <code>moves</code> tells the end. Locate's refusal now says what a move would find.</figcaption></figure>
+    </div>
+    <figure><div class="scroll"><pre class="block">$ omaseed do move 71ad02bc 5b17d3f0 e50f9a13 --to /mnt/backup/Archive --dry-run --json
+{
+  "v": 1, "command": "do", "action": "move", "to": "/mnt/backup/Archive",
+  "dryRun": true, "would": "ask",
+  "copies": [ { "hash": "71ad02bc…", "name": "Lantern Festival Field Recordings",
+                "from": "/mnt/media/Archive", "files": 12, "bytes": 3650722201,
+                "deletes": { "files": 12, "bytes": 3650722201 },
+                "keeps": [ { "path": "Lantern Festival Field Recordings/cover.jpg", "size": 2202009 },
+                           { "path": "Lantern Festival Field Recordings/notes.txt", "size": 4096 } ],
+                "sharedWith": [] } ],
+  "keepSource": false,
+  "failed": [
+    { "hash": "5b17d3f0…", "name": "Harbour Bells at Dawn", "code": "differs-at-destination",
+      "found": 11, "files": 12,
+      "first": { "path": "Harbour Bells at Dawn/Bells 07.flac", "there": 222298112, "here": 251658240 },
+      "message": "its files in /mnt/backup/Archive differ: 11 of 12 at their sizes; …" },
+    { "hash": "e50f9a13…", "name": "Rain on Tin Roofs", "code": "partly-at-destination",
+      "found": 3, "files": 9, "message": "3 of its 9 files are in /mnt/backup/Archive" } ]
+}</pre></div><figcaption><span class="src mock">mock</span><b>--json.</b> <code>copies[]</code> with what each would delete and keep; the left-out codes join <code>exists-at-destination</code> (kept for a file there that isn't a candidate at all, a single loose file of another name). A plan's move line answers the same per line.</figcaption></figure>
+  </section>
+
+  <!-- 9 -->
+  <section id="amends">
+    <div class="sec-head"><div class="eyebrow">9 · what it changes</div><h2>Four rulings amended, the rest standing</h2></div>
+    <ul class="facts">
+      <li><b>C15 M8 / C16</b> (FT1, FT2): a file already at a torrent's target leaves it out unless FT1 finds the whole torrent there at its sizes; then it is the copy case, with no room and no wave. Every move, folder or selection, window or agent.</li>
+      <li><b>C50 GT2</b> (§8): locate's <q>that's a move</q> refusal adds what the move would find there. Locate itself is unchanged.</li>
+      <li><b>C55 SF1</b> (FT6): <code>splits-shared</code> doesn't apply to a torrent using a copy already there; its sharers that stay keep the source.</li>
+      <li><b>C56 RF2, RF6, RF7</b> (FT3, FT7): the source copy is deleted by RF2's rule (own listed files at their sizes, not-owned files kept and named, <code>rmdir</code> only); RF7's room sums count these torrents as needing none at the destination.</li>
+      <li><b>The guide</b> (#330's done-when): library.md's move bullet gains the case, <code>copies[]</code>, the three left-out codes and <code>--keep-source</code>.</li>
+    </ul>
+  </section>
+
+  <!-- 10 -->
+  <section id="decisions">
+    <div class="sec-head"><div class="eyebrow">10 · your calls</div><h2>FT1 to FT8</h2></div>
+    <p class="recl"><b>Recommended: FT1 a to FT8 a.</b> Same names and exact sizes make a candidate; stop, re-point and recheck; each source copy deleted for good once its own recheck passes, only its own files; a failure points home and keeps both; sharers that stay keep the source; one ask, the move's; told as a move.</p>
+    <p>Recommended options are preselected. Change what you disagree with and paste the block back into a session, or answer "all as recommended".</p>
+    <div class="dec" id="dec"></div>
+    <div class="out">
+      <textarea id="answers" readonly aria-label="Your answers"></textarea>
+      <div style="display:flex;gap:12px;align-items:center"><button type="button" id="copy">Copy answers</button><span class="ok" id="copied" hidden>Copied</span></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---------- the asks (FT7) ---------- */
+const A = { v: "sheet", keep: false };
+function sheet() {
+  return `<div class="sheet">
+    <div class="sh"><b>Move 40 torrents</b><span>esc</span></div>
+    <div class="sb">
+      <div class="field"><span class="fl">new path on attic</span><span class="fv"><span>/mnt/backup/Archive</span><span>places · browse</span></span></div>
+      <div class="before">before anything moves</div>
+      <div class="cl ok"><span class="g">✓</span><span class="tx"><span>Room on /mnt/backup: 2.1 TB free, 214 GB needed. The 4 with a copy there need none.</span></span></div>
+      <div class="cl copy"><span class="g">◆</span><span class="tx"><span>4 already in /mnt/backup/Archive, the same names and sizes: each is pointed there and rechecked. Nothing is copied for them.</span>
+        <span class="tick" data-keep role="checkbox" aria-checked="${!A.keep}" tabindex="0" style="cursor:pointer"><span class="cb${A.keep ? "" : " on"}">${A.keep ? "" : "✓"}</span>${A.keep
+          ? "then delete their copies in /mnt/media/Archive · off: both copies stay, listed in the summary"
+          : "then delete their copies in /mnt/media/Archive (18 files, 5.4 GB), each once it checks"}</span>
+        <span class="nt">Only their own files, at their sizes. 2 files no torrent owns stay. A copy that doesn't check is pointed back, both kept.</span>
+        <span class="ln">list ▸</span></span></div>
+      <div class="cl warn"><span class="g">!</span><span class="tx"><span>Night Market Field Recordings shares its files with a torrent that stays (Night Market Field Recordings, on another tracker): it uses the copy there; its copy in /mnt/media/Archive stays for the other.</span></span></div>
+      <div class="cl bad"><span class="g">✕</span><span class="tx"><span>2 left out: Harbour Bells at Dawn: its files there differ (11 of 12 at their sizes; "Bells 07.flac" is 212 MB there, 240 MB here); Rain on Tin Roofs: 3 of its 9 files are there.</span><span class="nt">Compare them and clear the copy there, then move these again.</span></span></div>
+    </div>
+    <div class="sf"><span class="keys">space ticks · tab · ↵ · esc</span><span class="btns"><span class="btn">cancel</span><span class="btn">show the 38</span><span class="btn go">move 38</span></span></div>
+  </div>`;
+}
+function one() {
+  return `<div class="ask">
+    <div class="ah"><span class="wt">omaseed · agent</span><b>An agent asks to move 1 torrent</b></div>
+    <div class="ab">
+      <div class="names"><span>Lantern Festival Field Recordings</span><small>/mnt/media/Archive → /mnt/backup/Archive · 3.4 GB</small></div>
+      <span>Its files are already in /mnt/backup/Archive, the same names and sizes. omaseed points it there and rechecks; nothing is copied. Once it checks, its 12 files (3.4 GB) in /mnt/media/Archive are deleted. 2 files no torrent owns stay. If it doesn't check, it goes back, both copies kept.</span>
+      <span class="who">Asked by <code>omaseed do move</code>, started from <code>claude</code> (process 48213), at 15:47.</span>
+      <span class="warnl">omaseed can't tell who is behind a command. Allow it only if you asked for this.</span>
+    </div>
+    <div class="af"><span class="keys">tab · ↵ on a button · esc refuses</span><span class="btns"><span class="btn">refuse</span><span class="btn go">allow</span></span></div>
+  </div>`;
+}
+function plan() {
+  const rows = [
+    ["Lantern Festival Field Recordings", "12 files · 3.4 GB"],
+    ["Coastal Birdsong Vol. 2", "4 files · 640 MB"],
+    ["Public Domain Reel 03", "2 files · 1.4 GB"],
+  ].map(([n, w]) => `<div class="pr"><span class="cb on">✓</span><span class="nm">${esc(n)}<small>${esc(w)}</small></span></div>`).join("");
+  return `<div class="ask wide">
+    <div class="ah"><span class="wt">omaseed · agent</span><b>An agent asks to run a plan</b></div>
+    <div class="ab"><div class="pl">
+      <div class="pg"><div class="ph"><b>Move 412 to /mnt/backup/Archive</b><span>412 ticked</span></div><div class="more">Abbey Bells, Autumn Lectures 2018… · 1.9 TB copied from /mnt/media/Archive · room: 2.1 TB free</div></div>
+      <div class="pg"><div class="ph"><b>Use the copies in /mnt/backup/Archive · 100</b><span>100 ticked</span></div>${rows}<div class="more">and 97 more</div>
+        <div class="more" style="color:var(--fg)">Points 100 torrents at the copies there, rechecks each, then deletes their 1,240 files (812 GB) from /mnt/media/Archive, each once it checks. Files no torrent owns stay (31). 3 share their files with torrents that stay: their copies stay.</div></div>
+      <div class="pg allowed"><div class="ph"><b>Left out · 6</b><span>not in the plan's run</span></div><div class="more">4 differ there, 2 partly there · omaseed do --plan --dry-run lists each</div></div>
+    </div>
+      <span class="who">Asked by <code>omaseed do --plan</code>, started from <code>claude</code> (process 48213), at 15:47.</span>
+      <span class="warnl">omaseed can't tell who is behind a command. Allow it only if you asked for this.</span></div>
+    <div class="af"><span class="keys">space ticks · tab · ↵ on a button · esc refuses</span><span class="btns"><span class="btn">refuse</span><span class="btn go">allow these</span></span></div>
+  </div>`;
+}
+const CAP = {
+  sheet: `<span class="src mock">mock</span><b>The move sheet</b> (board 43's, Omarchy skin; Console draws the same lines in its voice). The accent line is the case, its tick FT4's (click it); the yellow is FT6; the red names each difference (FT1). The move button's count includes the copies.`,
+  one: `<span class="src mock">mock</span><b>V17's ask for one <code>do move</code>.</b> The delete is said with its files and bytes before the yes; the failure path in one clause.`,
+  plan: `<span class="src mock">mock</span><b>A plan of a hundred copies, one ask</b> (GT4's window, #305's scrolling list). The copies are their own group with one summed sentence; unticking one leaves that torrent where it is, neither moved nor pointed.`,
+};
+function drawAsk() {
+  $("#askpane").innerHTML = A.v === "sheet" ? sheet() : A.v === "one" ? one() : plan();
+  $("#askcap").innerHTML = CAP[A.v];
+  document.querySelectorAll("[data-ask]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.ask === A.v)));
+  const t = document.querySelector("[data-keep]");
+  if (t) {
+    const flip = () => { A.keep = !A.keep; drawAsk(); };
+    t.addEventListener("click", flip);
+    t.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } });
+  }
+}
+document.querySelectorAll("[data-ask]").forEach(b => b.addEventListener("click", () => { A.v = b.dataset.ask; drawAsk(); }));
+drawAsk();
+
+/* ---------- the band (FT8) ---------- */
+const BANDS = {
+  run: { k: "", head: "Moving 38 to /mnt/backup/Archive", tag: "moving", line: "21 of 34 landed · copies: 2 of 4 checked, 1 checking · 118 GB of 214 GB · about 40 min left", alert: "", acts: ["pause", "show", "details"], p: 55 },
+  done: { k: "green", head: "Moved 38 to /mnt/backup/Archive", tag: "moved", line: "34 moved · 4 used the copies already there, checked · 5.4 GB deleted from /mnt/media/Archive (1 copy stays: another torrent seeds it) · 2 left out", alert: "", acts: ["show", "move back…", "details", "close"], p: -1 },
+  fail: { k: "green", head: "Moved 37 of 38 to /mnt/backup/Archive", tag: "moved", line: "34 moved · 3 used the copies already there, checked · 4.8 GB deleted from /mnt/media/Archive (1 copy stays: another torrent seeds it)", alert: "Coastal Birdsong Vol. 2: the copy in /mnt/backup/Archive checked 96 %. Pointed back at /mnt/media/Archive, checked 100 %. Both copies kept.", acts: ["download the rest there", "show both folders", "move back…", "details"], p: -1 },
+  lost: { k: "", head: "Moving 38 to /mnt/backup/Archive", tag: "moving", line: "resumed after a restart · 1 copy's check was cut short: checking it again before anything is deleted · 34 of 34 landed", alert: "", acts: ["pause", "show", "details"], p: 92 },
+};
+const B = { v: "run" };
+function drawBand() {
+  const b = BANDS[B.v];
+  $("#bandpane").innerHTML = `<div class="band ${b.k}"><div class="bh"><b>${esc(b.head)}</b>${b.tag ? `<span class="tag">${esc(b.tag)}</span>` : ""}</div>
+    <span class="bl">${esc(b.line)}</span>${b.alert ? `<span class="ba">${esc(b.alert)}</span>` : ""}
+    <span class="acts">${b.acts.map(esc).join("<span class=\"dim\">·</span>")}</span>
+    ${b.p >= 0 ? `<span class="prog"><i style="width:${b.p}%"></i></span>` : ""}</div>`;
+  document.querySelectorAll("[data-band]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.band === B.v)));
+}
+document.querySelectorAll("[data-band]").forEach(x => x.addEventListener("click", () => { B.v = x.dataset.band; drawBand(); }));
+drawBand();
+
+/* ---------- the calls ---------- */
+const DEC = [
+  { id: "FT1", s: "§3", q: "What counts as already there", opts: [
+    ["a", "Every wanted file at its path, at exactly its size, read on this machine, the torrent complete; else left out naming the difference (differs-, partly-at-destination, cannot-compare)", true],
+    ["b", "Names alone (the server's listing); the recheck decides"],
+    ["c", "omaseed hashes both copies before offering"]] },
+  { id: "FT2", s: "§3", q: "How the torrent comes to use it", opts: [
+    ["a", "Stop, re-point without moving (locate's way, every engine), recheck while stopped, start again if it ran; no room, no wave", true],
+    ["b", "The engine's own move"],
+    ["c", "Only widen do locate; the source copy stays the person's"]] },
+  { id: "FT3", s: "§4", q: "Which files go, and when", opts: [
+    ["a", "Each torrent alone, once omaseed reads it at the destination at 100 %; only its own listed files, each at its noted size, none another torrent owns; not-owned files kept and named; rmdir only", true],
+    ["b", "All at once, after every recheck of the move passes"],
+    ["c", "Before the recheck, trusting names and sizes"]] },
+  { id: "FT4", s: "§4", q: "For good, or kept a while", opts: [
+    ["a", "For good after the recheck; a tick in the sheet (on by default) and --keep-source to keep it", true],
+    ["b", "Into the drive's trash for 30 days"],
+    ["c", "Never deleted; the person deletes the old copy"]] },
+  { id: "FT5", s: "§4", q: "A recheck that fails, or a server lost halfway", opts: [
+    ["a", "Below 100 %: point back, recheck there, both copies kept, red block with download the rest there / show both folders; after a loss the job resumes and reads the gate again before any delete", true],
+    ["b", "Leave it at the destination to download the rest"],
+    ["c", "Stop and ask each time"]] },
+  { id: "FT6", s: "§5", q: "Files another torrent uses", opts: [
+    ["a", "A sharer that stays keeps the source copy (said); sharers in the move free it together; an owner at the destination shares it; no splits-shared", true],
+    ["b", "Refuse as SF1, splits-shared"],
+    ["c", "Leave out any torrent with a sharer"]] },
+  { id: "FT7", s: "§6", q: "How it asks", opts: [
+    ["a", "The move's own ask: a line in the sheet, a sentence in an agent's ask, a group in a plan's window with the delete summed in files and bytes; copies[] in the dry run", true],
+    ["b", "A second ask for the deletes after the rechecks"],
+    ["c", "Also needs the Delete line (C53 DF2)"]] },
+  { id: "FT8", s: "§7", q: "The band, the story, the journal, and a move back", opts: [
+    ["a", "Copies counted in the band and summary; story, journal and moves say used the copy, checked, deleted N files from FROM; move back is an ordinary move back", true],
+    ["b", "No move back for these"]] },
+];
+const dec = $("#dec");
+for (const d of DEC) {
+  const box = document.createElement("div"); box.className = "q";
+  const inputs = d.opts.map(([v, label, rec]) => {
+    const id = `${d.id}-${v}`;
+    return `<label class="opt" for="${id}"><input id="${id}" type="radio" name="${d.id}" value="${v}" ${rec ? "checked" : ""}><span><b>${v}</b> · ${esc(label)}${rec ? `<span class="rec">recommended</span>` : ""}</span></label>`;
+  }).join("");
+  box.innerHTML = `<fieldset><legend><span class="id">${d.id}</span> · ${esc(d.q)} <span class="dim">${d.s}</span></legend>${inputs}</fieldset>`;
+  dec.append(box);
+}
+const notes = document.createElement("div"); notes.className = "q";
+notes.innerHTML = `<label for="free" style="color:var(--fg-bright);font-weight:500">Anything else</label><textarea id="free"></textarea>`;
+dec.append(notes);
+function answers() {
+  const out = ["docs/72 A copy already there (2026-12-03, #330):"];
+  for (const d of DEC) { const c = document.querySelector(`input[name="${d.id}"]:checked`); out.push(`${d.id} ${c ? c.value : "-"}`); }
+  const f = $("#free").value.trim(); if (f) out.push("notes: " + f);
+  $("#answers").value = out.join("\n");
+}
+dec.addEventListener("input", answers); notes.addEventListener("input", answers); answers();
+$("#copy").addEventListener("click", () => {
+  const ta = $("#answers");
+  const done = () => { $("#copied").hidden = false; setTimeout(() => $("#copied").hidden = true, 1600); };
+  try {
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(ta.value).then(done, () => ta.select()); else ta.select();
+  } catch { ta.select(); }
+});
+})();
+</script>
+</body>
+</html>
