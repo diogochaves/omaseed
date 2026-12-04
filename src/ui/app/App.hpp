@@ -2928,6 +2928,13 @@ public:
     Q_INVOKABLE void setSpaceBy(const QString &by);
     /// `b` in Space: folder, drive, tracker, folder.
     Q_INVOKABLE void cycleSpaceBy();
+    /// DECISIONS C58 SB3: how Space paints its blocks, "state" or "health": one choice for the
+    /// window, kept in state.json's `displays` beside spaceBy.
+    Q_PROPERTY(QString spacePaint READ spacePaint NOTIFY spacePaintChanged)
+    QString spacePaint() const { return m_displays.spacePaint(); }
+    Q_INVOKABLE void setSpacePaint(const QString &paint);
+    /// `B` in Space: state, health, state.
+    Q_INVOKABLE void flipSpacePaint();
     /// By drive before the first reading of the drives has landed (SpaceDrives): Space
     /// groups by folder meanwhile, and its line says "reading drives…".
     Q_PROPERTY(bool spaceDrivesReading READ spaceDrivesReading NOTIFY spaceByChanged)
@@ -2940,6 +2947,7 @@ public:
 Q_SIGNALS:
     void displayChanged();
     void spaceByChanged();
+    void spacePaintChanged();
 
 private:
     void setUpLibraryDisplays();

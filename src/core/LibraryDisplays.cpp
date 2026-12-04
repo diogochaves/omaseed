@@ -97,7 +97,21 @@ QJsonObject LibraryDisplays::toJson() const
         scopes.insert(it.key(), it.value());
     return {{QStringLiteral("library"), m_library},
             {QStringLiteral("scopes"), scopes},
-            {QStringLiteral("spaceBy"), m_spaceBy}};
+            {QStringLiteral("spaceBy"), m_spaceBy},
+            {QStringLiteral("spacePaint"), m_spacePaint}};
+}
+
+QStringList LibraryDisplays::spacePaintNames()
+{
+    return {QStringLiteral("state"), QStringLiteral("health")};
+}
+
+bool LibraryDisplays::setSpacePaint(const QString &paint)
+{
+    if (paint == m_spacePaint || !spacePaintNames().contains(paint))
+        return false;
+    m_spacePaint = paint;
+    return true;
 }
 
 QStringList LibraryDisplays::spaceByNames()
@@ -124,6 +138,7 @@ LibraryDisplays LibraryDisplays::fromJson(const QJsonObject &json, const QString
             displays.m_scopes.insert(it.key(), display);
     }
     displays.setSpaceBy(json.value(QStringLiteral("spaceBy")).toString());
+    displays.setSpacePaint(json.value(QStringLiteral("spacePaint")).toString());
     return displays;
 }
 
