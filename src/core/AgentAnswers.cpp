@@ -255,6 +255,63 @@ QJsonArray serversJson(const QList<ListedServer> &servers)
     return out;
 }
 
+namespace {
+
+QJsonObject driveTorrentsJson(const DriveTorrents &torrents)
+{
+    return QJsonObject{
+        {QStringLiteral("downloading"), torrents.downloading},
+        {QStringLiteral("checking"), torrents.checking},
+        {QStringLiteral("moving"), torrents.moving},
+        {QStringLiteral("uploading"), torrents.uploading},
+    };
+}
+
+/// C60 BZ8: each drive under an active torrent, in the board's order of fields.
+QJsonArray drivesJson(const QList<DriveNow> &drives)
+{
+    QJsonArray out;
+    for (const DriveNow &drive : drives) {
+        out.append(QJsonObject{
+            {QStringLiteral("folder"), drive.folder},
+            {QStringLiteral("kind"), drive.kind},
+            {QStringLiteral("busy"),
+             drive.busy ? QJsonValue(*drive.busy) : QJsonValue(QJsonValue::Null)},
+            {QStringLiteral("writesPerSecond"), drive.writesPerSecond},
+            {QStringLiteral("mbPerSecond"), drive.mbPerSecond},
+            {QStringLiteral("saturated"), drive.saturated},
+            {QStringLiteral("torrents"), driveTorrentsJson(drive.torrents)},
+        });
+    }
+    return out;
+}
+
+/// C60 BZ8: null, or the saturated drive with the window's sentence, the counts, C54 QD4's
+/// queueing (status's own) and the ways out: queueing with the downloads it suggests at once,
+/// stop-downloads with the torrents it would stop.
+QJsonValue whySlowJson(const std::optional<WhySlowNow> &why, const QJsonValue &queueing)
+{
+    if (!why)
+        return QJsonValue::Null;
+    QJsonArray ways;
+    for (const SlowWayNow &way : why->ways) {
+        const QString key = way.way == QLatin1String("queueing") ? QStringLiteral("downloads")
+                                                                 : QStringLiteral("torrents");
+        ways.append(QJsonObject{{QStringLiteral("way"), way.way}, {key, way.count}});
+    }
+    return QJsonObject{
+        {QStringLiteral("folder"), why->folder},
+        {QStringLiteral("busy"), why->busy},
+        {QStringLiteral("sentence"), maskText(why->sentence)},
+        {QStringLiteral("torrents"), driveTorrentsJson(why->torrents)},
+        {QStringLiteral("somethingElse"), why->somethingElse},
+        {QStringLiteral("queueing"), queueing},
+        {QStringLiteral("ways"), ways},
+    };
+}
+
+} // namespace
+
 QByteArray status(const StatusInput &input)
 {
     QJsonValue now = QJsonValue::Null;
@@ -309,6 +366,8 @@ QByteArray status(const StatusInput &input)
         {QStringLiteral("paused"), input.paused},
         {QStringLiteral("queueing"), queueing},
         {QStringLiteral("servers"), serversJson(input.servers)},
+        {QStringLiteral("drives"), drivesJson(input.drives)},
+        {QStringLiteral("whySlow"), whySlowJson(input.whySlow, queueing)},
     });
     return AgentWords::orderedJson(fields);
 }

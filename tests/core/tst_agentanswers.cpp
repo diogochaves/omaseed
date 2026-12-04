@@ -264,6 +264,7 @@ private slots:
     void timesAreUtcWithZ();
     void statusReachable();
     void statusUnreachableHasProblem();
+    void statusDrivesAndWhySlow();
     void serversCarryEngineAndIsoSeen();
     void listsAlwaysPresent();
     void optionsDefaultsAndRefusals();
@@ -382,6 +383,91 @@ void TestAgentAnswers::statusUnreachableHasProblem()
                 .toString()
                 .startsWith(QLatin1String("Connection refused at 192.168.1.20:8080.")));
     QCOMPARE(problem.value(QLatin1String("retryIn")).toInt(), 12);
+}
+
+// C60 BZ8 (board 71 §6): drives[] for each drive under an active torrent, whySlow null or
+// the saturated one with the window's sentence, its counts, status's queueing and ways[].
+void TestAgentAnswers::statusDrivesAndWhySlow()
+{
+    Answers::StatusInput input = attic();
+    QJsonObject object = parse(Answers::status(input));
+    QVERIFY(object.value(QLatin1String("drives")).isArray());
+    QCOMPARE(object.value(QLatin1String("drives")).toArray().size(), 0);
+    QVERIFY(object.contains(QLatin1String("whySlow")));
+    QVERIFY(object.value(QLatin1String("whySlow")).isNull());
+
+    Answers::DriveNow archive;
+    archive.folder = QStringLiteral("/data/archive");
+    archive.kind = QStringLiteral("hdd");
+    archive.busy = 98;
+    archive.writesPerSecond = 214;
+    archive.mbPerSecond = 3.4;
+    archive.saturated = true;
+    archive.torrents = {312, 1, 0, 41};
+    Answers::DriveNow fast;
+    fast.folder = QStringLiteral("/data/fast");
+    fast.kind = QStringLiteral("ssd");
+    fast.busy = 100;
+    Answers::DriveNow fresh;
+    fresh.folder = QStringLiteral("/data/new");
+    fresh.kind = QStringLiteral("hdd");
+    input.drives = {archive, fast, fresh};
+    input.queueing = Answers::QueueingNow{false, 3, 3, 5, false};
+    Answers::WhySlowNow why;
+    why.folder = archive.folder;
+    why.busy = 98;
+    why.sentence = QStringLiteral("/data/archive is 98 % busy: 312 downloading at once, 1 "
+                                  "rechecking (412 GB); queueing is off.");
+    why.torrents = archive.torrents;
+    why.ways = {{QStringLiteral("queueing"), 15}, {QStringLiteral("stop-downloads"), 312}};
+    input.whySlow = why;
+    object = parse(Answers::status(input));
+
+    const QJsonArray drives = object.value(QLatin1String("drives")).toArray();
+    QCOMPARE(drives.size(), 3);
+    const QJsonObject first = drives.at(0).toObject();
+    QCOMPARE(first.keys().size(), 7);
+    QCOMPARE(first.value(QLatin1String("folder")).toString(), QStringLiteral("/data/archive"));
+    QCOMPARE(first.value(QLatin1String("kind")).toString(), QStringLiteral("hdd"));
+    QCOMPARE(first.value(QLatin1String("busy")).toInt(), 98);
+    QCOMPARE(first.value(QLatin1String("writesPerSecond")).toInt(), 214);
+    QCOMPARE(first.value(QLatin1String("mbPerSecond")).toDouble(), 3.4);
+    QCOMPARE(first.value(QLatin1String("saturated")).toBool(), true);
+    const QJsonObject counts = first.value(QLatin1String("torrents")).toObject();
+    QCOMPARE(counts.value(QLatin1String("downloading")).toInt(), 312);
+    QCOMPARE(counts.value(QLatin1String("checking")).toInt(), 1);
+    QCOMPARE(counts.value(QLatin1String("moving")).toInt(), 0);
+    QCOMPARE(counts.value(QLatin1String("uploading")).toInt(), 41);
+    // The SSD reads 100 % and isn't saturated (BZ1 a); a drive read once has no busy yet.
+    QCOMPARE(drives.at(1).toObject().value(QLatin1String("saturated")).toBool(), false);
+    QVERIFY(drives.at(2).toObject().value(QLatin1String("busy")).isNull());
+
+    const QJsonObject slow = object.value(QLatin1String("whySlow")).toObject();
+    QCOMPARE(slow.value(QLatin1String("folder")).toString(), QStringLiteral("/data/archive"));
+    QCOMPARE(slow.value(QLatin1String("busy")).toInt(), 98);
+    QCOMPARE(slow.value(QLatin1String("sentence")).toString(), why.sentence);
+    QCOMPARE(slow.value(QLatin1String("torrents")).toObject(), counts);
+    QCOMPARE(slow.value(QLatin1String("somethingElse")).toBool(), false);
+    QCOMPARE(slow.value(QLatin1String("queueing")).toObject(),
+             object.value(QLatin1String("queueing")).toObject());
+    QCOMPARE(slow.value(QLatin1String("queueing")).toObject().value(QLatin1String("on")).toBool(),
+             false);
+    const QJsonArray ways = slow.value(QLatin1String("ways")).toArray();
+    QCOMPARE(ways.size(), 2);
+    QCOMPARE(ways.at(0).toObject(),
+             (QJsonObject{{QStringLiteral("way"), QStringLiteral("queueing")},
+                          {QStringLiteral("downloads"), 15}}));
+    QCOMPARE(ways.at(1).toObject(),
+             (QJsonObject{{QStringLiteral("way"), QStringLiteral("stop-downloads")},
+                          {QStringLiteral("torrents"), 312}}));
+
+    // Out of reach, the queueing is null in whySlow too.
+    input.queueing.reset();
+    object = parse(Answers::status(input));
+    QVERIFY(object.value(QLatin1String("whySlow"))
+                .toObject()
+                .value(QLatin1String("queueing"))
+                .isNull());
 }
 
 void TestAgentAnswers::serversCarryEngineAndIsoSeen()

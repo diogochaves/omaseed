@@ -206,6 +206,7 @@ class TestAgentText : public QObject
 private slots:
     void statusLinesAsTheBoard();
     void zeroPartsLeftOut();
+    void slowSaysTheDriveAndTheWayOut();
     void unreachableSaysRetry();
     void noColourWhenOff();
     void wrapsAtWidth();
@@ -250,6 +251,69 @@ void TestAgentText::statusLinesAsTheBoard()
     QVERIFY2(text.contains(QStringLiteral(
                  "  also seedbox · Transmission · unreachable when last tried, yesterday 21:10\n")),
              qPrintable(text));
+}
+
+// C60 BZ8 (board 71 §6): one yellow "Slow: …" line, wrapped, and a "Way out: …" naming
+// do queueing and do stop; nothing when no drive is saturated.
+void TestAgentText::slowSaysTheDriveAndTheWayOut()
+{
+    Answers::StatusInput input = attic();
+    input.servers.removeLast();
+    input.movesRunning = 0;
+    input.moveNow.reset();
+    QVERIFY(!lines(input).contains(QStringLiteral("Slow")));
+
+    input.queueing = Answers::QueueingNow{false, 3, 3, 5, false};
+    Answers::WhySlowNow why;
+    why.folder = QStringLiteral("/data/archive");
+    why.busy = 98;
+    why.sentence = QStringLiteral("/data/archive is 98 % busy: 312 downloading at once, 1 "
+                                  "rechecking (412 GB); queueing is off.");
+    why.torrents = {312, 1, 0, 41};
+    why.ways = {{QStringLiteral("queueing"), 15}, {QStringLiteral("stop-downloads"), 312}};
+    input.whySlow = why;
+    QString text = lines(input);
+    QVERIFY2(text.endsWith(
+                 QStringLiteral("  Slow: /data/archive is 98 % busy: 312 downloading at once, 1 "
+                                "rechecking (412\n"
+                                "    GB); queueing is off.\n"
+                                "  Way out: queueing on with a few active (do queueing on "
+                                "--downloads 15), or\n"
+                                "    stop the downloads there until the recheck ends (do stop).\n"
+                                "omaseed errors says what needs you.\n")),
+             qPrintable(text));
+    // Yellow: the Slow line, all of it.
+    QVERIFY(lines(input, true).contains(QStringLiteral("  \x1b[33mSlow: /data/archive")));
+
+    // Queueing on with too many at once; no check: stop some.
+    input.queueing->on = true;
+    input.whySlow->torrents.checking = 0;
+    text = lines(input);
+    QVERIFY2(
+        text.contains(QStringLiteral(
+            "  Way out: fewer active at once (do queueing on --downloads 15), or stop some of\n"
+            "    the downloads there (do stop).\n")),
+        qPrintable(text));
+
+    // Transmission verifies; only the stop way (few downloads there).
+    input.server.engine = QStringLiteral("transmission");
+    input.whySlow->torrents.checking = 1;
+    input.whySlow->ways = {{QStringLiteral("stop-downloads"), 4}};
+    QVERIFY2(lines(input).contains(QStringLiteral(
+                 "  Way out: stop the downloads there until the verify ends (do stop).\n")),
+             qPrintable(lines(input)));
+    // Only a check there: it eases.
+    input.whySlow->ways.clear();
+    QVERIFY(lines(input).contains(QStringLiteral("  Way out: it eases when the verify ends.\n")));
+    // Something else on this machine: no do to name.
+    input.whySlow->somethingElse = true;
+    input.whySlow->ways = {{QStringLiteral("stop-downloads"), 4}};
+    text = lines(input);
+    QVERIFY2(text.contains(QStringLiteral(
+                 "  Way out: omaseed's torrents use little of it; something else on this machine\n"
+                 "    is busy there.\n")),
+             qPrintable(text));
+    QVERIFY(!text.contains(QStringLiteral("(do ")));
 }
 
 void TestAgentText::zeroPartsLeftOut()

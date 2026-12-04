@@ -138,6 +138,68 @@ QString moveLine(const QJsonObject &moves, const TextStyle &style)
     return line + QLatin1Char('\n');
 }
 
+/// C60 BZ8: a saturated drive's one yellow line, then its way out naming C54's `do queueing`
+/// and `do stop`; nothing while no drive is saturated.
+QString slowLines(const QJsonObject &answer, const TextStyle &style)
+{
+    const QJsonObject why = answer.value(QLatin1String("whySlow")).toObject();
+    if (why.isEmpty())
+        return QString();
+    const QString slow =
+        wrap(QStringLiteral("Slow: ") + why.value(QLatin1String("sentence")).toString(),
+             style.width,
+             QStringLiteral("  "),
+             QStringLiteral("    "));
+    QString out = QStringLiteral("  ") + paint(slow.mid(2).chopped(1), Colour::Yellow, style) +
+                  QLatin1Char('\n');
+
+    QStringList ways;
+    const QString engine =
+        answer.value(QLatin1String("server")).toObject().value(QLatin1String("engine")).toString();
+    // C25: each engine's own word for a check.
+    const QString check = engine == QLatin1String("transmission") ? QStringLiteral("verify")
+                          : engine == QLatin1String("deluge")     ? QStringLiteral("check")
+                                                                  : QStringLiteral("recheck");
+    if (why.value(QLatin1String("somethingElse")).toBool()) {
+        ways << QStringLiteral(
+            "omaseed's torrents use little of it; something else on this machine is busy there");
+    } else {
+        // Deluge always queues (C54 QD4): only its limit can come down.
+        const bool queueOff =
+            engine != QLatin1String("deluge") &&
+            !why.value(QLatin1String("queueing")).toObject().value(QLatin1String("on")).toBool();
+        const int checking = why.value(QLatin1String("torrents"))
+                                 .toObject()
+                                 .value(QLatin1String("checking"))
+                                 .toInt();
+        for (const QJsonValue &value : why.value(QLatin1String("ways")).toArray()) {
+            const QJsonObject way = value.toObject();
+            const QString name = way.value(QLatin1String("way")).toString();
+            if (name == QLatin1String("queueing")) {
+                const int downloads = way.value(QLatin1String("downloads")).toInt();
+                ways << (queueOff ? QStringLiteral("queueing on with a few active (do queueing "
+                                                   "on --downloads %1)")
+                                  : QStringLiteral(
+                                        "fewer active at once (do queueing on --downloads %1)"))
+                            .arg(downloads);
+            } else if (name == QLatin1String("stop-downloads")) {
+                ways << (checking > 0
+                             ? QStringLiteral("stop the downloads there until the %1 ends (do "
+                                              "stop)")
+                                   .arg(check)
+                             : QStringLiteral("stop some of the downloads there (do stop)"));
+            }
+        }
+    }
+    if (ways.isEmpty())
+        ways << QStringLiteral("it eases when the %1 ends").arg(check);
+    out += wrap(QStringLiteral("Way out: ") + ways.join(QStringLiteral(", or ")) + QLatin1Char('.'),
+                style.width,
+                QStringLiteral("  "),
+                QStringLiteral("    "));
+    return out;
+}
+
 } // namespace
 
 QString wrap(const QString &text, int width, const QString &first, const QString &rest)
@@ -264,6 +326,7 @@ QString status(const QJsonObject &answer, const TextStyle &style)
             line += QStringLiteral(", slow ones not counted");
         out += line + QLatin1Char('\n');
     }
+    out += slowLines(answer, style);
     for (const QJsonValue &value : servers)
         if (!value.toObject().value(QLatin1String("current")).toBool())
             out += otherServerLine(value.toObject(), style);

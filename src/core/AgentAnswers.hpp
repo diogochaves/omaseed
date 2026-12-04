@@ -134,6 +134,46 @@ struct QueueingNow
     std::optional<bool> ignoreSlow;
 };
 
+/// What omaseed has on a drive (C60 BZ8's counts): its active torrents by kind.
+struct DriveTorrents
+{
+    int downloading = 0;
+    int checking = 0;
+    int moving = 0;
+    int uploading = 0;
+};
+
+/// One drive under an active torrent omaseed sees (C60 BZ8's `drives[]`).
+struct DriveNow
+{
+    QString folder;
+    QString kind = QStringLiteral("unknown"); ///< hdd · ssd · unknown
+    std::optional<int> busy;                  ///< % over the last 30 s; null before two reads
+    qint64 writesPerSecond = 0;
+    double mbPerSecond = 0;
+    bool saturated = false; ///< BZ2, hard disks only
+    DriveTorrents torrents;
+};
+
+/// One way out of a saturated drive (C60 BZ8 `ways[]`): "queueing" with the downloads at once
+/// it suggests, "stop-downloads" with the torrents it would stop.
+struct SlowWayNow
+{
+    QString way;
+    int count = 0;
+};
+
+/// The saturated drive and why (C60 BZ8 `whySlow`), the window's words.
+struct WhySlowNow
+{
+    QString folder;
+    int busy = 0;
+    QString sentence;
+    DriveTorrents torrents;
+    bool somethingElse = false; ///< omaseed's torrents write little of what it does (BZ5)
+    QList<SlowWayNow> ways;
+};
+
 /// Everything status says (C45 V8, design 11).
 struct StatusInput
 {
@@ -156,6 +196,8 @@ struct StatusInput
     int paused = 0;                      ///< the torrents a Pause Torrents holds (C36 M10)
     std::optional<QueueingNow> queueing; ///< empty while the server is out of reach (null)
     QList<ListedServer> servers;
+    QList<DriveNow> drives;            ///< C60 BZ8
+    std::optional<WhySlowNow> whySlow; ///< C60 BZ8: null while no drive is saturated
 };
 
 /// One log line tied to a torrent (ProblemLog::linesNaming), for errors.
