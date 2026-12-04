@@ -171,6 +171,8 @@ launch() {
     [ -n "${OMASEED_SKIN:-}" ] && pass+=(--pass OMASEED_SKIN)
     # The ask's two minutes, shortened for a walk that lets one run out (#293, C45 V17).
     [ -n "${OMASEED_ASK_TIMEOUT_MS:-}" ] && pass+=(--pass OMASEED_ASK_TIMEOUT_MS)
+    # A device read as a hard disk (DECISIONS C60 BZ1), for a busy drive's word and card.
+    [ -n "${OMASEED_TEST_ROTATIONAL:-}" ] && pass+=(--pass OMASEED_TEST_ROTATIONAL)
     # A busy disk played from RAM (DECISIONS C63): fake-diskstats.py's file, never real writes.
     [ -n "${OMASEED_TEST_DISKSTATS:-}" ] && pass+=(--pass OMASEED_TEST_DISKSTATS)
     # omabox run keeps this PATH: the box's own commands (up --transmission-podman's podman)
