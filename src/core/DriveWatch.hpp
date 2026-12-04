@@ -89,12 +89,13 @@ struct WhySlow
 class DriveWatch
 {
 public:
-    static constexpr qint64 kWindowMs = 30000;    ///< BZ2: busy averaged over 30 s (six readings)
-    static constexpr qint64 kClearMs = 60000;     ///< BZ2: a minute under kOffPercent clears it
-    static constexpr qint64 kGapMs = 15000;       ///< a longer silence starts the history again
-    static constexpr double kOnPercent = 90.0;    ///< BZ2
-    static constexpr double kOffPercent = 70.0;   ///< BZ2
-    static constexpr int kSuggestedDownloads = 3; ///< BZ8's suggested count (#349, assumed)
+    static constexpr qint64 kWindowMs = 30000;  ///< BZ2: busy averaged over 30 s (six readings)
+    static constexpr qint64 kClearMs = 60000;   ///< BZ2: a minute under kOffPercent clears it
+    static constexpr qint64 kGapMs = 15000;     ///< a longer silence starts the history again
+    static constexpr double kOnPercent = 90.0;  ///< BZ2
+    static constexpr double kOffPercent = 70.0; ///< BZ2
+    static constexpr int kSuggestedDownloads =
+        15; ///< BZ8's suggested count: C54 QD5's "15 at a time" (#349)
 
     /// A reading of the drive under `folder`. A sample no later than the last is ignored; one
     /// after a long silence, or whose counters went back (a device that came again), starts

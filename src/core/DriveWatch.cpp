@@ -89,7 +89,8 @@ QStringList competing(const DriveReading &reading, EngineKind engine)
     return parts;
 }
 
-/// The queue half of the way out, with the suggested count (BZ5, #349's 3 for a hard disk).
+/// The queue half of the way out, with the suggested count (BZ5; C54 QD5's 15 for a hard disk,
+/// #349).
 QString queueWay(EngineKind engine, const Queueing &queueing)
 {
     const int few = DriveWatch::kSuggestedDownloads;

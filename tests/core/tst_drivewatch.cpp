@@ -227,13 +227,13 @@ private slots:
         QCOMPARE(why.queueWords,
                  QStringLiteral("queueing is off: every torrent downloads at once"));
         QCOMPARE(why.wayOut,
-                 QStringLiteral("Turn queueing on with a few active: 3 at a time keeps a hard "
+                 QStringLiteral("Turn queueing on with a few active: 15 at a time keeps a hard "
                                 "drive writing in long runs. Or stop the downloads there until "
                                 "the recheck ends."));
         QCOMPARE(why.figures, QStringLiteral("214 writes/s · 3.34 MB/s"));
         QVERIFY(!why.somethingElse);
         QCOMPARE(why.ways,
-                 (QList<SlowWay>{{QStringLiteral("queueing"), 3},
+                 (QList<SlowWay>{{QStringLiteral("queueing"), 15},
                                  {QStringLiteral("stop-downloads"), 312}}));
     }
 
@@ -247,9 +247,9 @@ private slots:
                  QStringLiteral("/data/archive is 98 % busy: 120 downloading at "
                                 "once; queueing is on, 120 downloads at once."));
         QCOMPARE(why.wayOut,
-                 QStringLiteral("Lower Active at once: 3 at a time keeps a hard "
+                 QStringLiteral("Lower Active at once: 15 at a time keeps a hard "
                                 "drive writing in long runs."));
-        QCOMPARE(why.ways.first(), (SlowWay{QStringLiteral("queueing"), 3}));
+        QCOMPARE(why.ways.first(), (SlowWay{QStringLiteral("queueing"), 15}));
     }
 
     /// Queueing already at a few: the queue is not the way; stopping is.
@@ -318,7 +318,7 @@ private slots:
                                 "once, 1 verifying (96.0 GB); Transmission's "
                                 "download queue is off."));
         QCOMPARE(why.wayOut,
-                 QStringLiteral("Turn the download queue on with a few at once: 3 "
+                 QStringLiteral("Turn the download queue on with a few at once: 15 "
                                 "at a time keeps a hard drive writing in long runs. "
                                 "Or stop the downloads there until the verify ends."));
     }
@@ -337,10 +337,10 @@ private slots:
                                 "(40.0 GB); Deluge lets 200 download at once (active "
                                 "downloading)."));
         QCOMPARE(why.wayOut,
-                 QStringLiteral("Lower active downloading to a few: 3 at a time "
+                 QStringLiteral("Lower active downloading to a few: 15 at a time "
                                 "keeps a hard drive writing in long runs. Or stop "
                                 "the downloads there until the check ends."));
-        QCOMPARE(why.ways.first(), (SlowWay{QStringLiteral("queueing"), 3}));
+        QCOMPARE(why.ways.first(), (SlowWay{QStringLiteral("queueing"), 15}));
     }
 
     /// #349: omaseed's torrents write under a quarter of the drive's writes.
