@@ -207,6 +207,8 @@ qt_add_library(omaseed-core STATIC
     Paths.hpp
     PieceStates.cpp
     PieceStates.hpp
+    CategoryGuess.cpp
+    CategoryGuess.hpp
     PrivateTrackers.cpp
     PrivateTrackers.hpp
     PromisedRoom.cpp
