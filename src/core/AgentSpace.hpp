@@ -11,6 +11,7 @@
 //   lose that no torrent can download again. It is never below 0.
 
 #include "core/AgentAnswers.hpp"
+#include "core/SpaceSums.hpp"
 
 #include <QByteArray>
 #include <QDateTime>
@@ -32,23 +33,8 @@ struct SpaceDrive
     qint64 bytesFree = 0;
 };
 
-/// One torrent, as space reads it.
-struct SpaceTorrent
-{
-    QString hash;
-    QString name;
-    QString folder;      ///< its save path, as the server says it
-    QString contentPath; ///< as the server says it; "" falls back to the folder and name
-    QString tracker;     ///< the host it is grouped under (trackerHost), or "trackerless"
-    QString drive;       ///< a SpaceDrive's root, or kElsewhere
-    qint64 size = 0;     ///< bytes of the selected files
-    qint64 completed = 0;
-    double progress = 0.0;
-    int seeders = -1; ///< seeds in the swarm (num_complete); below 0 unknown
-    bool isPrivate = false;
-    qint64 seedingTime = 0; ///< seconds
-    double ratio = 0.0;
-};
+/// One torrent, as space reads it (core/SpaceSums).
+using SpaceTorrent = core::SpaceTorrent;
 
 /// Everything space says.
 struct SpaceInput
@@ -61,15 +47,9 @@ struct SpaceInput
     QList<SpaceTorrent> torrents;
 };
 
-/// How a torrent's swarm stands against `seeders` (C52): "incomplete" until it is whole, then
-/// "unknown" (no count), "notCounted" (0: the tracker isn't counting them, #317), "alone" (1:
-/// only you), "thin" (under `seeders`) or "wellSeeded".
-QString healthOf(const SpaceTorrent &torrent, int seeders);
-
-/// A `--group` row's guess for `health` (#317): a private notCounted torrent "replaced?" (the
-/// tracker most likely dropped it), a public one "no count" (its swarm unknown, likely alive);
-/// "" for every other health.
-QString hintOf(const SpaceTorrent &torrent, const QString &health);
+/// How a torrent's swarm stands, and a `--group` row's guess for it (core/SpaceSums).
+using core::SpaceSums::healthOf;
+using core::SpaceSums::hintOf;
 
 /// space's one JSON object.
 QByteArray space(const SpaceInput &input);

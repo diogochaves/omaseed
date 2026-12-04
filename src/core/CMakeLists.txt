@@ -264,6 +264,8 @@ qt_add_library(omaseed-core STATIC
     SkippedJobs.hpp
     SkippedOnDisk.cpp
     SkippedOnDisk.hpp
+    SpaceSums.cpp
+    SpaceSums.hpp
     SkippedOutlook.cpp
     SkippedOutlook.hpp
     StateFile.cpp

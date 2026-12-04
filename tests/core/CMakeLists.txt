@@ -916,6 +916,12 @@ omaseed_add_test(tst_agentspace
     LIBRARIES omaseed::core
 )
 
+# #314, C58 SB10–SB11: the sums `omaseed space` and the window's Space share.
+omaseed_add_test(tst_spacesums
+    SOURCES tst_spacesums.cpp
+    LIBRARIES omaseed::core
+)
+
 # DECISIONS C56 RF2 (#346): a delete keeps what isn't its torrents'.
 omaseed_add_test(tst_deletekeeps
     SOURCES tst_deletekeeps.cpp
