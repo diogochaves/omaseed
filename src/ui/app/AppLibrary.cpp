@@ -5,9 +5,12 @@
 #include "ui/app/App.hpp"
 
 #include "core/LibraryDisplays.hpp"
+#include "core/SharedData.hpp"
 #include "core/StallProbe.hpp"
 #include "core/StateFile.hpp"
+#include "core/SyncEngine.hpp"
 #include "core/TorrentFilterModel.hpp"
+#include "core/TorrentModel.hpp"
 
 #include <QFile>
 
@@ -19,6 +22,21 @@ using core::TorrentFilterModel;
 namespace {
 
 const QString kDisplaysKey = QStringLiteral("displays");
+
+/// The demo's drives: made up from the folder's first part ("/data"), no disk read. A demo
+/// never reads this machine's disks.
+core::StorageReading demoReading(const QString &local)
+{
+    core::StorageReading reading;
+    const qsizetype second = local.indexOf(QLatin1Char('/'), 1);
+    reading.valid = true;
+    reading.exists = true;
+    reading.rootPath = second > 0 ? local.left(second) : local;
+    reading.fileSystem = QStringLiteral("ext4");
+    reading.bytesTotal = 8LL * 1000 * 1000 * 1000 * 1000;
+    reading.bytesFree = 1400LL * 1000 * 1000 * 1000;
+    return reading;
+}
 
 } // namespace
 
@@ -51,7 +69,106 @@ void App::setUpLibraryDisplays()
     connect(m_filtered, &TorrentFilterModel::trackerChanged, this, &App::updateDisplay);
     connect(m_filtered, &TorrentFilterModel::folderChanged, this, &App::updateDisplay);
     connect(m_filtered, &TorrentFilterModel::onlyHashesChanged, this, &App::updateDisplay);
+
+    // C58 SB8: the drives under the save folders, read on a worker while Space shows by drive.
+    m_spaceDrives = new SpaceDrives(
+        [this]() { return spaceDrivesInput(); },
+        [this]() {
+            QSet<QString> folders;
+            const core::TorrentModel *torrents = m_engine->torrents();
+            for (int row = 0; row < torrents->count(); ++row)
+                folders.insert(core::SharedData::normalize(torrents->torrentAt(row).savePath));
+            return folders;
+        },
+        core::FreeSpaceProbe::readLocal,
+        this);
+    connect(m_spaceDrives, &SpaceDrives::changed, this, [this]() {
+        m_filtered->setDriveOf(m_spaceDrives->driveOf());
+        applySpaceBy();
+        Q_EMIT spaceByChanged();
+    });
+    connect(this, &App::serverChanged, this, [this]() {
+        // Another server's drives are not this one's; a demo's are made up (no disk read).
+        if (m_server.id != m_spaceDrivesServerId) {
+            m_spaceDrivesServerId = m_server.id;
+            m_spaceDrives->setRunning(false);
+            m_spaceDrives->forget();
+        }
+        m_spaceDrives->setReader(m_demoMode ? core::StorageReader(demoReading)
+                                            : core::StorageReader(core::FreeSpaceProbe::readLocal));
+        applySpaceBy();
+    });
+    connect(m_engine, &core::SyncEngine::synced, this, [this]() {
+        if (m_spaceDrives->isRunning())
+            m_spaceDrives->poll();
+    });
     updateDisplay();
+}
+
+void App::setSpaceBy(const QString &by)
+{
+    if (!m_displays.setSpaceBy(by))
+        return;
+    saveDisplays();
+    applySpaceBy();
+    core::StallProbe::note("spaceBy"); // #314: a regrouping redraws the map
+    Q_EMIT spaceByChanged();
+}
+
+void App::cycleSpaceBy()
+{
+    const QStringList names = LibraryDisplays::spaceByNames();
+    setSpaceBy(names.at((names.indexOf(m_displays.spaceBy()) + 1) % names.size()));
+}
+
+bool App::spaceDrivesReading() const
+{
+    return m_displays.spaceBy() == QLatin1String("drive") && !m_spaceDrives->hasRead();
+}
+
+QVariantList App::spaceDrivesList() const
+{
+    return m_spaceDrives->drives();
+}
+
+void App::applySpaceBy()
+{
+    const QString by = m_displays.spaceBy();
+    const bool drive = by == QLatin1String("drive");
+    // SB8: read only while Space shows by drive, and only a server's (or the demo's).
+    if (m_spaceDrives != nullptr)
+        m_spaceDrives->setRunning(drive && m_display == QLatin1String("space") && m_hasServer);
+    // Before the first reading, by folder ("reading drives…" in the map's line).
+    m_filtered->setSpaceBy(drive ? (m_spaceDrives != nullptr && m_spaceDrives->hasRead()
+                                        ? TorrentFilterModel::SpaceByDrive
+                                        : TorrentFilterModel::SpaceByFolder)
+                           : by == QLatin1String("tracker") ? TorrentFilterModel::SpaceByTracker
+                                                            : TorrentFilterModel::SpaceByFolder);
+}
+
+SpaceDrivesInput App::spaceDrivesInput() const
+{
+    SpaceDrivesInput input;
+    input.on = m_hasServer;
+    if (!input.on)
+        return input;
+    const core::TorrentModel *torrents = m_engine->torrents();
+    input.torrents.reserve(torrents->count());
+    for (int row = 0; row < torrents->count(); ++row) {
+        const core::Torrent &torrent = torrents->torrentAt(row);
+        core::SpaceTorrent out;
+        out.hash = torrent.hash;
+        out.name = torrent.name;
+        out.folder = core::SharedData::normalize(torrent.savePath);
+        out.contentPath = torrent.contentPath;
+        out.size = torrent.size;
+        out.completed = torrent.completed;
+        // C52 S2: after the path map; mapContentPathToLocal() reads no disk.
+        if (!input.localOf.contains(out.folder))
+            input.localOf.insert(out.folder, mapContentPathToLocal(out.folder));
+        input.torrents.append(out);
+    }
+    return input;
 }
 
 void App::updateDisplay()
@@ -64,6 +181,8 @@ void App::updateDisplay()
     // #168 assumed 5: a move's torrents on show are its step column's list.
     const QString display =
         m_filtered->onlyHashes().isEmpty() ? m_displays.displayFor(scope) : QStringLiteral("table");
+    // C58 SB1: the grouping inside Space before Space itself, so entering it sorts once.
+    applySpaceBy();
     m_filtered->setGroupBy(display == QLatin1String("rows")    ? TorrentFilterModel::ByQuestion
                            : display == QLatin1String("space") ? TorrentFilterModel::BySpace
                                                                : TorrentFilterModel::NoGroups);
@@ -71,6 +190,7 @@ void App::updateDisplay()
         return;
     m_displayScope = scope;
     m_display = display;
+    applySpaceBy();
     core::StallProbe::note("display"); // #314: a display switch rebuilds the list's face
     Q_EMIT displayChanged();
 }
@@ -93,6 +213,8 @@ void App::resetDisplays(bool existingInstall)
     m_displays = LibraryDisplays(LibraryDisplays::initialLibrary(existingInstall));
     saveDisplays();
     updateDisplay();
+    applySpaceBy();
+    Q_EMIT spaceByChanged();
 }
 
 void App::saveDisplays()

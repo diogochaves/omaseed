@@ -36,6 +36,8 @@ qt_add_library(omaseed-app STATIC
     AppDrives.cpp
     DriveRead.cpp
     DriveRead.hpp
+    SpaceDrives.cpp
+    SpaceDrives.hpp
     OwnershipRead.cpp
     OwnershipRead.hpp
     AgentDo.hpp

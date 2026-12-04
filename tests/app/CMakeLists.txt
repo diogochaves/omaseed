@@ -402,3 +402,9 @@ omaseed_add_test(tst_app_drives
     LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
+
+# DECISIONS C58 SB8 (#315): Space by drive's reading, on a fake storage reader (no disk).
+omaseed_add_test(tst_spacedrives
+    SOURCES tst_spacedrives.cpp
+    LIBRARIES omaseed::app omaseed::core
+)
