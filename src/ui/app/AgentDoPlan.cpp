@@ -22,6 +22,7 @@
 #include "core/AnnounceMask.hpp"
 #include "core/Format.hpp"
 #include "core/IncomingRoom.hpp"
+#include "core/StallProbe.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/Version.hpp"
@@ -190,6 +191,7 @@ void AgentDo::runPlan(const QString &text,
                       const core::ProcParent::Caller &caller,
                       const Reply &reply)
 {
+    core::StallProbe::note("plan");
     AgentPlan::Plan plan = AgentPlan::parse(text);
     if (!plan.usage.isEmpty()) {
         reply(AgentService::failure(kCommand, QStringLiteral("usage"), plan.usage));

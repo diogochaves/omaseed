@@ -4,6 +4,7 @@
 #include "core/GlobalState.hpp"
 #include "core/HomeGuard.hpp"
 #include "core/Paths.hpp"
+#include "core/StallProbe.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/TrackerModel.hpp"
@@ -772,6 +773,11 @@ int main(int argc, char *argv[])
         omaseedApp.startDemo(demoRows);
     else if (demo.isEmpty())
         omaseedApp.start();
+
+    // A walk's main-thread stall probe (#314, #323): OMASEED_STALL_LOG names its file; unset,
+    // nothing is made.
+    const std::unique_ptr<omaseed::core::StallProbe> stallProbe(
+        omaseed::core::StallProbe::fromEnvironment());
 
     QQmlApplicationEngine engine;
     QObject::connect(

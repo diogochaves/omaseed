@@ -7,6 +7,7 @@
 #include "core/LocalDay.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/ServerLog.hpp"
+#include "core/StallProbe.hpp"
 #include "core/TagModel.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/TrackerModel.hpp"
@@ -486,6 +487,7 @@ void SyncEngine::applyDemoData(const SyncDelta &data)
 
 void SyncEngine::applyData(const SyncDelta &data)
 {
+    StallProbe::note("sync");
     const bool fullUpdate = data.full;
     const QList<TorrentPatch> torrents =
         withPendingValues(data.torrents, data.removedTorrents, fullUpdate);
