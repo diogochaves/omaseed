@@ -156,8 +156,15 @@ public:
         int backStage = 0;
         /// The source copy's bytes deleted after it checked (noteSourceDeleted), -1 none yet.
         qint64 deletedBytes = -1;
+        /// FT8: when it was first rechecked at `to` (the story's "Checking in TO"). Saved.
+        QDateTime checkingAt;
         bool checkSeen = false; ///< the recheck was seen running (not saved)
-        int checkPolls = 0;     ///< polls since the recheck was asked, none seen (not saved)
+        /// The stuck clock (#330's B2): the progress last read while it checks, and when it
+        /// last changed. A check that reads the same for kCheckStuckSeconds never ends
+        /// (Deluge's hang, research/294-locate (5)). Not saved: a resume asks it again.
+        double checkProgress = -1;
+        QDateTime checkChangedAt;
+        int checkPolls = 0; ///< polls since the recheck was asked, none seen (not saved)
         /// The recheck's answer: 0 none yet, 1 taken, -1 none to trust, asked again (not saved).
         int checkAnswer = 0;
     };
@@ -189,6 +196,12 @@ public:
         bool endedEarly = false;
         QStringList failedHashes; ///< smallest first
     };
+
+    /// #330's B2 (DECISIONS C61 FT5): a recheck of a copy whose reading hasn't changed for
+    /// this long is taken as one that never ends: the copy goes Short, cause "copyStuck",
+    /// nothing deleted. Half an hour: a check reads on, piece by piece, even on a slow disk,
+    /// and one queued behind another check waits rarely that long.
+    static constexpr qint64 kCheckStuckSeconds = 30 * 60;
 
     explicit MoveJob(QObject *parent = nullptr);
 
@@ -448,7 +461,10 @@ private:
     /// One poll's reading of a copy; true when it changed.
     bool followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at);
     void askRecheck(Entry &entry);
-    void goShort(Entry &entry, const Torrent &torrent);
+    /// FT5; `stuck`: its check never ended (cause "copyStuck", no percentage).
+    void goShort(Entry &entry, const Torrent &torrent, bool stuck = false);
+    /// The stuck clock: true once `entry`'s check has read the same for kCheckStuckSeconds.
+    static bool checkStuck(Entry &entry, const Torrent &torrent, const QDateTime &at);
     void restoreCopies();
     void settle();
     void checkStuck();

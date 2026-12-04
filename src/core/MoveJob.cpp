@@ -757,6 +757,8 @@ void MoveJob::sendCopy(Entry &entry)
 void MoveJob::askRecheck(Entry &entry)
 {
     entry.checkSeen = false;
+    entry.checkProgress = -1;
+    entry.checkChangedAt = QDateTime();
     entry.checkPolls = 0;
     entry.checkAnswer = 0;
     entry.sentAt = now();
@@ -764,14 +766,18 @@ void MoveJob::askRecheck(Entry &entry)
     Q_EMIT recheckRequested({hash});
 }
 
-void MoveJob::goShort(Entry &entry, const Torrent &torrent)
+void MoveJob::goShort(Entry &entry, const Torrent &torrent, bool stuck)
 {
     // DECISIONS C61 FT5: below 100 %, or in error: back at its old folder, rechecked there,
     // started again if it ran; the copy at the target is left as found.
     entry.step = Step::Short;
-    entry.checkedPercent = percentOf(torrent.progress);
-    entry.causeKey = QStringLiteral("copyShort");
-    if (torrent.status.phase != TorrentPhase::Errored)
+    entry.checkedPercent = stuck ? -1 : percentOf(torrent.progress);
+    entry.causeKey = stuck ? QStringLiteral("copyStuck") : QStringLiteral("copyShort");
+    if (stuck)
+        entry.reason = tr("its copy in %1 was still checking after %2 min; nothing deleted")
+                           .arg(entry.to)
+                           .arg(kCheckStuckSeconds / 60);
+    else if (torrent.status.phase != TorrentPhase::Errored)
         entry.reason = tr("its copy in %1 checked %2 %").arg(entry.to).arg(entry.checkedPercent);
     else if (torrent.errorMessage.isEmpty())
         entry.reason = tr("its copy in %1 couldn't be checked").arg(entry.to);
@@ -784,6 +790,18 @@ void MoveJob::goShort(Entry &entry, const Torrent &torrent)
     const QString from = entry.from;
     Q_EMIT copyShort(hash);
     Q_EMIT pointAtRequested({hash}, from);
+}
+
+bool MoveJob::checkStuck(Entry &entry, const Torrent &torrent, const QDateTime &at)
+{
+    // #330's B2: a check reads on, piece by piece; one whose reading stands still this long
+    // never ends (Deluge's, research/294-locate (5): Checking at 0 % for good).
+    if (!entry.checkChangedAt.isValid() || torrent.progress != entry.checkProgress) {
+        entry.checkProgress = torrent.progress;
+        entry.checkChangedAt = at;
+        return false;
+    }
+    return entry.checkChangedAt.secsTo(at) >= kCheckStuckSeconds;
 }
 
 bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at)
@@ -802,6 +820,8 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
     case Step::Pointing:
         if (save == entry.to) {
             entry.step = Step::Checking;
+            if (!entry.checkingAt.isValid())
+                entry.checkingAt = at;
             askRecheck(entry);
             return true;
         }
@@ -846,7 +866,12 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
         }
         if (checking(phase)) {
             entry.checkSeen = true;
-            return false;
+            if (!checkStuck(entry, torrent, at))
+                return false;
+            // DECISIONS C61 FT5 (#330's B2): a check that never ends proves nothing: back to
+            // its old folder as a short one, in its own words; nothing deleted.
+            goShort(entry, torrent, true);
+            return true;
         }
         // The engine keeps the old progress until its check (research/294-locate (2)): no
         // reading counts before the check was seen, or taken and then quiet for a while.
@@ -892,10 +917,12 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             }
             if (checking(phase)) {
                 entry.checkSeen = true;
-                return false;
-            }
-            if (!entry.checkSeen &&
-                (entry.checkAnswer == 0 || ++entry.checkPolls < kCheckQuietPolls))
+                if (!checkStuck(entry, torrent, at))
+                    return false;
+                // #330's B2: its check at home never ends either: left as it is, said.
+                entry.line = tr("its recheck in %1 didn't end").arg(entry.from);
+            } else if (!entry.checkSeen &&
+                       (entry.checkAnswer == 0 || ++entry.checkPolls < kCheckQuietPolls))
                 return false;
             entry.backStage = 0;
             if (entry.wasRunning)
@@ -1585,6 +1612,8 @@ QJsonObject MoveJob::toJson() const
                 json.insert(QStringLiteral("backStage"), entry.backStage);
             if (entry.deletedBytes >= 0)
                 json.insert(QStringLiteral("deletedBytes"), entry.deletedBytes);
+            if (entry.checkingAt.isValid())
+                json.insert(QStringLiteral("checkingAt"), dateText(entry.checkingAt));
         }
         const auto put = [&json](const char *key, const QString &value) {
             if (!value.isEmpty())
@@ -1683,6 +1712,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
             entry.checkedPercent = item.value(QStringLiteral("checkedPercent")).toInt(-1);
             entry.backStage = item.value(QStringLiteral("backStage")).toInt();
             entry.deletedBytes = item.value(QStringLiteral("deletedBytes")).toInteger(-1);
+            entry.checkingAt = dateOf(item.value(QStringLiteral("checkingAt")));
         }
         m_entries << entry;
     }

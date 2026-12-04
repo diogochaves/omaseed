@@ -1110,6 +1110,57 @@ private slots:
         QVERIFY(m_checked.isEmpty());
     }
 
+    void aCheckThatNeverEndsGoesBack()
+    {
+        // #330's B2 (FT5): a recheck whose reading stands still for half an hour never ends
+        // (Deluge's, research/294-locate (5)): Short in its own words, nothing deleted.
+        m_library.add(1, kMiB);
+        poll();
+        QSignalSpy shorts(m_job, &MoveJob::copyShort);
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        m_library.land(1);
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->checkingAt, m_now); // the story's "Checking in TO"
+        m_library.rows[hashOf(1)].progress = 0.0;
+        passCheck(1);
+        // A check that reads on is not stuck, however long it takes.
+        for (int i = 1; i <= 4; ++i) {
+            wait(20 * 60);
+            m_library.rows[hashOf(1)].progress = 0.2 * i;
+            poll();
+            QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        }
+        // One that stands still is, after kCheckStuckSeconds.
+        wait(MoveJob::kCheckStuckSeconds - 60);
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        wait(60);
+        poll();
+        const MoveJob::Entry *entry = m_job->entry(hashOf(1));
+        QCOMPARE(entry->step, MoveJob::Step::Short);
+        QCOMPARE(entry->causeKey, QStringLiteral("copyStuck"));
+        QCOMPARE(entry->checkedPercent, -1);
+        QCOMPARE(entry->reason,
+                 QStringLiteral("its copy in %1 was still checking after 30 min; nothing deleted")
+                     .arg(kTo));
+        QCOMPARE(shorts.count(), 1);
+        QCOMPARE(m_pointed.last(), qMakePair(QStringList({hashOf(1)}), kRoot));
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->summary().copiesShort, 1);
+
+        // Its check at home hangs too: after the same clock it is left there, said.
+        m_library.land(1, kRoot);
+        poll();
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        m_library.state(1, QStringLiteral("checkingUP"));
+        poll();
+        wait(MoveJob::kCheckStuckSeconds);
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->backStage, 0);
+        QCOMPARE(m_job->entry(hashOf(1))->line,
+                 QStringLiteral("its recheck in %1 didn't end").arg(kRoot));
+    }
+
     void quitMidCheckRestartsTheCheck()
     {
         // FT5 after a quit (M13): a cut recheck is started again, and a copy that passed with
