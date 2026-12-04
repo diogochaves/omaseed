@@ -1068,6 +1068,29 @@ private slots:
         QCOMPARE(plan.item(pack.hash)->found, MovePlan::Item::Found::None);
     }
 
+    void anotherTorrentsFileIsNoCopy()
+    {
+        // #330's gate: the file at the target another torrent owns, at another size, is that
+        // torrent's (#161's line names it), not a copy of this one that differs.
+        const QString games = m_archive + QStringLiteral("/games");
+        const QString to = m_fast + QStringLiteral("/games");
+        Torrent twin = torrent(QStringLiteral("Neighbour.bin"), games, 800);
+        twin.progress = 1.0;
+        const QList<ContentFile> files = listOf({{QStringLiteral("Neighbour.bin"), 800}});
+        lay(games, files);
+        Torrent owner = torrent(QStringLiteral("Neighbour.bin"), to, 480);
+        owner.progress = 1.0;
+        fill(to + QStringLiteral("/Neighbour.bin"), 480);
+        MovePlan::Input in = input({twin, owner}, to);
+        in.contents.insert(twin.hash, files);
+        const MovePlan plan = MovePlan::make(in);
+        const MovePlan::Item *item = plan.item(twin.hash);
+        QCOMPARE(item->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(item->found, MovePlan::Item::Found::None);
+        QVERIFY(item->differs.isEmpty());
+        QCOMPARE(item->thereOwner, QStringLiteral("Neighbour.bin"));
+    }
+
     void someFilesThereArePartly()
     {
         // FT1: "3 of its 9 files are there".

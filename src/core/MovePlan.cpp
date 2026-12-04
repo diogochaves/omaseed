@@ -607,6 +607,13 @@ MovePlan MovePlan::make(const Input &input)
                         item.thereOwnerKnown = true;
                     // C61 FT1: unless its whole copy is there already.
                     compareCopy(item, *torrent, input, plan.m_seesDisks, local, &needFiles);
+                    // Another torrent's data that isn't this one's whole copy is that
+                    // torrent's, not a copy of this one that differs: #161's line says whose.
+                    if ((item.found == Item::Found::Differs || item.found == Item::Found::Partly) &&
+                        !item.thereOwner.isEmpty()) {
+                        item.found = Item::Found::None;
+                        item.differs.clear();
+                    }
                     if (item.found == Item::Found::Same)
                         item.kind = Item::Kind::UseCopy;
                     break;
