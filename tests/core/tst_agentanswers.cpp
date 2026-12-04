@@ -419,7 +419,12 @@ void TestAgentAnswers::statusDrivesAndWhySlow()
     why.sentence = QStringLiteral("/data/archive is 98 % busy: 312 downloading at once, 1 "
                                   "rechecking (412 GB); queueing is off.");
     why.torrents = archive.torrents;
-    why.ways = {{QStringLiteral("queueing"), 15}, {QStringLiteral("stop-downloads"), 312}};
+    // BZ8 b.: the 312 torrents "show the N" lists; the answer gives 50 and says there are more.
+    QStringList downloading;
+    for (int i = 0; i < 312; ++i)
+        downloading << QStringLiteral("%1").arg(i, 40, 16, QLatin1Char('0'));
+    why.ways = {{QStringLiteral("queueing"), 15, {}},
+                {QStringLiteral("stop-downloads"), 312, downloading}};
     input.whySlow = why;
     object = parse(Answers::status(input));
 
@@ -457,9 +462,28 @@ void TestAgentAnswers::statusDrivesAndWhySlow()
     QCOMPARE(ways.at(0).toObject(),
              (QJsonObject{{QStringLiteral("way"), QStringLiteral("queueing")},
                           {QStringLiteral("downloads"), 15}}));
-    QCOMPARE(ways.at(1).toObject(),
-             (QJsonObject{{QStringLiteral("way"), QStringLiteral("stop-downloads")},
-                          {QStringLiteral("torrents"), 312}}));
+    QCOMPARE(
+        ways.at(1).toObject(),
+        (QJsonObject{{QStringLiteral("way"), QStringLiteral("stop-downloads")},
+                     {QStringLiteral("torrents"), 312},
+                     {QStringLiteral("hashes"), QJsonArray::fromStringList(downloading.mid(0, 50))},
+                     {QStringLiteral("more"), true}}));
+
+    // Under the cap: every hash, no more.
+    input.whySlow->ways[1].count = 3;
+    input.whySlow->ways[1].hashes = downloading.mid(0, 3);
+    QCOMPARE(
+        parse(Answers::status(input))
+            .value(QLatin1String("whySlow"))
+            .toObject()
+            .value(QLatin1String("ways"))
+            .toArray()
+            .at(1)
+            .toObject(),
+        (QJsonObject{{QStringLiteral("way"), QStringLiteral("stop-downloads")},
+                     {QStringLiteral("torrents"), 3},
+                     {QStringLiteral("hashes"), QJsonArray::fromStringList(downloading.mid(0, 3))},
+                     {QStringLiteral("more"), false}}));
 
     // Out of reach, the queueing is null in whySlow too.
     input.queueing.reset();

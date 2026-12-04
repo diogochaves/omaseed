@@ -42,9 +42,14 @@ torrent this machine sees. saturated: a hard disk 90 % busy while
 something downloads or checks there. whySlow: null, or that drive's
 {folder, busy, sentence, torrents, somethingElse, queueing, ways[]}:
 {way: queueing, downloads} is do queueing on --downloads N; {way:
-stop-downloads, torrents} is do stop on its downloads. somethingElse:
-omaseed writes little of it; no do helps. Each do is gated as ever
-(ref: library.md); never act unasked.
+stop-downloads, torrents, hashes, more} is do stop on its downloads,
+the window's "show the N": hashes holds at most 50 of the torrents,
+more: true when there are more. somethingElse: omaseed writes little
+of it; no do helps: wait, or find what writes there. Each do is gated
+as ever (ref: library.md); never act unasked.
+
+  omaseed do stop HASH... --dry-run --json   the way's hashes, checked
+  omaseed do stop HASH... --json             stops them (the Fixes line)
 
 ## Whose files
 

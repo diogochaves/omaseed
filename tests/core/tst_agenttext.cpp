@@ -270,9 +270,14 @@ void TestAgentText::slowSaysTheDriveAndTheWayOut()
     why.sentence = QStringLiteral("/data/archive is 98 % busy: 312 downloading at once, 1 "
                                   "rechecking (412 GB); queueing is off.");
     why.torrents = {312, 1, 0, 41};
-    why.ways = {{QStringLiteral("queueing"), 15}, {QStringLiteral("stop-downloads"), 312}};
+    // BZ8 b.: the hashes are --json's; plain status names the do, never them.
+    why.ways = {{QStringLiteral("queueing"), 15, {}},
+                {QStringLiteral("stop-downloads"),
+                 312,
+                 {QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")}}};
     input.whySlow = why;
     QString text = lines(input);
+    QVERIFY(!text.contains(QStringLiteral("aaaaaaaa")));
     QVERIFY2(text.endsWith(
                  QStringLiteral("  Slow: /data/archive is 98 % busy: 312 downloading at once, 1 "
                                 "rechecking (412\n"
@@ -298,22 +303,26 @@ void TestAgentText::slowSaysTheDriveAndTheWayOut()
     // Transmission verifies; only the stop way (few downloads there).
     input.server.engine = QStringLiteral("transmission");
     input.whySlow->torrents.checking = 1;
-    input.whySlow->ways = {{QStringLiteral("stop-downloads"), 4}};
+    input.whySlow->ways = {{QStringLiteral("stop-downloads"), 4, {}}};
     QVERIFY2(lines(input).contains(QStringLiteral(
                  "  Way out: stop the downloads there until the verify ends (do stop).\n")),
              qPrintable(lines(input)));
     // Only a check there: it eases.
     input.whySlow->ways.clear();
     QVERIFY(lines(input).contains(QStringLiteral("  Way out: it eases when the verify ends.\n")));
-    // Something else on this machine: no do to name.
+    // Something else on this machine (C60 BZ8 b., ruled): the card's words, wait or find what
+    // writes there; no do to name, even with a stop way and its hashes in --json.
     input.whySlow->somethingElse = true;
-    input.whySlow->ways = {{QStringLiteral("stop-downloads"), 4}};
+    input.whySlow->ways = {{QStringLiteral("stop-downloads"),
+                            4,
+                            {QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")}}};
     text = lines(input);
     QVERIFY2(text.contains(QStringLiteral(
                  "  Way out: omaseed's torrents use little of it; something else on this machine\n"
                  "    is busy there.\n")),
              qPrintable(text));
     QVERIFY(!text.contains(QStringLiteral("(do ")));
+    QVERIFY(!text.contains(QStringLiteral("aaaaaaaa")));
 }
 
 void TestAgentText::zeroPartsLeftOut()

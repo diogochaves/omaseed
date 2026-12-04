@@ -295,9 +295,19 @@ QJsonValue whySlowJson(const std::optional<WhySlowNow> &why, const QJsonValue &q
         return QJsonValue::Null;
     QJsonArray ways;
     for (const SlowWayNow &way : why->ways) {
-        const QString key = way.way == QLatin1String("queueing") ? QStringLiteral("downloads")
-                                                                 : QStringLiteral("torrents");
-        ways.append(QJsonObject{{QStringLiteral("way"), way.way}, {key, way.count}});
+        if (way.way == QLatin1String("queueing")) {
+            ways.append(QJsonObject{{QStringLiteral("way"), way.way},
+                                    {QStringLiteral("downloads"), way.count}});
+            continue;
+        }
+        // BZ8 b.: the torrents to pass to do stop, at most kWayHashes; `torrents` stays the
+        // full count.
+        ways.append(QJsonObject{
+            {QStringLiteral("way"), way.way},
+            {QStringLiteral("torrents"), way.count},
+            {QStringLiteral("hashes"), QJsonArray::fromStringList(way.hashes.mid(0, kWayHashes))},
+            {QStringLiteral("more"), way.hashes.size() > kWayHashes},
+        });
     }
     return QJsonObject{
         {QStringLiteral("folder"), why->folder},

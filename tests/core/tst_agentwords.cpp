@@ -171,6 +171,11 @@ void TestAgentWords::doParses_data()
     // C54 QD1, QD2: stop, start and the queue's order; top keeps the order given.
     QTest::newRow("stop") << QStringList{"stop", "3f9a1c0e"}
                           << R"({"action":"stop","torrents":["3f9a1c0e"]})" << false;
+    // C60 BZ8 b.: whySlow's stop-downloads hashes, passed as they come.
+    QTest::newRow("stop, several") << QStringList{"stop", "deadbeef", "3f9a1c0e", "a20c55d1"}
+                                   << R"({"action":"stop","torrents":["deadbeef","3f9a1c0e",)"
+                                      R"("a20c55d1"]})"
+                                   << false;
     QTest::newRow("start") << QStringList{"start", "3f9a1c0e"}
                            << R"({"action":"start","torrents":["3f9a1c0e"]})" << false;
     QTest::newRow("top, in order")

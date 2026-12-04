@@ -658,8 +658,13 @@ Answers::StatusInput AgentService::statusInput() const
             now.sentence = why->sentence;
             now.torrents = torrentsOf(slowest->load);
             now.somethingElse = why->somethingElse;
-            for (const core::SlowWay &way : why->ways)
-                now.ways.append(Answers::SlowWayNow{way.way, way.count});
+            for (const core::SlowWay &way : why->ways) {
+                // BZ8 b.: stop-downloads names the torrents "show the N" lists.
+                const QStringList hashes = way.way == QLatin1String("stop-downloads")
+                                               ? read->downloadingOn(why->folder)
+                                               : QStringList();
+                now.ways.append(Answers::SlowWayNow{way.way, way.count, hashes});
+            }
             input.whySlow = now;
         }
     }

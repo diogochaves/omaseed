@@ -161,7 +161,13 @@ struct SlowWayNow
 {
     QString way;
     int count = 0;
+    /// stop-downloads: the torrents the window's "show the N" lists (BZ8 b.), every one; the
+    /// answer gives the first kWayHashes and says `more`.
+    QStringList hashes;
 };
+
+/// BZ8 b.: the most hashes a stop-downloads way lists.
+inline constexpr qsizetype kWayHashes = 50;
 
 /// The saturated drive and why (C60 BZ8 `whySlow`), the window's words.
 struct WhySlowNow

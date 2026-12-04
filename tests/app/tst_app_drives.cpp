@@ -565,7 +565,12 @@ void TestAppDrives::statusSaysTheDrivesAndWhySlow()
              (QJsonArray{QJsonObject{{QStringLiteral("way"), QStringLiteral("queueing")},
                                      {QStringLiteral("downloads"), 15}},
                          QJsonObject{{QStringLiteral("way"), QStringLiteral("stop-downloads")},
-                                     {QStringLiteral("torrents"), 17}}}));
+                                     {QStringLiteral("torrents"), 17},
+                                     // BZ8 b.: the torrents "show the N" lists, for do stop.
+                                     {QStringLiteral("hashes"),
+                                      QJsonArray::fromStringList(qbt.downloading)},
+                                     {QStringLiteral("more"), false}}}));
+    QCOMPARE(app.slowDrive().value(QStringLiteral("hashes")).toStringList(), qbt.downloading);
 
     const QString text = Text::lines(status, {});
     QVERIFY2(text.contains(QStringLiteral("  Slow: /srv is 96 % busy: 17 downloading at once")),
