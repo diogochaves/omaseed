@@ -1116,6 +1116,11 @@ private slots:
         QVERIFY2(line.contains(QStringLiteral("2 used the copies already there, checked")),
                  qPrintable(line));
         QVERIFY2(line.contains(QStringLiteral("16 B deleted from ") + src), qPrintable(line));
+        // #330: the details' block counts what landed, not the selection's title.
+        QTRY_VERIFY(!m_move->lastMoveOf(first).isEmpty());
+        QCOMPARE(m_move->lastMoveOf(first).value(QStringLiteral("others")).toInt(), 1);
+        QCOMPARE(m_move->lastMoveOf(first).value(QStringLiteral("title")).toString(),
+                 QStringLiteral("2 torrents"));
         m_move->closeSummary();
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));
 
@@ -1190,15 +1195,32 @@ private slots:
         m_move->dismissCopyShort(QStringLiteral("k1"));
         QVERIFY(m_move->copyShortBlock(QStringLiteral("k1")).isEmpty());
 
-        // The headline names only what landed: one of two, by its name.
+        // The headline names only what landed: one of two, by its name. Two more left out,
+        // each said by what is there (#330): one partly, one at other sizes.
         for (const QString &hash : {QStringLiteral("c1"), QStringLiteral("k1")})
             row(hash,
                 {{QStringLiteral("save_path"), src},
                  {QStringLiteral("content_path"), src + (hash == u"c1" ? u"/Album" : u"/Single")},
                  {QStringLiteral("progress"), 1.0}});
+        const auto leftOut = [&](const QString &hash, const QString &name, const QString &found) {
+            return QJsonObject{{QStringLiteral("hash"), hash},
+                               {QStringLiteral("name"), name},
+                               {QStringLiteral("from"), src},
+                               {QStringLiteral("to"), dst},
+                               {QStringLiteral("bytes"), 16},
+                               {QStringLiteral("kind"), QStringLiteral("leftOut")},
+                               {QStringLiteral("why"), dst + u'/' + name},
+                               {QStringLiteral("found"), found}};
+        };
         QVERIFY(startJob(
             {item(QStringLiteral("c1"), QStringLiteral("Album"), album),
-             item(QStringLiteral("k1"), QStringLiteral("Single"), {QStringLiteral("s.flac")})},
+             item(QStringLiteral("k1"), QStringLiteral("Single"), {QStringLiteral("s.flac")}),
+             leftOut(QStringLiteral("p1"),
+                     QStringLiteral("Half"),
+                     QStringLiteral("partly-at-destination")),
+             leftOut(QStringLiteral("d1"),
+                     QStringLiteral("Odd"),
+                     QStringLiteral("differs-at-destination"))},
             false));
         // Smallest first: Single, then Album.
         QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Pointing);
@@ -1216,6 +1238,14 @@ private slots:
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
         QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
                  QStringLiteral("Album moved to %1").arg(dst));
+        line = m_move->band().value(QStringLiteral("line")).toString();
+        QVERIFY2(line.contains(
+                     QStringLiteral("2 left out (1 partly there, 1 different at the destination)")),
+                 qPrintable(line));
+        QCOMPARE(m_move->job()->entry(QStringLiteral("d1"))->found,
+                 QStringLiteral("differs-at-destination"));
+        QCOMPARE(m_move->lastMoveOf(QStringLiteral("c1")).value(QStringLiteral("title")).toString(),
+                 QStringLiteral("Album"));
         m_engine->setClient(nullptr);
     }
 

@@ -128,6 +128,10 @@ public:
         QString causeKey; ///< noAccess, diskFull… (TorrentProblem)
         QString line;     ///< the log's line, for details
         QString why;      ///< LeftOut: the path that decided it
+        /// LeftOut: what was found at its target (DECISIONS C61 FT1), as `do move` names it:
+        /// "differs-at-destination", "partly-at-destination", "cannot-compare", "same" (a copy
+        /// not used); empty for a name already there or any other reason. The summary's words.
+        QString found;
         QDateTime sentAt;
         QDateTime movingSince; ///< when it became the one moving now
         QDateTime landedAt;

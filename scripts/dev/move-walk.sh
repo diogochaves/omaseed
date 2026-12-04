@@ -892,12 +892,16 @@ expect_at "the twin stayed" "Copy Twin" "$CSRC" 5
 if [ -z "$(bad_states)" ]; then pass "no torrent in error or missing files"; else fail "in error: $(bad_states)"; fi
 # #330's B2: the headline counts what landed, not the five of the title.
 expect_text "the headline says the two that landed" "2 torrents moved to $CDST" 10
+# #330: each left out in its own words.
+expect_text "the summary says each left out by what is there" "2 left out (1 partly there, 1 different at the destination)" 10
 
 step "Copies already there: the story and the red block" "Copy Same's story: Checking in ~/copy/dst (pointed at the copy there; stopped while it checks), then Moved to ~/copy/dst, used the copy already there, checked 100 % · its 2 files deleted from ~/copy/src · 1 file no torrent owns kept there. Copy Flipped's story: its copy there checked short, pointed back, both copies kept; and the red block over it with the percentage, download the rest there and show both folders (DECISIONS C61 FT5, FT8)."
 table_on "Copy Same"
 # The details open on the story (`1` here would be the rail's first place).
 find_text "what happened" || keys i
 expect_text "the story's checking line" "Checking in $CDST" 20
+# #330: the move's block counts what landed, not the five picked.
+expect_text "the move's block counts what landed" "with 1 other torrent · 2 torrents moved" 10
 expect_text "its move line" "used the copy already there, checked 100 %" 20
 expect_text "what went from the source" "its 2 files" 10
 expect_text "…and from where" "deleted from $CSRC" 10

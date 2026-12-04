@@ -79,6 +79,42 @@ QString stateKey(MoveJob::State state)
     return QStringLiteral("idle");
 }
 
+/// The summary's "N left out (…)", grouped by what was found at each one's target (DECISIONS
+/// C61 FT1, MoveJob::Entry::found): "2 left out (1 partly there, 1 different at the
+/// destination)"; one kind alone is said without its count.
+QString leftOutText(const MoveJob &job, int leftOut)
+{
+    const QStringList order{QStringLiteral("partly-at-destination"),
+                            QStringLiteral("differs-at-destination"),
+                            QStringLiteral("cannot-compare"),
+                            QStringLiteral("same"),
+                            QString()};
+    QHash<QString, int> counts;
+    for (const MoveJob::Entry &entry : job.entries()) {
+        if (entry.step == MoveJob::Step::LeftOut)
+            ++counts[order.contains(entry.found) ? entry.found : QString()];
+    }
+    const auto words = [](const QString &found) {
+        if (found == QLatin1String("partly-at-destination"))
+            return MoveController::tr("partly there");
+        if (found == QLatin1String("differs-at-destination"))
+            return MoveController::tr("different at the destination");
+        if (found == QLatin1String("cannot-compare"))
+            return MoveController::tr("not compared there");
+        if (found == QLatin1String("same"))
+            return MoveController::tr("a copy there, not used");
+        return MoveController::tr("a different file at the destination");
+    };
+    QStringList each;
+    for (const QString &found : order) {
+        if (counts.value(found) > 0)
+            each << MoveController::tr("%1 %2").arg(counts.value(found)).arg(words(found));
+    }
+    const QString why =
+        counts.size() == 1 ? words(*counts.keyBegin()) : each.join(QStringLiteral(", "));
+    return MoveController::tr("%1 left out (%2)").arg(leftOut).arg(why);
+}
+
 } // namespace
 
 MoveController::MoveController(QObject *parent)
@@ -1760,7 +1796,7 @@ QVariantMap MoveController::band() const
             parts << counted(
                 summary.alreadyThere, tr("%1 was already there"), tr("%1 were already there"));
         if (summary.leftOut > 0)
-            parts << tr("%1 left out (a different file at the destination)").arg(summary.leftOut);
+            parts << leftOutText(job, summary.leftOut);
         if (summary.removed > 0)
             parts << tr("%1 removed during the move").arg(summary.removed);
         if (summary.elsewhere > 0)

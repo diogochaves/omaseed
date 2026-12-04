@@ -1690,8 +1690,14 @@ QVariantMap MoveController::lastMoveOf(const QString &hash) const
         return {};
     const core::MoveHistory::BackCheck all = m_history.check(record->id, savePaths());
     const int others = int(record->from.size()) - 1;
+    // #330: a selection's title counts what was picked; the block says what landed (moved or
+    // on a copy already there, the record's torrents), as B2's Done headline does.
+    const QString title =
+        record->kind == QLatin1String("folder") ? record->title
+        : others == 0 ? record->names.value(hash, record->title)
+                      : counted(int(record->from.size()), tr("%1 torrent"), tr("%1 torrents"));
     return {{QStringLiteral("id"), record->id},
-            {QStringLiteral("title"), record->title},
+            {QStringLiteral("title"), title},
             {QStringLiteral("when"), whenText(record->finishedAt, now())},
             {QStringLiteral("today"),
              record->finishedAt.toLocalTime().date() == now().toLocalTime().date()},

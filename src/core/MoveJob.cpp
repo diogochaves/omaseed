@@ -89,6 +89,23 @@ QString kindKey(MovePlan::Item::Kind kind)
     return QStringLiteral("leftOut");
 }
 
+/// DECISIONS C61 FT1: what the plan found at a left-out torrent's target, by its code.
+QString foundKey(MovePlan::Item::Found found)
+{
+    switch (found) {
+    case MovePlan::Item::Found::Differs:
+        return QStringLiteral("differs-at-destination");
+    case MovePlan::Item::Found::Partly:
+        return QStringLiteral("partly-at-destination");
+    case MovePlan::Item::Found::CannotCompare:
+        return QStringLiteral("cannot-compare");
+    case MovePlan::Item::Found::Same:
+        return QStringLiteral("same");
+    default:
+        return {};
+    }
+}
+
 QJsonArray filesJson(const QList<ContentFile> &files)
 {
     QJsonArray out;
@@ -225,6 +242,12 @@ MoveJob::planJson(const MovePlan &plan, bool carryLoose, qint64 looseBytes, cons
                          {QStringLiteral("why"), item.why}};
         if (item.autoTmm)
             json.insert(QStringLiteral("autoTmm"), true);
+        // #330: the summary's left-out words, each by what was found there.
+        if (!copy && (item.kind == MovePlan::Item::Kind::LeftOut ||
+                      item.kind == MovePlan::Item::Kind::UseCopy)) {
+            if (const QString found = foundKey(item.found); !found.isEmpty())
+                json.insert(QStringLiteral("found"), found);
+        }
         if (copy) {
             // FT3: the sizes noted now, kept with the job through a quit.
             json.insert(QStringLiteral("copyFiles"), filesJson(item.copyFiles));
@@ -294,6 +317,7 @@ void MoveJob::startPlan(const QJsonObject &plan)
         entry.to = item.value(QStringLiteral("to")).toString();
         entry.bytes = item.value(QStringLiteral("bytes")).toInteger();
         entry.why = item.value(QStringLiteral("why")).toString();
+        entry.found = item.value(QStringLiteral("found")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
         const QString kind = item.value(QStringLiteral("kind")).toString();
         entry.useCopy = kind == QLatin1String("useCopy");
@@ -1623,6 +1647,7 @@ QJsonObject MoveJob::toJson() const
         put("causeKey", entry.causeKey);
         put("line", entry.line);
         put("why", entry.why);
+        put("found", entry.found);
         put("later", entry.later);
         put("sentAt", dateText(entry.sentAt));
         put("movingSince", dateText(entry.movingSince));
@@ -1697,6 +1722,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
         entry.causeKey = item.value(QStringLiteral("causeKey")).toString();
         entry.line = item.value(QStringLiteral("line")).toString();
         entry.why = item.value(QStringLiteral("why")).toString();
+        entry.found = item.value(QStringLiteral("found")).toString();
         entry.later = item.value(QStringLiteral("later")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
         entry.wasRunning = item.value(QStringLiteral("wasRunning")).toBool();
