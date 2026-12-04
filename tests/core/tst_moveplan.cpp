@@ -923,6 +923,21 @@ private slots:
         QCOMPARE(noted.at(1).toObject().value(QStringLiteral("size")).toInteger(), qint64(200));
     }
 
+    void copiesAloneStillMove()
+    {
+        // FT2 (#330's B1): nothing to copy, but a copy to point at and check: it moves.
+        QList<ContentFile> files;
+        const Torrent copy = album(&files);
+        lay(m_fast + QStringLiteral("/games"), files);
+        MovePlan::Input in = input({copy}, m_fast + QStringLiteral("/games"));
+        in.contents.insert(copy.hash, files);
+        const MovePlan plan = MovePlan::make(in);
+        QVERIFY(plan.toMove().isEmpty());
+        QCOMPARE(plan.useCopy(), QStringList({copy.hash}));
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::None);
+        QVERIFY(plan.canMove());
+    }
+
     void aCopyNeedsNoRoom()
     {
         // FT2, C56 RF7: a copy there counts nothing against the drive.

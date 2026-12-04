@@ -685,7 +685,12 @@ MovePlan MovePlan::make(const Input &input)
     plan.m_needFiles = QStringList(needFiles.cbegin(), needFiles.cend());
     plan.m_needFiles.sort();
 
-    if (plan.m_blocker == Blocker::None && going.isEmpty()) {
+    // DECISIONS C61 FT2: a plan of copies already there only still moves: each is pointed at
+    // its copy and rechecked (the job, when the move's spec says `useCopies`).
+    const bool copies = std::any_of(others.cbegin(), others.cend(), [](const Item &item) {
+        return item.kind == Item::Kind::UseCopy;
+    });
+    if (plan.m_blocker == Blocker::None && going.isEmpty() && !copies) {
         const bool allThere = plan.m_selection && !others.isEmpty() &&
                               std::all_of(others.cbegin(), others.cend(), [](const Item &item) {
                                   return item.kind == Item::Kind::AlreadyThere;
