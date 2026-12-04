@@ -5,6 +5,17 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.23.2 — 2026-12-04
+
+### Changed
+
+- **A silent server's banner names the busy drive once.** The headline keeps "NAME isn't
+  answering · busy writing to FOLDER"; the line under it no longer repeats it. `status`, which
+  has no headline, keeps the sentence. (DECISIONS C60 BZ7 b)
+- **`whySlow` names the downloads to stop.** Its `stop-downloads` way now lists their `hashes`
+  (the same ones as the window's "show the N", up to 50, with `more` when there are more), ready
+  for `omaseed do stop`. (DECISIONS C60 BZ8 b)
+
 ## v0.23.1 — 2026-12-04
 
 ### Added
