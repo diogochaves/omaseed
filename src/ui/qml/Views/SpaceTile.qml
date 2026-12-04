@@ -217,6 +217,10 @@ Item {
             visible: text.length > 0 && tile.height >= words.y + nameText.implicitHeight
                      + words.spacing + implicitHeight + Theme.spaceTileGap
             width: parent.width
+
+            // Said as drawn ("64 MB · 38 seeders"), for a reader and the space walk.
+            Accessible.name: text
+            Accessible.role: Accessible.StaticText
         }
     }
 
