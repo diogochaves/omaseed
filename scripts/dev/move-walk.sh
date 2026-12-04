@@ -181,10 +181,19 @@ expect_text() {
 # strip's 6 s, DECISIONS C18 D3): one omabox wait reads the tree about every 100 ms, where
 # expect_text starts a new tree a second, which a read slowed by the app's redraw can push past
 # the strip's end (#177). What starts the move goes by keys_now or press --now.
+# The wait goes in rounds of BRIEF_ROUND seconds (#340): a tree read that starts as the strip
+# comes can stall about as long as the strip lasts (seen on full runs: the strip shown its 6 s,
+# the read back only after it went), and one wait gives that read all its time; a round's end
+# drops it, and the next round's fresh read finds the strip.
+BRIEF_ROUND=2
 expect_brief() {
-    local what="$1" text="$2" limit="${3:-30}" said
-    said="$(omabox wait -b "$BOX" --timeout "${limit}s" tree "$text" --window omaseed 2>&1)" &&
-        { pass "$what"; return 0; }
+    local what="$1" text="$2" limit="${3:-30}" said="" end
+    end=$((SECONDS + limit))
+    while :; do
+        said="$(omabox wait -b "$BOX" --timeout "${BRIEF_ROUND}s" tree "$text" --window omaseed 2>&1)" &&
+            { pass "$what"; return 0; }
+        [ "$SECONDS" -lt "$end" ] || break
+    done
     fail "$what (after ${limit}s no \"$text\" in the window: ${said##*$'\n'})"
 }
 
