@@ -5,7 +5,7 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
-## Unreleased
+## v0.25.0 — 2026-12-04
 
 ### Added
 
@@ -22,6 +22,12 @@ before it will tag a release.
   drive no torrent can download again; a drive omaseed can't see says so. `omaseed space` reads
   its drives from that same reading, so asking it no longer reads every folder while the window
   waits. (#315)
+
+### Fixed
+
+- **Space's blocks follow their torrents.** A block kept the words it was first drawn with, so a
+  torrent that finished checking could still say "checking", and after the rows moved a block
+  could show another torrent's name.
 
 ## v0.24.0 — 2026-12-04
 
