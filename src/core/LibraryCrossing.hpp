@@ -15,12 +15,16 @@
 // An engine this build doesn't know (EngineKind::Unknown) is read as qBittorrent, as a file
 // without an engine is (C40 X1).
 
+#include "core/TorrentShapes.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "core/engines/EngineKind.hpp"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
+
+#include <functional>
 
 namespace omaseed::core {
 
@@ -66,22 +70,34 @@ public:
         bool operator==(const Name &other) const = default;
     };
 
-    /// What the target has no counterpart for (C40 X5), in the order the block lists them.
+    /// What the target can't keep (C40 X5), in the order the block lists them: by weight
+    /// (C62 XC3), torrents that can't be added, then those that get padding or stay stopped,
+    /// then names left behind, then the settings with no counterpart.
     enum class LossKind {
+        CantAdd, ///< v2-only, or a hybrid whose padding repeats a name: Transmission refuses it
+        HybridPadded, ///< a hybrid with padding, its folder seen here: omaseed writes the padding
+        HybridShort,  ///< a hybrid with padding, its folder not seen here: it stays stopped, short
+        NoTopFolder,  ///< saved without its top folder: Transmission keeps one, so it stays stopped
+        GroupingNames,    ///< names left behind: Deluge keeps one label
         SeedingTimeLimit, ///< a seeding-time limit: Transmission and Deluge have none
         IdleLimit,        ///< an idle limit: Deluge has none
         ShareLimitAction, ///< the limit's action: Transmission only stops, Deluge stops or removes
         AutoManagement,   ///< automatic management: neither has it
         IncompleteFolder, ///< an incomplete folder of its own: neither has it
-        GroupingNames,    ///< names left behind: Deluge keeps one label
     };
 
     struct Loss
     {
         LossKind kind = LossKind::SeedingTimeLimit;
         int torrents = 0;
+        qint64 bytes = 0; ///< HybridPadded: the padding to write, added up; 0 for the rest
         bool operator==(const Loss &other) const = default;
     };
+
+    /// Each record's .torrent shape, by record id (TorrentShapes::read).
+    using Shapes = QHash<QString, TorrentShapes::Shape>;
+    /// Whether omaseed sees `record`'s save folder (local, or through a path map, C14 E11).
+    using Sees = std::function<bool(const TorrentRecord &record)>;
 
     /// `name` as a Deluge label: lower-case, every run of characters outside `a-z 0-9 _ -`
     /// one `-`, no `-` at either end. Empty when nothing is left ("Field Recordings" →
@@ -98,6 +114,16 @@ public:
     /// What `to` can't keep of `records`, counted in torrents (X5): only the kinds that
     /// count something, in LossKind's order. Nothing when the engine is the same.
     static QList<Loss> losses(EngineKind from, EngineKind to, const QList<TorrentRecord> &records);
+    /// The same, with the kinds read from each `.torrent` (C62 XC1, XC2, XC4): counted only
+    /// into Transmission from another engine's file, and only for records `shapes` has. A
+    /// torrent that can't be added counts under CantAdd alone (it is never sent); one saved
+    /// without its top folder under NoTopFolder, never under padding. `sees` unset: no folder
+    /// is seen, so every padded hybrid stays short.
+    static QList<Loss> losses(EngineKind from,
+                              EngineKind to,
+                              const QList<TorrentRecord> &records,
+                              const Shapes &shapes,
+                              const Sees &sees);
 };
 
 } // namespace omaseed::core
