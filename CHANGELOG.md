@@ -21,6 +21,13 @@ before it will tag a release.
   to take it back; your own pick, or a save path you typed, always wins. On Deluge it guesses
   the label (Save to stays as it is); Transmission's labels are never guessed, and neither is
   anything in a batch or for a bare info hash. (#172)
+- **A magnet's wait says what is known and what is coming.** While its file list is on its
+  way, the add window's card keeps its headline and seconds (now yellow from a minute) and
+  adds three short groups: **known now** (the link's name, or that it has none, its trackers,
+  that it isn't in your library, and the guessed category), **coming with the list** (its
+  size, files and kinds, the program check) and **meanwhile**, which starts with "Fill in the
+  left: what you pick there stays when the list comes." A private tracker's magnet, whose
+  list never comes before the add, has no "coming". (#172)
 
 ## v0.23.5 — 2026-12-04
 

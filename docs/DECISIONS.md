@@ -3620,6 +3620,31 @@ followed as they are.
 - **The words are App's** (`App::guessCategory`'s `text`), so the line only adds "· clear";
   "torrents" is always plural, since M is at least 3.
 
+**Built (#172).** Step 4 closes the board with AX10; AX9 has nothing to build. What the ruling
+left to the build of the wait:
+
+- **The groups show in every wait the list may still end** (waiting, fetching, slow, never),
+  as the board draws them. A private magnet (F5) gets known now and meanwhile, no "coming":
+  its list never comes before the add.
+- **"Fill in the left" leads meanwhile only while what is picked there can still meet the
+  list:** waiting, fetching and slow. Not at F4 (the board's own drawing leaves it out there:
+  the list may never come), not at F5, and not once an add waits for the list (#193: the add
+  is already out).
+- **A link to a `.torrent` (F8) has no "known now":** nothing of it is known until qBittorrent
+  has downloaded it (D8), so it keeps coming and meanwhile.
+- **The link's name is its `dn=`;** the parse names a nameless magnet by its hash, and that
+  reads "no name in the link". No `tr=` reads "no trackers in the link". The library side says
+  "not in your library" (C5's check sends a duplicate to Fig. 10 first, so "already in your
+  library" shows only while that check waits for the first sync).
+- **The guess reads "category guessed: films"** ("label guessed" on Deluge) with the dim
+  "from its tracker, on the left"; a pick of the person's own takes it off the card as it
+  takes the line under Category | Tags.
+- **The seconds turn yellow at 60 in any phase that counts them,** not only at F4 (which
+  starts at that minute).
+
+Left open: whether the card's groups should fold away under a narrow window (they wrap today),
+and what "known now" could say about a magnet's `xl=` size (the free line already uses it).
+
 ## C58 — Space by drive and by tracker (board 69, ruled 2026-12-03)
 
 Board [69](69-space-by-drive-and-tracker.html), #315's part 2, SB1–SB11 all as recommended. Space
