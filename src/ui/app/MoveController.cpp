@@ -2627,7 +2627,7 @@ QVariantMap MoveController::copyShortBlock(const QString &hash) const
         {QStringLiteral("destination"), copy.to},
         {QStringLiteral("percent"), copy.percent},
         {QStringLiteral("stuck"), copy.stuck},
-        {QStringLiteral("loggedAtText"), core::Format::relativeTime(copy.at)},
+        {QStringLiteral("loggedAtText"), core::Format::relativeTime(copy.at.toLocalTime())},
         {QStringLiteral("actions"),
          QStringList{QStringLiteral("copyRest"), QStringLiteral("bothFolders")}},
     };
