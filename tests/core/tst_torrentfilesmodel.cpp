@@ -98,6 +98,7 @@ private Q_SLOTS:
     void kindsWantedFollowsPriorities();
     void kindFileIndexesIgnoreTheFilter();
     void aPollKeepsKindsAndFlat();
+    void programCheckSpeaksAndFollowsTheTick();
 };
 
 void TestTorrentFilesModel::builds_the_tree_from_slash_separated_names()
@@ -1307,20 +1308,19 @@ void TestTorrentFilesModel::aMixedFolderSaysMixed()
 
 void TestTorrentFilesModel::detailsRootFolderIsStrippedForKinds()
 {
-    // Details' paths carry the root folder: the .exe beside the content is top-level inside
+    // Details' paths carry the root folder: the .html beside the content is top-level inside
     // the torrent, so an advert (an extra), as the add's list (no root) has it.
     TorrentFilesModel model;
     qbtfeed::files(model,
-                   filesOf({{QStringLiteral("Night Train/codec_pack.exe")},
+                   filesOf({{QStringLiteral("Night Train/visit.html")},
                             {QStringLiteral("Night Train/Night.Train.mkv"), 900000},
                             {QStringLiteral("Night Train/Subs/en.srt")}}));
-    QCOMPARE(kindAt(model, QStringLiteral("Night Train/codec_pack.exe")), QStringLiteral("extras"));
-    // The same file one folder deeper is not top-level: other (no program kind, 59 unruled).
+    QCOMPARE(kindAt(model, QStringLiteral("Night Train/visit.html")), QStringLiteral("extras"));
+    // The same file one folder deeper is not top-level: other.
     qbtfeed::files(model,
-                   filesOf({{QStringLiteral("Night Train/bin/codec_pack.exe")},
+                   filesOf({{QStringLiteral("Night Train/Docs/visit.html")},
                             {QStringLiteral("Night Train/Night.Train.mkv"), 900000}}));
-    QCOMPARE(kindAt(model, QStringLiteral("Night Train/bin/codec_pack.exe")),
-             QStringLiteral("other"));
+    QCOMPARE(kindAt(model, QStringLiteral("Night Train/Docs/visit.html")), QStringLiteral("other"));
 }
 
 void TestTorrentFilesModel::flatListsEveryFileOnce()
@@ -1470,7 +1470,7 @@ void TestTorrentFilesModel::kindFilterShowsOnlyThatKindAndOpensFolders()
     QCOMPARE(intsOf(model.fileIndexes(0)), (QList<int>{2, 3}));
 
     // Not a kind: ignored.
-    model.setKindFilter(QStringLiteral("programs"));
+    model.setKindFilter(QStringLiteral("software"));
     QCOMPARE(model.kindFilter(), QStringLiteral("subtitles"));
 
     // Back to all: the fold comes back.
@@ -1627,6 +1627,59 @@ void TestTorrentFilesModel::aPollKeepsKindsAndFlat()
     QCOMPARE(model.kinds(), kinds);
     QCOMPARE(model.count(), 2);
     QCOMPARE(kindAt(model, k1080), QStringLiteral("video"));
+}
+
+void TestTorrentFilesModel::programCheckSpeaksAndFollowsTheTick()
+{
+    // C57 AX2–AX5: a film with a program a folder down; the root folder is left out of the
+    // check's path, its index is the API's.
+    TorrentFilesModel model;
+    QSignalSpy changed(&model, &TorrentFilesModel::programCheckChanged);
+    qbtfeed::files(model,
+                   filesOf({{QStringLiteral("Night Train/Night.Train.mkv"), 900000000},
+                            {QStringLiteral("Night Train/Codec/codec_pack.exe"), 1468006},
+                            {QStringLiteral("Night Train/Subs/en.srt")}}));
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(kindAt(model, QStringLiteral("Night Train/Codec/codec_pack.exe")),
+             QStringLiteral("programs"));
+    QVariantMap check = model.programCheck();
+    QVERIFY(check.value(QStringLiteral("speaks")).toBool());
+    QCOMPARE(check.value(QStringLiteral("content")).toString(), QStringLiteral("video"));
+    QCOMPARE(check.value(QStringLiteral("headline")).toString(),
+             QStringLiteral("A video with a program inside: Codec/codec_pack.exe, 1.40 MB."));
+    const QVariantList programs = check.value(QStringLiteral("programs")).toList();
+    QCOMPARE(programs.size(), 1);
+    QCOMPARE(programs.at(0).toMap().value(QStringLiteral("index")).toInt(), 1);
+    QVERIFY(kindEntry(model, QStringLiteral("programs")).value(QStringLiteral("warn")).toBool());
+    QCOMPARE(kindEntry(model, QStringLiteral("programs")).value(QStringLiteral("word")).toString(),
+             QStringLiteral("program"));
+
+    // Skipped: the line says so; the chip stays yellow.
+    model.setLocalPriority({1}, int(FilePriority::Skip));
+    QCOMPARE(changed.count(), 2);
+    check = model.programCheck();
+    QVERIFY(check.value(QStringLiteral("skipped")).toBool());
+    QCOMPARE(check.value(QStringLiteral("skippedLine")).toString(),
+             QStringLiteral("Skipped codec_pack.exe."));
+    QVERIFY(kindEntry(model, QStringLiteral("programs")).value(QStringLiteral("warn")).toBool());
+
+    // A software torrent: the programs chip is plain, nothing speaks.
+    qbtfeed::files(model,
+                   filesOf({{QStringLiteral("Tool/setup.exe"), 9000000},
+                            {QStringLiteral("Tool/run.sh"), 100},
+                            {QStringLiteral("Tool/intro.mp4"), 1000}}));
+    QVERIFY(!model.programCheck().value(QStringLiteral("speaks")).toBool());
+    QCOMPARE(model.programCheck().value(QStringLiteral("programs")).toList().size(), 2);
+    const QVariantMap chip = kindEntry(model, QStringLiteral("programs"));
+    QVERIFY(chip.contains(QStringLiteral("warn")));
+    QVERIFY(!chip.value(QStringLiteral("warn")).toBool());
+    QCOMPARE(chip.value(QStringLiteral("word")).toString(), QStringLiteral("programs"));
+    // Only the programs' entry carries warn.
+    QVERIFY(!kindEntry(model, QStringLiteral("video")).contains(QStringLiteral("warn")));
+
+    model.clear();
+    QVERIFY(!model.programCheck().value(QStringLiteral("speaks")).toBool());
+    QVERIFY(model.programCheck().value(QStringLiteral("programs")).toList().isEmpty());
 }
 
 QTEST_MAIN(TestTorrentFilesModel)

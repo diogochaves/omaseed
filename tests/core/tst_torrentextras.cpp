@@ -103,9 +103,11 @@ void TestTorrentExtras::find_data()
                        QStringLiteral("Tools/setup.exe")}
         << QStringList{QStringLiteral("Visit Our Site.url advert"),
                        QStringLiteral("site.website advert"),
-                       QStringLiteral("index.HTML advert"),
-                       QStringLiteral("shortcut.lnk advert"),
-                       QStringLiteral("setup.exe advert")};
+                       QStringLiteral("index.HTML advert")};
+    // C57 AX3: `.exe` and `.lnk` are programs (FileKinds), never adverts, even at the top.
+    QTest::newRow("programs are not adverts")
+        << QStringList{movie, QStringLiteral("shortcut.LNK"), QStringLiteral("setup.exe")}
+        << QStringList();
     QTest::newRow("a cover and a screenshot beside a film")
         << QStringList{movie,
                        QStringLiteral("cover.jpg=200000"),

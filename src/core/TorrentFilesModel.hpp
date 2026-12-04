@@ -51,6 +51,7 @@
 // changed and emits dataChanged() for the rows whose numbers moved; only a different shape
 // resets the model. That is what lets the 2 s poll run without dropping the cursor.
 
+#include "core/ProgramCheck.hpp"
 #include "core/engines/DetailsData.hpp"
 #include <QAbstractListModel>
 #include <QHash>
@@ -126,8 +127,12 @@ class TorrentFilesModel : public QAbstractListModel
     /// C47 I5: one map per kind the torrent has, `{kind, count, files, bytes, wanted, word}`:
     /// `count` its units (a split archive set is one), `files` its files, `bytes` their size,
     /// `wanted` 2 none skipped / 1 some / 0 all, `word` FileKinds::word for `count`. Biggest
-    /// first by bytes, extras and then other always last.
+    /// first by bytes, extras and then other always last. C57 AX3: the programs' map also has
+    /// `warn`, true when programCheck speaks.
     Q_PROPERTY(QVariantList kinds READ kinds NOTIFY kindsChanged)
+    /// C57 AX2–AX5: ProgramCheck's answer for these files (ProgramCheck::Result::toMap), its
+    /// `programs[].index` an API file index. Recounted with `kinds`.
+    Q_PROPERTY(QVariantMap programCheck READ programCheck NOTIFY programCheckChanged)
 
 public:
     enum Role {
@@ -245,6 +250,7 @@ public:
     void setKindFilter(const QString &kind);
     bool filtering() const;
     QVariantList kinds() const { return m_kinds; }
+    QVariantMap programCheck() const { return m_programCheck; }
     /// C47 I5: every file of `kind` (a FileKinds name), whatever the filters show: a chip's
     /// box acts on the whole kind. Sorted API ids.
     Q_INVOKABLE QVariantList kindFileIndexes(const QString &kind) const;
@@ -362,6 +368,7 @@ Q_SIGNALS:
     void foldersFirstChanged();
     void kindFilterChanged();
     void kindsChanged();
+    void programCheckChanged();
     /// applyFiles() took a torrents/files array, changed or not: files() is that array now.
     void filesApplied();
     /// The same rows changed places (a sort, or a poll moving the number sorted by). The
@@ -438,7 +445,8 @@ private:
     void updateSummary();
     /// Recounts the head tick (headWanted, headFileCount); emits headWantedChanged().
     void updateHeadWanted();
-    /// Recounts `kinds` from the files' kinds and priorities; emits kindsChanged().
+    /// Recounts `kinds` and `programCheck` from the files' kinds and priorities; emits
+    /// kindsChanged() and programCheckChanged() for what changed.
     void updateKinds();
     /// Every folder open: a typed filter or a kind filter.
     bool opensEveryFolder() const;
@@ -477,6 +485,7 @@ private:
     int m_kindFilterKind = -1; ///< m_kindFilter as a FileKinds::Kind, -1 none
     QString m_kindRoot;        ///< the first segment left out for kinds and FolderPathRole
     QVariantList m_kinds;
+    QVariantMap m_programCheck = ProgramCheck::Result().toMap();
 };
 
 } // namespace omaseed::core
