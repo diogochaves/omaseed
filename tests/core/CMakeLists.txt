@@ -155,6 +155,12 @@ omaseed_add_test(tst_torrentshapes
     LIBRARIES omaseed::core
 )
 
+# C62 XC2 b: the zero-filled pad files written beside a crossing's data, never over anything.
+omaseed_add_test(tst_paddingfiles
+    SOURCES tst_paddingfiles.cpp
+    LIBRARIES omaseed::core
+)
+
 omaseed_add_test(tst_renameplan
     SOURCES tst_renameplan.cpp
     LIBRARIES omaseed::core
