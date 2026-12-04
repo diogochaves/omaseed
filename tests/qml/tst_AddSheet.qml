@@ -1383,6 +1383,36 @@ TestCase {
         compare(sheet.freeLine.needsText, "needs 2.34 GB");
     }
 
+    // DECISIONS C57 AX10: the wait's known now comes from the parsed link, C5's duplicate check
+    // and AX6's guess.
+    function test_the_wait_says_what_is_known_now() {
+        testCase.lookupAt(0);
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.linuxMagnet(), "clipboard");
+        testCase.lookupAt(3200);
+        compare(sheet.fetchLine.visible, true);
+        compare(sheet.fetchLine.linkName, "some-distro.iso");
+        compare(sheet.fetchLine.trackerCount, 1);
+        compare(sheet.fetchLine.inLibrary, false);
+        compare(sheet.fetchLine.guessText, "category guessed: linux");
+        compare(sheet.fetchLine.knownItems.length, 3);
+        compare(sheet.fetchLine.knownItems[1].text, "1 tracker · not in your library");
+        // A pick of the person's own takes the guess, and its line in the wait, away.
+        sheet.applyChosenCategory("");
+        compare(sheet.fetchLine.guessText, "");
+        compare(sheet.fetchLine.knownItems.length, 2);
+
+        // A bare hash: no name in the link (the parse names it by its hash), no trackers.
+        testCase.lookupAt(0);
+        const bare = createTemporaryObject(addSheetComponent, testCase);
+        bare.openWith("magnet:?xt=urn:btih:9a4f6c1e2b3d4f50617283940a1b2c3d4e5f6071", "clipboard");
+        testCase.lookupAt(3200);
+        compare(bare.fetchLine.linkName, "");
+        compare(bare.fetchLine.trackerCount, 0);
+        compare(bare.fetchLine.knownItems[0].text, "no name in the link");
+        compare(bare.fetchLine.knownItems[1].text, "no trackers in the link · not in your library");
+    }
+
     // D4 a and D5 a: before the list, add takes every file; add stopped stops it once its list
     // arrives.
     function test_add_before_the_list_is_today_s_add() {
