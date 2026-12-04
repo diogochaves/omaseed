@@ -1239,14 +1239,33 @@ void TorrentFilterModel::rebuildGroups()
             if (space) {
                 // C32 D12: a torrent under kSpaceSmallShare of its group's bytes goes to the
                 // chips; the rest are drawn. The same doubles as QML's, so the same split.
+                // C58 SB2 b (assumed, #352): the group's kSpaceAlwaysDrawn largest are drawn
+                // below that share too, so a big group of like-sized torrents still has
+                // blocks; one of them under the share of the group's largest (a speck beside
+                // a big one) stays a chip, so a small group is as before.
                 const double floor = double(facts.bytes) * kSpaceSmallShare;
+                QList<int> order(runSizes.size());
+                std::iota(order.begin(), order.end(), 0);
+                const auto kept = std::min<qsizetype>(kSpaceAlwaysDrawn, order.size());
+                std::partial_sort(
+                    order.begin(), order.begin() + kept, order.end(), [&](int a, int b) {
+                        const qint64 sa = runSizes.at(a);
+                        const qint64 sb = runSizes.at(b);
+                        return sa > sb || (sa == sb && a < b);
+                    });
+                QList<bool> always(runSizes.size(), false);
+                if (kept > 0) {
+                    const double keptFloor = double(runSizes.at(order.first())) * kSpaceSmallShare;
+                    for (qsizetype k = 0; k < kept; ++k)
+                        always[order.at(k)] = double(runSizes.at(order.at(k))) >= keptFloor;
+                }
                 QVariantList drawn;
                 QVariantList drawnSizes;
                 QVariantList small;
                 qint64 drawnBytes = 0;
                 for (int i = 0; i < runSizes.size(); ++i) {
                     const qint64 size = runSizes.at(i);
-                    if (double(size) < floor) {
+                    if (double(size) < floor && !always.at(i)) {
                         small.append(first + i);
                     } else {
                         drawn.append(first + i);

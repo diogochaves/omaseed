@@ -3650,6 +3650,13 @@ build, from the plan's settled open points:
   rail's fold stays `ctrl+b`). "move this folder…" shows only by folder.
 - The legend's line names the six healths with a swatch each, then "thin: under 10", in every
   paint (the health paint itself is step 4).
+- **SB2 b (assumed 2026-12-04, #352).** A group always draws its 8 largest torrents as blocks;
+  the 1 % rule (C32 D12) decides only beyond them. Why: by drive or by tracker a group can be
+  large and made of like-sized torrents, each under 1 % of it (a 38.9 GB drive whose largest was
+  256 MB), and SB2 a then sent every one to the chips: a map with no blocks. One of those 8
+  under 1 % of the group's own largest torrent stays a chip, so a speck beside a big one is a
+  chip as before and a small group draws as it did. Diogo may change it (another count, or 1 %
+  of the whole map instead of the group).
 
 ## C59 — New placements: the rail on the right, the status line on top (board 70, ruled 2026-12-03)
 

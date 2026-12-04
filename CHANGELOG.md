@@ -16,7 +16,8 @@ before it will tag a release.
   tracker whose torrents are all private says "private". By drive, the drives are read in the
   background at most once a minute, and a folder this machine can't see is "elsewhere". Under
   every group's name, a thin strip shows its bytes by swarm health: well seeded, thin (under 10
-  seeders), alone, no count, unknown and incomplete. (#315)
+  seeders), alone, no count, unknown and incomplete. A big group of like-sized torrents still
+  draws its 8 largest as blocks. (#315)
 
 ## v0.23.5 — 2026-12-04
 

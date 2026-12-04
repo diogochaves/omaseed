@@ -270,6 +270,9 @@ public:
     /// Under this share of its group a torrent is a chip, not a block (C32 D12); mirrors
     /// Theme.spaceSmallShare, which Space uses for the groups themselves.
     static constexpr double kSpaceSmallShare = 0.01;
+    /// A group's largest this many are blocks even under that share, unless one is under the
+    /// share of the group's largest (C58 SB2 b, assumed, #352).
+    static constexpr int kSpaceAlwaysDrawn = 8;
     /// Thin ends here (C58 SB4: fixed, as `omaseed space`'s default, AgentWords).
     static constexpr int kSpaceThinBelow = 10;
     int spaceThinBelow() const { return kSpaceThinBelow; }

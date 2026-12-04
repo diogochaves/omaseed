@@ -278,6 +278,7 @@ private slots:
     void groupsRunUnderTheQuestions();
     void spaceGroupsByFolderTheLargestFirst();
     void spaceGroupsCarryDrawnAndSmallRows();
+    void spaceGroupDrawsItsEightLargest();
     void spaceGroupsCarryHealthSplit();
     void spaceByTrackerUsesOneHostPerTorrent();
     void spaceByDriveGroupsElsewhere();
@@ -1588,6 +1589,36 @@ void TestFilterModel::spaceGroupsCarryDrawnAndSmallRows()
     // Other groupings carry none of it.
     m_proxy.setGroupBy(TorrentFilterModel::ByQuestion);
     QVERIFY(!m_proxy.groups().at(0).toMap().contains(QStringLiteral("drawn")));
+    m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+}
+
+// C58 SB2 b (assumed, #352): a big group of like-sized torrents, each far under 1 % of it,
+// still draws its 8 largest as blocks; the rest are chips. (A small group, where a speck sits
+// beside a big one, is as before: the test above.)
+void TestFilterModel::spaceGroupDrawsItsEightLargest()
+{
+    QJsonObject many;
+    for (int i = 0; i < 3000; ++i) {
+        QJsonObject torrent = torrentJson(QStringLiteral("t%1").arg(i),
+                                          QStringLiteral("uploading"),
+                                          1.0,
+                                          QString(),
+                                          QString(),
+                                          QString(),
+                                          0,
+                                          1000);
+        torrent.insert(QStringLiteral("save_path"), QStringLiteral("/data/many"));
+        many.insert(QStringLiteral("h%1").arg(i, 4, 10, QLatin1Char('0')), torrent);
+    }
+    qbtfeed::full(m_source, many);
+    m_proxy.setGroupBy(TorrentFilterModel::BySpace);
+    const QVariantList groups = m_proxy.groups();
+    QCOMPARE(groups.size(), 1);
+    const QVariantMap group = groups.at(0).toMap();
+    QCOMPARE(group.value(QStringLiteral("count")).toInt(), 3000);
+    QCOMPARE(ints(group.value(QStringLiteral("drawn"))), (QList<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+    QCOMPARE(group.value(QStringLiteral("drawnBytes")).toLongLong(), 8000);
+    QCOMPARE(group.value(QStringLiteral("small")).toList().size(), 2992);
     m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
 }
 
