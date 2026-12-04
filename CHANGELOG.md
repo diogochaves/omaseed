@@ -5,6 +5,36 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.22.0 — 2026-12-04
+
+### Added
+
+- **A move uses a copy already there.** When every file a torrent needs is already at the
+  destination, with the same names and sizes, a move no longer leaves it out: omaseed points the
+  torrent there, rechecks it, and deletes the copy at the source only once it checks 100 %. Only
+  the torrent's own listed files go, each at the size noted when the move was checked; files no
+  torrent owns, and files another torrent still seeds, stay and are named. The move sheet says it
+  in one line, with a switch to keep the source copy. (#330, DECISIONS C61)
+- **A copy that checks short is pointed back.** Below 100 % the torrent goes back to its old
+  folder and is rechecked there, and both copies stay; the details show a red block with "download
+  the rest there" and "show both folders". A recheck that makes no progress for 30 minutes counts
+  as short, and nothing is deleted.
+- **The story, the summary and the journal say it.** "Checking in TO", then "used the copy already
+  there, checked 100 % · its N files deleted from FROM"; the summary counts copies and what was
+  deleted; a move back of a kept source uses it.
+- **For agents.** `omaseed do move` uses copies too, and `--keep-source` keeps the source copy;
+  `--dry-run` lists `copies[]` with what each would delete and keep. A plan's move lines take
+  `"keepSource"`, and its copies are one group in one ask. `omaseed moves` says `used: copy`, and
+  `do locate`'s "that's a move" refusal says when a whole copy is there.
+
+### Changed
+
+- A move leaves out a torrent whose files at the destination are only partly there, differ in
+  size, or can't be compared from this machine, and says which (`partly-at-destination`,
+  `differs-at-destination`, `cannot-compare`). The summary names each reason.
+- A move's headline and its block in the details count only what landed.
+- The agent's ask reads its checks to screen readers.
+
 ## v0.21.0 — 2026-12-03
 
 ### Fixed
