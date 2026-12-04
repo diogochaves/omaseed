@@ -76,6 +76,8 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/dev/chooser.sh
+. "$repo/scripts/dev/chooser.sh"
 # DECISIONS C24 H4: a new install shows the rows display, and a box is a new install. This
 # walk reads the table (its columns, its rows' order), so it pins the table: every scope starts
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
@@ -243,15 +245,8 @@ keys() { omabox keys -b "$BOX" --window omaseed --wait "$@" >/dev/null 2>&1 || t
 # dialog_keys ARGS…: keys to whatever has the focus (the portal's file chooser).
 dialog_keys() { omabox keys -b "$BOX" --wait "$@" >/dev/null 2>&1 || true; }
 
-# choose PATH: PATH picked in the portal's open dialog. Omarchy's chooser (folio-chooser)
-# takes '/' as "search" (it is never typed) and searches ~ and below for what follows, so
-# '/' and the file's name are typed, then down to its one match, which enter opens.
-choose() {
-    omabox wait -b "$BOX" --timeout 5s still >/dev/null 2>&1 || true
-    dialog_keys -t "/$(basename "$1")"
-    omabox wait -b "$BOX" --timeout 5s still >/dev/null 2>&1 || true
-    dialog_keys Down
-}
+# choose PATH: PATH picked in the portal's open dialog (scripts/dev/chooser.sh, #353).
+choose() { choose_file "$BOX" "$1"; }
 
 # hash_of PREFIX: the source's torrent whose name starts with PREFIX.
 hash_of() {
