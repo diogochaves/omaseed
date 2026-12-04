@@ -3721,6 +3721,19 @@ measurement unchanged). C54 is untouched.
   one yellow "Slow: …" line and a "Way out: …" naming `do queueing` and `do stop`. A read
   (Reads in the Agents row); no new `do`.
 
+*Built (BZ7, BZ8, 2026-12-04):* BZ7's drive is the one DriveRead finds under the default save
+folder (through the path map), named only while it is one of the drives watched and BZ2 calls
+it saturated; the reads go on while the server is silent, on the torrents as the last poll left
+them. `ErrorWords` takes it as `Subject::busyFolder`: a timeout's headline adds " · busy writing
+to FOLDER", and its line says "It is busy writing to FOLDER." where D11's guesses "It may be
+busy writing to its disk." (*assumed*: a measured fact replaces the guess, so the notice's body
+and status's problem say it too); `waitingLine` adds " · FOLDER 99 % busy"; the rail's server
+tooltip adds "busy writing to FOLDER". BZ8's entries follow the board's JSON: each drive's
+counts are `torrents {downloading, checking, moving, uploading}`, `busy` is null before a
+second reading, and the ways are `{way: "queueing", downloads}` and `{way: "stop-downloads",
+torrents}`. `whySlow` also carries `busy` and `somethingElse` (*assumed*: BZ5's "omaseed's
+torrents use little of it", where plain status's way out names no `do`).
+
 ## C61 — A copy already there (board 72, ruled 2026-12-03)
 
 Board [72](72-a-copy-already-there.html), #330, FT1–FT8 all as recommended. A move that finds a
