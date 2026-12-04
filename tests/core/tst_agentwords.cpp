@@ -185,6 +185,12 @@ void TestAgentWords::doParses_data()
     QTest::newRow("remove --delete-files")
         << QStringList{"remove", "3f9a1c0e", "--delete-files"}
         << R"({"action":"delete","torrents":["3f9a1c0e"]})" << false;
+    // DECISIONS C61 FT4: a move keeps the source copies of the copies it uses.
+    QTest::newRow("move --keep-source")
+        << QStringList{"move", "3f9a1c0e", "--to", "/x", "--keep-source", "--dry-run"}
+        << R"({"action":"move","torrents":["3f9a1c0e"],"to":"/x","keepSource":true,)"
+           R"("dryRun":true})"
+        << false;
     // C54 QD3: queueing on|off and its limits, none as -1, no torrents.
     QTest::newRow("queueing on")
         << QStringList{"queueing", "on", "--downloads", "15", "--torrents=none", "--ignore-slow"}
@@ -237,6 +243,14 @@ void TestAgentWords::doUsage_data()
         << QStringList{"delete", "9c40e7a2", "--delete-files"}
         << "omaseed: --delete-files goes with remove only: omaseed do remove --delete-files "
            "3f9a1c0e (the same as omaseed do delete 3f9a1c0e).";
+    // DECISIONS C61 FT4: --keep-source is a move's.
+    QTest::newRow("--keep-source on locate")
+        << QStringList{"locate", "3f9a1c0e", "--to", "/x", "--keep-source"}
+        << "omaseed: --keep-source is do move's: it keeps the copies a move uses where they "
+           "were. omaseed help do says how.";
+    QTest::newRow("--keep-source twice")
+        << QStringList{"move", "3f9a1c0e", "--to", "/x", "--keep-source", "--keep-source"}
+        << "omaseed: do doesn't take \"--keep-source\". omaseed help do says what it takes.";
     QTest::newRow("--to on recheck")
         << QStringList{"recheck", "3f9a1c0e", "--to", "/x"}
         << "omaseed: do doesn't take \"--to\". omaseed help do says what it takes.";

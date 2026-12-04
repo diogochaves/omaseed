@@ -300,12 +300,15 @@ QString queueingLimitOf(const QString &argument)
 }
 
 /// `do <action> <hash…> [--to FOLDER] [--dry-run] [--server NAME] [--json]`, `do --list`
-/// (C45 V15, C50 GT5). The options JSON: {action, torrents, to, move, dryRun, list, server}.
+/// (C45 V15, C50 GT5). The options JSON: {action, torrents, to, move, dryRun, list, server,
+/// keepSource}.
 Request parseDo(const QStringList &rest, bool json)
 {
     const QString word = QStringLiteral("do");
     // C53 DF1: `remove --delete-files` is `delete`; on any other action it is usage.
     const bool deleteFiles = rest.contains(QLatin1String("--delete-files"));
+    // DECISIONS C61 FT4: `move --keep-source` keeps the copies a move uses at their source.
+    const bool keepSource = rest.contains(QLatin1String("--keep-source"));
     QJsonObject options;
     // C54 QD3: queueing's own options, kept apart until the action is known to be queueing.
     QJsonObject queueing;
@@ -315,6 +318,11 @@ Request parseDo(const QStringList &rest, bool json)
         const QString argument = rest.at(i);
         if (argument == QLatin1String("--delete-files"))
             continue;
+        if (argument == QLatin1String("--keep-source")) {
+            if (rest.count(argument) > 1)
+                return usage(word, json, doesNotTake(word, argument));
+            continue;
+        }
         if (argument == QLatin1String("--ignore-slow") ||
             argument == QLatin1String("--count-slow")) {
             if (queueing.contains(QStringLiteral("ignoreSlow")))
@@ -389,6 +397,15 @@ Request parseDo(const QStringList &rest, bool json)
     if (!queueingGiven.isEmpty() &&
         (options.contains(QStringLiteral("list")) || options.contains(QStringLiteral("planFile"))))
         return usage(word, json, doesNotTake(word, queueingGiven));
+    if (keepSource &&
+        (options.contains(QStringLiteral("list")) || options.contains(QStringLiteral("planFile")) ||
+         positionals.isEmpty() || positionals.first() != QLatin1String("move")))
+        return usage(word,
+                     json,
+                     QStringLiteral("omaseed: --keep-source is do move's: it keeps the copies a "
+                                    "move uses where they were. omaseed help do says how."));
+    if (keepSource)
+        options.insert(QStringLiteral("keepSource"), true);
     if (options.value(QStringLiteral("list")).toBool()) {
         // `do --list` takes nothing else but --json.
         if (!positionals.isEmpty())
@@ -899,7 +916,10 @@ QString wordPage(const QString &word)
                    "                  moved, then rechecked (a fix)\n"
                    "  moves           move <hash...> --to FOLDER, move-back <move>; a move\n"
                    "                  paused for room: move-resume, move-end <move>, the\n"
-                   "                  window's choices on it: always ask\n"
+                   "                  window's choices on it: always ask. A torrent whose\n"
+                   "                  files are already there, same names and sizes, is\n"
+                   "                  pointed there and rechecked, then its source copy\n"
+                   "                  deleted; --keep-source keeps it\n"
                    "  remove          remove <hash...>: only a torrent whose files are gone, or\n"
                    "                  are all seeded by a torrent that stays; never its files;\n"
                    "                  kept 30 days to add back: always asks\n"
