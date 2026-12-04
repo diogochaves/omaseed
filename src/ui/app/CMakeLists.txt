@@ -33,6 +33,9 @@ qt_add_library(omaseed-app STATIC
     AgentDoPlan.cpp
     AgentFiles.cpp
     AppDelete.cpp
+    AppDrives.cpp
+    DriveRead.cpp
+    DriveRead.hpp
     OwnershipRead.cpp
     OwnershipRead.hpp
     AgentDo.hpp

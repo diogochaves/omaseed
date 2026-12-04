@@ -82,6 +82,7 @@
 #include "integration/Tray.hpp"
 #include "ui/app/AddRoute.hpp"
 #include "ui/app/AgentAsk.hpp"
+#include "ui/app/DriveRead.hpp"
 #include "ui/app/MoveController.hpp"
 
 #include <QDate>
@@ -3298,6 +3299,34 @@ private:
                          std::optional<AgentAct> act,
                          DeleteOwnDone own = nullptr);
     // --- end #346 ------------------------------------------------------------------------------
+
+    // --- #328: when the drive is the bottleneck (AppDrives.cpp; DECISIONS C60 BZ1, BZ4) --------
+    /// The hard disks and SSDs under the active torrents' folders, as DriveRead::drives.
+    Q_PROPERTY(QVariantList drives READ drives NOTIFY drivesChanged)
+    /// The saturated drive the status line names, as DriveRead::slowDrive; empty when none.
+    Q_PROPERTY(QVariantMap slowDrive READ slowDrive NOTIFY drivesChanged)
+
+public:
+    QVariantList drives() const { return m_driveRead->drives(); }
+    QVariantMap slowDrive() const { return m_driveRead->slowDrive(); }
+    DriveRead *driveRead() const { return m_driveRead; }
+    /// The current server's queueing (C54 QD4) in each engine's settings: qBittorrent's
+    /// queueing_enabled and max_active_*, Transmission's download queue, Deluge's active
+    /// downloading (it always queues). Empty while the server isn't answering.
+    std::optional<core::AgentAnswers::QueueingNow> queueingNow() const;
+
+Q_SIGNALS:
+    void drivesChanged();
+
+private:
+    void setUpDrives();
+    /// What is active on which folder of this machine now (BZ1), for one read.
+    DriveInput driveInput() const;
+    /// Reads while a server is current and omaseed sees its disks.
+    void followDrives();
+    DriveRead *m_driveRead = nullptr;
+    QString m_drivesServerId; ///< the server the drives were read for
+    // --- end #328 ------------------------------------------------------------------------------
 };
 
 } // namespace omaseed::app

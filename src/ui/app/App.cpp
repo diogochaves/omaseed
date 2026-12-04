@@ -382,6 +382,8 @@ App::App(QObject *parent)
     // Board 53 §6 (#216): the switch for Trigger › Torrents in Omarchy's menu.
     setUpOmarchyMenu();
     setUpMove();
+    // #328 (C60 BZ1): the drives under the active torrents, read every 5 s.
+    setUpDrives();
     // #236/#248 (C38 R9, C43): the story's record, per server, beside the move history.
     setUpStory();
     setUpSkipped();
