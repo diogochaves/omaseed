@@ -170,20 +170,24 @@ void compareCopy(MovePlan::Item &item,
         return;
     }
     int present = 0;
+    qint64 presentBytes = 0;
     for (const ContentFile &file : std::as_const(wanted)) {
         const std::optional<qint64> size = input.disk.stat(target + QLatin1Char('/') + file.path);
         if (!size.has_value())
             continue;
         ++present;
+        presentBytes += *size;
         if (*size != file.size && item.differs.isEmpty()) {
             item.differs = file.path;
             item.differsThere = *size;
             item.differsHere = file.size;
         }
     }
-    if (present == 0) {
+    // Nothing of it there, or only empty files (an earlier failed copy's leftovers, #161, that
+    // C28 replaces): no candidate at all; a copy needs real content (#330's gate).
+    if (present == 0 || presentBytes == 0) {
         item.differs.clear();
-        return; // nothing of it there: no candidate at all
+        return;
     }
     if (present == int(wanted.size())) {
         item.found = Found::Differs;

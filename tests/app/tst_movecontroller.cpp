@@ -142,6 +142,7 @@ class FilesServer : public QTcpServer
 {
 public:
     QHash<QString, QList<QPair<QString, qint64>>> files;
+    QStringList asked; ///< the hashes whose list was asked for
 
     FilesServer()
     {
@@ -155,6 +156,7 @@ public:
                     QByteArray body = "Ok.";
                     if (url.path().endsWith(QLatin1String("torrents/files"))) {
                         const QString hash = QUrlQuery(url).queryItemValue(QStringLiteral("hash"));
+                        asked << hash;
                         QJsonArray list;
                         int index = 0;
                         for (const auto &file : files.value(hash))
@@ -1471,6 +1473,73 @@ private slots:
         QVERIFY(used->keepSource);
         QCOMPARE(m_move->stepFor(QStringLiteral("u1")).value(QStringLiteral("text")).toString(),
                  QStringLiteral("checking"));
+        m_engine->setClient(nullptr);
+        m_probe = nullptr;
+    }
+
+    // #330's gate: an empty file no torrent owns at the target, its torrent's list read, stays
+    // C28's leftover with "replace it" (#161), never a copy that differs.
+    void anEmptyLeftoverIsNoCopyOnTheSheet()
+    {
+        QTemporaryDir disks;
+        const QString src = disks.filePath(QStringLiteral("src"));
+        const QString dst = disks.filePath(QStringLiteral("dst"));
+        const QString home = disks.filePath(QStringLiteral("home"));
+        QVERIFY(QDir().mkpath(home + u"/Downloads"));
+        QVERIFY(QDir().mkpath(src));
+        QVERIFY(QDir().mkpath(dst));
+        {
+            QFile here(src + u"/Lone.bin");
+            QVERIFY(here.open(QIODevice::WriteOnly));
+            here.write("12345678");
+            QFile there(dst + u"/Lone.bin");
+            QVERIFY(there.open(QIODevice::WriteOnly));
+        }
+        FilesServer server;
+        QVERIFY(server.isListening());
+        server.files.insert(QStringLiteral("e1"), {{QStringLiteral("Lone.bin"), 8}});
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        qbtfeed::full(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("e1"), torrent(QStringLiteral("Lone.bin"), src, 8)}});
+        omaseed::core::FreeSpaceProbe probe([](const QString &) {
+            omaseed::core::StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.bytesFree = 500LL << 30;
+            reading.bytesTotal = 1000LL << 30;
+            reading.rootPath = QStringLiteral("/");
+            return reading;
+        });
+        probe.setServer(home + u"/Downloads", 500LL << 30, omaseed::core::PathMap(), false);
+        m_probe = &probe;
+        make();
+        m_move->setServer(QStringLiteral("home"));
+
+        const auto words = [&]() {
+            return m_move->planSelection({QStringLiteral("e1")}, dst, QStringLiteral("oneFolder"));
+        };
+        const auto leftOut = [&]() {
+            for (const QVariant &line : words().value(QStringLiteral("checks")).toList()) {
+                if (line.toMap().value(QStringLiteral("text")).toString().contains(u"left out"))
+                    return line.toMap();
+            }
+            return QVariantMap();
+        };
+        // Its list asked for and read: still the leftover's line, replace it offered.
+        words();
+        QTRY_VERIFY(server.asked.contains(QStringLiteral("e1")));
+        QTest::qWait(300); // the answer read and the plan made again
+        const QVariantMap line = leftOut();
+        QCOMPARE(line.value(QStringLiteral("link")).toString(), QStringLiteral("replace it"));
+        QVERIFY(line.value(QStringLiteral("text"))
+                    .toString()
+                    .contains(QStringLiteral("(an empty file no torrent owns)")));
+        QCOMPARE(line.value(QStringLiteral("replace")).toStringList(),
+                 QStringList{dst + u"/Lone.bin"});
+        QVERIFY(words().value(QStringLiteral("copyHashes")).toStringList().isEmpty());
         m_engine->setClient(nullptr);
         m_probe = nullptr;
     }

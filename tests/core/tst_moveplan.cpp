@@ -1033,6 +1033,41 @@ private slots:
         QVERIFY(plan.useCopy().isEmpty());
     }
 
+    void anEmptyLeftoverIsNoCopy()
+    {
+        // #330's gate: an empty file no torrent owns at the target is C28's leftover to
+        // replace (#161), never a copy that differs; a copy candidate needs real content.
+        const QString games = m_archive + QStringLiteral("/games");
+        const QString to = m_fast + QStringLiteral("/games");
+        Torrent big = torrent(QStringLiteral("Big Neighbour 1.bin"), games, 400);
+        big.progress = 1.0;
+        const QList<ContentFile> files = listOf({{QStringLiteral("Big Neighbour 1.bin"), 400}});
+        lay(games, files);
+        touch(to + QStringLiteral("/Big Neighbour 1.bin"));
+        MovePlan::Input in = input({big}, to);
+        in.contents.insert(big.hash, files);
+        MovePlan plan = MovePlan::make(in);
+        const MovePlan::Item *item = plan.item(big.hash);
+        QCOMPARE(item->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(item->found, MovePlan::Item::Found::None);
+        QVERIFY(item->differs.isEmpty());
+        QVERIFY(MovePlan::isReplaceable(*item));
+        QCOMPARE(plan.replaceable(), QStringList({to + QStringLiteral("/Big Neighbour 1.bin")}));
+
+        // A pack whose files are there only as empty leftovers: no candidate either.
+        Torrent pack = torrent(QStringLiteral("Pack"), games, 200);
+        pack.progress = 1.0;
+        const QList<ContentFile> packed =
+            listOf({{QStringLiteral("Pack/1.bin"), 100}, {QStringLiteral("Pack/2.bin"), 100}});
+        lay(games, packed);
+        touch(to + QStringLiteral("/Pack/1.bin"));
+        in = input({pack}, to);
+        in.contents.insert(pack.hash, packed);
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.item(pack.hash)->kind, MovePlan::Item::Kind::LeftOut);
+        QCOMPARE(plan.item(pack.hash)->found, MovePlan::Item::Found::None);
+    }
+
     void someFilesThereArePartly()
     {
         // FT1: "3 of its 9 files are there".
