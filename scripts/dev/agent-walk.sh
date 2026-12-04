@@ -741,6 +741,17 @@ check "on the daemon: $TE_NAME in $TW/there, 100 % after the recheck" \
     tr_until 60 "$TE" "t and t[\"download_dir\"].rstrip(\"/\") == \"$TW/there\" and t[\"percent_done\"] == 1"
 check "on disk: both copies of $TE_NAME there" \
     test -f "$TW/in/$TE_NAME/f.bin" -a -f "$TW/there/$TE_NAME/f.bin"
+# C61 FT8 (#330): moves marks each copy used, with its check; the kept source said as asked.
+check "moves: $TD_NAME and $TE_NAME landed as used: copy, checked 100 %, $TE_NAME's source kept as asked" \
+    until_answer 30 copy-moves \
+    "([.landed[].torrents[] | select(.hash == \"$TD\")][0] | .used == \"copy\" and .checked == 100)
+     and ([.landed[].torrents[] | select(.hash == \"$TE\")][0] | .used == \"copy\" and .keptAsAsked == true
+          and .deleted == null)" moves --json
+word copy-moves-text moves
+copy_moves_said() { plain copy-moves-text && grep -qF "used the copy there, checked 100 %" "$ANSWERS/copy-moves-text.txt"; }
+check "moves' lines say the copy used" copy_moves_said
+check "the journal: $TE_NAME's copy used, its source kept as asked" \
+    logged "move: $TE_NAME used the copy in $TW/there, checked 100 %; its copy in $TW/in kept, as asked"
 
 # ---- 1h3. a plan's move line on a copy already there (DECISIONS C61 FT7, #330's C2) ----------
 # The line's dry run lists the copy, nothing left out; the plan's window says it in a group of
