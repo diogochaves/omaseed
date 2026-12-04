@@ -204,6 +204,7 @@ private Q_SLOTS:
     void sheetCountsHybrids();
     void sheetRecountsOnRows();
     void resultNamesCantAdd();
+    void firstRowSkipsUnusedDefault();
 
 private:
     QJsonObject answer(const QString &method, const QJsonObject &params);
@@ -236,7 +237,8 @@ private:
     PollAnswers m_poll;
     QHash<QString, Held> m_held;
     QStringList m_order;
-    QString m_freeLocal; ///< free_space answered from this folder's drive; "" the fixture's
+    QString m_freeLocal;   ///< free_space answered from this folder's drive; "" the fixture's
+    QString m_defaultSave; ///< the file's default save path; "" the first record's
 };
 
 void TestAppTransmissionImport::initTestCase()
@@ -255,6 +257,7 @@ void TestAppTransmissionImport::init()
     m_held.clear();
     m_order.clear();
     m_freeLocal.clear();
+    m_defaultSave.clear();
     m_server = std::make_unique<FakeServer>();
     m_daemon = std::make_unique<FakeTransmission>();
     m_server->setHandler(m_daemon->handler());
@@ -365,7 +368,8 @@ QString TestAppTransmissionImport::writeBytes(const QList<TorrentRecord> &record
     manifest.engine = engine;
     manifest.version =
         engine == EngineKind::Qbittorrent ? QStringLiteral("v5.3.0") : QStringLiteral("4.1.3");
-    manifest.savePath = records.isEmpty() || records.constFirst().savePath.isEmpty()
+    manifest.savePath = !m_defaultSave.isEmpty() ? m_defaultSave
+                        : records.isEmpty() || records.constFirst().savePath.isEmpty()
                             ? QStringLiteral("/data")
                             : records.constFirst().savePath;
     manifest.count = int(records.size());
@@ -752,6 +756,32 @@ void TestAppTransmissionImport::resultNamesCantAdd()
     for (const int size : {12768, 15536, 11920})
         QCOMPARE(QFileInfo(local + QStringLiteral("/data/hy/.pad/%1").arg(size)).size(), size);
     app.engine()->stop();
+}
+
+// C62 XC5 (#259): no path map, and no torrent under the file's default save path: the one row
+// starts from the folder most of them are in.
+void TestAppTransmissionImport::firstRowSkipsUnusedDefault()
+{
+    TorrentRecord single = recordOf(kSingle);
+    single.savePath = QStringLiteral("/mnt/media/music");
+    TorrentRecord pack = recordOf(kPack);
+    pack.savePath = QStringLiteral("/mnt/media/music");
+    TorrentRecord link = linkRecord();
+    link.savePath = QStringLiteral("/mnt/media/films");
+    m_defaultSave = QStringLiteral("/data");
+    const QString path = write(
+        {link, single, pack}, {{single.id, kSingle}, {pack.id, kPack}}, EngineKind::Qbittorrent);
+
+    App app;
+    QVERIFY(startOn(app));
+    const QVariantMap info = read(app, path);
+    QVERIFY2(info.value(QStringLiteral("ok")).toBool(),
+             qPrintable(info.value(QStringLiteral("error")).toString()));
+    const QVariantList paths = info.value(QStringLiteral("paths")).toList();
+    QCOMPARE(paths.size(), 1);
+    QCOMPARE(paths.constFirst().toMap().value(QStringLiteral("from")).toString(),
+             QStringLiteral("/mnt/media/music"));
+    QCOMPARE(paths.constFirst().toMap().value(QStringLiteral("to")).toString(), QString());
 }
 
 QTEST_MAIN(TestAppTransmissionImport)

@@ -67,6 +67,11 @@ public:
                                   const QString &sourceName,
                                   const PathMap &target,
                                   const QString &targetName);
+    /// Where the one row starts when `prefill` makes none (C62 XC5): the file's default save
+    /// path when some record's save path is under it (at a folder boundary); otherwise the
+    /// save path most records have, read exactly (not a parent they share), a tie going to
+    /// the first in file order. The default when the file has no record.
+    static QString firstRowFrom(const TorrentsBackup::Contents &contents);
 
     // ---- the journal (§7) ------------------------------------------------------------------
 
