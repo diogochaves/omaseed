@@ -448,6 +448,7 @@ for t in json.load(open(sys.argv[1])):
         esac
         qbt -F "torrents=@$file" -F "savepath=$save" "${extra[@]}" "$QBT/torrents/add" >/dev/null </dev/null
     done
+# shellcheck disable=SC2016 # expanded by the inner bash, from its positional arguments
 check "the box qBittorrent has the $count torrents" \
     bash -c '[ "$(omabox run -b "$1" -- curl -fsS "$2/torrents/info" | jq length)" = "$3" ]' _ "$BOX" "$QBT" "$count"
 check "the trackers' counts reached qBittorrent (a 38)" num_complete_ready
