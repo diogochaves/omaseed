@@ -5,6 +5,7 @@
 #include "ui/app/App.hpp"
 
 #include "core/LibraryDisplays.hpp"
+#include "core/StallProbe.hpp"
 #include "core/StateFile.hpp"
 #include "core/TorrentFilterModel.hpp"
 
@@ -70,6 +71,7 @@ void App::updateDisplay()
         return;
     m_displayScope = scope;
     m_display = display;
+    core::StallProbe::note("display"); // #314: a display switch rebuilds the list's face
     Q_EMIT displayChanged();
 }
 

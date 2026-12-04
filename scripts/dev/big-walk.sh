@@ -18,6 +18,8 @@
 #   scripts/dev/big-walk.sh --interactive    # Diogo: the box is a window on workspace 9; each
 #                                            # stage waits for enter
 #
+# OMASEED_BIG_BOX (default big-walk): the box's name. OMASEED_BIG_ONLY=space: stages L and S
+# alone, no plan (for measuring Space).
 # OMASEED_BIG_N (default 3500): the library's size. OMASEED_BIG_LIMIT_MS (default 500): the
 # longest stall a stage may have. 500 for a Debug build: a frame budget would flag the debug
 # build's own slowness, while #314 and #323 were seconds long; a Release build can be held to
@@ -34,7 +36,7 @@ export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
 cd "$repo"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 APP_ID=io.github.diogochaves.omaseed
-BOX=big-walk
+BOX="${OMASEED_BIG_BOX:-big-walk}"
 BOX_HOME=/home/sbx
 QBT="http://127.0.0.1:${OMASEED_BOX_QBT_PORT:-8090}/api/v2"
 N="${OMASEED_BIG_N:-3500}"
@@ -196,6 +198,7 @@ stage "S2, back to the table" "$from"
 check "S2: no stall over $LIMIT ms going back to the table" under_limit
 
 # ---- P: a plan of 1,370 rechecks (#323) ---------------------------------------------------
+if [ "${OMASEED_BIG_ONLY:-}" != space ]; then
 echo "P. do --plan: 1370 rechecks in three lines"
 check "the box's state.json allows Fixes" \
     test "$(jq -r '.agents.fixes // "off"' "$state")" = allow
@@ -236,6 +239,7 @@ echo "  the rechecks: ${recheck_done:+done after $recheck_done s}${recheck_done:
 step "After the plan" "The table after 1,370 rechecks: all seeding again; the strip names the plan (1370 rechecking or done)."
 stage "P, the plan and the syncs that follow" "$from"
 check "P: no stall over $LIMIT ms through the plan and its sync" under_limit
+fi
 
 if [ "$INTERACTIVE" = 0 ]; then
     printf '\n## Stalls\n\n%s\n## Checks\n\n%s' "$NUMBERS" "$CHECKS" >>"$OUT/index.md"
