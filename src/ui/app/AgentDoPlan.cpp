@@ -97,9 +97,6 @@ QJsonObject lineOptions(const AgentPlan::Plan &plan,
                         bool dryRun)
 {
     QJsonObject options = AgentPlan::options(line, server, dryRun);
-    // #330: a move line leaves the copies already there out until the plan's window says them
-    // (C2); its check, probe and run alike.
-    options.insert(QStringLiteral("planLine"), true);
     if (line.action != QLatin1String("remove"))
         return options;
     QJsonArray going;
@@ -722,10 +719,24 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
         QVariantList rows;
         QStringList wheres;
         QStringList checks;
+        // DECISIONS C61 FT7: a move's copies already there, a group of their own after it.
+        QVariantList copyRows;
+        QJsonArray copies;
         for (int i : group.lines) {
             const AgentPlan::Line &line = run->plan.lines.at(i);
             const QJsonArray torrents = resolved(run->checks.at(i));
-            count += weightOf(line, run->checks.at(i));
+            // As its ask's probe read them (with what stays at each source), else as its dry
+            // run did: do move --dry-run's copies[].
+            const QVariantMap probed = run->requests.value(i);
+            const QJsonArray lineCopies =
+                probed.contains(QStringLiteral("copies"))
+                    ? QJsonArray::fromVariantList(probed.value(QStringLiteral("copies")).toList())
+                    : run->checks.at(i).value(QStringLiteral("copies")).toArray();
+            QHash<QString, QJsonObject> copyOf;
+            for (const QJsonValue &copy : lineCopies)
+                copyOf.insert(copy.toObject().value(QStringLiteral("hash")).toString(),
+                              copy.toObject());
+            count += weightOf(line, run->checks.at(i)) - int(copyOf.size());
             if (!line.to.isEmpty()) {
                 if (!perFolder.contains(line.to))
                     folders << line.to;
@@ -762,6 +773,20 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
                 const QJsonObject torrent = value.toObject();
                 const QString hash = torrent.value(QStringLiteral("hash")).toString();
                 const QString name = torrent.value(QStringLiteral("name")).toString();
+                if (const auto copy = copyOf.constFind(hash); copy != copyOf.cend()) {
+                    // Board 72 §6: "12 files · 3.4 GB", what is there and rechecked.
+                    const qint64 files = copy->value(QStringLiteral("files")).toInteger();
+                    copyRows.append(QVariantMap{
+                        {QStringLiteral("key"), QStringLiteral("%1:%2").arg(i).arg(hash)},
+                        {QStringLiteral("name"), name},
+                        {QStringLiteral("line"),
+                         QStringLiteral("%1 · %2").arg(
+                             countOf(files, QStringLiteral("file"), QStringLiteral("files")),
+                             core::Format::size(
+                                 copy->value(QStringLiteral("bytes")).toInteger()))}});
+                    copies.append(*copy);
+                    continue;
+                }
                 names << name;
                 QStringList said;
                 if (const int row = model->indexOfHash(hash); row >= 0) {
@@ -829,7 +854,22 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
                 more << QStringLiteral("every file found");
             out.insert(QStringLiteral("more"), more.join(QStringLiteral(" · ")));
         }
-        groups.append(out);
+        if (count > 0 || copyRows.isEmpty())
+            groups.append(out);
+        if (!copyRows.isEmpty()) {
+            // FT7: "Use the copies in TO · N", a box per torrent, its sentence summed once.
+            groups.append(QVariantMap{
+                {QStringLiteral("action"), QStringLiteral("use-copy")},
+                {QStringLiteral("head"),
+                 QStringLiteral("Use the copies in %1 · %2").arg(group.to).arg(copyRows.size())},
+                {QStringLiteral("asks"), true},
+                {QStringLiteral("count"), int(copyRows.size())},
+                {QStringLiteral("unit"), QStringLiteral("copy")},
+                {QStringLiteral("units"), QStringLiteral("copies")},
+                {QStringLiteral("rows"), copyRows},
+                {QStringLiteral("more"), AgentPlan::copiesLine(copies)},
+                {QStringLiteral("checks"), QStringList()}});
+        }
     }
     QVariantMap request{{QStringLiteral("action"), QStringLiteral("plan")},
                         {QStringLiteral("plan"), true},
@@ -1081,9 +1121,19 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
         if (ran) {
             const bool wide = serverWide(line.action);
             const int count = wide ? 1 : int(lineDone.size() + failed.size());
-            if (count > 0 && !actedBy.contains(line.action))
+            // DECISIONS C61 FT8: the journal's "(34 move, 4 use the copy there)".
+            int copies = 0;
+            for (const QJsonValue &value : std::as_const(lineDone))
+                copies += value.toObject().value(QStringLiteral("copy")).toBool() ? 1 : 0;
+            const QString usesCopy = QStringLiteral("use the copy there");
+            if (count > copies && !actedBy.contains(line.action))
                 actedOrder << line.action;
-            actedBy[line.action] += count;
+            if (copies > 0 && !actedBy.contains(usesCopy))
+                actedOrder << usesCopy;
+            if (count > copies)
+                actedBy[line.action] += count - copies;
+            if (copies > 0)
+                actedBy[usesCopy] += copies;
             acted += count;
             didnt += int(failed.size());
             const QString where = line.to.isEmpty() ? QString()
@@ -1094,10 +1144,14 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
                 torrentLines << QStringLiteral("agent: %1 on %2, in the plan")
                                     .arg(line.action, m_service->currentServer().name);
             for (const QJsonValue &value : std::as_const(lineDone))
-                torrentLines << QStringLiteral("agent: %1 on %2%3, in the plan")
+                // DECISIONS C61 FT8: a copy already there is said as the move's own landing.
+                torrentLines << QStringLiteral("agent: %1 on %2%3%4, in the plan")
                                     .arg(line.action,
                                          value.toObject().value(QStringLiteral("name")).toString(),
-                                         where);
+                                         where,
+                                         value.toObject().value(QStringLiteral("copy")).toBool()
+                                             ? QStringLiteral(", using the copy there")
+                                             : QString());
             for (const QJsonValue &value : std::as_const(failed)) {
                 const QJsonObject each = value.toObject();
                 const QString name = each.value(QStringLiteral("name")).toString();

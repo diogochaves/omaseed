@@ -64,8 +64,6 @@ struct DoOptions
     bool probe = false;  ///< the app's own: answer the ask's map, open nothing (a plan's)
     bool inPlan = false; ///< the app's own: a plan's line, never asked on its own
     int planId = 0;      ///< the app's own: the plan it is a line of (#304, App::AgentAct::plan)
-    /// The app's own: a plan's line, checked, probed or run (#330: its copies left out, C2).
-    bool planLine = false;
     /// The app's own: the torrents the plan's remove and delete lines name, as given; a
     /// sharer among them doesn't stay for a remove line (C56 RF4).
     QStringList planGoing;
@@ -92,13 +90,12 @@ DoOptions parseOptions(const QString &json)
         bool good = true;
         if (key == QLatin1String("list") || key == QLatin1String("dryRun") ||
             key == QLatin1String("probe") || key == QLatin1String("inPlan") ||
-            key == QLatin1String("keepSource") || key == QLatin1String("planLine")) {
+            key == QLatin1String("keepSource")) {
             good = value.isBool();
             (key == QLatin1String("list")         ? options.list
              : key == QLatin1String("dryRun")     ? options.dryRun
              : key == QLatin1String("probe")      ? options.probe
              : key == QLatin1String("keepSource") ? options.keepSource
-             : key == QLatin1String("planLine")   ? options.planLine
                                                   : options.inPlan) = value.toBool();
         } else if (key == QLatin1String("planId")) {
             good = value.isDouble() && value.toInt() > 0;
@@ -288,12 +285,11 @@ AgentDo::AgentDo(App *app, AgentService *service)
 
 void AgentDo::run(const QString &json, uint callerPid, const Reply &reply)
 {
-    // probe, inPlan, planLine, planId and planGoing are the plan's own (AgentDoPlan.cpp): never
+    // probe, inPlan, planId and planGoing are the plan's own (AgentDoPlan.cpp): never
     // from the bus.
     const QJsonObject given = QJsonDocument::fromJson(json.toUtf8()).object();
     for (const QString &key : {QStringLiteral("probe"),
                                QStringLiteral("inPlan"),
-                               QStringLiteral("planLine"),
                                QStringLiteral("planId"),
                                QStringLiteral("planGoing")})
         if (given.contains(key)) {
@@ -1632,32 +1628,11 @@ void AgentDo::proceedMove(const QString &json,
                 return;
             }
             // DECISIONS C61 FT1, FT7: the torrents whose whole copy is already there, pointed at
-            // it and rechecked, nothing copied. A plan's move line leaves them out as before
-            // until its window says so (#330's C2).
-            const DoOptions given = parseOptions(json);
-            const bool inPlan = given.inPlan || given.planLine;
-            const QVariantList copies =
-                inPlan ? QVariantList() : words.value(QStringLiteral("copies")).toList();
-            // The sheet's words no longer count a copy there as left out (C61 FT2): a plan's
-            // line says it left out in today's words, so none is dropped silently.
-            QVariantList leftOutAll = words.value(QStringLiteral("leftOut")).toList();
-            if (inPlan)
-                for (const QVariant &value : words.value(QStringLiteral("copies")).toList()) {
-                    const QVariantMap copy = value.toMap();
-                    leftOutAll << QVariantMap{
-                        {QStringLiteral("hash"), copy.value(QStringLiteral("hash"))},
-                        {QStringLiteral("name"), copy.value(QStringLiteral("name"))},
-                        {QStringLiteral("why"), QStringLiteral("exists-at-destination")},
-                        {QStringLiteral("message"),
-                         QStringLiteral("%1 is already in %2: move it aside, move, then merge it "
-                                        "back")
-                             .arg(copy.value(QStringLiteral("name")).toString(),
-                                  copy.value(QStringLiteral("to")).toString())}};
-                }
-            // A plan's line of copies alone has nothing it would send.
-            const bool canMove =
-                words.value(QStringLiteral("canMove")).toBool() &&
-                !(inPlan && words.value(QStringLiteral("moveHashes")).toStringList().isEmpty());
+            // it and rechecked, nothing copied; a plan's move line's too, said in the plan's
+            // window as a group of their own (AgentDoPlan.cpp), so its check, probe and run agree.
+            const QVariantList copies = words.value(QStringLiteral("copies")).toList();
+            const QVariantList leftOutAll = words.value(QStringLiteral("leftOut")).toList();
+            const bool canMove = words.value(QStringLiteral("canMove")).toBool();
             QSet<QString> copyHashes;
             for (const QVariant &copy : copies)
                 copyHashes.insert(copy.toMap().value(QStringLiteral("hash")).toString());
@@ -1840,11 +1815,8 @@ void AgentDo::proceedMove(const QString &json,
                                     .arg(action, many, where),
                                 true);
                 QVariantMap request;
-                if (!dryRun) {
-                    QVariantMap shown = words;
-                    shown.insert(QStringLiteral("copies"), copies); // none in a plan's line
-                    request = self->moveRequest(action, shown, to, id, caller);
-                }
+                if (!dryRun)
+                    request = self->moveRequest(action, words, to, id, caller);
                 const auto answer = [self,
                                      json,
                                      caller,
@@ -1886,8 +1858,14 @@ void AgentDo::proceedMove(const QString &json,
                     // C45 V14, C50 GT3: a move always asks, whatever its line says (never
                     // allow). C61 FT7: the copies are said first, with what the move deletes.
                     QVariantMap asking = request;
-                    if (const QString said = copiesSentence(copies, to, keepSource, alone, kept);
-                        !said.isEmpty())
+                    if (parseOptions(json).probe) {
+                        // A plan's line: its window says the copies in a group of their own,
+                        // summed with the other lines' (FT7, AgentDoPlan.cpp).
+                        asking.insert(QStringLiteral("copies"),
+                                      copiesJson(copies, keepSource, kept).toVariantList());
+                    } else if (const QString said =
+                                   copiesSentence(copies, to, keepSource, alone, kept);
+                               !said.isEmpty())
                         asking.insert(QStringLiteral("checks"),
                                       QStringList{said} +
                                           asking.value(QStringLiteral("checks")).toStringList());

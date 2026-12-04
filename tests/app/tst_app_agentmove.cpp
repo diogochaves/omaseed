@@ -18,6 +18,7 @@
 #include "core/ActionOutcome.hpp"
 #include "core/AgentAnswers.hpp"
 #include "core/AgentText.hpp"
+#include "core/Format.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
 #include "core/MoveHistory.hpp"
@@ -265,6 +266,7 @@ private slots:
     void landingOnOneFileIsRefused();
     void aMovePausedForRoomEndedByAnAgent();
     void aCopyAlreadyThereIsUsed();
+    void aPlanUsesTheCopiesInOneAsk();
     void keepSourceKeepsTheCopyAtTheSource();
     void aCopyThatDiffersIsLeftOutWithItsCode();
 
@@ -1165,21 +1167,6 @@ void TestAppAgentMove::aCopyAlreadyThereIsUsed()
                  .arg(music));
     QVERIFY(!m_app->agentAsk()->isOpen());
 
-    // A plan's line doesn't use the copy yet (#330's C2): it is skipped, never dropped.
-    QJsonObject plan = run(*m_service, planOf({moveLine({kLantern, kHarbour}, music)}));
-    const QJsonObject planLine = plan.value(QLatin1String("lines")).toArray().first().toObject();
-    QCOMPARE(planLine.value(QLatin1String("torrents")).toArray().size(), 1);
-    const QJsonArray planSkipped = planLine.value(QLatin1String("skipped")).toArray();
-    QCOMPARE(planSkipped.size(), 1);
-    QCOMPARE(planSkipped.first().toObject().value(QLatin1String("hash")).toString(), kLantern);
-    QCOMPARE(planSkipped.first().toObject().value(QLatin1String("why")).toString(),
-             QStringLiteral("exists-at-destination"));
-    // Its copy alone: refused with it in failed[].
-    plan = run(*m_service, planOf({moveLine({kLantern}, music)}));
-    QVERIFY2(compact(plan).contains(QStringLiteral("exists-at-destination")),
-             qPrintable(compact(plan)));
-    QVERIFY(!m_app->agentAsk()->isOpen());
-
     // The ask: the copy's line, and the sentence with what goes and what stays.
     omaseed::app::AgentAsk *ask = m_app->agentAsk();
     const auto pending = begin(*m_service, compact(moveLine({kLantern, kHarbour}, music)));
@@ -1217,6 +1204,98 @@ void TestAppAgentMove::aCopyAlreadyThereIsUsed()
                             "copy already there and rechecked, its source copy deleted once it "
                             "checks")
                  .arg(music));
+    const QJsonObject spec = m_app->move()->job()->spec();
+    QCOMPARE(spec.value(QStringLiteral("useCopies")).toBool(), true);
+    QVERIFY(!spec.contains(QStringLiteral("keepSource")));
+}
+
+// DECISIONS C61 FT4, FT7 (#330's C2): a plan's move line uses the copies already there too. Its
+// dry run lists the copy among the line's torrents, nothing left out, and a line of the copy
+// alone would run; the window asks once, the copy in a group of its own, "Use the copies in TO
+// · 1", its sentence summed; the allowed plan runs as the dry run said, the job on useCopies.
+// A line's "keepSource" keeps the source copy.
+void TestAppAgentMove::aPlanUsesTheCopiesInOneAsk()
+{
+    const QString music = m_home->path() + QStringLiteral("/music");
+    copyAt(music);
+    startOnTwoDrives(10LL * 1024 * 1024 * 1024);
+    m_app->setAgentMoves(QStringLiteral("ask"));
+
+    QJsonObject plan = run(*m_service, planOf({moveLine({kLantern, kHarbour}, music)}));
+    QVERIFY2(codeOf(plan).isEmpty(), qPrintable(messageOf(plan)));
+    QJsonObject line = plan.value(QLatin1String("lines")).toArray().first().toObject();
+    QCOMPARE(line.value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+    QCOMPARE(line.value(QLatin1String("skipped")).toArray().size(), 0);
+    const QJsonArray torrents = line.value(QLatin1String("torrents")).toArray();
+    QCOMPARE(torrents.size(), 2);
+    QCOMPARE(torrents.last().toObject().value(QLatin1String("hash")).toString(), kLantern);
+    QCOMPARE(torrents.last().toObject().value(QLatin1String("copy")).toBool(), true);
+    // A line of the copy alone runs too.
+    plan = run(*m_service, planOf({moveLine({kLantern}, music)}));
+    QVERIFY2(codeOf(plan).isEmpty(), qPrintable(messageOf(plan)));
+    // keepSource on the line: the dry run's copy deletes nothing.
+    QJsonObject keeping = moveLine({kLantern}, music);
+    keeping.insert(QStringLiteral("keepSource"), true);
+    plan = run(*m_service, planOf({keeping}));
+    QVERIFY2(codeOf(plan).isEmpty(), qPrintable(messageOf(plan)));
+    QVERIFY2(plan.value(QLatin1String("lines"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QLatin1String("outcome"))
+                 .toString()
+                 .endsWith(QStringLiteral("its source copy kept")),
+             qPrintable(compact(plan)));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+
+    // For real: one ask, the move and the copy each a group.
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending =
+        begin(*m_service,
+              compact(QJsonObject{
+                  {QStringLiteral("plan"),
+                   compact(QJsonObject{{QStringLiteral("lines"),
+                                        QJsonArray{moveLine({kLantern, kHarbour}, music)}}})}}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    const QVariantList groups = ask->request().value(QStringLiteral("groups")).toList();
+    QCOMPARE(groups.size(), 2);
+    const QVariantMap moving = groups.first().toMap();
+    QCOMPARE(moving.value(QStringLiteral("head")).toString(),
+             QStringLiteral("Move 1 → %1").arg(music));
+    QCOMPARE(moving.value(QStringLiteral("rows")).toList().size(), 1);
+    const QVariantMap copies = groups.last().toMap();
+    QCOMPARE(copies.value(QStringLiteral("head")).toString(),
+             QStringLiteral("Use the copies in %1 · 1").arg(music));
+    QCOMPARE(copies.value(QStringLiteral("asks")).toBool(), true);
+    QCOMPARE(copies.value(QStringLiteral("units")).toString(), QStringLiteral("copies"));
+    const QVariantList rows = copies.value(QStringLiteral("rows")).toList();
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.first().toMap().value(QStringLiteral("key")).toString(),
+             QStringLiteral("0:") + kLantern);
+    QCOMPARE(rows.first().toMap().value(QStringLiteral("line")).toString(),
+             QStringLiteral("1 file · %1").arg(omaseed::core::Format::size(kFileSize)));
+    QCOMPARE(copies.value(QStringLiteral("more")).toString(),
+             QStringLiteral("Points it at the copy there and rechecks it, then deletes its 1 file "
+                            "(%1) from %2 once it checks. Files no torrent owns stay (1).")
+                 .arg(omaseed::core::Format::size(kFileSize), m_qbt.lib));
+    // The move group's lines say no copy: the copies' group does.
+    for (const QVariant &check : moving.value(QStringLiteral("checks")).toList())
+        QVERIFY2(!check.toString().contains(QStringLiteral("already in")),
+                 qPrintable(check.toString()));
+
+    QVariantList ticks;
+    for (const QVariant &group : groups)
+        for (const QVariant &row : group.toMap().value(QStringLiteral("rows")).toList())
+            ticks << row.toMap().value(QStringLiteral("key"));
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: ")));
+    ask->allow(ticks);
+    const QJsonObject object = finish(pending);
+    QCOMPARE(object.value(QLatin1String("answer")).toString(), QStringLiteral("allowed"));
+    line = object.value(QLatin1String("lines")).toArray().first().toObject();
+    const QJsonArray done = line.value(QLatin1String("done")).toArray();
+    QCOMPARE(done.size(), 2);
+    QCOMPARE(done.last().toObject().value(QLatin1String("copy")).toBool(), true);
+    QCOMPARE(line.value(QLatin1String("failed")).toArray().size(), 0);
     const QJsonObject spec = m_app->move()->job()->spec();
     QCOMPARE(spec.value(QStringLiteral("useCopies")).toBool(), true);
     QVERIFY(!spec.contains(QStringLiteral("keepSource")));
