@@ -84,6 +84,7 @@
 #include "ui/app/AgentAsk.hpp"
 #include "ui/app/DriveRead.hpp"
 #include "ui/app/MoveController.hpp"
+#include "ui/app/SpaceDrives.hpp"
 
 #include <QDate>
 #include <QDateTime>
@@ -2913,8 +2914,25 @@ public:
     /// (false) or an existing (true) install gets, as if this build read state.json first now.
     Q_INVOKABLE void resetDisplays(bool existingInstall);
 
+    /// DECISIONS C58 SB1: what Space groups by, "folder", "drive" or "tracker": one choice
+    /// for the window, kept in state.json's `displays` beside them.
+    Q_PROPERTY(QString spaceBy READ spaceBy NOTIFY spaceByChanged)
+    QString spaceBy() const { return m_displays.spaceBy(); }
+    Q_INVOKABLE void setSpaceBy(const QString &by);
+    /// `b` in Space: folder, drive, tracker, folder.
+    Q_INVOKABLE void cycleSpaceBy();
+    /// By drive before the first reading of the drives has landed (SpaceDrives): Space
+    /// groups by folder meanwhile, and its line says "reading drives…".
+    Q_PROPERTY(bool spaceDrivesReading READ spaceDrivesReading NOTIFY spaceByChanged)
+    bool spaceDrivesReading() const;
+    /// SB8's drives as SpaceDrives::drives reads them (step 3 draws them).
+    Q_PROPERTY(QVariantList spaceDrives READ spaceDrivesList NOTIFY spaceByChanged)
+    QVariantList spaceDrivesList() const;
+    SpaceDrives *spaceDrives() const { return m_spaceDrives; }
+
 Q_SIGNALS:
     void displayChanged();
+    void spaceByChanged();
 
 private:
     void setUpLibraryDisplays();
@@ -2923,6 +2941,13 @@ private:
     /// Writes the displays when this run decided them and has not written them yet: the first
     /// write to state.json takes them along (writeStateSection()).
     void saveDisplaysFirst();
+    /// The model's grouping for spaceBy (folder until the drives are read), and whether
+    /// SpaceDrives reads: only while Space shows by drive.
+    void applySpaceBy();
+    /// What SpaceDrives reads: each save folder after the path map, and the torrents.
+    SpaceDrivesInput spaceDrivesInput() const;
+    SpaceDrives *m_spaceDrives = nullptr;
+    QString m_spaceDrivesServerId; ///< the server the drives were read for
     core::LibraryDisplays m_displays;
     bool m_displaysUnsaved = false;
     QString m_display = QStringLiteral("rows");
