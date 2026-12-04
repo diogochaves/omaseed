@@ -5,6 +5,20 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.23.1 — 2026-12-04
+
+### Added
+
+- **A server that stops answering says when its disk is why.** If its save folder's hard disk
+  is saturated, "NAME isn't answering" adds "busy writing to FOLDER", in the banner, the rail
+  and the notice, and the dim line adds how busy it is. A refused connection never says it.
+  (#123, board 71 BZ7)
+- **Agents can ask why downloads are slow.** `omaseed status --json` gains `drives[]` (each
+  drive under an active torrent: kind, how busy, writes and MB a second, the torrents on it)
+  and `whySlow` (the saturated drive, its sentence and the ways out). Plain `status` says it
+  in a "Slow: …" line and a "Way out: …" line naming `do queueing` and `do stop`. (#328, board
+  71 BZ8)
+
 ## v0.23.0 — 2026-12-04
 
 ### Added
