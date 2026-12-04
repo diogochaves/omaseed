@@ -260,7 +260,9 @@ TestCase {
         compare(tile.name, App.filtered.data(App.filtered.index(first.row, 0), TorrentModel.NameRole));
         verify(Qt.colorEqual(findChild(tile, "spaceTileLine").color, tile.stateColor));
         compare(findChild(view.librarySpace, "spaceHeadWord").text, "Where the space goes");
-        verify(findChild(view.librarySpace, "spaceHeadLine").text.indexOf("by folder, then torrent") > 0);
+        // C58 SB1: by folder, picked in the map's line; the legend says where thin ends (SB4).
+        verify(findChild(view.librarySpace, "spaceBy_folder").on);
+        compare(findChild(view.librarySpace, "spaceLegendThin").text, "thin: under 10");
 
         // The cursor: its block's edge, its name over the map, its folder's line.
         view.table.moveCursorTo(first.row);
@@ -309,6 +311,55 @@ TestCase {
         tryVerify(() => view.moveSheet.opened);
         view.moveSheet.close();
         tryVerify(() => !view.moveSheet.opened);
+    }
+
+    // DECISIONS C58 SB1–SB3, SB9: `b` cycles what space groups by, folder · drive · tracker,
+    // as a click on the map's line does; every group keeps its torrents the largest first, and
+    // its name has its health strip under it. By drive, the map groups by folder until the
+    // drives are read (the demo's are made up, never this machine's).
+    function test_b_cycles_the_grouping() {
+        App.setDisplay("space");
+        waitForRendering(view);
+        compare(App.spaceBy, "folder");
+        keyClick(Qt.Key_B);
+        compare(App.spaceBy, "drive");
+        tryVerify(() => App.filtered.spaceBy === TorrentFilterModel.SpaceByDrive);
+        verify(!App.spaceDrivesReading);
+        verify(findChild(view.librarySpace, "spaceBy_drive").on);
+        verify(!findChild(view.librarySpace, "spaceMoveFolder").visible, "a drive is not a folder to move");
+        compare(App.filtered.groups.every(group => group.by === "drive"), true);
+        keyClick(Qt.Key_B);
+        compare(App.spaceBy, "tracker");
+        compare(App.filtered.spaceBy, TorrentFilterModel.SpaceByTracker);
+        waitForRendering(view);
+        const groups = App.filtered.groups;
+        verify(groups.length > 1);
+        // The largest first, and inside each its torrents the largest first (SB2).
+        for (let i = 1; i < groups.length; ++i)
+            verify(groups[i - 1].bytes >= groups[i].bytes);
+        for (const group of groups) {
+            let last = Infinity;
+            for (let row = group.first; row < group.first + group.count; ++row) {
+                const size = App.filtered.data(App.filtered.index(row, 0), TorrentModel.SizeRole) ?? 0;
+                verify(size <= last, group.key + " row " + row);
+                last = size;
+            }
+        }
+        // Each framed group's name, then its strip, as wide as its frame.
+        const frames = view.librarySpace.layout.folders.filter(folder => folder.head > 0);
+        verify(frames.length > 0);
+        const strip = findChild(findChild(view.librarySpace, "spaceFolder_0"), "spaceFolderStrip");
+        verify(strip.visible);
+        compare(strip.height, Theme.spaceHealthHeight);
+        // A click on the line picks too; the choice is kept for the window.
+        mouseClick(findChild(view.librarySpace, "spaceBy_folder"));
+        compare(App.spaceBy, "folder");
+        compare(App.filtered.spaceBy, TorrentFilterModel.SpaceByFolder);
+        // `b` does nothing outside space.
+        App.setDisplay("table");
+        view.table.forceActiveFocus();
+        keyClick(Qt.Key_B);
+        compare(App.spaceBy, "folder");
     }
 
     // The map's layout, on rows of known sizes: board 51's halves, the 1 % floor, the chips.
@@ -515,8 +566,15 @@ TestCase {
         // The palette's rows run the same.
         view.runCommand("displaySpace");
         compare(App.display, "space");
-        // Space has no sort block: size orders its map, and the footer says so.
-        compare(view.displayMenu.items.filter(item => item.radio === true).length, 0);
+        // Space has no sort block: size orders its map, and the footer says so. Its block
+        // is what the map groups by (C58 SB1).
+        compare(view.displayMenu.items.filter(item => item.radio === true).map(item => item.action),
+                ["by:folder", "by:drive", "by:tracker"]);
+        compare(view.displayMenu.items.find(item => item.checked && item.radio === true).action, "by:folder");
+        view.displayMenu.activated("by:tracker");
+        compare(App.spaceBy, "tracker");
+        compare(view.displayMenu.items.find(item => item.checked && item.radio === true).action, "by:tracker");
+        App.setSpaceBy("folder");
         compare(view.displayMenu.footer, "size orders the map, the largest first");
         view.runCommand("displayTable");
         compare(App.display, "table");

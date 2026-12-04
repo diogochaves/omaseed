@@ -50,6 +50,7 @@ qt_add_qml_module(omaseed-kit
         Glyphs.qml
         Hairline.qml
         Hatch.qml
+        HealthStrip.qml
         Icon.qml
         IconButton.qml
         Ink.qml

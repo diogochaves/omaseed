@@ -496,6 +496,19 @@ QtObject {
             "about": qsTr("Sort by name, size, progress, speed, ratio, eta or date added; a click on a header sorts by any column")
         },
         {
+            // DECISIONS C58 SB1: in space, `b` cycles what the map groups by. The table takes
+            // it only while space shows (MainView's _tableAction).
+            "area": "table",
+            "key": "b",
+            "action": "spaceBy",
+            "label": qsTr("group by"),
+            "column": "view",
+            "rank": 3.5,
+            "helpKeys": "b",
+            "help": qsTr("space: by folder · drive · tracker"),
+            "about": qsTr("In space: group the map by folder, by drive or by tracker")
+        },
+        {
             "area": "global",
             "key": "A",
             "action": "altSpeed",

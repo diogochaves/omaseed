@@ -2003,6 +2003,12 @@ Item {
         case Qt.Key_N:
             root.torrentAction("copyName");
             return true;
+        case Qt.Key_B:
+            // DECISIONS C58 SB1: space's grouping, folder · drive · tracker.
+            if (shift || App.display !== "space")
+                return false;
+            App.cycleSpaceBy();
+            return true;
         case Qt.Key_X:
             // docs/32 D3: the failure block's `x`, only while the pane shows it on the story.
             if (details.collapsed || details.currentTab !== details.tabStory || root.cursorHash.length === 0
@@ -3785,10 +3791,18 @@ Item {
         categoryWord: root.categoryWord
         sortOrder: App.filtered.sortOrder
         sortRole: App.filtered.sortRoleName
+        spaceBy: App.spaceBy
         z: 9
 
-        onActivated: action => action.startsWith("sort:") ? root.pickSort(action.slice(5))
-                                                           : root.pickDisplay(action)
+        onActivated: action => {
+            if (action.startsWith("sort:"))
+                root.pickSort(action.slice(5));
+            else if (action.startsWith("by:")) {
+                App.setSpaceBy(action.slice(3)); // C58 SB1
+                root.focusHome();
+            } else
+                root.pickDisplay(action);
+        }
     }
 
     AltSpeedMenu {
