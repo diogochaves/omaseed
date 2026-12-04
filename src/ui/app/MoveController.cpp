@@ -593,7 +593,9 @@ bool MoveController::startSpec(const QJsonObject &specIn)
         if (why.isEmpty())
             why = tr("nothing to move");
         const QString title = spec.value(QStringLiteral("title")).toString();
-        const QStringList about = plan.leftOut() + plan.intoItself() + plan.movedSince();
+        // DECISIONS C61: a copy already there is left out until #330's B1.
+        const QStringList about =
+            plan.leftOut() + plan.useCopy() + plan.intoItself() + plan.movedSince();
         Q_EMIT note(tr("%1 wasn't moved: %2").arg(title, why), about, true);
         // C18 D1: the strip names it by its title ("games", "3 torrents"), never a list.
         Q_EMIT outcome(
@@ -1045,6 +1047,23 @@ QVariantMap MoveController::stepFor(const QString &hash) const
         glyph = QStringLiteral("✓");
         text = tr("moved");
         kind = QStringLiteral("ok");
+        break;
+    // DECISIONS C61 FT8: a copy already there; #330's B1 owns these words.
+    case MoveJob::Step::Pointing:
+    case MoveJob::Step::Checking:
+        glyph = QStringLiteral("↻");
+        text = tr("checking");
+        kind = QStringLiteral("busy");
+        break;
+    case MoveJob::Step::Checked:
+        glyph = QStringLiteral("✓");
+        text = tr("used the copy there");
+        kind = QStringLiteral("ok");
+        break;
+    case MoveJob::Step::Short:
+        glyph = QStringLiteral("✕");
+        text = tr("its copy there checked short");
+        kind = QStringLiteral("bad");
         break;
     case MoveJob::Step::Failed:
         glyph = QStringLiteral("✕");

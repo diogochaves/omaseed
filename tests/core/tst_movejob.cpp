@@ -37,6 +37,7 @@ struct Library
         QString state = QStringLiteral("stalledUP");
         qint64 bytes = 0;
         bool autoTmm = false;
+        double progress = 1.0;
         qint64 addedOn = 1792075500; ///< three days before the tests' clock
     };
     QMap<QString, Row> rows;
@@ -71,6 +72,7 @@ struct Library
                                    {QStringLiteral("state"), it->state},
                                    {QStringLiteral("completed"), it->bytes},
                                    {QStringLiteral("size"), it->bytes},
+                                   {QStringLiteral("progress"), it->progress},
                                    {QStringLiteral("auto_tmm"), it->autoTmm},
                                    {QStringLiteral("added_on"), it->addedOn}});
         }
@@ -99,6 +101,13 @@ class TestMoveJob : public QObject
     MoveJob *m_job = nullptr;
     QDateTime m_now;
     QList<QPair<QStringList, QString>> m_sent;
+    // DECISIONS C61: what the job asked for a copy already there.
+    QList<QStringList> m_stopped;
+    QList<QPair<QStringList, QString>> m_pointed;
+    QList<QStringList> m_rechecked;
+    QList<QStringList> m_started;
+    QStringList m_autoOn;
+    QStringList m_checked;
 
     void poll(bool full = false)
     {
@@ -148,6 +157,68 @@ class TestMoveJob : public QObject
                 &MoveJob::sendRequested,
                 m_job,
                 [this](const QStringList &h, const QString &l) { m_sent.append({h, l}); });
+        connect(m_job, &MoveJob::stopRequested, m_job, [this](const QStringList &h) {
+            m_stopped << h;
+        });
+        connect(m_job,
+                &MoveJob::pointAtRequested,
+                m_job,
+                [this](const QStringList &h, const QString &p) { m_pointed.append({h, p}); });
+        connect(m_job, &MoveJob::recheckRequested, m_job, [this](const QStringList &h) {
+            m_rechecked << h;
+        });
+        connect(m_job, &MoveJob::startRequested, m_job, [this](const QStringList &h) {
+            m_started << h;
+        });
+        connect(
+            m_job, &MoveJob::autoManagementRequested, m_job, [this](const QStringList &h, bool on) {
+                if (on)
+                    m_autoOn += h;
+            });
+        connect(m_job, &MoveJob::copyChecked, m_job, [this](const QString &h) { m_checked << h; });
+    }
+    /// A folder's plan as MoveJob::planJson writes it with `useCopies`: `copies` use the copy
+    /// at kTo (one file each, its size noted), `moves` move.
+    QJsonObject copyPlan(const QList<int> &copies, const QList<int> &moves = {}) const
+    {
+        QJsonArray items;
+        const auto item = [this](int i, const QString &kind) {
+            const qint64 bytes = m_library.rows.value(hashOf(i)).bytes;
+            QJsonObject json{{QStringLiteral("hash"), hashOf(i)},
+                             {QStringLiteral("name"), QStringLiteral("t%1").arg(i)},
+                             {QStringLiteral("from"), kRoot},
+                             {QStringLiteral("to"), kTo},
+                             {QStringLiteral("bytes"), bytes},
+                             {QStringLiteral("kind"), kind},
+                             {QStringLiteral("why"), QString()}};
+            if (m_library.rows.value(hashOf(i)).autoTmm)
+                json.insert(QStringLiteral("autoTmm"), true);
+            if (kind == QLatin1String("useCopy")) {
+                json.insert(QStringLiteral("copyFiles"),
+                            QJsonArray{QJsonObject{
+                                {QStringLiteral("path"), QStringLiteral("t%1/t%1.bin").arg(i)},
+                                {QStringLiteral("size"), bytes}}});
+                json.insert(QStringLiteral("copyBytes"), bytes);
+            }
+            return json;
+        };
+        for (int i : moves)
+            items.append(item(i, QStringLiteral("move")));
+        for (int i : copies)
+            items.append(item(i, QStringLiteral("useCopy")));
+        return {{QStringLiteral("root"), kRoot},
+                {QStringLiteral("newPath"), kTo},
+                {QStringLiteral("items"), items},
+                {QStringLiteral("spec"),
+                 QJsonObject{{QStringLiteral("kind"), QStringLiteral("folder")},
+                             {QStringLiteral("useCopies"), true}}}};
+    }
+    /// The recheck asked for `i` is taken and seen running.
+    void passCheck(int i)
+    {
+        m_job->onRecheckResult({hashOf(i)}, ApiError());
+        m_library.state(i, QStringLiteral("checkingUP"));
+        poll();
     }
 
 private slots:
@@ -157,6 +228,12 @@ private slots:
         m_model = new TorrentModel;
         m_now = QDateTime(QDate(2026, 10, 18), QTime(14, 0), QTimeZone::UTC);
         m_sent.clear();
+        m_stopped.clear();
+        m_pointed.clear();
+        m_rechecked.clear();
+        m_started.clear();
+        m_autoOn.clear();
+        m_checked.clear();
         newJob();
     }
     void cleanup()
@@ -900,6 +977,270 @@ private slots:
         m_library.addAt(4, kMiB, m_now, kRoot + "/handheld");
         poll();
         QCOMPARE(m_job->addedDuring(), QStringList({hashOf(4)}));
+    }
+
+    // ---- DECISIONS C61: a copy already there (board 72 FT2, FT3, FT5, FT8; #330) ----------
+
+    void aCopyIsPointedCheckedAndStarted()
+    {
+        // FT2: no wave and no room: the move goes out as ever, the copies one at a time,
+        // smallest first, each stopped, re-pointed, rechecked, read, started again.
+        m_library.add(1, 3 * kMiB);
+        m_library.add(2, 2 * kMiB);
+        m_library.add(3, 1 * kMiB);
+        m_library.rows[hashOf(3)].autoTmm = true;
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({2, 3}, {1}), QStringLiteral("home")));
+        QCOMPARE(sentHashes(), QStringList({hashOf(1)}));
+        QCOMPARE(m_pointed.size(), 1);
+        QCOMPARE(m_pointed.constFirst(), qMakePair(QStringList({hashOf(3)}), kTo));
+        QCOMPARE(m_stopped, QList<QStringList>({{hashOf(3)}}));
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Pointing);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Waiting);
+        QCOMPARE(m_job->bytesTotal(), 3 * kMiB); // the copies copy nothing
+        QVERIFY(m_job->promisedMoves().size() == 1);
+
+        // A poll shows it there: rechecked there.
+        m_job->onPointResult({hashOf(3)}, ApiError());
+        m_library.land(3);
+        m_library.state(3, QStringLiteral("stoppedUP"));
+        poll();
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Checking);
+        QCOMPARE(m_rechecked, QList<QStringList>({{hashOf(3)}}));
+        // The old progress reads 100 % before the check: not read until the check is seen.
+        poll();
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Checking);
+        m_job->onRecheckResult({hashOf(3)}, ApiError());
+        m_library.state(3, QStringLiteral("checkingUP"));
+        poll();
+        QCOMPARE(m_job->summary().copiesChecking, 1);
+        QVERIFY(m_checked.isEmpty());
+
+        // FT3's gate: 100 %, not checking, no error.
+        m_library.state(3, QStringLiteral("stoppedUP"));
+        poll();
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Checked);
+        QCOMPARE(m_job->entry(hashOf(3))->checkedPercent, 100);
+        QCOMPARE(m_checked, QStringList({hashOf(3)}));
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(3)}}));
+        // The next copy goes.
+        QCOMPARE(m_pointed.last(), qMakePair(QStringList({hashOf(2)}), kTo));
+
+        m_job->onPointResult({hashOf(2)}, ApiError());
+        m_library.land(2);
+        poll();
+        m_job->onRecheckResult({hashOf(2)}, ApiError());
+        m_library.state(2, QStringLiteral("checkingUP"));
+        poll();
+        m_library.state(2, QStringLiteral("stoppedUP"));
+        m_library.land(1);
+        poll();
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        // FT8: the summary counts them; a copy used is a move (L11) and keeps its automatic
+        // management for move back (#349).
+        m_job->noteSourceDeleted(hashOf(3), kMiB);
+        const MoveJob::Summary summary = m_job->summary();
+        QCOMPARE(summary.moved, 1);
+        QCOMPARE(summary.copies, 2);
+        QCOMPARE(summary.copiesChecked, 2);
+        QCOMPARE(summary.copiesShort, 0);
+        QCOMPARE(summary.bytesDeleted, kMiB);
+        QCOMPARE(summary.total, 3);
+        QCOMPARE(m_job->movedFrom().value(hashOf(2)), kRoot);
+        QCOMPARE(m_job->movedTo().value(hashOf(3)), kTo);
+        QCOMPARE(m_job->hadAutoTmm(), QStringList({hashOf(3)}));
+        QVERIFY(m_autoOn.isEmpty());
+    }
+
+    void aShortCopyGoesBack()
+    {
+        // FT5: below 100 %, it is pointed back, rechecked there, started again if it ran, and
+        // its automatic management is put back (#349); the copy there is left as found.
+        m_library.add(1, kMiB);
+        m_library.rows[hashOf(1)].autoTmm = true;
+        poll();
+        QSignalSpy shorts(m_job, &MoveJob::copyShort);
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        m_library.land(1);
+        poll();
+        passCheck(1);
+        m_library.state(1, QStringLiteral("stoppedDL"));
+        m_library.rows[hashOf(1)].progress = 0.9;
+        poll();
+        const MoveJob::Entry *entry = m_job->entry(hashOf(1));
+        QCOMPARE(entry->step, MoveJob::Step::Short);
+        QCOMPARE(entry->checkedPercent, 90);
+        QCOMPARE(entry->causeKey, QStringLiteral("copyShort"));
+        QCOMPARE(entry->reason, QStringLiteral("its copy in %1 checked 90 %").arg(kTo));
+        QCOMPARE(shorts.count(), 1);
+        QCOMPARE(m_pointed.last(), qMakePair(QStringList({hashOf(1)}), kRoot));
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+
+        // Back at its folder: rechecked there, then started again.
+        m_library.land(1, kRoot);
+        m_library.state(1, QStringLiteral("stoppedUP"));
+        m_library.rows[hashOf(1)].progress = 1.0;
+        poll();
+        QCOMPARE(m_rechecked.size(), 2);
+        QCOMPARE(m_rechecked.last(), QStringList({hashOf(1)}));
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        for (int i = 0; i < 4; ++i)
+            poll();
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+        QCOMPARE(m_autoOn, QStringList({hashOf(1)}));
+        QCOMPARE(m_job->entry(hashOf(1))->backStage, 0);
+        const MoveJob::Summary summary = m_job->summary();
+        QCOMPARE(summary.copiesShort, 1);
+        QCOMPARE(summary.copiesChecked, 0);
+        QVERIFY(m_job->movedFrom().isEmpty());
+    }
+
+    void aCopyInErrorThereGoesBack()
+    {
+        m_library.add(1, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        m_library.land(1);
+        poll();
+        passCheck(1);
+        m_library.state(1, QStringLiteral("error"));
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+        QVERIFY(m_checked.isEmpty());
+    }
+
+    void quitMidCheckRestartsTheCheck()
+    {
+        // FT5 after a quit (M13): a cut recheck is started again, and a copy that passed with
+        // no delete noted is said again only once omaseed reads the gate again.
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("home.json"));
+        m_library.add(1, kMiB);
+        m_library.add(2, 2 * kMiB);
+        poll();
+        m_job->setFilePath(file);
+        QVERIFY(m_job->startJson(copyPlan({1, 2}), QStringLiteral("home")));
+        m_library.land(1);
+        poll();
+        passCheck(1);
+        m_library.state(1, QStringLiteral("stoppedUP"));
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
+        m_library.land(2);
+        poll();
+        passCheck(2);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checking);
+        m_job->saveNow();
+
+        // omaseed quits mid-check; qBittorrent restarts and the check is cut.
+        m_library.state(2, QStringLiteral("stoppedUP"));
+        m_library.rows[hashOf(2)].progress = 0.4;
+        m_rechecked.clear();
+        m_checked.clear();
+        newJob();
+        m_job->setFilePath(file);
+        QVERIFY(m_job->restore());
+        poll();
+        QCOMPARE(m_rechecked, QList<QStringList>({{hashOf(2)}}));
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checking);
+        // The old reading (40 %) isn't the gate's: only the check started again.
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checking);
+        passCheck(2);
+        m_library.state(2, QStringLiteral("stoppedUP"));
+        m_library.rows[hashOf(2)].progress = 1.0;
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checked);
+        QCOMPARE(m_checked, QStringList({hashOf(1), hashOf(2)}));
+
+        // A delete noted is not asked again.
+        m_job->noteSourceDeleted(hashOf(1), kMiB);
+        m_job->noteSourceDeleted(hashOf(2), 2 * kMiB);
+        m_job->saveNow();
+        m_checked.clear();
+        newJob();
+        m_job->setFilePath(file);
+        QVERIFY(m_job->restore());
+        poll();
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->summary().bytesDeleted, 3 * kMiB);
+    }
+
+    void removedOrPointedElsewhereDeletesNothing()
+    {
+        // FT5: removed, or found pointed elsewhere: no delete, said.
+        m_library.add(1, kMiB);
+        m_library.add(2, 2 * kMiB);
+        m_library.add(3, 3 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1, 2, 3}), QStringLiteral("home")));
+        m_library.rows.remove(hashOf(1));
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Removed);
+        QCOMPARE(m_job->entry(hashOf(1))->reason,
+                 QStringLiteral("removed from the server; nothing deleted"));
+        // The next one, pointed elsewhere during its check.
+        QCOMPARE(m_pointed.last().first, QStringList({hashOf(2)}));
+        m_library.land(2);
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checking);
+        m_library.land(2, QStringLiteral("/srv/other"));
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Elsewhere);
+        QVERIFY(m_job->entry(hashOf(2))->reason.endsWith(QStringLiteral("nothing deleted")));
+        // A refused re-point fails it and starts what was stopped.
+        QCOMPARE(m_pointed.last().first, QStringList({hashOf(3)}));
+        m_job->onPointResult({hashOf(3)},
+                             ApiError(ApiError::Kind::Conflict, QStringLiteral("refused")));
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Failed);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}, {hashOf(3)}}));
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+    }
+
+    void aCopyIsSavedWithItsNotedSizes()
+    {
+        // FT3 (#349): the noted sizes, the kept source and its sharers survive a quit.
+        m_library.add(1, kMiB);
+        m_library.add(2, kMiB);
+        poll();
+        QJsonObject plan = copyPlan({1, 2});
+        QJsonArray items = plan.value(QStringLiteral("items")).toArray();
+        QJsonObject second = items.at(1).toObject();
+        second.insert(QStringLiteral("keepSource"), true);
+        second.insert(QStringLiteral("sharedWith"), QJsonArray{QStringLiteral("Other")});
+        items.replace(1, second);
+        plan.insert(QStringLiteral("items"), items);
+        QVERIFY(m_job->startJson(plan, QStringLiteral("home")));
+        const QJsonObject json = m_job->toJson();
+
+        newJob();
+        QVERIFY(m_job->fromJson(json));
+        const MoveJob::Entry *one = m_job->entry(hashOf(1));
+        QVERIFY(one->useCopy);
+        QCOMPARE(one->step, MoveJob::Step::Pointing);
+        QCOMPARE(one->copyBytes, kMiB);
+        QCOMPARE(one->copyFiles.size(), 1);
+        QCOMPARE(one->copyFiles.constFirst().path, QStringLiteral("t1/t1.bin"));
+        QCOMPARE(one->copyFiles.constFirst().size, kMiB);
+        QVERIFY(!one->keepSource);
+        const MoveJob::Entry *two = m_job->entry(hashOf(2));
+        QCOMPARE(two->step, MoveJob::Step::Waiting);
+        QVERIFY(two->keepSource);
+        QCOMPARE(two->sharedWith, QStringList({QStringLiteral("Other")}));
+        QCOMPARE(m_job->toJson().value(QStringLiteral("entries")),
+                 json.value(QStringLiteral("entries")));
+
+        // FT4: the sheet's tick off keeps every source copy.
+        newJob();
+        QJsonObject keep = copyPlan({1});
+        keep.insert(QStringLiteral("spec"),
+                    QJsonObject{{QStringLiteral("kind"), QStringLiteral("folder")},
+                                {QStringLiteral("keepSource"), true}});
+        QVERIFY(m_job->startJson(keep, QStringLiteral("home")));
+        QVERIFY(m_job->entry(hashOf(1))->keepSource);
     }
 };
 

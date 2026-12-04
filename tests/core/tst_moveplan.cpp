@@ -896,18 +896,31 @@ private slots:
         QVERIFY(!item->keepSource);
         QCOMPARE(plan.useCopy(), QStringList({copy.hash}));
         QCOMPARE(plan.toMove(), QStringList({fine.hash}));
-        // Until the job takes it (#330's A2), it reads as left out.
-        QCOMPARE(plan.leftOut(), QStringList({copy.hash}));
+        QVERIFY(plan.leftOut().isEmpty());
         QVERIFY(plan.canMove());
-        // ... and the job sends nothing for it (DECISIONS C61: ships safe before A2).
-        const QJsonArray items = omaseed::core::MoveJob::planJson(plan, false, 0, {})
-                                     .value(QStringLiteral("items"))
-                                     .toArray();
-        for (const QJsonValue &one : items) {
-            if (one.toObject().value(QStringLiteral("hash")).toString() == copy.hash)
-                QCOMPARE(one.toObject().value(QStringLiteral("kind")).toString(),
-                         QStringLiteral("leftOut"));
-        }
+        // The job leaves it out unless the move's spec says it uses copies (DECISIONS C61:
+        // the window and `do move` say so in #330's B1, C1) ...
+        const auto itemOf = [&](const QJsonObject &spec) {
+            const QJsonArray items = omaseed::core::MoveJob::planJson(plan, false, 0, spec)
+                                         .value(QStringLiteral("items"))
+                                         .toArray();
+            for (const QJsonValue &one : items) {
+                if (one.toObject().value(QStringLiteral("hash")).toString() == copy.hash)
+                    return one.toObject();
+            }
+            return QJsonObject();
+        };
+        QCOMPARE(itemOf({}).value(QStringLiteral("kind")).toString(), QStringLiteral("leftOut"));
+        QVERIFY(!itemOf({}).contains(QStringLiteral("copyFiles")));
+        // ... and then it carries FT3's noted sizes.
+        const QJsonObject used = itemOf({{QStringLiteral("useCopies"), true}});
+        QCOMPARE(used.value(QStringLiteral("kind")).toString(), QStringLiteral("useCopy"));
+        QCOMPARE(used.value(QStringLiteral("copyBytes")).toInteger(), qint64(300));
+        const QJsonArray noted = used.value(QStringLiteral("copyFiles")).toArray();
+        QCOMPARE(noted.size(), 2);
+        QCOMPARE(noted.at(1).toObject().value(QStringLiteral("path")).toString(),
+                 QStringLiteral("Album/02.flac"));
+        QCOMPARE(noted.at(1).toObject().value(QStringLiteral("size")).toInteger(), qint64(200));
     }
 
     void aCopyNeedsNoRoom()

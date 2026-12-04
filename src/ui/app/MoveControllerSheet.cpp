@@ -734,10 +734,12 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
                     .arg(engine),
                 QString(),
                 plan.movingWhenDone());
-        // M8: left out.
-        if (!plan.leftOut().isEmpty()) {
+        // M8: left out. DECISIONS C61: a copy already there too, until this sheet says it and
+        // starts the move with `useCopies` (#330's B1): the job leaves it out meanwhile.
+        const QStringList leftOut = plan.leftOut() + plan.useCopy();
+        if (!leftOut.isEmpty()) {
             // Moving back, each goes to its own place: the first one's names it.
-            const MovePlan::Item *first = plan.item(plan.leftOut().constFirst());
+            const MovePlan::Item *first = plan.item(leftOut.constFirst());
             const QString where =
                 !newPath.isEmpty() || first == nullptr ? newPath : FolderTree::parentOf(first->why);
             // #161 (a): what is there, and whose: one torrent's in brackets, several by name
@@ -747,12 +749,12 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
                     item.thereBytes, item.thereIsFolder, item.thereOwnerKnown, item.thereOwner);
             };
             QString about;
-            if (plan.leftOut().size() == 1) {
+            if (leftOut.size() == 1) {
                 if (first != nullptr)
                     about = there(*first);
             } else {
                 QStringList each;
-                for (const QString &hash : plan.leftOut()) {
+                for (const QString &hash : leftOut) {
                     const MovePlan::Item *one = plan.item(hash);
                     const QString what = one == nullptr ? QString() : there(*one);
                     if (!what.isEmpty())
@@ -766,7 +768,7 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
                 about = each.join(QStringLiteral("; "));
             }
             const core::ErrorWords::Text words = core::ErrorWords::forLeftOut(
-                int(plan.leftOut().size()), where, about, engine, m_features.moveReplacesFile);
+                int(leftOut.size()), where, about, engine, m_features.moveReplacesFile);
             // DECISIONS C28 (#176): an empty file no torrent owns, seen here, is a leftover:
             // "replace it" deletes it, then moves, and the move's line in the log says so.
             const QStringList replace = plan.replaceable();
@@ -779,7 +781,7 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
             QVariantMap line = check(QStringLiteral("bad"),
                                      words.headline + QStringLiteral(": ") + words.line,
                                      note,
-                                     plan.leftOut());
+                                     leftOut);
             if (!replace.isEmpty()) {
                 line.insert(QStringLiteral("link"),
                             replace.size() == 1 ? tr("replace it") : tr("replace them"));
@@ -791,7 +793,7 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
         case MovePlan::NamesCheck::Here:
             break;
         case MovePlan::NamesCheck::Server:
-            if (plan.leftOut().isEmpty())
+            if (leftOut.isEmpty())
                 checks << check(
                     QStringLiteral("ok"),
                     tr("Nothing already there. %1 listed where the torrents go.").arg(server));

@@ -32,6 +32,9 @@ constexpr qint64 kStuckFloorSeconds = 600;
 constexpr qint64 kSpeedWindowSeconds = 600;
 /// M15: errors and missing files are tied to the job for 24 h after its end.
 constexpr qint64 kAfterSeconds = 24 * 3600;
+/// DECISIONS C61 FT3: a recheck taken but never seen running is done after this many polls (a
+/// small one can start and end between two), as the window's rechecks after a move do.
+constexpr int kCheckQuietPolls = 4;
 
 template<class E>
 QString keyOf(E value)
@@ -75,16 +78,46 @@ QString kindKey(MovePlan::Item::Kind kind)
         return QStringLiteral("move");
     case MovePlan::Item::Kind::AlreadyThere:
         return QStringLiteral("alreadyThere");
-    case MovePlan::Item::Kind::LeftOut:
-    // DECISIONS C61 FT2: pointing a torrent at the copy already there is #330's A2; until
-    // then the job sends nothing for it, as for any left out.
     case MovePlan::Item::Kind::UseCopy:
+        return QStringLiteral("useCopy"); // DECISIONS C61 FT2
+    case MovePlan::Item::Kind::LeftOut:
     case MovePlan::Item::Kind::Spans:
     case MovePlan::Item::Kind::MovedSince:
     case MovePlan::Item::Kind::IntoItself:
         return QStringLiteral("leftOut");
     }
     return QStringLiteral("leftOut");
+}
+
+QJsonArray filesJson(const QList<ContentFile> &files)
+{
+    QJsonArray out;
+    for (const ContentFile &file : files)
+        out.append(
+            QJsonObject{{QStringLiteral("path"), file.path}, {QStringLiteral("size"), file.size}});
+    return out;
+}
+
+QList<ContentFile> filesOf(const QJsonValue &json)
+{
+    QList<ContentFile> out;
+    for (const QJsonValue &value : json.toArray()) {
+        ContentFile file;
+        file.path = value.toObject().value(QStringLiteral("path")).toString();
+        file.size = value.toObject().value(QStringLiteral("size")).toInteger();
+        out << file;
+    }
+    return out;
+}
+
+bool checking(TorrentPhase phase)
+{
+    return phase == TorrentPhase::Checking || phase == TorrentPhase::Loading;
+}
+
+int percentOf(double progress)
+{
+    return int(std::clamp(progress, 0.0, 1.0) * 100.0);
 }
 
 } // namespace
@@ -175,16 +208,33 @@ QJsonObject
 MoveJob::planJson(const MovePlan &plan, bool carryLoose, qint64 looseBytes, const QJsonObject &spec)
 {
     QJsonArray items;
+    // DECISIONS C61: a copy already there is used only once whoever starts the move says so
+    // (the sheet's line, `do move`'s answer: #330's B1, C1); until then it is left out.
+    const bool useCopies = spec.value(QStringLiteral("useCopies")).toBool();
     for (const MovePlan::Item &item : plan.items()) {
+        const bool copy = item.kind == MovePlan::Item::Kind::UseCopy && useCopies;
         QJsonObject json{{QStringLiteral("hash"), item.hash},
                          {QStringLiteral("name"), item.name},
                          {QStringLiteral("from"), item.from},
                          {QStringLiteral("to"), item.to},
                          {QStringLiteral("bytes"), item.bytes},
-                         {QStringLiteral("kind"), kindKey(item.kind)},
+                         {QStringLiteral("kind"),
+                          item.kind == MovePlan::Item::Kind::UseCopy && !copy
+                              ? QStringLiteral("leftOut")
+                              : kindKey(item.kind)},
                          {QStringLiteral("why"), item.why}};
         if (item.autoTmm)
             json.insert(QStringLiteral("autoTmm"), true);
+        if (copy) {
+            // FT3: the sizes noted now, kept with the job through a quit.
+            json.insert(QStringLiteral("copyFiles"), filesJson(item.copyFiles));
+            json.insert(QStringLiteral("copyBytes"), item.copyBytes);
+            if (item.keepSource)
+                json.insert(QStringLiteral("keepSource"), true);
+            if (!item.sharedWith.isEmpty())
+                json.insert(QStringLiteral("sharedWith"),
+                            QJsonArray::fromStringList(item.sharedWith));
+        }
         items.append(json);
     }
     QJsonObject json{{QStringLiteral("root"), plan.root()},
@@ -210,7 +260,11 @@ bool MoveJob::start(const MovePlan &plan,
 {
     if (!plan.canMove())
         return false;
-    const QJsonObject json = planJson(plan, carryLoose, looseBytes, spec);
+    return startJson(planJson(plan, carryLoose, looseBytes, spec), serverId);
+}
+
+bool MoveJob::startJson(const QJsonObject &json, const QString &serverId)
+{
     if (m_state != State::Idle) {
         // M18: one at a time; this one waits behind the running one (or its summary).
         m_queued.append(json);
@@ -242,9 +296,18 @@ void MoveJob::startPlan(const QJsonObject &plan)
         entry.why = item.value(QStringLiteral("why")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
         const QString kind = item.value(QStringLiteral("kind")).toString();
-        entry.step = kind == QLatin1String("move")           ? Step::Waiting
-                     : kind == QLatin1String("alreadyThere") ? Step::AlreadyThere
-                                                             : Step::LeftOut;
+        entry.useCopy = kind == QLatin1String("useCopy");
+        entry.step = kind == QLatin1String("move") || entry.useCopy ? Step::Waiting
+                     : kind == QLatin1String("alreadyThere")        ? Step::AlreadyThere
+                                                                    : Step::LeftOut;
+        if (entry.useCopy) {
+            entry.copyFiles = filesOf(item.value(QStringLiteral("copyFiles")));
+            entry.copyBytes = item.value(QStringLiteral("copyBytes")).toInteger();
+            entry.sharedWith = item.value(QStringLiteral("sharedWith")).toVariant().toStringList();
+            // FT4: the sheet's tick off keeps every source copy; FT6: a sharer keeps its own.
+            entry.keepSource = item.value(QStringLiteral("keepSource")).toBool() ||
+                               m_spec.value(QStringLiteral("keepSource")).toBool();
+        }
         m_entries << entry;
     }
     const QDateTime at = now();
@@ -329,8 +392,9 @@ QList<std::pair<QString, qint64>> MoveJob::promisedMoves() const
     QList<std::pair<QString, qint64>> out;
     if (m_state != State::Idle && !m_sameDrive) {
         for (const Entry &entry : m_entries) {
-            if (entry.step == Step::Waiting || entry.step == Step::Queued ||
-                entry.step == Step::Moving)
+            // C61 FT2: a copy already there writes nothing.
+            if (!entry.useCopy && (entry.step == Step::Waiting || entry.step == Step::Queued ||
+                                   entry.step == Step::Moving))
                 out.append({entry.to, entry.bytes});
         }
     }
@@ -461,7 +525,8 @@ QHash<QString, QString> MoveJob::movedFrom() const
 {
     QHash<QString, QString> out;
     for (const Entry &entry : m_entries) {
-        if (entry.step == Step::Moved)
+        // C61 FT8: a copy used is a move (C16 L11's move back is an ordinary one).
+        if (entry.step == Step::Moved || entry.step == Step::Checked)
             out.insert(entry.hash, entry.from);
     }
     return out;
@@ -471,7 +536,7 @@ QHash<QString, QString> MoveJob::movedTo() const
 {
     QHash<QString, QString> out;
     for (const Entry &entry : m_entries) {
-        if (entry.step == Step::Moved)
+        if (entry.step == Step::Moved || entry.step == Step::Checked)
             out.insert(entry.hash, entry.to);
     }
     return out;
@@ -481,7 +546,8 @@ QStringList MoveJob::hadAutoTmm() const
 {
     QStringList out;
     for (const Entry &entry : m_entries) {
-        if (entry.step == Step::Moved && entry.autoTmm)
+        // C61 FT2, #349: the re-point turned it off as a move does; move back puts it on.
+        if ((entry.step == Step::Moved || entry.step == Step::Checked) && entry.autoTmm)
             out << entry.hash;
     }
     return out;
@@ -602,7 +668,7 @@ void MoveJob::pump()
     for (Entry &entry : m_entries) {
         if (with >= limit || m_state != State::Running)
             break;
-        if (entry.step != Step::Waiting)
+        if (entry.step != Step::Waiting || entry.useCopy) // C61 FT2: no wave
             continue;
         // C55 SF2 (#320): none of its files where it is; a send would only change its path.
         if (entry.sends == 0 && m_sourceProbe) {
@@ -648,6 +714,332 @@ void MoveJob::pump()
     // Every one left failed here: nothing with the server to wait for.
     if (gone)
         settle();
+    pumpCopies();
+}
+
+void MoveJob::pumpCopies()
+{
+    if (m_state != State::Running || !m_connected || copiesBusy() > 0)
+        return;
+    // DECISIONS C61 FT2: one at a time, smallest first: the engine checks one after another
+    // anyway, and a quit leaves at most one cut.
+    Entry *next = nullptr;
+    for (Entry &entry : m_entries) {
+        if (entry.useCopy && entry.step == Step::Waiting &&
+            (next == nullptr || entry.bytes < next->bytes))
+            next = &entry;
+    }
+    if (next != nullptr)
+        sendCopy(*next);
+}
+
+void MoveJob::sendCopy(Entry &entry)
+{
+    // C20: whether it ran, as the job first takes it: only those start again.
+    if (entry.sends == 0)
+        entry.wasRunning = isRunningNow(entry.hash);
+    entry.step = Step::Pointing;
+    entry.sentAt = now();
+    entry.unsure = false;
+    entry.quietPolls = 0;
+    ++entry.sends;
+    touch();
+    const QString hash = entry.hash;
+    const QString to = entry.to;
+    const bool stop = entry.wasRunning;
+    // C61 FT2: stopped, re-pointed without moving (locate's way, C50 GT2), rechecked while
+    // stopped once a poll shows it there.
+    if (stop)
+        Q_EMIT stopRequested({hash});
+    Q_EMIT pointAtRequested({hash}, to);
+}
+
+void MoveJob::askRecheck(Entry &entry)
+{
+    entry.checkSeen = false;
+    entry.checkPolls = 0;
+    entry.checkAnswer = 0;
+    entry.sentAt = now();
+    const QString hash = entry.hash;
+    Q_EMIT recheckRequested({hash});
+}
+
+void MoveJob::goShort(Entry &entry, const Torrent &torrent)
+{
+    // DECISIONS C61 FT5: below 100 %, or in error: back at its old folder, rechecked there,
+    // started again if it ran; the copy at the target is left as found.
+    entry.step = Step::Short;
+    entry.checkedPercent = percentOf(torrent.progress);
+    entry.causeKey = QStringLiteral("copyShort");
+    if (torrent.status.phase != TorrentPhase::Errored)
+        entry.reason = tr("its copy in %1 checked %2 %").arg(entry.to).arg(entry.checkedPercent);
+    else if (torrent.errorMessage.isEmpty())
+        entry.reason = tr("its copy in %1 couldn't be checked").arg(entry.to);
+    else
+        entry.reason =
+            tr("its copy in %1 couldn't be checked: %2").arg(entry.to, torrent.errorMessage);
+    entry.backStage = 1;
+    entry.sentAt = now();
+    const QString hash = entry.hash;
+    const QString from = entry.from;
+    Q_EMIT copyShort(hash);
+    Q_EMIT pointAtRequested({hash}, from);
+}
+
+bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at)
+{
+    const QString save = SharedData::normalize(torrent.savePath);
+    const TorrentPhase phase = torrent.status.phase;
+    const QString hash = entry.hash;
+    switch (entry.step) {
+    case Step::Waiting:
+        if (save != entry.from) {
+            entry.step = Step::Elsewhere; // its category moved it, or someone else did
+            entry.reason = tr("it was moved to %1 by something else; nothing deleted").arg(save);
+            return true;
+        }
+        return false;
+    case Step::Pointing:
+        if (save == entry.to) {
+            entry.step = Step::Checking;
+            askRecheck(entry);
+            return true;
+        }
+        if (save != entry.from) {
+            // DECISIONS C61 FT5: found pointed elsewhere: no delete, said; what the job
+            // stopped starts again.
+            entry.step = Step::Elsewhere;
+            entry.reason = tr("it was pointed at %1 by something else; nothing deleted").arg(save);
+            if (entry.wasRunning)
+                Q_EMIT startRequested({hash});
+            return true;
+        }
+        // Not there yet, no refusal heard: is the request lost? As a lost send (M13).
+        if (!fullUpdate &&
+            (entry.sentAt.secsTo(at) < kLostAfterSeconds || ++entry.quietPolls < kLostPolls))
+            return false;
+        entry.quietPolls = 0;
+        if (entry.sends >= kMaxSends) {
+            entry.step = Step::Failed;
+            entry.reason =
+                tr("%1 didn't point it at %2")
+                    .arg(m_engineName.isEmpty() ? QStringLiteral("qBittorrent") : m_engineName,
+                         entry.to);
+            entry.causeKey = QStringLiteral("notTaken");
+            if (entry.wasRunning)
+                Q_EMIT startRequested({hash});
+        } else {
+            entry.step = Step::Waiting;
+        }
+        return true;
+    case Step::Checking:
+        if (save != entry.to) {
+            entry.step = Step::Elsewhere;
+            entry.reason = tr("it was pointed at %1 during its check; nothing deleted").arg(save);
+            if (entry.wasRunning)
+                Q_EMIT startRequested({hash});
+            return true;
+        }
+        if (entry.checkAnswer < 0) {
+            askRecheck(entry); // the last ask got no answer to trust
+            return true;
+        }
+        if (checking(phase)) {
+            entry.checkSeen = true;
+            return false;
+        }
+        // The engine keeps the old progress until its check (research/294-locate (2)): no
+        // reading counts before the check was seen, or taken and then quiet for a while.
+        if (!entry.checkSeen && (entry.checkAnswer == 0 || ++entry.checkPolls < kCheckQuietPolls))
+            return false;
+        // DECISIONS C61 FT3's gate: omaseed's own reading at the target, 100 %, not checking,
+        // no error.
+        if (phase != TorrentPhase::Errored && phase != TorrentPhase::Missing &&
+            torrent.progress >= 1.0) {
+            entry.step = Step::Checked;
+            entry.checkedPercent = 100;
+            entry.landedAt = at;
+            m_lastLandedAt = at;
+            m_progressAt = at;
+            Q_EMIT copyChecked(hash);
+            if (entry.wasRunning)
+                Q_EMIT startRequested({hash});
+        } else {
+            goShort(entry, torrent);
+        }
+        return true;
+    case Step::Short:
+        if (entry.backStage == 1) {
+            if (save == entry.from) {
+                entry.backStage = 2;
+                askRecheck(entry);
+                return true;
+            }
+            if (save != entry.to) {
+                entry.backStage = 0; // someone else took it elsewhere
+                return true;
+            }
+            return false;
+        }
+        if (entry.backStage == 2) {
+            if (save != entry.from) {
+                entry.backStage = 0;
+                return true;
+            }
+            if (entry.checkAnswer < 0) {
+                askRecheck(entry);
+                return true;
+            }
+            if (checking(phase)) {
+                entry.checkSeen = true;
+                return false;
+            }
+            if (!entry.checkSeen &&
+                (entry.checkAnswer == 0 || ++entry.checkPolls < kCheckQuietPolls))
+                return false;
+            entry.backStage = 0;
+            if (entry.wasRunning)
+                Q_EMIT startRequested({hash});
+            // #349 (assumed): back where it had automatic management, which the re-point
+            // turned off: on again (it stays where it is).
+            if (entry.autoTmm)
+                Q_EMIT autoManagementRequested({hash}, true);
+            return true;
+        }
+        return false;
+    case Step::Checked:
+        // M15: what goes wrong with it in the next 24 h belongs to the job's record.
+        if (entry.later.isEmpty() &&
+            (phase == TorrentPhase::Errored || phase == TorrentPhase::Missing)) {
+            entry.later = phase == TorrentPhase::Errored ? QStringLiteral("error")
+                                                         : QStringLiteral("missingFiles");
+            return true;
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+
+void MoveJob::restoreCopies()
+{
+    // DECISIONS C61 FT5 after a quit, a lost session or server (M13): a cut recheck is started
+    // again, and a copy that passed before the quit with no delete noted passes only once
+    // omaseed reads the gate again.
+    for (Entry &entry : m_entries) {
+        if (!entry.useCopy)
+            continue;
+        const bool rechecking =
+            entry.step == Step::Checking || (entry.step == Step::Short && entry.backStage == 2);
+        if (rechecking) {
+            askRecheck(entry);
+            continue;
+        }
+        if (entry.step != Step::Checked || entry.keepSource || entry.deletedBytes >= 0 ||
+            m_torrents->indexOfHash(entry.hash) < 0)
+            continue;
+        const Torrent &torrent = m_torrents->torrent(entry.hash);
+        if (SharedData::normalize(torrent.savePath) != entry.to)
+            continue; // pointed elsewhere since: no delete
+        const TorrentPhase phase = torrent.status.phase;
+        if (!checking(phase) && phase != TorrentPhase::Errored && phase != TorrentPhase::Missing &&
+            torrent.progress >= 1.0) {
+            const QString hash = entry.hash;
+            Q_EMIT copyChecked(hash);
+        } else {
+            entry.step = Step::Checking;
+            askRecheck(entry);
+        }
+    }
+}
+
+void MoveJob::onPointResult(const QStringList &hashes, const ApiError &error)
+{
+    if (!error.isError())
+        return;
+    for (const QString &hash : hashes) {
+        Entry *entry = find(hash);
+        if (entry == nullptr || !entry->useCopy)
+            continue;
+        if (entry->step == Step::Short && entry->backStage == 1) {
+            // DECISIONS C61 FT5: it stays at the target, short; its block says why.
+            entry->backStage = 0;
+            entry->line = tr("couldn't point it back at %1: %2").arg(entry->from, error.message());
+            continue;
+        }
+        if (entry->step != Step::Pointing)
+            continue;
+        switch (error.kind()) {
+        case ApiError::Kind::Network:
+        case ApiError::Kind::Timeout:
+        case ApiError::Kind::Cancelled:
+        case ApiError::Kind::Server:
+            entry->unsure = true; // the polls tell
+            break;
+        case ApiError::Kind::NotFound:
+            entry->step = Step::Removed;
+            entry->reason = tr("removed from the server; nothing deleted");
+            break;
+        default:
+            entry->step = Step::Failed;
+            entry->reason = error.message();
+            entry->causeKey = QStringLiteral("refused");
+            if (entry->wasRunning)
+                Q_EMIT startRequested({hash});
+            break;
+        }
+    }
+    settle();
+    pumpCopies();
+    touch();
+}
+
+void MoveJob::onRecheckResult(const QStringList &hashes, const ApiError &error)
+{
+    for (const QString &hash : hashes) {
+        Entry *entry = find(hash);
+        if (entry == nullptr || !entry->useCopy)
+            continue;
+        const bool atTarget = entry->step == Step::Checking;
+        const bool back = entry->step == Step::Short && entry->backStage == 2;
+        if (!atTarget && !back)
+            continue;
+        if (!error.isError()) {
+            entry->checkAnswer = 1;
+            continue;
+        }
+        if (error.kind() == ApiError::Kind::NotFound) {
+            if (atTarget) {
+                entry->step = Step::Removed;
+                entry->reason = tr("removed from the server; nothing deleted");
+            }
+            continue;
+        }
+        // No answer to trust: asked again on the next poll.
+        if (error.kind() == ApiError::Kind::Network || error.kind() == ApiError::Kind::Timeout ||
+            error.kind() == ApiError::Kind::Cancelled || error.kind() == ApiError::Kind::Server) {
+            entry->checkAnswer = -1;
+            continue;
+        }
+        if (atTarget && !m_torrents.isNull() && m_torrents->indexOfHash(hash) >= 0) {
+            // DECISIONS C61 FT5: refused, so no reading to gate on: it goes back.
+            goShort(*entry, m_torrents->torrent(hash));
+            entry->reason =
+                tr("its copy in %1 couldn't be checked: %2").arg(entry->to, error.message());
+        }
+    }
+    settle();
+    pumpCopies();
+    touch();
+}
+
+void MoveJob::noteSourceDeleted(const QString &hash, qint64 bytes)
+{
+    Entry *entry = find(hash);
+    if (entry == nullptr || !entry->useCopy)
+        return;
+    entry->deletedBytes = std::max<qint64>(0, bytes);
+    touch();
 }
 
 void MoveJob::onSendResult(const QStringList &hashes, const ApiError &error)
@@ -781,6 +1173,8 @@ void MoveJob::onSynced(bool fullUpdate)
     if (after && m_endedAt.isValid() && m_endedAt.secsTo(at) > kAfterSeconds && !m_restored)
         return;
 
+    if (m_restored)
+        restoreCopies();
     int landedNow = 0;
     bool dirty = false;
     for (Entry &entry : m_entries) {
@@ -788,13 +1182,23 @@ void MoveJob::onSynced(bool fullUpdate)
             continue;
         const int row = m_torrents->indexOfHash(entry.hash);
         if (row < 0) {
-            if (entry.step != Step::Moved) {
+            // C61 FT5: a copy removed before its gate gets no delete; one that passed or went
+            // back stays as it ended.
+            if (entry.step != Step::Moved && entry.step != Step::Checked &&
+                entry.step != Step::Short) {
+                if (entry.useCopy && entry.step != Step::Failed && entry.step != Step::Elsewhere)
+                    entry.reason = tr("removed from the server; nothing deleted");
                 entry.step = Step::Removed;
                 dirty = true;
             }
             continue;
         }
         const Torrent &torrent = m_torrents->torrent(entry.hash);
+        if (entry.useCopy) {
+            if (followCopy(entry, torrent, fullUpdate, at))
+                dirty = true;
+            continue;
+        }
         const QString save = SharedData::normalize(torrent.savePath);
         const bool moving = torrent.status.phase == TorrentPhase::Moving ||
                             (m_movingHint && m_movingHint(entry.hash));
@@ -926,7 +1330,7 @@ void MoveJob::settle()
         m_endedAt = now();
         setState(State::Ended);
         Q_EMIT finished();
-    } else if (m_state == State::Running && with == 0 && waiting() == 0) {
+    } else if (m_state == State::Running && with == 0 && waiting() == 0 && copiesBusy() == 0) {
         finishTorrents();
     }
 }
@@ -973,7 +1377,9 @@ qint64 MoveJob::bytesTotal() const
 {
     qint64 bytes = 0;
     for (const Entry &entry : m_entries) {
-        if (sendable(entry.step) && entry.step != Step::Removed && entry.step != Step::Elsewhere)
+        // C61 FT2: a copy already there copies nothing.
+        if (sendable(entry.step) && !entry.useCopy && entry.step != Step::Removed &&
+            entry.step != Step::Elsewhere)
             bytes += entry.bytes;
     }
     return bytes;
@@ -994,7 +1400,7 @@ int MoveJob::percent() const
 {
     const qint64 all = bytesTotal();
     if (all <= 0)
-        return total() > 0 ? moved() * 100 / total() : 0;
+        return total() > 0 ? (moved() + count(Step::Checked)) * 100 / total() : 0;
     return int(std::clamp<qint64>(bytesMoved() * 100 / all, 0, 100));
 }
 
@@ -1068,8 +1474,17 @@ MoveJob::Summary MoveJob::summary() const
     summary.alreadyThere = count(Step::AlreadyThere);
     summary.removed = count(Step::Removed);
     summary.elsewhere = count(Step::Elsewhere);
-    summary.notMoved = waiting() + withServer();
+    summary.notMoved = waiting() + withServer() + copiesBusy();
     summary.bytesMoved = bytesMoved();
+    for (const Entry &entry : m_entries) {
+        if (!entry.useCopy)
+            continue;
+        ++summary.copies;
+        summary.copiesChecked += entry.step == Step::Checked ? 1 : 0;
+        summary.copiesShort += entry.step == Step::Short ? 1 : 0;
+        summary.copiesChecking += entry.step == Step::Checking ? 1 : 0;
+        summary.bytesDeleted += std::max<qint64>(0, entry.deletedBytes);
+    }
     summary.startedAt = m_startedAt;
     summary.endedAt = m_endedAt;
     summary.endedEarly = m_state == State::Ended;
@@ -1154,6 +1569,23 @@ QJsonObject MoveJob::toJson() const
             json.insert(QStringLiteral("autoTmm"), true);
         if (entry.wasRunning)
             json.insert(QStringLiteral("wasRunning"), true);
+        if (entry.useCopy) {
+            // DECISIONS C61 FT3 (#349): the noted sizes survive a quit.
+            json.insert(QStringLiteral("useCopy"), true);
+            json.insert(QStringLiteral("copyFiles"), filesJson(entry.copyFiles));
+            json.insert(QStringLiteral("copyBytes"), entry.copyBytes);
+            if (entry.keepSource)
+                json.insert(QStringLiteral("keepSource"), true);
+            if (!entry.sharedWith.isEmpty())
+                json.insert(QStringLiteral("sharedWith"),
+                            QJsonArray::fromStringList(entry.sharedWith));
+            if (entry.checkedPercent >= 0)
+                json.insert(QStringLiteral("checkedPercent"), entry.checkedPercent);
+            if (entry.backStage != 0)
+                json.insert(QStringLiteral("backStage"), entry.backStage);
+            if (entry.deletedBytes >= 0)
+                json.insert(QStringLiteral("deletedBytes"), entry.deletedBytes);
+        }
         const auto put = [&json](const char *key, const QString &value) {
             if (!value.isEmpty())
                 json.insert(QLatin1String(key), value);
@@ -1242,6 +1674,16 @@ bool MoveJob::fromJson(const QJsonObject &json)
         entry.sentAt = dateOf(item.value(QStringLiteral("sentAt")));
         entry.movingSince = dateOf(item.value(QStringLiteral("movingSince")));
         entry.landedAt = dateOf(item.value(QStringLiteral("landedAt")));
+        entry.useCopy = item.value(QStringLiteral("useCopy")).toBool();
+        if (entry.useCopy) {
+            entry.copyFiles = filesOf(item.value(QStringLiteral("copyFiles")));
+            entry.copyBytes = item.value(QStringLiteral("copyBytes")).toInteger();
+            entry.keepSource = item.value(QStringLiteral("keepSource")).toBool();
+            entry.sharedWith = item.value(QStringLiteral("sharedWith")).toVariant().toStringList();
+            entry.checkedPercent = item.value(QStringLiteral("checkedPercent")).toInt(-1);
+            entry.backStage = item.value(QStringLiteral("backStage")).toInt();
+            entry.deletedBytes = item.value(QStringLiteral("deletedBytes")).toInteger(-1);
+        }
         m_entries << entry;
     }
 

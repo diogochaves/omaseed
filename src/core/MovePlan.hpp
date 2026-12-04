@@ -124,8 +124,9 @@ public:
             MovedSince,   ///< move back: no longer where the move put it (`why`)
             IntoItself,   ///< its target lies inside its own content folder (`why`)
             /// DECISIONS C61 FT1: its whole copy is already at `to`, at its sizes: pointed
-            /// there and rechecked, nothing copied (no room, no wave). Until the job does that
-            /// (#330's A2), the job and the sheet treat it as LeftOut.
+            /// there and rechecked, nothing copied (no room, no wave). The job does that only
+            /// when the move's spec says `useCopies` (MoveJob::planJson); until the window and
+            /// `do move` say so (#330's B1, C1), they leave it out in today's words.
             UseCopy,
         };
         /// DECISIONS C61 FT1: what M8 found when it compared the torrent's files with what
@@ -317,8 +318,7 @@ public:
     QStringList movedSince() const { return hashesOf(Item::Kind::MovedSince); }
     QStringList intoItself() const { return hashesOf(Item::Kind::IntoItself); }
     QStringList spans() const { return hashesOf(Item::Kind::Spans); }
-    /// M8's left out. DECISIONS C61: UseCopy is counted here too until the job and the sheet
-    /// take it (#330's A2, B1), so nothing changes for the person before then.
+    /// M8's left out. DECISIONS C61: a copy already there is not (useCopy()).
     QStringList leftOut() const;
     /// DECISIONS C61 FT1: the torrents whose whole copy is already at their target.
     QStringList useCopy() const { return hashesOf(Item::Kind::UseCopy); }

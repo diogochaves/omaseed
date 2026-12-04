@@ -924,12 +924,7 @@ const MovePlan::Item *MovePlan::item(const QString &hash) const
 
 QStringList MovePlan::leftOut() const
 {
-    QStringList out;
-    for (const Item &item : m_items) {
-        if (item.kind == Item::Kind::LeftOut || item.kind == Item::Kind::UseCopy)
-            out << item.hash;
-    }
-    return out;
+    return hashesOf(Item::Kind::LeftOut);
 }
 
 QStringList MovePlan::hashesOf(Item::Kind kind) const

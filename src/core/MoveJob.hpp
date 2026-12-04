@@ -36,6 +36,16 @@
 // or paused itself; one that lands sooner is told in a line (L7). While a torrent moves, its
 // bytes at the target are read every 2 s through the growth probe (L10): progress, speed and
 // time left for one big torrent, and the progress that tells "stuck" from "slow" (M14).
+//
+// A copy already there (DECISIONS C61, board 72): a torrent whose whole copy is at its target
+// (MovePlan's UseCopy) is not sent. The job stops it, re-points it at the target without
+// moving anything, rechecks it there and reads the result itself (FT2): 100 %, not checking,
+// no error is Checked (copyChecked(), then the source copy may go: the app's to do, FT3);
+// less is Short: pointed back at its old folder, rechecked there and started again if it ran
+// (FT5). One at a time, smallest first, beside the waves and needing no room. The job asks
+// for each step by a signal (stopRequested, pointAtRequested, recheckRequested,
+// startRequested), as it asks for a move by sendRequested; MoveFeed sends them. Only a plan
+// whose spec says `useCopies` gets these (planJson); any other leaves them out as before.
 
 #include "core/ApiError.hpp"
 #include "core/MovePlan.hpp"
@@ -56,6 +66,7 @@
 namespace omaseed::core {
 
 class TorrentModel;
+struct Torrent;
 
 class MoveJob : public QObject
 {
@@ -96,6 +107,12 @@ public:
         AlreadyThere, ///< skipped
         Removed,      ///< removed from the server during the job
         Elsewhere,    ///< moved by someone else (its category, automatic management)
+        // DECISIONS C61 FT2, FT5: a copy already there (Entry::useCopy). Before its turn it
+        // is Waiting; Removed and Elsewhere mean no delete.
+        Pointing, ///< stopped and re-pointed at `to`; waiting for a poll to show it there
+        Checking, ///< rechecked at `to`; waiting for omaseed's own reading (FT3's gate)
+        Checked,  ///< 100 %, not checking, no error at `to`: the source copy may go
+        Short,    ///< below 100 % (or in error): pointed back at `from`, the copy left
     };
     Q_ENUM(Step)
 
@@ -123,6 +140,26 @@ public:
         /// the job, so a pause and quit keeps it.
         bool wasRunning = false;
         QString later; ///< after the end: "error" or "missingFiles" within 24 h
+
+        // ---- DECISIONS C61: a copy already there ----
+        bool useCopy = false;
+        /// FT3: its wanted files with their sizes as the plan noted them: the source copy
+        /// is deleted file by file only while each is still at this size.
+        QList<ContentFile> copyFiles;
+        qint64 copyBytes = 0;
+        /// FT4, FT6: the source copy stays (the sheet's tick off, `--keep-source`, or a
+        /// torrent outside the move uses it: `sharedWith`, by name).
+        bool keepSource = false;
+        QStringList sharedWith;
+        int checkedPercent = -1; ///< the gate's reading at `to` (Checked, Short)
+        /// Short: 1 pointing back at `from`, 2 rechecking there, 0 done (FT5).
+        int backStage = 0;
+        /// The source copy's bytes deleted after it checked (noteSourceDeleted), -1 none yet.
+        qint64 deletedBytes = -1;
+        bool checkSeen = false; ///< the recheck was seen running (not saved)
+        int checkPolls = 0;     ///< polls since the recheck was asked, none seen (not saved)
+        /// The recheck's answer: 0 none yet, 1 taken, -1 none to trust, asked again (not saved).
+        int checkAnswer = 0;
     };
 
     /// What the summary band and the notice say (E1, E2).
@@ -141,6 +178,12 @@ public:
         int elsewhere = 0;
         int notMoved = 0; ///< still waiting when it ended early
         qint64 bytesMoved = 0;
+        // DECISIONS C61 FT8: the copies already there.
+        int copies = 0;        ///< torrents that were to use a copy at their target
+        int copiesChecked = 0; ///< passed the gate
+        int copiesShort = 0;   ///< below 100 %: pointed back, the copy left as found
+        int copiesChecking = 0;
+        qint64 bytesDeleted = 0; ///< from the source copies (noteSourceDeleted)
         QDateTime startedAt;
         QDateTime endedAt;
         bool endedEarly = false;
@@ -204,8 +247,14 @@ public:
                qint64 looseBytes = 0,
                const QJsonObject &spec = {});
     /// The plan as the job keeps it (the file, the queue).
+    /// DECISIONS C61: a UseCopy torrent goes in as "useCopy" only when `spec` says
+    /// `"useCopies": true` (the window and `do move` set it once they say so, #330's B1 and
+    /// C1); otherwise it is "leftOut", as before. `"keepSource": true` keeps every source
+    /// copy (FT4's tick off).
     static QJsonObject
     planJson(const MovePlan &plan, bool carryLoose, qint64 looseBytes, const QJsonObject &spec);
+    /// start() for a plan already in planJson()'s form.
+    bool startJson(const QJsonObject &plan, const QString &serverId);
     /// L12: plans a queued job again from its spec when its turn comes: the plan's json
     /// (planJson()), or an empty object when it can't move any more (it is dropped).
     void setReplan(std::function<QJsonObject(const QJsonObject &spec)> replan)
@@ -256,6 +305,12 @@ public:
     void onSendResult(const QStringList &hashes, const ApiError &error);
     /// Whether the server can be reached and is the one open (C12: no requests otherwise).
     void setConnected(bool connected);
+    /// DECISIONS C61: the answer to a pointAtRequested() and to a recheckRequested().
+    void onPointResult(const QStringList &hashes, const ApiError &error);
+    void onRecheckResult(const QStringList &hashes, const ApiError &error);
+    /// FT3, FT8: `bytes` of `hash`'s source copy were deleted after it checked (the app's
+    /// DeleteKeeps::deleteSource, after copyChecked()). Saved: a resume asks no delete again.
+    void noteSourceDeleted(const QString &hash, qint64 bytes);
 
     // ---- what it shows ---------------------------------------------------------------------
 
@@ -309,6 +364,8 @@ public:
     int failed() const { return count(Step::Failed); }
     int withServer() const { return count(Step::Queued) + count(Step::Moving); }
     int waiting() const { return count(Step::Waiting); }
+    /// DECISIONS C61: copies being pointed or checked at their target.
+    int copiesBusy() const { return count(Step::Pointing) + count(Step::Checking); }
     int count(Step step) const;
     qint64 bytesTotal() const;
     qint64 bytesMoved() const;
@@ -344,6 +401,22 @@ public:
 Q_SIGNALS:
     /// Ask the server to move `hashes` to `location`; answer with onSendResult().
     void sendRequested(const QStringList &hashes, const QString &location);
+    // DECISIONS C61 FT2, FT5: a copy already there. Stop, start: no answer is awaited (the
+    // polls tell); pointAt and recheck: answer with onPointResult(), onRecheckResult().
+    void stopRequested(const QStringList &hashes);
+    void pointAtRequested(const QStringList &hashes, const QString &path);
+    void recheckRequested(const QStringList &hashes);
+    void startRequested(const QStringList &hashes);
+    /// #349 (assumed): a Short torrent pointed back at its old folder had automatic
+    /// management on there; the re-point turned it off (qBittorrent), so it goes back on.
+    void autoManagementRequested(const QStringList &hashes, bool on);
+    /// FT3: `hash` passed the gate at its target. Unless its entry keeps the source
+    /// (keepSource), the app deletes the source copy (#330's B1, A3's deleteSource), and
+    /// says how much with noteSourceDeleted(). Sent again after a restore while no delete
+    /// was noted, once omaseed reads the gate again.
+    void copyChecked(const QString &hash);
+    /// FT5: `hash` checked below 100 % at its target and is being pointed back.
+    void copyShort(const QString &hash);
     /// Any figure changed.
     void changed();
     void stateChanged();
@@ -369,6 +442,14 @@ private:
     bool isRunningNow(const QString &hash) const;
     void setState(State state);
     void pump();
+    /// DECISIONS C61 FT2: the next copy, smallest first, one at a time.
+    void pumpCopies();
+    void sendCopy(Entry &entry);
+    /// One poll's reading of a copy; true when it changed.
+    bool followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at);
+    void askRecheck(Entry &entry);
+    void goShort(Entry &entry, const Torrent &torrent);
+    void restoreCopies();
     void settle();
     void checkStuck();
     void landed(Entry &entry);
