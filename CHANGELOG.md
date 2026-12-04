@@ -5,6 +5,16 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **A program inside a film's or an album's torrent is called out.** A video or music torrent
+  that carries a program (`codec_pack.exe`, a `.lnk`, a script), at any depth, gets a yellow
+  programs chip and one yellow line in the add window and in details › Files, saying which
+  file and why it matters, with **skip it** (and **undo**). Nothing is unticked for you. In a
+  batch, its row says "a program inside". (#172)
+
 ## v0.23.5 — 2026-12-04
 
 ### Fixed

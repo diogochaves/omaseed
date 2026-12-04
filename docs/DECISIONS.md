@@ -3588,6 +3588,20 @@ followed as they are.
 
 *The build calls in #349 for this board were ruled as built 2026-12-04.*
 
+**Built (#172 step 2).** What the ruling left to the build:
+
+- **Three or more programs** are named two and counted after: "Music with 3 programs inside:
+  setup.exe, player.lnk and 1 more, 3.1 MB." (`core/ProgramCheck`).
+- **A tie is silent.** When two kinds share the most bytes the torrent's biggest kind is
+  neither, so AX2 never speaks.
+- **Programs sit after disc images** in the kinds' table order (the Kind column's sort; the
+  chips still go biggest first, extras and other last).
+- **Skipped reads green** on the same 8 % tint the yellow line has, as the board draws it; the
+  link ("skip it", "undo") is its own button at the end of the words, so a screen reader and a
+  walk find it by name.
+- **A batch row's mark** sits before the row's own flag ("a program inside · 2 files"), so the
+  file count stays; the add window's `.torrent` map carries it as `programInside`.
+
 ## C58 — Space by drive and by tracker (board 69, ruled 2026-12-03)
 
 Board [69](69-space-by-drive-and-tracker.html), #315's part 2, SB1–SB11 all as recommended. Space
