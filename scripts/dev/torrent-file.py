@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""omaseed — read a .torrent, or make "the site's copy" of one, for the create walk (#146).
+"""omaseed — read a .torrent, or make "the site's copy" of one, for the create walk (#146);
+make a plain v1 .torrent of a file or folder, for the space walk (#315).
 
     python3 -I scripts/dev/torrent-file.py show FILE [--full]
     python3 -I scripts/dev/torrent-file.py site FILE OUT [--announce URL] [--source TAG]
+    python3 -I scripts/dev/torrent-file.py make PATH OUT [--announce URL] [--private]
 
 `show` prints one JSON object: name, private, source, piece_length, pieces, files, total,
 format (v1, v2, hybrid), info_hash_v1, created_by, announce, tiers (the announce-list, one list
@@ -13,7 +15,11 @@ tracker's announce (core/AnnounceMask), unless --full.
 own announce URL (the info, and so the info hash, unchanged), or, with --source, the source tag
 changed inside the info (another info hash, the same files).
 
-Pure Python, no third-party module; read-only on FILE.
+`make` hashes PATH (a file, or a folder's files in name order) into a v1 .torrent at OUT, 64 KiB
+pieces up to 64 MiB and larger after, and prints its info hash (hex). It only reads PATH: a
+sparse file is read as its zeros, nothing written but OUT.
+
+Pure Python, no third-party module; read-only on FILE and PATH.
 """
 import hashlib
 import json
@@ -126,6 +132,46 @@ def site(path, out, announce, source):
     open(out, "wb").write(bencode(top))
 
 
+def make(path, out, announce, private):
+    import os
+    path = path.rstrip("/")
+    if os.path.isdir(path):
+        rels = sorted(os.path.relpath(os.path.join(d, f), path)
+                      for d, _, fs in os.walk(path) for f in fs)
+        listed = [(r, os.path.getsize(os.path.join(path, r))) for r in rels]
+    else:
+        listed = [(None, os.path.getsize(path))]
+    total = sum(size for _, size in listed)
+    piece = 64 << 10
+    while total > piece * 1024:
+        piece *= 2
+    pieces, buf = [], b""
+    for rel, _ in listed:
+        with open(path if rel is None else os.path.join(path, rel), "rb") as f:
+            while True:
+                chunk = f.read(piece - len(buf))
+                if not chunk:
+                    break
+                buf += chunk
+                if len(buf) == piece:
+                    pieces.append(hashlib.sha1(buf).digest())
+                    buf = b""
+    if buf:
+        pieces.append(hashlib.sha1(buf).digest())
+    info = {b"name": os.path.basename(path), b"piece length": piece, b"pieces": b"".join(pieces)}
+    if not os.path.isdir(path):
+        info[b"length"] = total
+    else:
+        info[b"files"] = [{b"length": size, b"path": rel.split("/")} for rel, size in listed]
+    if private:
+        info[b"private"] = 1
+    top = {b"info": info, b"created by": b"omaseed space-walk"}
+    if announce:
+        top[b"announce"] = announce
+    open(out, "wb").write(bencode(top))
+    print(hashlib.sha1(bencode(info)).hexdigest())
+
+
 def main():
     args = sys.argv[1:]
     if len(args) >= 2 and args[0] == "show":
@@ -133,6 +179,9 @@ def main():
     elif len(args) >= 3 and args[0] == "site":
         opts = dict(zip(args[3::2], args[4::2]))
         site(args[1], args[2], opts.get("--announce"), opts.get("--source"))
+    elif len(args) >= 3 and args[0] == "make":
+        opts = dict(zip(args[3::2], args[4::2] + [""]))
+        make(args[1], args[2], opts.get("--announce"), "--private" in args[3:])
     else:
         sys.exit(__doc__)
 
