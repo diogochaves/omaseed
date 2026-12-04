@@ -163,6 +163,81 @@
     </message>
 </context>
 <context>
+    <name>DriveWatch</name>
+    <message numerus="yes">
+        <location filename="../src/core/DriveWatch.cpp" line="+57"/>
+        <source>%n downloading at once</source>
+        <translation>
+            <numerusform>%n downloading</numerusform>
+            <numerusform>%n downloading at once</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
+        <source>%n downloading</source>
+        <translation>
+            <numerusform>%n downloading</numerusform>
+            <numerusform>%n downloading</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+9"/>
+        <source>%n verifying</source>
+        <translation>
+            <numerusform>%n verifying</numerusform>
+            <numerusform>%n verifying</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+5"/>
+        <source>%n checking</source>
+        <translation>
+            <numerusform>%n checking</numerusform>
+            <numerusform>%n checking</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+4"/>
+        <source>%n rechecking</source>
+        <translation>
+            <numerusform>%n rechecking</numerusform>
+            <numerusform>%n rechecking</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+9"/>
+        <source>%n moving to or from it</source>
+        <translation>
+            <numerusform>%n moving to or from it</numerusform>
+            <numerusform>%n moving to or from it</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+223"/>
+        <source>Transmission&apos;s download queue lets %n download at once</source>
+        <translation>
+            <numerusform>Transmission&apos;s download queue lets %n download at once</numerusform>
+            <numerusform>Transmission&apos;s download queue lets %n download at once</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+12"/>
+        <source>Deluge lets %n download at once (active downloading)</source>
+        <translation>
+            <numerusform>Deluge lets %n download at once (active downloading)</numerusform>
+            <numerusform>Deluge lets %n download at once (active downloading)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+16"/>
+        <source>queueing is on, %n downloads at once</source>
+        <translation>
+            <numerusform>queueing is on, %n download at once</numerusform>
+            <numerusform>queueing is on, %n downloads at once</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>EverythingPalette</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/EverythingPalette.qml" line="+404"/>

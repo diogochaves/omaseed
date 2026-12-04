@@ -24,6 +24,8 @@ qt_add_library(omaseed-core STATIC
     LocateCheck.hpp
     DriveKind.cpp
     DriveKind.hpp
+    DriveWatch.cpp
+    DriveWatch.hpp
     MountInfo.cpp
     MountInfo.hpp
     AgentText.cpp
