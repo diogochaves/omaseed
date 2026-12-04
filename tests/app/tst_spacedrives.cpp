@@ -5,9 +5,11 @@
 #include "ui/app/SpaceDrives.hpp"
 
 #include <QAtomicInt>
+#include <QCoreApplication>
 #include <QMutex>
 #include <QSignalSpy>
 #include <QTest>
+#include <QThread>
 
 #include <memory>
 
@@ -25,12 +27,15 @@ constexpr qint64 kGiB = 1024LL * 1024 * 1024;
 struct FakeDisks
 {
     QAtomicInt reads;
+    QAtomicInt onMain; ///< reads made on the UI thread: never
     QMutex mutex;
     QStringList asked;
 
     StorageReading read(const QString &local)
     {
         reads.fetchAndAddOrdered(1);
+        if (QThread::currentThread() == QCoreApplication::instance()->thread())
+            onMain.fetchAndAddOrdered(1);
         {
             const QMutexLocker lock(&mutex);
             asked.append(local);
@@ -78,6 +83,8 @@ private slots:
     void pathMapApplied();
     void staleGenerationDropped();
     void newFolderIsReadAlone();
+    void whenFreshAnswersFromTheReading();
+    void whenFreshOutlivesAStop();
 
 private:
     std::unique_ptr<SpaceDrives> make();
@@ -222,6 +229,84 @@ void TestSpaceDrives::newFolderIsReadAlone()
     QVERIFY(done.wait());
     QCOMPARE(m_disks->asked, QStringList{QStringLiteral("/mnt/media/music")});
     QCOMPARE(drives->driveOf().size(), 3);
+}
+
+// C52 as built in #315 step 3: `omaseed space` takes the last reading when it is under a
+// minute old and covers every folder, at once; else it waits for a reading on the worker, made
+// even while Space doesn't show by drive. Never a read on the UI thread.
+void TestSpaceDrives::whenFreshAnswersFromTheReading()
+{
+    auto drives = make();
+    QSignalSpy done(drives.get(), &SpaceDrives::readDone);
+    int answered = 0;
+    const auto answer = [&answered]() { ++answered; };
+
+    QVERIFY(!drives->isRunning());
+    QVERIFY(!drives->isFresh());
+    drives->whenFresh(answer);
+    QCOMPARE(answered, 0); // not before the reading
+    QVERIFY(drives->isReading());
+    QVERIFY(done.wait());
+    QCOMPARE(answered, 1);
+    QCOMPARE(m_disks->reads.loadAcquire(), 2);
+    QCOMPARE(drives->readings().value(QStringLiteral("/mnt/media")).bytesFree, 2 * kGiB);
+
+    // Under a minute: at once, nothing read.
+    m_now += 59000;
+    QVERIFY(drives->isFresh());
+    drives->whenFresh(answer);
+    QCOMPARE(answered, 2);
+    QCOMPARE(m_disks->reads.loadAcquire(), 2);
+
+    // A minute old: read again first.
+    m_now += 1000;
+    drives->whenFresh(answer);
+    QCOMPARE(answered, 2);
+    QVERIFY(done.wait());
+    QCOMPARE(answered, 3);
+    QCOMPARE(m_disks->reads.loadAcquire(), 4);
+
+    // A folder no reading has seen: read again first, then that folder has its drive.
+    m_input.localOf.insert(QStringLiteral("/mnt/media/music"), QStringLiteral("/mnt/media/music"));
+    QVERIFY(!drives->isFresh());
+    drives->whenFresh(answer);
+    QCOMPARE(answered, 3);
+    QVERIFY(done.wait());
+    QCOMPARE(answered, 4);
+    QCOMPARE(drives->driveOf().value(QStringLiteral("/mnt/media/music")),
+             QStringLiteral("/mnt/media"));
+    QCOMPARE(m_disks->onMain.loadAcquire(), 0);
+
+    // No server: answered at once, with no drive.
+    m_input.on = false;
+    m_now += 60000;
+    drives->whenFresh(answer);
+    QCOMPARE(answered, 5);
+    QVERIFY(drives->driveOf().isEmpty());
+}
+
+// A reading dropped while an agent waits for it (Space left, another server) is made again for
+// it: the answer still comes.
+void TestSpaceDrives::whenFreshOutlivesAStop()
+{
+    auto drives = make();
+    QSignalSpy done(drives.get(), &SpaceDrives::readDone);
+    int answered = 0;
+    drives->setRunning(true);
+    QVERIFY(drives->isReading());
+    drives->whenFresh([&answered]() { ++answered; });
+    drives->setRunning(false);
+    QVERIFY(drives->isReading());
+    QVERIFY(done.wait());
+    QCOMPARE(answered, 1);
+    QVERIFY(drives->hasRead());
+
+    m_now += 60000;
+    drives->whenFresh([&answered]() { ++answered; });
+    drives->forget();
+    QVERIFY(drives->isReading());
+    QVERIFY(done.wait());
+    QCOMPARE(answered, 2);
 }
 
 QTEST_GUILESS_MAIN(TestSpaceDrives)

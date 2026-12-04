@@ -14,6 +14,7 @@
 #include "core/Reply.hpp"
 #include "core/ServerListModel.hpp"
 #include "core/ServerLog.hpp"
+#include "core/SharedData.hpp"
 #include "core/SpaceSums.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentFilterModel.hpp"
@@ -425,7 +426,15 @@ void AgentService::space(const QString &options, Reply reply)
         reply(firstSyncFailure(command, current.name));
         return;
     }
-    reply(QString::fromUtf8(Answers::space(spaceInput(parsed.options))));
+    // C52 S2 as built in #315 step 3: the drives are SpaceDrives' reading, the last one when it
+    // is under a minute old, else one made on the worker; the answer waits for it, and no
+    // folder is ever read on this thread.
+    QPointer<AgentService> self(this);
+    m_app->spaceDrives()->whenFresh([self, options = parsed.options, reply]() {
+        if (self.isNull())
+            return;
+        reply(QString::fromUtf8(Answers::space(self->spaceInput(options))));
+    });
 }
 
 Answers::SpaceInput AgentService::spaceInput(const Answers::Options &options) const
@@ -443,28 +452,24 @@ Answers::SpaceInput AgentService::spaceInput(const Answers::Options &options) co
                                                ? core::SpaceSums::fallbackHosts(*engine->trackers())
                                                : QHash<QString, QString>();
 
-    // Each folder read once: the drive under it, only when the folder itself is here (a
-    // container's /downloads with no path map would read as the root drive otherwise).
-    QHash<QString, QString> driveOf;
+    // Each folder's drive from SpaceDrives' reading (C52 S2: only a folder that is itself
+    // here, after the path map, has one; any other is elsewhere). Nothing is read here.
+    const SpaceDrives *read = m_app->spaceDrives();
+    const QHash<QString, QString> driveOf = read->driveOf();
+    const QHash<QString, core::StorageReading> readings = read->readings();
     QHash<QString, Answers::SpaceDrive> drives;
     QStringList driveOrder;
     const auto driveFor = [&](const QString &folder) -> QString {
-        const auto known = driveOf.constFind(folder);
-        if (known != driveOf.constEnd())
-            return *known;
-        const core::StorageReading reading =
-            core::FreeSpaceProbe::readLocal(m_app->mapContentPathToLocal(folder));
-        QString root = QString::fromLatin1(Answers::kElsewhere);
-        if (reading.valid && reading.exists && !reading.rootPath.isEmpty()) {
-            root = reading.rootPath;
-            if (!drives.contains(root)) {
-                drives.insert(root,
-                              Answers::SpaceDrive{
-                                  root, reading.fileSystem, reading.bytesTotal, reading.bytesFree});
-                driveOrder << root;
-            }
+        const QString root = driveOf.value(core::SharedData::normalize(folder));
+        if (root.isEmpty() || !readings.contains(root))
+            return QString::fromLatin1(Answers::kElsewhere);
+        if (!drives.contains(root)) {
+            const core::StorageReading reading = readings.value(root);
+            drives.insert(root,
+                          Answers::SpaceDrive{
+                              root, reading.fileSystem, reading.bytesTotal, reading.bytesFree});
+            driveOrder << root;
         }
-        driveOf.insert(folder, root);
         return root;
     };
 

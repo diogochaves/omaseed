@@ -12,7 +12,10 @@
 #include "core/TorrentModel.hpp"
 #include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
+#include "ui/app/SpaceDrives.hpp"
 
+#include <QAtomicInt>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -24,6 +27,7 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
 #include <chrono>
 #include <functional>
@@ -202,6 +206,8 @@ private slots:
     void readsOffAnswersNotAllowed();
 
     void filesReadsWhoseFilesAreWhose();
+
+    void spaceDrivesFromTheReading();
 
 private:
     /// log's answer, with `options`.
@@ -772,6 +778,75 @@ void TestAgentService::filesReadsWhoseFilesAreWhose()
              QStringLiteral("unknown-torrent"));
     QCOMPARE(codeOf(answer([&](AgentService::Reply reply) { service.files(QString(), reply); })),
              QStringLiteral("usage"));
+}
+
+// C52 S2 as built in #315 step 3: space's drives are SpaceDrives' reading. The first answer
+// waits for a reading on the worker (none on the UI thread); one under a minute later answers
+// at once from it, reading nothing; a reading a minute old is made again. The JSON is space's.
+void TestAgentService::spaceDrivesFromTheReading()
+{
+    FakeQbt server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    useServer(server);
+    App app;
+    startOn(app);
+    AgentService service(&app);
+    QTRY_VERIFY_WITH_TIMEOUT(app.engine()->torrents()->count() == 1, 5000);
+
+    // A fake drive under every folder: no disk is read (C63).
+    auto reads = std::make_shared<QAtomicInt>(0);
+    auto onMain = std::make_shared<QAtomicInt>(0);
+    qint64 now = 1000;
+    app.spaceDrives()->setClock([&now]() { return now; });
+    app.spaceDrives()->setReader([reads, onMain](const QString &) {
+        reads->fetchAndAddOrdered(1);
+        if (QThread::currentThread() == QCoreApplication::instance()->thread())
+            onMain->fetchAndAddOrdered(1);
+        omaseed::core::StorageReading reading;
+        reading.valid = true;
+        reading.exists = true;
+        reading.rootPath = QStringLiteral("/fake");
+        reading.fileSystem = QStringLiteral("ext4");
+        reading.bytesTotal = 1000000;
+        reading.bytesFree = 400000;
+        return reading;
+    });
+    app.spaceDrives()->forget();
+
+    bool sync = false;
+    service.space(QStringLiteral("{}"), [&sync](const QString &) { sync = true; });
+    QVERIFY(!sync); // the reading first, on the worker
+    QTRY_VERIFY_WITH_TIMEOUT(sync, 5000);
+
+    const QJsonObject first =
+        answer([&](AgentService::Reply reply) { service.space(QStringLiteral("{}"), reply); });
+    QVERIFY2(codeOf(first).isEmpty(), qPrintable(QJsonDocument(first).toJson()));
+    const QJsonArray drives = first.value(QLatin1String("drives")).toArray();
+    QCOMPARE(drives.size(), 1);
+    const QJsonObject drive = drives.at(0).toObject();
+    QCOMPARE(drive.value(QLatin1String("root")).toString(), QStringLiteral("/fake"));
+    QCOMPARE(drive.value(QLatin1String("fileSystem")).toString(), QStringLiteral("ext4"));
+    QCOMPARE(drive.value(QLatin1String("bytes")).toInteger(), 1000000);
+    QCOMPARE(drive.value(QLatin1String("free")).toInteger(), 400000);
+    QCOMPARE(drive.value(QLatin1String("used")).toInteger(), 600000);
+    QCOMPARE(drive.value(QLatin1String("torrents")).toInt(), 1);
+    QCOMPARE(reads->loadAcquire(), 1);
+
+    // Under a minute: at once, from the reading.
+    now += 59000;
+    sync = false;
+    service.space(QStringLiteral("{}"), [&sync](const QString &) { sync = true; });
+    QVERIFY(sync);
+    QCOMPARE(reads->loadAcquire(), 1);
+
+    // A minute old: read again, on the worker.
+    now += 1000;
+    sync = false;
+    service.space(QStringLiteral("{}"), [&sync](const QString &) { sync = true; });
+    QVERIFY(!sync);
+    QTRY_VERIFY_WITH_TIMEOUT(sync, 5000);
+    QCOMPARE(reads->loadAcquire(), 2);
+    QCOMPARE(onMain->loadAcquire(), 0);
 }
 
 QTEST_GUILESS_MAIN(TestAgentService)

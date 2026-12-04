@@ -50,6 +50,8 @@ private Q_SLOTS:
     void trackerFallsBackToFirstRealHost();
     void groupsAddUpToTheTotal();
     void contentCountedOncePerDrive();
+    void notTorrentsNeverBelowZero();
+    void crossSeedCountedOnce();
 };
 
 // C52 S4, S7: incomplete until whole, unknown below 0, notCounted at 0, alone at 1, thin
@@ -169,6 +171,37 @@ void TestSpaceSums::contentCountedOncePerDrive()
     QCOMPARE(drive.value(QStringLiteral("torrents")).toInt(), 3);
     QCOMPARE(drive.value(QStringLiteral("torrentBytes")).toInteger(), 150);
     QCOMPARE(drive.value(QStringLiteral("notTorrents")).toInteger(), 850);
+}
+
+// C52 S2, C58 SB8: what no torrent owns is the drive's used bytes less its torrents', never
+// below 0 (torrents larger than what the drive says is used: sparse files, a stale reading),
+// and a drive that reads more free than its size has nothing used.
+void TestSpaceSums::notTorrentsNeverBelowZero()
+{
+    QCOMPARE(SpaceSums::notTorrents(8000, 1400, 5600), 1000);
+    QCOMPARE(SpaceSums::notTorrents(8000, 1400, 6600), 0);
+    QCOMPARE(SpaceSums::notTorrents(8000, 1400, 9000), 0);
+    QCOMPARE(SpaceSums::notTorrents(1000, 2000, 0), 0);
+    QCOMPARE(SpaceSums::notTorrents(0, 0, 0), 0);
+}
+
+// C52 S2, C58 SB8: a cross-seed (two torrents, one content path) counts its bytes once on its
+// drive, while the same content key on another drive counts there too; by drive, the line's
+// torrents are these bytes.
+void TestSpaceSums::crossSeedCountedOnce()
+{
+    SpaceTorrent a = spaceTorrent(QStringLiteral("a"), 400, 20);
+    SpaceTorrent b = spaceTorrent(QStringLiteral("b"), 400, 3);
+    a.contentPath = QStringLiteral("/srv/media/film");
+    b.contentPath = a.contentPath; // the same files
+    SpaceTorrent half = spaceTorrent(QStringLiteral("h"), 200, 5, 0.5);
+    SpaceTorrent other = spaceTorrent(QStringLiteral("o"), 300, 20);
+    other.drive = QStringLiteral("/mnt/b");
+    other.contentPath = a.contentPath;
+    const QHash<QString, qint64> bytes = SpaceSums::driveTorrentBytes({a, b, half, other});
+    QCOMPARE(bytes.value(QStringLiteral("/srv")), 400 + 100);
+    QCOMPARE(bytes.value(QStringLiteral("/mnt/b")), 300);
+    QCOMPARE(SpaceSums::notTorrents(10000, 9000, bytes.value(QStringLiteral("/srv"))), 500);
 }
 
 QTEST_GUILESS_MAIN(TestSpaceSums)

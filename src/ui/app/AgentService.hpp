@@ -42,9 +42,12 @@ public:
     /// C45 V11: the server omaseed is on, or any saved one by `--server` (its history and
     /// journal as kept, no move back).
     void moves(const QString &options, Reply reply) override;
-    /// C52: the server omaseed is on only (another is not-current), once it has synced.
+    /// C52: the server omaseed is on only (another is not-current), once it has synced. Its
+    /// drives are SpaceDrives' (#315 step 3): the answer comes at once from a reading under a
+    /// minute old, else once a reading on the worker lands.
     void space(const QString &options, Reply reply) override;
-    /// space's input as the app is now; `options` already parsed.
+    /// space's input as the app is now, its drives as SpaceDrives last read them; `options`
+    /// already parsed.
     core::AgentAnswers::SpaceInput spaceInput(const core::AgentAnswers::Options &options) const;
     /// C56 RF1: the server omaseed is on only, as space, once the file lists it needs are read
     /// (AgentFiles.cpp).

@@ -7,6 +7,9 @@
 // container's `/downloads` with no map is the drive `elsewhere`, never the root drive. A folder
 // new since the last reading (a torrent added to it) is read alone at the next poll. App feeds
 // the filter model's driveOf() from it; its drives() list is the drive's second line (SB8).
+// `omaseed space` reads its drives from here too (C52, amended in #315 step 3): the last
+// reading when it is under a minute old, else a reading on the worker, never a stat on the UI
+// thread.
 
 #include "core/FreeSpace.hpp"
 #include "core/SpaceSums.hpp"
@@ -73,6 +76,12 @@ public:
     /// Forgets every drive (another server).
     void forget();
 
+    /// The drives are under a minute old and every save folder now has been read.
+    bool isFresh() const;
+    /// Calls `done` on this thread once the drives are fresh: at once when they are, else after
+    /// a whole reading on the worker, whether or not Space shows by drive (`omaseed space`).
+    void whenFresh(std::function<void()> done);
+
     /// A reading is on its way.
     bool isReading() const { return m_inFlight; }
     /// A reading has landed since the last forget(): before it, Space groups by folder.
@@ -83,6 +92,8 @@ public:
     /// SB8's drives, the most torrent bytes first: `[{root, fileSystem, total, free,
     /// torrentBytes, notTorrents}]` (C52 S2's sums, core/SpaceSums).
     QVariantList drives() const { return m_drivesList; }
+    /// Each drive in driveOf(), as read, by mount point.
+    QHash<QString, core::StorageReading> readings() const { return m_drives; }
 
 Q_SIGNALS:
     /// driveOf, drives or hasRead changed.
@@ -93,6 +104,13 @@ Q_SIGNALS:
 private:
     /// Reads `folders` on the pool; `all` is a whole reading (the minute's).
     void read(const QStringList &folders, bool all, SpaceDrivesInput input);
+    /// A whole reading now, whatever its age.
+    void readAll();
+    /// Every save folder now has been read.
+    bool coversFolders() const;
+    /// Answers whenFresh()'s callers if the drives are fresh (`landed`: a whole reading just
+    /// landed, fresh however long it took), else starts a reading for them.
+    void serveWaiting(bool landed);
     void land(bool all,
               const QHash<QString, core::StorageReading> &readings,
               const SpaceDrivesInput &input);
@@ -111,6 +129,7 @@ private:
     QHash<QString, QString> m_driveOf;
     QHash<QString, core::StorageReading> m_drives; ///< by mount point
     QVariantList m_drivesList;
+    QList<std::function<void()>> m_waiting; ///< whenFresh()'s callers
 };
 
 } // namespace omaseed::app
