@@ -18,7 +18,9 @@ import Omaseed.Kit
 // every grouping (SB2). Each group's name has its health strip under it (SB3, Kit/HealthStrip),
 // the one group's under the cursor's line; the legend's line names the six healths, "thin:
 // under 10" (SB4). A tracker whose torrents are all private says "private" (SB9). The groups,
-// their bytes and their split come from C++ once a poll (TorrentFilterModel, SB11).
+// their bytes and their split come from C++ once a poll (TorrentFilterModel, SB11). By drive,
+// each drive's second line under its strip says its torrents · not torrents · free (SB8,
+// SpaceDriveLine, from SpaceDrives' reading off the window's thread).
 //
 // A face of the table (TorrentTable `face`), as the rows display is: the same proxy, grouped by
 // folder the largest first, the torrents the largest first inside each (App sets
@@ -55,11 +57,27 @@ Item {
     /// coordinates.
     readonly property var layout: root.layOut(root.gathered, map.width, map.height)
 
-    /// What a framed group's head holds: its words, then its health strip.
+    /// What a framed group's head holds: its words, then its health strip, and by drive the
+    /// drive's line (SB8).
     readonly property int groupHead: Theme.spaceFolderHead + Theme.spaceHealthHeight
-                                     + Theme.spaceTileGap
+                                     + Theme.spaceTileGap + root.driveHead
+    /// By drive, the drive's line under the strip, and the room over it.
+    readonly property int driveHead: root.byDrive ? Theme.spaceDriveLineHeight + Theme.spaceTileGap
+                                                  : 0
     /// Space by folder (also while the drives are first read): "move this folder…" offered.
     readonly property bool byFolder: root.filtered.spaceBy === TorrentFilterModel.SpaceByFolder
+    /// Space by drive, once the drives are read: each group a drive, with its line (SB8).
+    readonly property bool byDrive: root.filtered.spaceBy === TorrentFilterModel.SpaceByDrive
+
+    /// A drive group's entry in `App.spaceDrives` by its key (the drive's root), or null for
+    /// `elsewhere` and a drive no reading has.
+    function driveOf(key: string, drives: var): var {
+        for (const drive of drives ?? []) {
+            if (drive.root === key)
+                return drive;
+        }
+        return null;
+    }
 
     /// The group holding the cursor, or null.
     readonly property var cursorFolder: {
@@ -640,8 +658,10 @@ Item {
     Item {
         id: folderLine
 
-        // Room for the one group's strip, whether it shows or not: the map never moves.
+        // Room for the one group's strip (and by drive its line), whether it shows or not:
+        // the map never moves.
         height: folderWords.implicitHeight + Theme.spaceTileGap + Theme.spaceHealthHeight
+                + root.driveHead
         objectName: "spaceFolderLine"
         width: parent.width - 2 * Theme.spaceInset
         x: Theme.spaceInset
@@ -690,12 +710,25 @@ Item {
 
         // One group has no frame (the line names it): its strip under the line (SB3).
         HealthStrip {
+            id: oneStrip
+
             health: root.cursorFolder !== null ? root.cursorFolder.health ?? ({}) : ({})
             height: Theme.spaceHealthHeight
             objectName: "spaceOneStrip"
             visible: root.layout.folders.length === 1
             width: parent.width
             y: folderWords.implicitHeight + Theme.spaceTileGap
+        }
+
+        // By drive, the one drive's line under its strip (SB8).
+        SpaceDriveLine {
+            drive: root.cursorFolder !== null ? root.driveOf(root.cursorFolder.key,
+                                                             App.spaceDrives) : null
+            height: Theme.spaceDriveLineHeight
+            objectName: "spaceOneDriveLine"
+            visible: root.byDrive && root.layout.folders.length === 1
+            width: parent.width
+            y: oneStrip.y + oneStrip.height + Theme.spaceTileGap
         }
     }
 
@@ -826,6 +859,16 @@ Item {
                     width: parent.width - 2 * Theme.spaceTileGap
                     x: Theme.spaceTileGap
                     y: Theme.spaceFolderHead
+                }
+
+                // By drive, the drive's line under its strip (SB8).
+                SpaceDriveLine {
+                    drive: root.driveOf(frame.modelData.key, App.spaceDrives)
+                    height: Theme.spaceDriveLineHeight
+                    visible: label.visible && root.byDrive
+                    width: parent.width - 2 * Theme.spaceTileGap
+                    x: Theme.spaceTileGap
+                    y: Theme.spaceFolderHead + Theme.spaceHealthHeight + Theme.spaceTileGap
                 }
             }
         }

@@ -143,6 +143,7 @@ qt_add_qml_module(omaseed-views
         SharedMoveConfirm.qml
         SortPalette.qml
         SpaceChip.qml
+        SpaceDriveLine.qml
         SpaceTile.qml
         StatusLine.qml
         TagPalette.qml

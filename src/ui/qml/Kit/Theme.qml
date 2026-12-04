@@ -745,6 +745,11 @@ ThemeBase {
     readonly property int spaceHealthHeight: n("spaceHealthHeight", 6)
     readonly property int spaceHealthGap: hairWidth
     readonly property int spaceHealthSwatch: n("spaceHealthSwatch", 10)
+    /// A drive's second line under its strip (board 69 `.db`, C58 SB8): 14 px tall, its bar
+    /// 5 px tall and 38 % of the group's width, its words 10.5 px and dim.
+    readonly property int spaceDriveLineHeight: n("spaceDriveLineHeight", 14)
+    readonly property int spaceDriveBarHeight: n("spaceDriveBarHeight", 5)
+    readonly property real spaceDriveBarShare: 0.38
     /// A block that needs you takes the accent edge (board 46 `.card.needs`, the console's);
     /// Omarchy's says it by its red line alone.
     readonly property bool spaceNeedsEdge: token("line", "needsEdge", false)
