@@ -4,7 +4,7 @@
 # (the manual box, through scripts/dev/manual-box.sh).
 #
 #   scripts/dev/app-box.sh up [-b NAME] [--interactive] [--build DIR] [--handlers]
-#                             [--qbt [--and-transmission] [--and-deluge]]
+#                             [--qbt [--big N] [--and-transmission] [--and-deluge]]
 #                             [--transmission | --deluge [--and-playground] | --transmission-podman]
 #                             [--plugin DIR] [--stock-bar] [--ro-bind DIR[:DEST]]... [--first-run]
 #       a box on its own network that reaches only :8081; servers.json pointing omaseed at the
@@ -14,6 +14,11 @@
 #       --qbt: a qBittorrent of the box's own instead of the playground (127.0.0.1:8090 in the
 #       box, no login, saving to ~/Torrents), reaching only the swarm's tracker and seeder, so
 #       deletes, moves and settings changes touch nothing outside the box.
+#       --big N (with --qbt): that qBittorrent starts with N generated torrents, complete and
+#       seeding (scripts/dev/big-library.py: categories, tags, trackers, single and multi-file),
+#       their files sparse in ~/Library, and the box's HOME in RAM (omabox up --home-ram), so
+#       the library costs no drive anything (DECISIONS C63; #314, #323). Its queueing is off,
+#       as a big library's often is, so every one is seeding.
 #       --and-transmission (with --qbt): the Transmission playground too (:8085, started if it
 #       isn't), the box reaching its port as well, saved as a second server, "transmission",
 #       with a path map from the box's ~/Torrents as that daemon sees it (a folder of this
@@ -175,6 +180,9 @@ launch() {
     [ -n "${OMASEED_TEST_ROTATIONAL:-}" ] && pass+=(--pass OMASEED_TEST_ROTATIONAL)
     # A busy disk played from RAM (DECISIONS C63): fake-diskstats.py's file, never real writes.
     [ -n "${OMASEED_TEST_DISKSTATS:-}" ] && pass+=(--pass OMASEED_TEST_DISKSTATS)
+    # The main-thread stall probe (#314, #323): its file (a path in the box) and threshold.
+    [ -n "${OMASEED_STALL_LOG:-}" ] && pass+=(--pass OMASEED_STALL_LOG)
+    [ -n "${OMASEED_STALL_MS:-}" ] && pass+=(--pass OMASEED_STALL_MS)
     # omabox run keeps this PATH: the box's own commands (up --transmission-podman's podman)
     # come first.
     local path="$PATH"
@@ -229,6 +237,7 @@ Accepted=true
 Session\\Port=$bt_port
 Session\\DefaultSavePath=$save
 Session\\MultiConnectionsPerIp=true
+${BOX_QBT_EXTRA:-}
 
 [Preferences]
 WebUI\\Enabled=true
@@ -278,6 +287,7 @@ up_app() {
     [ -x "$build/omaseed" ] || die "no $build/omaseed: build it first (cmake --build $build)"
     if [ "$transmission" = 1 ] && [ "$qbt" = 1 ]; then die "--qbt and --transmission: pick one"; fi
     if [ "$also_tr" = 1 ] && [ "$qbt" = 0 ]; then die "--and-transmission goes with --qbt"; fi
+    if [ -n "$big" ] && [ "$qbt" = 0 ]; then die "--big goes with --qbt"; fi
     if [ "$also_tr" = 1 ] && ! "$repo/scripts/dev/test-server.sh" status --transmission >/dev/null 2>&1; then
         echo "starting the Transmission playground (:$TR_PORT)"
         "$repo/scripts/dev/test-server.sh" start --transmission >/dev/null
@@ -357,6 +367,9 @@ up_app() {
         up_args=(--net isolated --allow "$PLAY_PORT")
     fi
     if [ -n "$plugin" ]; then up_args+=(--plugin "$plugin"); fi
+    # --big: the HOME in RAM, sized for the resume files (~20 KB a torrent) and a margin; the
+    # library's files are sparse, so they take none of it.
+    if [ -n "$big" ]; then up_args+=(--home-ram "$((512 + big / 16))M"); fi
     up_args+=("${bar_args[@]}" "${ro_binds[@]}")
     if [ "$interactive" = 1 ]; then
         quiet omabox up "$BOX" --interactive "${up_args[@]}"
@@ -368,8 +381,17 @@ up_app() {
     mkdir -p "$home/.config/omaseed" "$home/Downloads"
     chmod 700 "$home/.config/omaseed"
     if [ "$qbt" = 1 ]; then
+        if [ -n "$big" ]; then
+            echo "generating $big torrents for it (sparse, in the box's RAM)"
+            python3 "$repo/scripts/dev/big-library.py" "$home/.local/share/qBittorrent/BT_backup" \
+                "$home/.config/qBittorrent" "$home/Library" "$BOX_HOME/Library" "$big" |
+                sed 's/^/  /'
+            # Every torrent active, as a big library usually runs: no queue holding them.
+            BOX_QBT_EXTRA='Session\QueueingSystemEnabled=false'
+        fi
         echo "starting the box's qBittorrent (127.0.0.1:$BOX_QBT_PORT, saves to ~/Torrents)"
         box_qbt "$BOX_QBT_PORT" "$BOX_BT_PORT" "" "" "$BOX_HOME/Torrents"
+        BOX_QBT_EXTRA=""
         url="http://127.0.0.1:$BOX_QBT_PORT"
         name=box
     elif [ "$transmission" = 1 ]; then
@@ -678,6 +700,7 @@ ro_binds=()
 both=0
 also_tr=0
 also_de=0
+big=""
 plugin=""
 bar_args=()
 manual=0
@@ -692,6 +715,11 @@ while [ $# -gt 0 ]; do
     --headless) interactive=0 ;;
     --handlers) handlers=1 ;;
     --qbt) qbt=1 ;;
+    --big)
+        [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "--big needs a number of torrents"
+        big="$2"
+        shift
+        ;;
     --transmission) transmission=1 ;;
     --deluge) deluge=1 ;;
     --transmission-podman) tpod=1 ;;
