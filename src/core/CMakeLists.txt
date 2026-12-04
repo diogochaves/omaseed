@@ -15,6 +15,8 @@ qt_add_library(omaseed-core STATIC
     AgentDeny.hpp
     AgentPlan.cpp
     AgentPlan.hpp
+    CopyJournal.cpp
+    CopyJournal.hpp
     AgentGate.hpp
     ProcParent.cpp
     ProcParent.hpp

@@ -881,6 +881,12 @@ omaseed_add_test(tst_agentplan
     LIBRARIES omaseed::core
 )
 
+# DECISIONS C61 FT8 (#330): the journal's line for each copy a move used.
+omaseed_add_test(tst_copyjournal
+    SOURCES tst_copyjournal.cpp
+    LIBRARIES omaseed::core
+)
+
 # DECISIONS C45 V4, V6, V7, V8 (#163): the envelope, the options, --server's match, the reads'
 # JSON from plain inputs.
 omaseed_add_test(tst_agentanswers
