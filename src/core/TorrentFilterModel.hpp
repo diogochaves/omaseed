@@ -353,6 +353,8 @@ private:
     /// Re-reads the groups from the rows: m_groups (signalled when it changed) and each shown
     /// torrent's key in m_groupOf.
     void rebuildGroups();
+    /// BySpace's order: each folder's bytes among the rows shown.
+    QHash<QString, qint64> spaceBytesShown() const;
     /// Source rows `first` to `last` changed: a shown torrent whose group moved asks for a
     /// sort, now or when the poll's runs end.
     void noteGroupChanges(int first, int last);
