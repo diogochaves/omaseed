@@ -312,6 +312,8 @@ qt_add_library(omaseed-core STATIC
     TorrentsBackup.hpp
     TorrentsImportPlan.cpp
     TorrentsImportPlan.hpp
+    PaddingFiles.cpp
+    PaddingFiles.hpp
     TorrentShapes.cpp
     TorrentShapes.hpp
     TorrentTrackersModel.cpp
