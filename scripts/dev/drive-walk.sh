@@ -147,13 +147,15 @@ word() {
     case " $* " in *" --json "*) ext=json ;; esac
     omabox run -b "$BOX" -- ./build/omaseed "$@" >"$ANSWERS/$name.$ext" 2>"$ANSWERS/$name.err" || true
 }
-# json_ok FILE EXPR: EXPR holds for j (the answer), w (its whySlow), F ($FOLDER), N ($N).
+# json_ok FILE EXPR: EXPR holds for j (the answer), w (its whySlow), F ($FOLDER), N ($N) and
+# H (the downloads' hashes as the box qBittorrent lists them, sorted; see downloads_hashes).
 json_ok() {
-    python3 -I - "$ANSWERS/$1" "$FOLDER" "$N" "$2" <<'PY'
-import json, sys
+    python3 -I - "$ANSWERS/$1" "$FOLDER" "$N" "$2" "$ANSWERS/downloads.json" <<'PY'
+import json, os, sys
 j = json.load(open(sys.argv[1]))
 w = j.get("whySlow") or {}
 F, N = sys.argv[2], int(sys.argv[3])
+H = json.load(open(sys.argv[5])) if os.path.exists(sys.argv[5]) else []
 sys.exit(0 if eval(sys.argv[4]) else 1)
 PY
 }
@@ -216,6 +218,17 @@ PY
 
 # qbt CURL ARGS…: the box qBittorrent (no login from its own 127.0.0.1), from inside the box.
 qbt() { omabox run -b "$BOX" -- curl -fsS "$@"; }
+
+# downloads_hashes: the hashes of the NAMES (NAME.flac in qBittorrent; the downloads, not the stopped one) as the box
+# qBittorrent lists them, sorted, into $ANSWERS/downloads.json (json_ok's H).
+downloads_hashes() {
+    qbt "$QBT/torrents/info" | python3 -c '
+import json, sys
+names = set(sys.argv[2:])
+hashes = sorted(t["hash"] for t in json.load(sys.stdin) if t["name"].removesuffix(".flac") in names)
+json.dump(hashes, open(sys.argv[1], "w"))
+sys.exit(0 if len(hashes) == len(names) else 1)' "$ANSWERS/downloads.json" "${NAMES[@]}"
+}
 
 # has_downloads N: until the box qBittorrent has N torrents stalled or downloading (a new one
 # checks its resume data and queues first).
@@ -297,6 +310,7 @@ for i in $(seq 0 $((N - 1))); do
 done
 qbt -F "torrents=@$BOX_HOME/drive-walk/$N.torrent" -F stopped=true "$QBT/torrents/add" >/dev/null
 check "the box qBittorrent has the $N downloads, stalled (nobody has them)" has_downloads "$N"
+check "their $N hashes, for whySlow's stop-downloads" downloads_hashes
 
 # ---- the walk -----------------------------------------------------------------------------
 fake 99 0
@@ -327,7 +341,10 @@ check "status --json: drives[] has $FOLDER, a saturated hdd with the $N download
     "any(d['folder'] == F and d['kind'] == 'hdd' and d['saturated'] and d['busy'] >= 90 and d['torrents']['downloading'] == N and 'writesPerSecond' in d and 'mbPerSecond' in d for d in j['drives'])"
 check "status --json: whySlow names $FOLDER with the window's sentence and stop-downloads $N" \
     json_ok status-json.json \
-    "w['folder'] == F and w['sentence'].startswith(F + ' is ') and {'way': 'stop-downloads', 'torrents': N} in w['ways'] and w['queueing'] is not None"
+    "w['folder'] == F and w['sentence'].startswith(F + ' is ') and any(x['way'] == 'stop-downloads' and x['torrents'] == N for x in w['ways']) and w['queueing'] is not None"
+check "status --json: stop-downloads' hashes are the $N downloads (\"show the $N\"'s), more false" \
+    json_ok status-json.json \
+    "len(H) == N and any(x['way'] == 'stop-downloads' and sorted(x['hashes']) == H and x['more'] is False for x in w['ways'])"
 word status-plain status
 check "status: one \"Slow: $FOLDER is N % busy\" line" grep -q "^  Slow: $FOLDER is [0-9]* % busy" "$ANSWERS/status-plain.txt"
 check "status: a \"Way out:\" naming do stop" grep -q "(do stop)" "$ANSWERS/status-plain.txt"
@@ -338,13 +355,21 @@ omabox run -b "$BOX" -- pkill -STOP -x qbittorrent-nox
 QBT_STOPPED=1
 check "a silent server on a saturated drive: \"busy writing to $FOLDER\" in the window" \
     until_has "busy writing to $FOLDER" 45
+# C60 BZ7 b.: the body under that headline doesn't name the drive again.
+check "the notice's body: \"hasn't replied for N s. omaseed keeps asking.\"" \
+    has "omaseed keeps asking."
+check "the notice's body doesn't repeat \"It is busy writing to $FOLDER\"" \
+    hasnt "It is busy writing to"
 # The dim line ("waiting · N s · FOLDER N % busy") is the notice body's accessible description,
 # which the tree doesn't print: the shot shows it.
-step "Busy writing" "The notice under the title bar, yellow: \"box isn't answering · busy writing to $FOLDER\" (the hero's line); its body \"qBittorrent is running but hasn't replied for N s. It is busy writing to $FOLDER. omaseed keeps asking.\" then the dim \"waiting · N s · $FOLDER 99 % busy\". The status line's drive word stays."
+step "Busy writing" "The notice under the title bar, yellow: \"box isn't answering · busy writing to $FOLDER\" (the hero's line); its body \"qBittorrent is running but hasn't replied for N s. omaseed keeps asking.\" (the drive not named again) then the dim \"waiting · N s · $FOLDER 99 % busy\". The status line's drive word stays."
 word status-waiting status --json
 check "status while silent: the problem's headline says busy writing to $FOLDER" \
     json_ok status-waiting.json \
     "j['server']['reachable'] is False and j['server']['problem']['headline'].endswith('busy writing to ' + F) and j['whySlow']['folder'] == F"
+check "status while silent: its problem line, read with no headline, keeps \"It is busy writing to $FOLDER.\"" \
+    json_ok status-waiting.json \
+    "('It is busy writing to ' + F + '.') in j['server']['problem']['line']"
 omabox run -b "$BOX" -- pkill -CONT -x qbittorrent-nox
 QBT_STOPPED=0
 check "qBittorrent answers again: the words go" until_gone "busy writing to" 45
