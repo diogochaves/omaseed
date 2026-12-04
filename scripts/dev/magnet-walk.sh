@@ -22,8 +22,12 @@
 # wait on the right, and one column on a screen under 1200 px. Then board 68's program check
 # (DECISIONS C57 AX3, AX4, AX11, #172): "Night Train (1959)", a film with Codec/codec_pack.exe
 # that nobody seeds (scripts/dev/program-torrent.py), in the add window: the yellow chip and line,
-# skip it and undo, and in a batch its row's "a program inside"; closed, never added.
-# OMASEED_MAGNET_WALK_FROM=program runs that step alone, on a box with its own qBittorrent.
+# skip it and undo, and in a batch its row's "a program inside"; closed, never added. Then
+# board 68's guessed category (C57 AX6–AX7): four magnets nobody seeds on one tracker, added
+# stopped, three in `films`; a fifth on it opens the add window with films picked, its line and
+# Save to following, then clear; all of it taken off again.
+# OMASEED_MAGNET_WALK_FROM=program (or guess) runs that step alone, on a box with its own
+# qBittorrent.
 #
 #   scripts/dev/magnet-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                               # OUT_DIR/index.md says what to look for in each
@@ -443,6 +447,69 @@ program_step() {
     check "the film was never added" program_not_added
 }
 
+# Board 68 §6 (DECISIONS C57 AX6–AX7, #172): the guessed category, on the box's own
+# qBittorrent. Four magnets nobody seeds, all announcing to tracker.films.example, are added
+# stopped (nothing is fetched or written but qBittorrent's own record of them), three in the
+# category `films` the step makes; a fifth with the same tracker opens the add window guessed.
+GUESS_TRACKER="udp://tracker.films.example:1337/announce"
+GUESS_NAME="omaseed-guess"
+# guess_api PATH [CURL ARGS]: the box's qBittorrent (localhost, no login).
+guess_api() {
+    local path="$1"; shift
+    omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/$path" "$@"
+}
+# guess_magnet N: the step's Nth magnet (its own made-up hash).
+guess_magnet() {
+    printf 'magnet:?xt=urn:btih:%040d&dn=%s-%s&tr=%s' "$((6800 + $1))" "$GUESS_NAME" "$1" \
+        "$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$GUESS_TRACKER")"
+}
+# guess_count: how many of the step's magnets the box's qBittorrent holds.
+guess_count() {
+    guess_api "torrents/info" | python3 -c '
+import json, sys
+print(sum(1 for t in json.load(sys.stdin) if t["name"].startswith(sys.argv[1])))' "$GUESS_NAME"
+}
+guess_four() { [ "$(guess_count)" = 4 ]; }
+# guess_cleanup: the magnets and the category away (nothing of theirs was written).
+guess_cleanup() {
+    local hashes="" n
+    for n in 1 2 3 4 5; do hashes="${hashes:+$hashes|}$(printf '%040d' "$((6800 + n))")"; done
+    guess_api "torrents/delete" -X POST -d "hashes=$hashes" -d deleteFiles=false >/dev/null 2>&1 || true
+    guess_api "torrents/removeCategories" -X POST -d categories=films >/dev/null 2>&1 || true
+}
+guess_line_gone() { ! omabox tree -b "$BOX" --window "$ADD_WIN" --find "guessed:" >/dev/null 2>&1; }
+guess_step() {
+    local n films_path
+    films_path="$HOME_IN_BOX/Torrents/films"
+    guess_cleanup
+    guess_api "torrents/createCategory" -X POST -d category=films --data-urlencode "savePath=$films_path" >/dev/null
+    for n in 1 2 3 4; do
+        local category=films
+        [ "$n" = 4 ] && category=""
+        # stopped (5.x) and paused (4.x): never started, so never fetched.
+        guess_api "torrents/add" -X POST --data-urlencode "urls=$(guess_magnet "$n")" \
+            -d stopped=true -d paused=true -d "category=$category" >/dev/null
+    done
+    check "a guess: the four magnets are on the box's qBittorrent, stopped" guess_four
+    sleep 3 # omaseed's next sync brings them and their tracker
+    close_window main || true
+    sleep 1
+    open_in_box "$(guess_magnet 5)"
+    check "a guess: the add window read the fifth magnet" add_shows "$GUESS_NAME-5"
+    check "a guess: its line (C57 AX7)" add_shows "guessed: 3 of your 4 torrents from tracker.films.example are in films"
+    check "a guess: Save to follows films' folder (C57 AX7)" add_shows "$films_path"
+    step "A guessed category" "The add window for $GUESS_NAME-5: Category has films on; under Category | Tags one dim line, \"guessed: 3 of your 4 torrents from tracker.films.example are in films · clear\" (clear in the accent), wrapped rather than cut; Save to reads $films_path, \"from category · browse\"."
+    if add_click "clear" "button"; then
+        check "clear: the line goes" guess_line_gone
+        step "The guess cleared" "No category on, the guess line gone, Save to back to the server's default (empty, its placeholder)."
+    else
+        check "clear: its link in the line" false
+    fi
+    cancel_add || true
+    sleep 1
+    guess_cleanup
+}
+
 # finish_walk: the checks into index.md, and a failed check fails the walk, so a caller need
 # not read index.md to know.
 finish_walk() {
@@ -466,7 +533,7 @@ finish_walk() {
 # unicode torrent gets the swarm's category and folder back.
 cleanup() {
     [ -z "$OUT" ] || "$repo/scripts/dev/look.sh" "$OUT" || true  # copies to Read (#251)
-    if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ]; then
+    if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = guess ]; then
         [ "$INTERACTIVE" = 1 ] || omabox down -b "$BOX" >/dev/null 2>&1 || true
         return 0
     fi
@@ -494,26 +561,28 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# OMASEED_MAGNET_WALK_FROM=program: board 68's step alone, on a box with its own qBittorrent
-# (app-box.sh --qbt --handlers); the playground is left as it is.
-if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ]; then
+# OMASEED_MAGNET_WALK_FROM=program|guess: one of board 68's steps alone, on a box with its own
+# qBittorrent (app-box.sh --qbt --handlers); the playground is left as it is.
+case "${OMASEED_MAGNET_WALK_FROM:-}" in
+program | guess)
     BOX="${OMASEED_MAGNET_BOX:-magnet-walk}-qbt"
     omabox down -b "$BOX" >/dev/null 2>&1 || true
     if [ "$INTERACTIVE" = 0 ]; then
         mkdir -p "$OUT"
         # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
-        printf '# Magnet walk, from the program check, %s\n\nBuild `%s`. Each shot: what should be on screen.\n\n' \
-            "$(date '+%Y-%m-%d %H:%M')" "$(git rev-parse --short HEAD)" >"$OUT/index.md"
+        printf '# Magnet walk, from the %s step, %s\n\nBuild `%s`. Each shot: what should be on screen.\n\n' \
+            "$OMASEED_MAGNET_WALK_FROM" "$(date '+%Y-%m-%d %H:%M')" "$(git rev-parse --short HEAD)" >"$OUT/index.md"
     fi
     program_args=(up -b "$BOX" --qbt --handlers)
     [ "$INTERACTIVE" = 1 ] && program_args+=(--interactive)
     "$repo/scripts/dev/app-box.sh" "${program_args[@]}" >/dev/null
     # shellcheck disable=SC2016 # the box's $HOME, expanded inside the box
     HOME_IN_BOX="$(omabox run -b "$BOX" -- sh -c 'printf %s "$HOME"')"
-    program_step
+    if [ "$OMASEED_MAGNET_WALK_FROM" = program ]; then program_step; else guess_step; fi
     finish_walk
     exit 0
-fi
+    ;;
+esac
 
 echo "preparing the swarm (tiny-notes.txt and the unicode torrent come off the playground)"
 "$SWARM" start >/dev/null
@@ -1171,6 +1240,8 @@ cancel_add || true
 
 # Board 68: the program check (DECISIONS C57, #172).
 program_step
+# Board 68: the guessed category (DECISIONS C57 AX6–AX7, #172).
+guess_step
 
 # I2's fallback: a screen under 1200 logical px. `omabox mode` changes a headless box's screen
 # only; interactive, the narrow add is left to the person (Settings › Appearance › Add window,
