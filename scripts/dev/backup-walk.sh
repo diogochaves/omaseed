@@ -41,6 +41,23 @@
 # The walk's torrents are taken off the playgrounds afterwards, their files left, and the
 # labels it made on the Deluge removed.
 #
+# OMASEED_BACKUP_WALK_FROM=hybrids is the third, its own stage: what a crossing can't carry into
+# a Transmission (#257; docs/73, DECISIONS C62 XC1-XC4). In the box's qBittorrent, KiB files in
+# ~/Torrents made torrents of 16 KiB pieces by its own creator (torrentcreator/addTask): a
+# hybrid of three files of different sizes (it gets padding), a hybrid with two files of one
+# size (two paddings of one name: refused), a v2-only one (refused), a hybrid whose first
+# `.pad/` file is put there first with data (a conflict) and a v1 pack added without its top
+# folder (contentLayout NoSubfolder). Exported, imported into the Transmission playground
+# (whose path map also covers its download folder, so omaseed sees its disks): the sheet's red
+# line counts 2, the yellow padding line says its size, the no-top-folder line, the import
+# count down by 2; on the daemon the padded one at 100 % and seeding, the conflicting one
+# stopped and short, the refused ones absent; the result names them all, no "Not done"; the
+# pad files sparse (0 blocks); the data's sha256 unchanged (Transmission names an unfinished
+# torrent's files *.part, its own setting: the walk says which). With DELUGE_TEST_PASS, the
+# same file into the Deluge playground, once the Transmission has let go of the torrents and
+# their .part names are put back: no new line, all five at 100 %. Both daemons are cleaned of
+# the walk's torrents afterwards, their files left in the box.
+#
 # The Deluge stage needs deluge-web's password (DELUGE_TEST_PASS in the environment or in
 # dev.env, which test-server.sh start --deluge makes). Without it the stage is skipped, said
 # plainly, and the library goes from the Transmission straight back to the qBittorrent.
@@ -75,7 +92,7 @@ TARGET_PROFILE="$BOX_HOME/.local/share/qbittorrent-target"
 EXPORT="$BOX_HOME/torrents-box-$(date +%F).omaseed-torrents"
 MAGNET_HASH=dddddddddddddddddddddddddddddddddddddddd
 FROM="${OMASEED_BACKUP_WALK_FROM:-qbt}"
-case "$FROM" in qbt | crossing) ;; *) echo "OMASEED_BACKUP_WALK_FROM is qbt or crossing, not $FROM" >&2; exit 2 ;; esac
+case "$FROM" in qbt | crossing | hybrids) ;; *) echo "OMASEED_BACKUP_WALK_FROM is qbt, crossing or hybrids, not $FROM" >&2; exit 2 ;; esac
 # The Transmission playground (test-server.sh --transmission), for the crossing.
 TR_PORT="${OMASEED_TRANSMISSION_PORT:-8085}"
 TR_RPC="http://127.0.0.1:$TR_PORT/transmission/rpc"
@@ -93,6 +110,8 @@ export DEV_ENV="${OMASEED_DEV_ENV:-$HOME/.config/omaseed/dev.env}"
 DE_ON=0
 DE_STARTED=0
 DE_LABELS=""  # the labels the import made, removed afterwards
+HY_TR_IDS=()  # the hybrids stage's torrents as Transmission knows them (v1 hashes)
+HY_DE_IDS=()  # and as a Deluge may (either hash)
 INTERACTIVE=0
 OUT=""
 case "${1:-}" in
@@ -112,7 +131,7 @@ deluge_pass_known() {
     [ -n "${DELUGE_TEST_PASS:-}" ] && return 0
     [ -r "$DEV_ENV" ] && grep -q '^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}DELUGE_TEST_PASS=.' "$DEV_ENV" 2>/dev/null
 }
-if [ "$FROM" = crossing ]; then
+if [ "$FROM" != qbt ]; then
     if ! command -v deluged >/dev/null; then
         echo "no deluged (deluge): the Deluge stage is skipped; the library goes Transmission → qBittorrent"
     elif ! deluge_pass_known; then
@@ -197,15 +216,19 @@ expect_text() {
 # say. The Deluge's password is in the box's keyring (app-box.sh --and-deluge).
 write_servers() {
     python3 - "$1" "$TARGET_PORT" "http://127.0.0.1:$TR_PORT/transmission/web/" "$home/Torrents" "$SOURCE_DIR" \
-        "$DE_ON" "http://127.0.0.1:$DE_PORT/" "$DE_DAEMON" >"$home/.config/omaseed/servers.json" <<'PY'
+        "$DE_ON" "http://127.0.0.1:$DE_PORT/" "$DE_DAEMON" "$([ "$FROM" = hybrids ] && echo "$TR_PROFILE/downloads")" \
+        >"$home/.config/omaseed/servers.json" <<'PY'
 import json, sys
-default, target_port, tr_web, remote, local, deluge_on, de_web, de_daemon = sys.argv[1:]
+default, target_port, tr_web, remote, local, deluge_on, de_web, de_daemon, seen = sys.argv[1:]
 def server(name, url, engine, path_map=(), **more):
     return dict({"id": name, "name": name, "url": url, "engine": engine, "authMode": "none", "username": "",
                  "pathMap": list(path_map), "isDefault": name == default, "addedAt": "2026-10-15T00:00:00Z"}, **more)
 path_map = [{"remote": remote, "local": local}]
+# The hybrids stage: the daemon's download folder, bound in the box where it is here, so omaseed
+# reads the daemon's free space itself and sees its disks (C14 E11), as the padding needs.
+tr_map = path_map + ([{"remote": seen, "local": seen}] if seen else [])
 servers = [server("box", "http://127.0.0.1:8090", "qbittorrent"),
-           server("transmission", tr_web, "transmission", path_map)]
+           server("transmission", tr_web, "transmission", tr_map)]
 if deluge_on == "1":
     servers.append(server("deluge", de_web, "deluge", path_map, authMode="password", daemon=de_daemon))
 servers.append(server("target", "http://127.0.0.1:" + target_port, "qbittorrent"))
@@ -219,6 +242,16 @@ in_box() { omabox run -b "$BOX" -- "$@" >/dev/null 2>&1; }
 keys() { omabox keys -b "$BOX" --window omaseed --wait "$@" >/dev/null 2>&1 || true; }
 # dialog_keys ARGS…: keys to whatever has the focus (the portal's file chooser).
 dialog_keys() { omabox keys -b "$BOX" --wait "$@" >/dev/null 2>&1 || true; }
+
+# choose PATH: PATH picked in the portal's open dialog. Omarchy's chooser (folio-chooser)
+# takes '/' as "search" (it is never typed) and searches ~ and below for what follows, so
+# '/' and the file's name are typed, then down to its one match, which enter opens.
+choose() {
+    omabox wait -b "$BOX" --timeout 5s still >/dev/null 2>&1 || true
+    dialog_keys -t "/$(basename "$1")"
+    omabox wait -b "$BOX" --timeout 5s still >/dev/null 2>&1 || true
+    dialog_keys Down
+}
 
 # hash_of PREFIX: the source's torrent whose name starts with PREFIX.
 hash_of() {
@@ -356,6 +389,11 @@ sums() {
 
 # off_transmission: the walk's torrents taken off the playground, their files left.
 off_transmission() {
+    if [ ${#HY_TR_IDS[@]} -gt 0 ]; then
+        trpc torrent_remove "{\"ids\":$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${HY_TR_IDS[@]}"),\"delete_local_data\":false}" \
+            >/dev/null 2>&1 || true
+        return 0
+    fi
     [ -n "${TR_TINY:-}" ] || return 0
     trpc torrent_remove "{\"ids\":[\"$TR_TINY\",\"$ALBUM\",\"$UNICODE\",\"$NESTED\",\"$MAGNET_HASH\"],\"delete_local_data\":false}" \
         >/dev/null 2>&1 || true
@@ -364,6 +402,11 @@ off_transmission() {
 # off_deluge: the walk's torrents taken off the Deluge playground, their files left, and the
 # labels its import made removed.
 off_deluge() {
+    if [ "$DE_ON" = 1 ] && [ ${#HY_DE_IDS[@]} -gt 0 ]; then
+        dcall core.remove_torrents "[$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${HY_DE_IDS[@]}"),false]" \
+            >/dev/null 2>&1 || true
+        return 0
+    fi
     [ "$DE_ON" = 1 ] && [ -n "${TR_TINY:-}" ] || return 0
     dcall core.remove_torrents "[[\"$TINY\",\"$TR_TINY\",\"$ALBUM\",\"$UNICODE\",\"$NESTED\",\"$MAGNET_HASH\"],false]" \
         >/dev/null 2>&1 || true
@@ -382,7 +425,7 @@ cleanup() {
     else
         "$APP_BOX" down -b "$BOX" >/dev/null 2>&1 || true
     fi
-    if [ "$FROM" = crossing ]; then
+    if [ "$FROM" != qbt ]; then
         off_transmission
         if [ "$TR_STARTED" = 1 ] && [ "$INTERACTIVE" = 0 ]; then
             "$repo/scripts/dev/test-server.sh" stop --transmission >/dev/null 2>&1 || true
@@ -399,10 +442,307 @@ cleanup() {
 work="$(mktemp -d "${TMPDIR:-/tmp}/omaseed-backup-walk-work-XXXX")"
 trap cleanup EXIT
 
+# ---- the hybrids (#257) ---------------------------------------------------------------------
+
+# hy_torrent NAME FORMAT: a .torrent of ~/Torrents/NAME made by the source qBittorrent's own
+# creator (torrentcreator/addTask, 16 KiB pieces, FORMAT v1, v2 or hybrid), into ~/Downloads.
+hy_torrent() {
+    local task
+    task="$(source_api torrentcreator/addTask --data-urlencode "sourcePath=$SOURCE_DIR/$1" \
+        -d "format=$2" -d pieceSize=16384 -d startSeeding=false -d private=false |
+        python3 -c 'import json, sys; print(json.load(sys.stdin)["taskID"])')"
+    # shellcheck disable=SC2329 # wait_for calls it
+    made() {
+        source_api "torrentcreator/status?taskID=$task" | python3 -c '
+import json, sys
+sys.exit(0 if json.load(sys.stdin)[0]["status"] == "Finished" else 1)'
+    }
+    wait_for "$1: made as $2" 30 made
+    source_api "torrentcreator/torrentFile?taskID=$task" >"$home/Downloads/$1.torrent"
+    source_api torrentcreator/deleteTask -d "taskID=$task" >/dev/null || true
+}
+
+# hy_pads FILE: the BEP-47 pad files a .torrent names, "SIZE PATH" a line (PATH under its root).
+hy_pads() {
+    python3 -I - "$1" <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read()
+def dec(i):
+    c = data[i:i + 1]
+    if c == b"i":
+        j = data.index(b"e", i)
+        return int(data[i + 1:j]), j + 1
+    if c in (b"l", b"d"):
+        i, out = i + 1, []
+        while data[i:i + 1] != b"e":
+            v, i = dec(i)
+            out.append(v)
+        return (dict(zip(out[::2], out[1::2])) if c == b"d" else out), i + 1
+    j = data.index(b":", i)
+    n = int(data[i:j])
+    return data[j + 1:j + 1 + n], j + 1 + n
+info = dec(0)[0][b"info"]
+for f in info.get(b"files", []):
+    if b"p" in f.get(b"attr", b""):
+        print(f[b"length"], b"/".join(f[b"path"]).decode())
+PY
+}
+
+# hy_kb BYTES: as omaseed's Format::size prints a few KiB ("40 KB").
+hy_kb() { python3 -c 'import sys; print("%d KB" % round(int(sys.argv[1]) / 1024))' "$1"; }
+
+# hy_sums: the sha256 of every data file under ~/Torrents, the padding left out, by name
+# without the ".part" a Transmission gives an unfinished torrent's files (rename-partial-files,
+# on by default and on the playground): the bytes are what is compared.
+hy_sums() {
+    # shellcheck disable=SC2016 # expanded by the box's sh
+    omabox run -b "$BOX" -- sh -c 'cd "$1" && find . -type f -not -path "*/.pad/*" -print0 | xargs -0 sha256sum' sh "$SOURCE_DIR" |
+        sed 's/\.part$//' | sort -k 2
+}
+
+# not_shown "WHAT" TEXT: omaseed's window holds no TEXT now.
+not_shown() {
+    if grep -qF -- "$2" < <(omabox tree -b "$BOX" --window omaseed 2>/dev/null); then
+        fail "$1 (\"$2\" is in the window)"
+    fi
+    pass "$1"
+}
+
+hybrids_walk() {
+    local three twins v2 held flat three_v1 twins_v1 v2_v1 held_v1 flat_v1 pads size held_pad total=0
+    step "Five torrents in the source" "In the box, KiB files in ~/Torrents, each made a torrent of 16 KiB pieces by the source's own creator: Hybrid Three (a hybrid of three files of different sizes: it gets padding), Hybrid Twins (a hybrid with two files of one size: two paddings of one name, refused), V2 Only (refused), Hybrid Held (a hybrid whose first .pad/ file is put there first, with data: a conflict) and Flat Pack (v1, two files, added without its top folder into ~/Torrents/shelf). Added to the source and checked complete."
+    mkdir -p "$home/Torrents"/{"Hybrid Three","Hybrid Twins","V2 Only","Hybrid Held","Flat Pack"} "$home/Torrents/shelf"
+    head -c 20000 /dev/urandom >"$home/Torrents/Hybrid Three/a.bin"
+    head -c 50000 /dev/urandom >"$home/Torrents/Hybrid Three/b.bin"
+    head -c 70000 /dev/urandom >"$home/Torrents/Hybrid Three/c.bin"
+    head -c 20000 /dev/urandom >"$home/Torrents/Hybrid Twins/a.bin"
+    head -c 20000 /dev/urandom >"$home/Torrents/Hybrid Twins/b.bin"
+    head -c 5000 /dev/urandom >"$home/Torrents/Hybrid Twins/c.bin"
+    head -c 20000 /dev/urandom >"$home/Torrents/V2 Only/a.bin"
+    head -c 30000 /dev/urandom >"$home/Torrents/V2 Only/b.bin"
+    head -c 21000 /dev/urandom >"$home/Torrents/Hybrid Held/a.bin"
+    head -c 52000 /dev/urandom >"$home/Torrents/Hybrid Held/b.bin"
+    head -c 3000 /dev/urandom >"$home/Torrents/Hybrid Held/c.bin"
+    head -c 30000 /dev/urandom >"$home/Torrents/Flat Pack/x.bin"
+    head -c 40000 /dev/urandom >"$home/Torrents/Flat Pack/y.bin"
+    hy_torrent "Hybrid Three" hybrid
+    hy_torrent "Hybrid Twins" hybrid
+    hy_torrent "V2 Only" v2
+    hy_torrent "Hybrid Held" hybrid
+    hy_torrent "Flat Pack" v1
+    # The flat one's files straight in ~/Torrents/shelf, as qBittorrent's NoSubfolder keeps them.
+    mv "$home/Torrents/Flat Pack"/*.bin "$home/Torrents/shelf/"
+    rmdir "$home/Torrents/Flat Pack"
+    source_api torrents/add -F "savepath=$SOURCE_DIR" \
+        -F "torrents=@$BOX_HOME/Downloads/Hybrid Three.torrent" \
+        -F "torrents=@$BOX_HOME/Downloads/Hybrid Twins.torrent" \
+        -F "torrents=@$BOX_HOME/Downloads/V2 Only.torrent" \
+        -F "torrents=@$BOX_HOME/Downloads/Hybrid Held.torrent" >/dev/null
+    source_api torrents/add -F "savepath=$SOURCE_DIR/shelf" -F contentLayout=NoSubfolder \
+        -F "torrents=@$BOX_HOME/Downloads/Flat Pack.torrent" >/dev/null
+    # shellcheck disable=SC2329 # wait_for calls it
+    five_complete() {
+        source_api torrents/info | python3 -c '
+import json, sys
+done = [t for t in json.load(sys.stdin) if t["progress"] >= 1 and not t["state"].startswith("checking")]
+sys.exit(0 if len(done) == 5 else 1)'
+    }
+    wait_for "the source has the five, complete" 120 five_complete
+    source_api torrents/info >"$work/hy-source.json"
+    # Each torrent's ids: qBittorrent's hash (a hybrid's v2 cut short) and Transmission's v1.
+    eval "$(python3 - "$work/hy-source.json" <<'PY'
+import json, sys
+names = {"Hybrid Three": "three", "Hybrid Twins": "twins", "V2 Only": "v2", "Hybrid Held": "held", "Flat Pack": "flat"}
+for t in json.load(open(sys.argv[1])):
+    key = names[t["name"]]
+    print("%s=%s; %s_v1=%s" % (key, t["hash"], key, t.get("infohash_v1", "")))
+PY
+)"
+    [ -n "${three_v1:-}" ] && [ -n "${held_v1:-}" ] && [ -n "${flat_v1:-}" ] || fail "no v1 hash for a hybrid or the flat pack"
+    pass "Hybrid Three, Hybrid Held and Flat Pack have v1 hashes; V2 Only has none (${v2_v1:-none})"
+    HY_TR_IDS=("$three_v1" "$held_v1" "$flat_v1")
+    [ -z "$twins_v1" ] || HY_TR_IDS+=("$twins_v1")
+    HY_DE_IDS=("$three" "$three_v1" "$twins" "$v2" "$held" "$held_v1" "$flat" "$flat_v1")
+    [ -z "$twins_v1" ] || HY_DE_IDS+=("$twins_v1")
+    off_transmission  # what an earlier run may have left
+    off_deluge
+    # The conflict: Hybrid Held's first pad file there first, the size its name says, with data.
+    held_pad="$(hy_pads "$home/Downloads/Hybrid Held.torrent" | head -n 1)"
+    [ -n "$held_pad" ] || fail "Hybrid Held has no padding"
+    mkdir -p "$home/Torrents/Hybrid Held/.pad"
+    head -c "${held_pad%% *}" /dev/zero | tr '\0' 'x' >"$home/Torrents/Hybrid Held/${held_pad#* }"
+    pass "Hybrid Held: ${held_pad#* } is there first, ${held_pad%% *} bytes of data"
+    pads="$(hy_pads "$home/Downloads/Hybrid Three.torrent")"
+    [ "$(echo "$pads" | awk '{print $2}' | sort -u | wc -l)" = "$(echo "$pads" | wc -l)" ] && [ -n "$pads" ] ||
+        fail "Hybrid Three's paddings: $pads"
+    pass "Hybrid Three has $(echo "$pads" | wc -l) pad files, every one a different size"
+    [ "$(hy_pads "$home/Downloads/Hybrid Twins.torrent" | awk '{print $2}' | sort | uniq -d | wc -l)" -ge 1 ] ||
+        fail "Hybrid Twins' paddings repeat no name"
+    pass "Hybrid Twins: two pad files of one name"
+    size=0
+    while read -r n _; do size=$((size + n)); done <<<"$pads"
+    while read -r n _; do total=$((total + n)); done < <(hy_pads "$home/Downloads/Hybrid Held.torrent")
+    total=$((total + size))
+    hy_sums >"$work/sums-before"
+    [ -s "$work/sums-before" ] || fail "nothing in ~/Torrents"
+    write_servers box
+    "$APP_BOX" restart -b "$BOX" >/dev/null
+
+    step "Export from the source" "Settings › qBittorrent (ctrl+shift+,), 0 for Backup, tab, j j j to Export torrents, enter; the portal's save dialog, enter."
+    keys ctrl+shift+comma
+    keys 0
+    keys Tab
+    keys j j j
+    keys Return
+    omabox wait -b "$BOX" --timeout 10s window "Export qBittorrent's torrents" >/dev/null 2>&1 || fail "no save dialog"
+    dialog_keys Return
+    wait_for "the file is written" 30 in_box test -s "$EXPORT"
+
+    step "Switch to the Transmission" "omaseed's default server becomes the Transmission playground (its path map also says this machine sees the daemon's download folder, so omaseed sees its disks) and it starts again on it. Settings › Transmission (ctrl+shift+,), 7 for Backup, l to the rows, j to the second."
+    write_servers transmission
+    "$APP_BOX" restart -b "$BOX" >/dev/null
+    keys ctrl+shift+comma
+    keys 7
+    expect_text "and the import row" "Import torrents into transmission"
+    keys l
+    keys j
+
+    step "Import into the Transmission" "enter on Import torrents; the file's path typed into the portal's open dialog. The sheet: 3 to import, 2 left out; can't be kept on Transmission: 2 can't be added (red ×), 2 hybrids get their padding (yellow, its size), 1 saved without its top folder (yellow). enter imports."
+    keys Return
+    omabox wait -b "$BOX" --timeout 10s window "Import torrents into transmission" >/dev/null 2>&1 || fail "no open dialog"
+    choose "$EXPORT"
+    dialog_keys Return
+    omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into transmission" >/dev/null 2>&1 || true
+    expect_text "the sheet is for the Transmission" "Import 5 torrents into transmission"
+    expect_text "the red line counts 2 (XC1)" "2 can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a name"
+    expect_text "the padding line, with its size (XC2 b)" "2 are hybrids of several files: Transmission counts their padding, which qBittorrent never writes. omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes"
+    expect_text "the no-top-folder line (XC4)" "1 is saved without its top folder: Transmission keeps one, so it stays stopped"
+    expect_text "the plan leaves the two out" "left out, see below"
+    expect_text "the import count is down by 2" "import 3"
+    shot "Import 5 torrents into transmission, From box's export … · qBittorrent 5.x: new 3, left out 2; can't be kept on Transmission: × 2 can't be added (red), ! 2 are hybrids of several files … omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes, ! 1 is saved without its top folder (yellow); import 3." sheet
+    keys Return
+    # shellcheck disable=SC2329 # wait_for calls it
+    tr_settled() {
+        trpc torrent_get '{"fields":["hash_string","status"]}' | python3 -c '
+import json, sys
+ours = [t for t in json.load(sys.stdin)["result"]["torrents"] if t["hash_string"] in sys.argv[1:]]
+busy = [t for t in ours if t["status"] in (1, 2)]
+seeding = [t for t in ours if t["status"] == 6]
+sys.exit(0 if len(ours) == 3 and not busy and len(seeding) == 1 else 1)' "$three_v1" "$held_v1" "$flat_v1"
+    }
+    wait_for "the daemon has the three, checked, the padded one seeding" 120 tr_settled
+    expect_text "the result: 3 imported" "Imported into transmission: 3 torrents." 60
+    expect_text "the result names the two not sent" "2 weren't sent: Transmission can't add them (v2-only or a hybrid whose padding repeats a name):"
+    expect_text "the padded one, with its padding's size" "1 hybrid got its padding written (zeros, $(hy_kb "$size"), sparse): Hybrid Three."
+    expect_text "the held one, stopped short" "1 hybrid stays stopped short of 100 %: its padding isn't on disk. Start it to fetch it from peers: Hybrid Held."
+    expect_text "the flat one" "1 is saved without its top folder: Transmission keeps one, so it stays stopped: Flat Pack."
+    not_shown "nothing reads as Not done" "Not done"
+    shot "The note under the rows: Imported into transmission: 3 torrents. After the check: 1 started, 2 left stopped. 2 weren't sent … 1 hybrid got its padding written … 1 hybrid stays stopped short of 100 % … 1 is saved without its top folder …" note
+
+    step "Check on the daemon and on disk" "Every torrent as Transmission lists it; the pad files written sparse; the data unchanged."
+    trpc torrent_get '{"fields":["hash_string","name","percent_done","left_until_done","status"]}' >"$work/daemon.json"
+    python3 - "$work/daemon.json" "$three_v1" "$held_v1" "$flat_v1" "$twins_v1" <<'PY' >"$work/compare" || true
+import json, sys
+path, three, held, flat, twins = sys.argv[1:]
+every = {t["hash_string"]: t for t in json.load(open(path))["result"]["torrents"]}
+def say(ok, what):
+    print(("ok " if ok else "NO ") + what)
+for h, name in ((three, "Hybrid Three"), (held, "Hybrid Held"), (flat, "Flat Pack")):
+    say(h in every, "%s is on the daemon" % name)
+if not all(h in every for h in (three, held, flat)):
+    sys.exit(0)
+t = every[three]
+say(t["percent_done"] == 1 and t["status"] == 6, "Hybrid Three: 100 %% and seeding (%s, status %s)" % (t["percent_done"], t["status"]))
+t = every[held]
+say(t["percent_done"] < 1 and t["status"] == 0, "Hybrid Held: stopped, short (%.3f)" % t["percent_done"])
+say(every[flat]["status"] == 0, "Flat Pack: stopped")
+say(twins not in every, "Hybrid Twins was never sent")
+say(not any(t["name"] == "V2 Only" for t in every.values()), "V2 Only was never sent")
+PY
+    while read -r verdict what; do
+        if [ "$verdict" = ok ]; then pass "$what"; else fail "$what"; fi
+    done <"$work/compare"
+    [ -s "$work/compare" ] || fail "the daemon's check printed nothing"
+    while read -r n rel; do
+        local file="$home/Torrents/Hybrid Three/$rel"
+        [ "$(stat -c %s "$file" 2>/dev/null)" = "$n" ] || fail "Hybrid Three: $rel is not $n bytes"
+        [ "$(stat -c %b "$file")" = 0 ] || fail "Hybrid Three: $rel takes $(stat -c %b "$file") blocks, not sparse"
+        cmp -s -n "$n" "$file" /dev/zero || fail "Hybrid Three: $rel is not all zeros"
+    done <<<"$pads"
+    pass "Hybrid Three's $(echo "$pads" | wc -l) pad files: their sizes, all zeros, sparse (0 blocks)"
+    [ "$(find "$home/Torrents/Hybrid Held/.pad" -type f | wc -l)" = 1 ] || fail "a pad file was written beside Hybrid Held's conflict"
+    pass "Hybrid Held: nothing written beside the conflicting pad file"
+    hy_sums >"$work/sums-after"
+    if cmp -s "$work/sums-before" "$work/sums-after"; then
+        pass "the data in ~/Torrents is as it was (sha256, the padding left out)"
+    else
+        fail "the data in ~/Torrents changed: $(diff "$work/sums-before" "$work/sums-after" | grep '^[<>]' | head -n 4 | tr '\n' ' ')"
+    fi
+    local parts
+    parts="$(cd "$home/Torrents" && find . -name '*.part' | sort | tr '\n' ' ')"
+    pass "files Transmission renamed *.part (an unfinished torrent's, its own setting): ${parts:-none}"
+
+    if [ "$DE_ON" != 1 ]; then
+        printf '\n\033[33mThe Deluge leg was skipped: no DELUGE_TEST_PASS (or no deluged).\033[0m\n'
+        [ "$INTERACTIVE" = 1 ] || printf '\n**The Deluge leg was skipped**: no DELUGE_TEST_PASS (or no deluged).\n' >>"$OUT/index.md"
+        return 0
+    fi
+    step "Import the same file into the Deluge" "omaseed's default server becomes the Deluge playground. Settings › Deluge, 8, l, j, enter on Import torrents; the qBittorrent's file typed into the dialog. Deluge takes them all (board 73 §1): no new line. enter imports; all five check 100 %."
+    # The Transmission lets the files go (they stay), and its ".part" names are put back, so the
+    # Deluge finds them as the qBittorrent left them.
+    off_transmission
+    local part
+    while IFS= read -r -d '' part; do
+        mv -n -- "$part" "${part%.part}"
+    done < <(find "$home/Torrents" -name '*.part' -print0)
+    pass "off the Transmission (files left), its .part names put back"
+    write_servers deluge
+    "$APP_BOX" restart -b "$BOX" >/dev/null
+    keys ctrl+shift+comma
+    keys 8
+    expect_text "and the import row" "Import torrents into deluge"
+    keys l
+    keys j
+    keys Return
+    omabox wait -b "$BOX" --timeout 10s window "Import torrents into deluge" >/dev/null 2>&1 || fail "no open dialog"
+    choose "$EXPORT"
+    dialog_keys Return
+    omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into deluge" >/dev/null 2>&1 || true
+    expect_text "the sheet is for the Deluge" "Import 5 torrents into deluge"
+    expect_text "all five go" "import 5"
+    not_shown "no can't-be-added line on a Deluge" "can't be added"
+    not_shown "no padding line on a Deluge" "hybrids of several files"
+    not_shown "no top-folder line on a Deluge" "without their top folder"
+    shot "Import 5 torrents into deluge, From box's export … · qBittorrent 5.x: new 5; none of board 73's lines; import 5." sheet
+    keys Return
+    # shellcheck disable=SC2329 # wait_for calls it
+    de_whole() {
+        dcall core.get_torrents_status '[{}, ["state", "progress"]]' | python3 -c '
+import json, sys
+every = json.load(sys.stdin)
+ours = [every[h] for h in set(sys.argv[1:]) if h in every]  # a v1 torrent: both ids are one
+whole = [t for t in ours if t["progress"] == 100 and t["state"] not in ("Checking", "Allocating", "Moving")]
+print(" ".join("%s:%s" % (t["state"], t["progress"]) for t in ours), file=sys.stderr)
+sys.exit(0 if len(whole) == 5 else 1)' "${HY_DE_IDS[@]}" 2>"$work/deluge-states"
+    }
+    expect_text "the result: 5 imported" "Imported into deluge: 5 torrents." 120
+    expect_text "all five checked whole and started" "After the check: 5 started."
+    de_whole || sleep 0  # the states it read, for the line below
+    wait_for "the Deluge has all five at 100 % ($(cat "$work/deluge-states"))" 60 de_whole
+    not_shown "nothing reads as Not done" "Not done"
+    shot "The note under the rows: Imported into deluge: 5 torrents. After the check: …" note
+    hy_sums >"$work/sums-after"
+    if cmp -s "$work/sums-before" "$work/sums-after"; then
+        pass "the data in ~/Torrents is still as it was (sha256)"
+    else
+        fail "the data in ~/Torrents changed"
+    fi
+}
+
 # ---- setup --------------------------------------------------------------------------------
 
 up_args=(--qbt -b "$BOX")
-if [ "$FROM" = crossing ]; then
+if [ "$FROM" != qbt ]; then
     # The playground, started here (and stopped afterwards) if it wasn't up; the box reaches
     # it and sees its profile, where the daemon keeps its .torrent files (C40 X3).
     if ! "$repo/scripts/dev/test-server.sh" status --transmission >/dev/null 2>&1; then
@@ -431,7 +771,7 @@ else
     # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
     printf '# Backup walk %s (%s)\n\nBuild `%s`, one box (`app-box.sh up --qbt`) with two qBittorrents: the source (:8090) and an empty target (:8091)%s. Each step: what was done, every check on the servers and on disk, and shots.\n' \
         "$(date '+%Y-%m-%d %H:%M')" "$FROM" "$(git rev-parse --short HEAD)" \
-        "$([ "$FROM" = crossing ] && echo ", reaching the Transmission playground (:$TR_PORT)$([ "$DE_ON" = 1 ] && echo " and the Deluge playground (:$DE_PORT)")")" >"$OUT/index.md"
+        "$([ "$FROM" != qbt ] && echo ", reaching the Transmission playground (:$TR_PORT)$([ "$DE_ON" = 1 ] && echo " and the Deluge playground (:$DE_PORT)")")" >"$OUT/index.md"
     "$APP_BOX" up "${up_args[@]}" >/dev/null
 fi
 home="$(omabox path -b "$BOX")/home"
@@ -457,6 +797,17 @@ WebUI\\LocalHostAuth=false
 EOF
 omabox run -b "$BOX" -d -- qbittorrent-nox "--profile=$TARGET_PROFILE" >/dev/null 2>&1
 wait_for "the target answers on :$TARGET_PORT" 20 target_api app/version
+
+if [ "$FROM" = hybrids ]; then
+    hybrids_walk
+    echo
+    echo "all $CHECKS checks passed"
+    if [ "$INTERACTIVE" = 0 ]; then
+        printf '\n**All %s checks passed.**\n' "$CHECKS" >>"$OUT/index.md"
+        echo "shots and checks: $OUT/index.md"
+    fi
+    exit 0
+fi
 
 # The source: four swarm torrents (from the box's ~/Downloads, app-box.sh put them there),
 # downloaded for real, and a magnet nobody seeds. The Nested Library Sampler is a hybrid whose
@@ -643,7 +994,7 @@ print(" ".join(l for l in ("notes", "music") if l not in have))')"
     step "Import into the Deluge" "enter on Import torrents; Transmission's file typed into the portal's open dialog. The sheet: 4 new, 1 link; labels: each torrent's first label kept (notes, music), the others left behind; can't be kept on Deluge: 2 have tags or labels Deluge can't keep; the + line counts the labels made first. enter imports."
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import torrents into deluge" >/dev/null 2>&1 || fail "no open dialog"
-    dialog_keys -t "$TR_EXPORT"
+    choose "$TR_EXPORT"
     dialog_keys Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into deluge" >/dev/null 2>&1 || true
     expect_text "the sheet is for the Deluge" "Import 5 torrents into deluge"
@@ -796,7 +1147,7 @@ crossing_walk() {
     step "Import into the Transmission" "enter on Import torrents; the file's path typed into the portal's open dialog. The sheet: 4 new, 1 link; the save path row from transmission's path map (~/Torrents as the daemon sees it); labels: each category and tag a label; can't be kept on Transmission: the seeding-time limit. enter imports."
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import torrents into transmission" >/dev/null 2>&1 || fail "no open dialog"
-    dialog_keys -t "$EXPORT"
+    choose "$EXPORT"
     dialog_keys Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into transmission" >/dev/null 2>&1 || true
     expect_text "the sheet is for the Transmission" "Import 5 torrents into transmission"
@@ -913,7 +1264,7 @@ PY
     keys j j j j
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-    dialog_keys -t "$back_export"
+    choose "$back_export"
     dialog_keys Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
     expect_text "the sheet says the file is $back_engine's" "· $back_engine"
@@ -1024,7 +1375,7 @@ keys Tab
 keys j j j j
 keys Return
 omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-dialog_keys -t "$EXPORT"
+choose "$EXPORT"
 shot "The portal's open dialog, the file's path typed." dialog screen
 dialog_keys Return
 omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
@@ -1059,7 +1410,7 @@ compare "$SOURCE_DIR" "$MOVED_DIR"
 step "The same file again" "Import torrents once more (the cursor is still on it): everything is already there (D8 a), the button says nothing to import; esc."
 keys Return
 omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-dialog_keys -t "$EXPORT"
+choose "$EXPORT"
 dialog_keys Return
 omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
 sleep 1
@@ -1078,7 +1429,7 @@ in_box sh -c 'printf "a stray file, not the album'"'"'s" >"$1"' sh "$ALBUM_DIR/0
 real_before="$(omabox run -b "$BOX" -- sha256sum "$ALBUM_DIR/01 - Harbour.flac" | cut -d' ' -f1)"
 keys Return
 omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-dialog_keys -t "$EXPORT"
+choose "$EXPORT"
 dialog_keys Return
 omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
 sleep 1
