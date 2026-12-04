@@ -1503,12 +1503,15 @@ def bencode(x):
     if isinstance(x, str):
         return bencode(x.encode())
     return b"d" + b"".join(bencode(k) + bencode(x[k]) for k in sorted(x)) + b"e"
-def single(name, folder, blocks, piece, seed):
+def single(name, folder, blocks, piece, seed, ram=False):
+    # ram: zeros (every piece hashes the same, as actions-walk's walk-2GiB.bin), and no file
+    # here: the shell below puts it in the box's RAM (DECISIONS C63 W3). Otherwise seeded blocks.
     os.makedirs(folder, exist_ok=True)
-    block = hashlib.sha256(seed.encode()).digest() * (piece // 32)
-    with open(os.path.join(folder, name), "wb") as f:
-        for _ in range(blocks):
-            f.write(block)
+    block = bytes(piece) if ram else hashlib.sha256(seed.encode()).digest() * (piece // 32)
+    if not ram:
+        with open(os.path.join(folder, name), "wb") as f:
+            for _ in range(blocks):
+                f.write(block)
     info = {"name": name, "length": blocks * piece, "piece length": piece,
             "pieces": hashlib.sha1(block).digest() * blocks, "private": 1}
     out = os.path.join(home, "walk-torrents/big")
@@ -1516,13 +1519,22 @@ def single(name, folder, blocks, piece, seed):
     with open(os.path.join(out, seed + ".torrent"), "wb") as f:
         f.write(bencode({"created by": "move-walk", "info": info}))
     print("%s=%s" % (seed, hashlib.sha1(bencode(info)).hexdigest()))
-single("Big Feature.bin", lib, 2048, 1 << 20, "big")
+single("Big Feature.bin", lib, 2048, 1 << 20, "big", ram=True)
 for i in (1, 2, 3):
     single("Big Neighbour %d.bin" % i, lib, i, 16384, "nb%d" % i)
 single("Big Late.bin", lib, 1, 16384, "late")
 single("Big Neighbour 3.bin", os.path.join(lib, "twin"), 5, 16384, "twin")
 PY
 )
+# The big folder lives in the box's RAM (DECISIONS C63): its files go to a folder on the box's
+# /dev tmpfs, Big Feature.bin's 2 GiB of zeros are written there, and the folder's path becomes
+# a link to it, so nothing of it touches a drive. A sparse file would not do: qBittorrent copies
+# only a file's data, so a hole moves at once and no band is seen; a link to the file alone
+# fails the move. /tmp/fast is another tmpfs, so qBittorrent still copies, for real.
+BIG_RAM=/dev/shm/move-walk-big
+in_box sh -c 'mkdir -p "$1" && mv "$3"/* "$1"/ && rmdir "$3" && ln -s "$1" "$3" &&
+    head -c "$2" /dev/zero >"$1/Big Feature.bin"' sh "$BIG_RAM" "$FULL" "$BIG" ||
+    { echo "could not put the big folder in the box's RAM" >&2; exit 1; }
 add_big() { # add_big SEED SAVE_PATH
     api torrents/add -F "torrents=@$BOX_HOME/walk-torrents/big/$1.torrent" -F "savepath=$2" \
         -F skip_checking=true -F seedMode=true >/dev/null
