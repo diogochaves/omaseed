@@ -8,6 +8,7 @@
 //     { "v": 1, "server": "attic", "lines": [
 //       { "action": "recheck", "torrents": ["3f9a1c0e", "a20c55d1"] },
 //       { "action": "locate", "torrents": ["71ad02bc"], "to": "/data/shelf-b/recordings" },
+//       { "action": "move", "torrents": ["5b17d3f0"], "to": "/mnt/backup", "keepSource": true },
 //       { "action": "move-back", "move": "0a1b2c3d" },
 //       { "action": "remove", "torrents": ["9c40e7a2"] },
 //       { "action": "delete", "torrents": ["5e6f7a8b", "c0ffee12"] },
@@ -17,13 +18,15 @@
 //
 // Torrents are hashes or 8 or more of their first characters, as `do` takes them (C45 V15),
 // never names; `to` belongs to locate and move and they need it; `move` (a landed move's id) to
-// move-back; pause and resume take no torrents, nor does queueing (C54 QD3), whose `queueing`
-// says on or off and the limits to set (a number 0 or more, or "none"). `delete` (C53) is a torrent
-// with its files: torrents that share files go in the same line. A `top` or `bottom` line (C54
-// QD2) keeps its torrents in the order written, the first first. A word `do` never runs (C45 V14:
-// rename…) is kept as a line the app answers `never`, so the plan is refused, not malformed.
-// Anything else is usage (exit 2). Pure Qt Core.
+// move-back; `keepSource` (true or false) belongs to move alone (DECISIONS C61 FT4: the copies
+// already there that the line uses keep their source copy); pause and resume take no torrents, nor
+// does queueing (C54 QD3), whose `queueing` says on or off and the limits to set (a number 0 or
+// more, or "none"). `delete` (C53) is a torrent with its files: torrents that share files go in the
+// same line. A `top` or `bottom` line (C54 QD2) keeps its torrents in the order written, the first
+// first. A word `do` never runs (C45 V14: rename…) is kept as a line the app answers `never`, so
+// the plan is refused, not malformed. Anything else is usage (exit 2). Pure Qt Core.
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -37,6 +40,9 @@ struct Line
     QStringList torrents; ///< as given, lower-cased
     QString to;           ///< locate's and move's folder
     QString move;         ///< move-back's move id
+    /// DECISIONS C61 FT4: a move line's `"keepSource": true`: the copies already at `to` it
+    /// uses keep their source copy (`do move --keep-source`).
+    bool keepSource = false;
     /// C54 QD3: a queueing line's {on, downloads, uploads, torrents, ignoreSlow}, each limit
     /// 0 or more or -1 (none); only what was given besides on. Empty on any other line.
     QJsonObject queueing;
@@ -52,7 +58,8 @@ struct Plan
 /// The plan's text as the CLI sent it.
 Plan parse(const QString &text);
 
-/// One line as Do's options take it (C45 V3): {action, torrents, to, move, server, dryRun}.
+/// One line as Do's options take it (C45 V3): {action, torrents, to, move, keepSource, server,
+/// dryRun}.
 QJsonObject options(const Line &line, const QString &server, bool dryRun);
 
 /// The ask's groups (GT4 "grouped by action and folder"): lines that ask group by action and
@@ -66,6 +73,13 @@ struct Group
     QList<int> lines; ///< indexes into the plan's lines
 };
 QList<Group> groups(const QList<Line> &lines, const QList<bool> &asks);
+
+/// DECISIONS C61 FT7: the plan window's group "Use the copies in TO · N", summed once from its
+/// move lines' `copies[]` (do move --dry-run's: from, files, bytes, deletes {files, bytes},
+/// keeps[], sharedWith[]): "Points 100 torrents at the copies there, rechecks each, then
+/// deletes their 1 240 files (812 GB) from FROM, each once it checks. Files no torrent owns
+/// stay (31). 3 share their files with torrents that stay: their copies stay."
+QString copiesLine(const QJsonArray &copies);
 
 /// "Recheck", "Move back": the action as a group's head starts it.
 QString actionTitle(const QString &action);

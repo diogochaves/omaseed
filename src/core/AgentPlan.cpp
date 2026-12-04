@@ -1,6 +1,7 @@
 #include "core/AgentPlan.hpp"
 
 #include "core/AgentWords.hpp"
+#include "core/Format.hpp"
 
 #include <QHash>
 #include <QJsonArray>
@@ -87,6 +88,7 @@ Plan parse(const QString &text)
         const QJsonObject entry = array.at(i).toObject();
         Line line;
         bool hasTorrents = false;
+        bool hasKeepSource = false;
         for (auto it = entry.constBegin(); it != entry.constEnd(); ++it) {
             const QString key = it.key();
             const QJsonValue value = it.value();
@@ -136,6 +138,15 @@ Plan parse(const QString &text)
                         return usage(lineUsage(i, words));
                     }
                 }
+            } else if (key == QLatin1String("keepSource")) {
+                // DECISIONS C61 FT4: a move line's copies already there keep their source.
+                if (!value.isBool())
+                    return usage(lineUsage(
+                        i,
+                        QStringLiteral("keepSource is true or false: true keeps the source "
+                                       "copy of each copy already there the move uses.")));
+                hasKeepSource = true;
+                line.keepSource = value.toBool();
             } else if (key == QLatin1String("action") || key == QLatin1String("to") ||
                        key == QLatin1String("move")) {
                 if (!value.isString() || value.toString().trimmed().isEmpty())
@@ -177,6 +188,9 @@ Plan parse(const QString &text)
             return usage(lineUsage(i, QStringLiteral("do doesn't take \"%1\".").arg(line.action)));
         const bool withFolder =
             line.action == QLatin1String("locate") || line.action == QLatin1String("move");
+        if (hasKeepSource && line.action != QLatin1String("move"))
+            return usage(lineUsage(
+                i, QStringLiteral("%1 takes no \"keepSource\": it is a move's.").arg(line.action)));
         if (withFolder && line.to.isEmpty())
             return usage(
                 lineUsage(i, QStringLiteral("%1 takes \"to\", the folder.").arg(line.action)));
@@ -217,6 +231,8 @@ QJsonObject options(const Line &line, const QString &server, bool dryRun)
         out.insert(QStringLiteral("move"), line.move);
     if (!line.queueing.isEmpty())
         out.insert(QStringLiteral("queueing"), line.queueing);
+    if (line.keepSource)
+        out.insert(QStringLiteral("keepSource"), true);
     if (!server.isEmpty())
         out.insert(QStringLiteral("server"), server);
     if (dryRun)
@@ -247,6 +263,75 @@ QList<Group> groups(const QList<Line> &lines, const QList<bool> &asks)
         out << group;
     }
     return out;
+}
+
+QString copiesLine(const QJsonArray &copies)
+{
+    const qsizetype n = copies.size();
+    if (n == 0)
+        return {};
+    qint64 files = 0;
+    qint64 bytes = 0;
+    qint64 kept = 0;
+    int deleting = 0;
+    int shared = 0;
+    int keptAsAsked = 0;
+    QStringList froms;
+    for (const QJsonValue &value : copies) {
+        const QJsonObject copy = value.toObject();
+        const QJsonObject deletes = copy.value(QLatin1String("deletes")).toObject();
+        kept += copy.value(QLatin1String("keeps")).toArray().size();
+        if (deletes.value(QLatin1String("files")).toInteger() > 0) {
+            ++deleting;
+            files += deletes.value(QLatin1String("files")).toInteger();
+            bytes += deletes.value(QLatin1String("bytes")).toInteger();
+            const QString from = copy.value(QLatin1String("from")).toString();
+            if (!froms.contains(from))
+                froms << from;
+        } else if (!copy.value(QLatin1String("sharedWith")).toArray().isEmpty()) {
+            ++shared; // FT6: a torrent outside the move seeds it
+        } else {
+            ++keptAsAsked; // FT4: the line's keepSource
+        }
+    }
+    const QString from = froms.size() == 1 ? froms.constFirst() : QStringLiteral("where they were");
+    const QString theFiles = QStringLiteral("%1 %2 (%3)")
+                                 .arg(Format::count(files),
+                                      files == 1 ? QStringLiteral("file") : QStringLiteral("files"),
+                                      Format::size(bytes));
+    QStringList said;
+    if (n == 1) {
+        said << (deleting == 1 ? QStringLiteral("Points it at the copy there and rechecks it, then "
+                                                "deletes its %1 from %2 once it checks.")
+                                     .arg(theFiles, from)
+                               : QStringLiteral("Points it at the copy there and rechecks it."));
+    } else {
+        const QString head = QStringLiteral("Points %1 torrents at the copies there, rechecks each")
+                                 .arg(Format::count(n));
+        said << (deleting == 0 ? head + QLatin1Char('.')
+                 : deleting == n
+                     ? QStringLiteral("%1, then deletes their %2 from %3, each once it checks.")
+                           .arg(head, theFiles, from)
+                     : QStringLiteral("%1, then deletes %2 from %3, each once it checks.")
+                           .arg(head, theFiles, from));
+    }
+    if (kept > 0)
+        said << QStringLiteral("Files no torrent owns stay (%1).").arg(Format::count(kept));
+    if (shared > 0)
+        said << (n == 1 ? QStringLiteral("It shares its files with torrents that stay: its copy "
+                                         "stays.")
+                 : shared == 1
+                     ? QStringLiteral("1 shares its files with torrents that stay: its copy stays.")
+                     : QStringLiteral("%1 share their files with torrents that stay: their "
+                                      "copies stay.")
+                           .arg(Format::count(shared)));
+    if (keptAsAsked > 0)
+        said << (n == 1 ? QStringLiteral("Its copy where it was stays (keepSource).")
+                 : keptAsAsked == n
+                     ? QStringLiteral("Their copies where they were stay (keepSource).")
+                     : QStringLiteral("%1 keep their copies where they were (keepSource).")
+                           .arg(Format::count(keptAsAsked)));
+    return said.join(QLatin1Char(' '));
 }
 
 QString actionTitle(const QString &action)
