@@ -378,18 +378,28 @@ ErrorWords::Text ErrorWords::forServer(const ApiError &error, const Subject &sub
             subject.silentSeconds >= 0 ? subject.silentSeconds : timeoutSeconds(error);
         if (!subject.busyFolder.isEmpty()) {
             // DECISIONS C60 BZ7: measured, not guessed: the default save folder's drive is
-            // saturated (BZ2), so the words say so and name it.
+            // saturated (BZ2), so the headline names it and D11's guess goes. BZ7 b.: the line
+            // under that headline doesn't say it again; read alone (status), it does.
             text.headline =
                 tr("%1 isn't answering · busy writing to %2").arg(name, subject.busyFolder);
-            text.line = seconds >= 0
-                            ? tr("%1 is running but hasn't replied for %2 s. It is busy writing "
-                                 "to %3. omaseed keeps asking.")
-                                  .arg(engine)
-                                  .arg(seconds)
-                                  .arg(subject.busyFolder)
-                            : tr("%1 is running but hasn't replied. It is busy writing to %2. "
-                                 "omaseed keeps asking.")
-                                  .arg(engine, subject.busyFolder);
+            if (subject.lineAlone)
+                text.line = seconds >= 0
+                                ? tr("%1 is running but hasn't replied for %2 s. It is busy "
+                                     "writing to %3. omaseed keeps asking.")
+                                      .arg(engine)
+                                      .arg(seconds)
+                                      .arg(subject.busyFolder)
+                                : tr("%1 is running but hasn't replied. It is busy writing to "
+                                     "%2. omaseed keeps asking.")
+                                      .arg(engine, subject.busyFolder);
+            else
+                text.line = seconds >= 0 ? tr("%1 is running but hasn't replied for %2 s. "
+                                              "omaseed keeps asking.")
+                                               .arg(engine)
+                                               .arg(seconds)
+                                         : tr("%1 is running but hasn't replied. omaseed keeps "
+                                              "asking.")
+                                               .arg(engine);
             return text;
         }
         text.line = seconds >= 0

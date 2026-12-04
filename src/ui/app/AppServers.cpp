@@ -280,6 +280,10 @@ App::serverProblem(const QString &lastError, int retryInSeconds, int silentSecon
     ErrorWords::Subject base = subject;
     base.retrySeconds = -1;
     words.insert(QStringLiteral("lineBase"), ErrorWords::forServer(error, base).line);
+    // C60 BZ7 b.: the same line read without the headline (status's problem for agents), where
+    // a saturated drive is named in the line itself.
+    base.lineAlone = true;
+    words.insert(QStringLiteral("lineAlone"), ErrorWords::forServer(error, base).line);
     // docs/44 W1: a timeout shows how long it has waited where the countdown would be.
     const QString kind = words.value(QStringLiteral("kind")).toString();
     const bool waiting = kind == QLatin1String("waiting");

@@ -105,18 +105,38 @@ private slots:
         const ErrorWords::Text text = ErrorWords::forServer(error, subject);
         QCOMPARE(text.headline,
                  QStringLiteral("private isn't answering · busy writing to /data/archive"));
+        // BZ7 b.: under the headline the line doesn't name the drive again, and D11's guess
+        // stays gone.
         QCOMPARE(text.line,
-                 QStringLiteral("qBittorrent is running but hasn't replied for 24 s. It is busy "
-                                "writing to /data/archive. omaseed keeps asking."));
+                 QStringLiteral("qBittorrent is running but hasn't replied for 24 s. omaseed "
+                                "keeps asking."));
         QCOMPARE(text.kind, QStringLiteral("waiting"));
         QCOMPARE(text.details, plain.details);
         QCOMPARE(ErrorWords::waitingLine(24, QStringLiteral("/data/archive"), 99),
                  QStringLiteral("waiting · 24 s · /data/archive 99 % busy"));
+        // Read without the headline (status's problem), the line says it.
+        ErrorWords::Subject alone = subject;
+        alone.lineAlone = true;
+        const ErrorWords::Text status = ErrorWords::forServer(error, alone);
+        QCOMPARE(status.headline, text.headline);
+        QCOMPARE(status.line,
+                 QStringLiteral("qBittorrent is running but hasn't replied for 24 s. It is busy "
+                                "writing to /data/archive. omaseed keeps asking."));
         subject.silentSeconds = -1;
         subject.engine = QStringLiteral("Transmission");
         QCOMPARE(ErrorWords::forServer(error, subject).line,
+                 QStringLiteral("Transmission is running but hasn't replied for 8 s. omaseed "
+                                "keeps asking."));
+        alone.silentSeconds = -1;
+        alone.engine = QStringLiteral("Transmission");
+        QCOMPARE(ErrorWords::forServer(error, alone).line,
                  QStringLiteral("Transmission is running but hasn't replied for 8 s. It is busy "
                                 "writing to /data/archive. omaseed keeps asking."));
+        // lineAlone changes nothing when the drive isn't saturated.
+        ErrorWords::Subject plainAlone = server(AuthMode::Cookie, 0);
+        plainAlone.silentSeconds = 24;
+        plainAlone.lineAlone = true;
+        QCOMPARE(ErrorWords::forServer(error, plainAlone).line, plain.line);
 
         // Not measured saturated: D11's words exactly.
         QCOMPARE(plain.headline, QStringLiteral("private isn't answering"));

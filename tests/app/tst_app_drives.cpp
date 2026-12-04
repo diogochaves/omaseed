@@ -578,8 +578,9 @@ void TestAppDrives::statusSaysTheDrivesAndWhySlow()
 }
 
 // C60 BZ7: a server that stops answering (a timeout, D11's waiting) while its default save
-// folder's drive is saturated says "busy writing to FOLDER" (the hero's headline, the line the
-// notice's body takes, status's problem) and the dim line adds "FOLDER N % busy"; once the
+// folder's drive is saturated says "busy writing to FOLDER" once (the hero's headline, not
+// again in its body, BZ7 b.; in status's problem line, read alone) and the dim line adds
+// "FOLDER N % busy"; once the
 // drive is quiet, D11's words exactly; refused, never.
 void TestAppDrives::aSilentServerOnASaturatedDriveSaysIt()
 {
@@ -613,10 +614,17 @@ void TestAppDrives::aSilentServerOnASaturatedDriveSaysIt()
     QCOMPARE(words.value(QStringLiteral("kind")).toString(), QStringLiteral("waiting"));
     QCOMPARE(words.value(QStringLiteral("headline")).toString(),
              QStringLiteral("%1 isn't answering · busy writing to /srv").arg(app.serverName()));
-    QVERIFY2(words.value(QStringLiteral("line"))
+    // BZ7 b.: the body under that headline doesn't repeat the drive, nor D11's guess.
+    for (const char *key : {"line", "lineBase"}) {
+        const QString line = words.value(QLatin1String(key)).toString();
+        QVERIFY2(line.endsWith(QStringLiteral(" s. omaseed keeps asking.")), qPrintable(line));
+        QVERIFY2(!line.contains(QStringLiteral("busy")), qPrintable(line));
+    }
+    // Read alone (status's problem), the line names it.
+    QVERIFY2(words.value(QStringLiteral("lineAlone"))
                  .toString()
                  .contains(QStringLiteral(". It is busy writing to /srv. omaseed keeps asking.")),
-             qPrintable(words.value(QStringLiteral("line")).toString()));
+             qPrintable(words.value(QStringLiteral("lineAlone")).toString()));
     QVERIFY2(
         words.value(QStringLiteral("retry")).toString().startsWith(QStringLiteral("waiting · ")),
         qPrintable(words.value(QStringLiteral("retry")).toString()));
@@ -629,6 +637,9 @@ void TestAppDrives::aSilentServerOnASaturatedDriveSaysIt()
     const Answers::Server server = service.currentServer();
     QVERIFY(server.problem.has_value());
     QVERIFY(server.problem->headline.endsWith(QStringLiteral(" · busy writing to /srv")));
+    QVERIFY2(server.problem->line.contains(
+                 QStringLiteral(". It is busy writing to /srv. omaseed keeps asking.")),
+             qPrintable(server.problem->line));
 
     // Quiet again (BZ2's minute under 70 %): D11's words exactly.
     for (int i = 0; i < 14; ++i)

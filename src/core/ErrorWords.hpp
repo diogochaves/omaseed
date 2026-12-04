@@ -15,7 +15,9 @@
 // - timeout (docs/44 W1, yellow): "NAME isn't answering" / "qBittorrent is running but hasn't
 //   replied for N s. It may be busy writing to its disk. omaseed keeps asking."; while the
 //   default save folder's drive is measured saturated (DECISIONS C60 BZ7, `busyFolder`): "NAME
-//   isn't answering · busy writing to FOLDER" / "… It is busy writing to FOLDER. …"
+//   isn't answering · busy writing to FOLDER" / "qBittorrent is running but hasn't replied for
+//   N s. omaseed keeps asking." (BZ7 b.: the headline names the drive once); read without the
+//   headline (`lineAlone`, status's problem): "… It is busy writing to FOLDER. …"
 // - certificate: Q27's words / review it in Settings › Servers
 // - 401, a sign-in: "NAME refused the sign-in" / credentialRefusedText, in a sentence
 // - 403: "NAME refused omaseed" / banned, or too many failed sign-ins
@@ -79,6 +81,9 @@ public:
         QString busyFolder;
         /// How busy that drive is, for the dim line ("FOLDER 99 % busy").
         int busyPercent = 0;
+        /// The line is read without the headline (status's problem for agents): a BZ7 line
+        /// then names the drive itself (C60 BZ7 b.); under the headline it doesn't repeat it.
+        bool lineAlone = false;
     };
 
     /// The words, as plain data.

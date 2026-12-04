@@ -45,6 +45,20 @@ namespace omaseed::app {
 namespace Answers = core::AgentAnswers;
 using core::ServerListModel;
 
+namespace {
+
+/// A server problem's line as an agent reads it: no headline and no retry (its own field), so a
+/// saturated drive is named in the line itself (C60 BZ7 b.).
+QString lineAlone(const QVariantMap &problem)
+{
+    for (const char *key : {"lineAlone", "lineBase", "line"})
+        if (const QString line = problem.value(QLatin1String(key)).toString(); !line.isEmpty())
+            return line;
+    return {};
+}
+
+} // namespace
+
 AgentService::AgentService(App *app, QObject *parent)
     : QObject(parent)
     , m_app(app)
@@ -296,10 +310,7 @@ void AgentService::log(const QString &options, Reply reply)
                    if (result.isError()) {
                        const QVariantMap problem =
                            self->m_app->serverProblem(result.error().toString(), 0);
-                       const QString line = problem.value(QStringLiteral("lineBase")).toString();
-                       reply(unreachable(line.isEmpty()
-                                             ? problem.value(QStringLiteral("line")).toString()
-                                             : line));
+                       reply(unreachable(lineAlone(problem)));
                        return;
                    }
                    Answers::LogInput input = asked;
@@ -524,10 +535,9 @@ Answers::Server AgentService::currentServer() const
             m_app->serverProblem(state->lastError(), state->retryInSeconds());
         if (!problem.isEmpty()) {
             // The line without the retry: the retry is its own field (and its own line).
-            const QString line = problem.value(QStringLiteral("lineBase")).toString();
             server.problem = Answers::Problem{
                 problem.value(QStringLiteral("headline")).toString(),
-                line.isEmpty() ? problem.value(QStringLiteral("line")).toString() : line,
+                lineAlone(problem),
                 state->retryInSeconds(),
             };
         }
