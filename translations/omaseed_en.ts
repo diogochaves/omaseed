@@ -2,6 +2,17 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
+    <name>AddAgainConfirm</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/AddAgainConfirm.qml" line="+55"/>
+        <source>It is removed from qBittorrent keeping its files, %n skipped files are deleted%1, and it comes back with the same files ticked, names, category, tags and limits.</source>
+        <translation>
+            <numerusform>It is removed from qBittorrent keeping its files, %n skipped file is deleted%1, and it comes back with the same files ticked, names, category, tags and limits.</numerusform>
+            <numerusform>It is removed from qBittorrent keeping its files, %n skipped files are deleted%1, and it comes back with the same files ticked, names, category, tags and limits.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>AddDriverLine</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/AddDriverLine.qml" line="+81"/>
@@ -50,6 +61,22 @@
         <translation>
             <numerusform>%1 can&apos;t add %n of these: it is known only by its v2 hash</numerusform>
             <numerusform>%1 can&apos;t add %n of these: they are known only by their v2 hash</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+338"/>
+        <source>%n ticked · all already in the library</source>
+        <translation>
+            <numerusform>%n ticked · already in the library</numerusform>
+            <numerusform>%n ticked · all already in the library</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+928"/>
+        <source>%n without a size yet</source>
+        <translation>
+            <numerusform>%n without a size yet</numerusform>
+            <numerusform>%n without a size yet</numerusform>
         </translation>
     </message>
 </context>
@@ -148,6 +175,71 @@
     </message>
 </context>
 <context>
+    <name>CategoryPalette</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/CategoryPalette.qml" line="+72"/>
+        <source>%1 for %n torrents</source>
+        <translation>
+            <numerusform>%1 for %n torrent</numerusform>
+            <numerusform>%1 for %n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
+        <source>category for %n torrents</source>
+        <translation>
+            <numerusform>category for %n torrent</numerusform>
+            <numerusform>category for %n torrents</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>Console</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/Console.qml" line="+85"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+13"/>
+        <source>· %n torrents</source>
+        <translation>
+            <numerusform>· %n torrent</numerusform>
+            <numerusform>· %n torrents</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>CreateSheet</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/CreateSheet.qml" line="+365"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+382"/>
+        <source>%1 · %n torrents in your library ▾</source>
+        <translation>
+            <numerusform>%1 · %n torrent in your library ▾</numerusform>
+            <numerusform>%1 · %n torrents in your library ▾</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+236"/>
+        <source>leave hidden files out · %n files</source>
+        <translation>
+            <numerusform>leave hidden files out · %n file</numerusform>
+            <numerusform>leave hidden files out · %n files</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>Details</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/Details.qml" line="+1757"/>
@@ -221,7 +313,23 @@
 <context>
     <name>DetailsFilesTab</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/DetailsFilesTab.qml" line="+417"/>
+        <location filename="../src/ui/qml/Views/DetailsFilesTab.qml" line="+112"/>
+        <source>%n files</source>
+        <translation>
+            <numerusform>%n file</numerusform>
+            <numerusform>%n files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+7"/>
+        <source>%n folders</source>
+        <translation>
+            <numerusform>%n folder</numerusform>
+            <numerusform>%n folders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+295"/>
         <source>Sends in %n s.</source>
         <translation>
             <numerusform>Sends in %n s.</numerusform>
@@ -242,6 +350,22 @@
         <translation>
             <numerusform>Changing %n file</numerusform>
             <numerusform>Changing %n files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+66"/>
+        <source>%n skipped files hold %1 on %2</source>
+        <translation>
+            <numerusform>%n skipped file holds %1 on %2</numerusform>
+            <numerusform>%n skipped files hold %1 on %2</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+27"/>
+        <source>At least %n skipped files were partly written</source>
+        <translation>
+            <numerusform>At least %n skipped file was partly written</numerusform>
+            <numerusform>At least %n skipped files were partly written</numerusform>
         </translation>
     </message>
 </context>
@@ -399,6 +523,25 @@
     </message>
 </context>
 <context>
+    <name>DuplicateSheet</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/DuplicateSheet.qml" line="+42"/>
+        <source>merge %n trackers</source>
+        <translation>
+            <numerusform>merge %n tracker</numerusform>
+            <numerusform>merge %n trackers</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+30"/>
+        <source>This source lists %n trackers it doesn&apos;t have.</source>
+        <translation>
+            <numerusform>This source lists %n tracker it doesn&apos;t have.</numerusform>
+            <numerusform>This source lists %n trackers it doesn&apos;t have.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>EverythingPalette</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/EverythingPalette.qml" line="+404"/>
@@ -465,7 +608,15 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+33"/>
+        <location line="+29"/>
+        <source>commands for %n marked lines</source>
+        <translation>
+            <numerusform>commands for %n marked line</numerusform>
+            <numerusform>commands for %n marked lines</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+3"/>
         <source>commands for %n marked files</source>
         <translation>
             <numerusform>commands for %n marked file</numerusform>
@@ -621,20 +772,64 @@
     </message>
 </context>
 <context>
+    <name>FirstRunPage</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/FirstRunPage.qml" line="+473"/>
+        <location line="+1045"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>FreeSpaceSheet</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/FreeSpaceSheet.qml" line="+258"/>
+        <location filename="../src/ui/qml/Views/FreeSpaceSheet.qml" line="+163"/>
+        <source>Delete %n skipped files from the disk, some holding downloaded pieces.</source>
+        <translation>
+            <numerusform>Delete %n skipped file from the disk, one holding downloaded pieces.</numerusform>
+            <numerusform>Delete %n skipped files from the disk, some holding downloaded pieces.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>Delete %n skipped files from the disk: those that hold no downloaded piece.</source>
+        <translation>
+            <numerusform>Delete %n skipped file from the disk: one that holds no downloaded piece.</numerusform>
+            <numerusform>Delete %n skipped files from the disk: those that hold no downloaded piece.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+89"/>
         <source>… %n more</source>
         <translation>
             <numerusform>… %n more</numerusform>
             <numerusform>… %n more</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <location line="+34"/>
+        <source>%n files stay (%1) because this torrent is v2 and pieces of them were downloaded: deleting them leaves the torrent short of 100 % for good, a libtorrent bug.</source>
+        <translation>
+            <numerusform>%n file stays (%1) because this torrent is v2 and pieces of it were downloaded: deleting it leaves the torrent short of 100 % for good, a libtorrent bug.</numerusform>
+            <numerusform>%n files stay (%1) because this torrent is v2 and pieces of them were downloaded: deleting them leaves the torrent short of 100 % for good, a libtorrent bug.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>%n files stay (%1) because this torrent is hybrid and pieces of them were downloaded: deleting them safely needs a recheck, and a recheck there hits a libtorrent bug.</source>
+        <translation>
+            <numerusform>%n file stays (%1) because this torrent is hybrid and pieces of it were downloaded: deleting it safely needs a recheck, and a recheck there hits a libtorrent bug.</numerusform>
+            <numerusform>%n files stay (%1) because this torrent is hybrid and pieces of them were downloaded: deleting them safely needs a recheck, and a recheck there hits a libtorrent bug.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>Keymap</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Keymap.qml" line="+2727"/>
+        <location filename="../src/ui/qml/Keymap.qml" line="+2710"/>
         <location line="+6"/>
         <source>%n selected</source>
         <translation>
@@ -660,9 +855,58 @@
     </message>
 </context>
 <context>
+    <name>LibrarySpace</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/LibrarySpace.qml" line="+515"/>
+        <source>%1 in %n torrents</source>
+        <translation>
+            <numerusform>%1 in %n torrent</numerusform>
+            <numerusform>%1 in %n torrents</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>LimitsSheet</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/LimitsSheet.qml" line="+112"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>LogView</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/LogView.qml" line="+134"/>
+        <source>copied %n lines</source>
+        <translation>
+            <numerusform>copied %n line</numerusform>
+            <numerusform>copied %n lines</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+422"/>
+        <source>%n new lines below · follow is paused</source>
+        <translation>
+            <numerusform>%n new line below · follow is paused</numerusform>
+            <numerusform>%n new lines below · follow is paused</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>MainView</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/MainView.qml" line="+754"/>
+        <location filename="../src/ui/qml/Views/MainView.qml" line="+545"/>
+        <source>exported %n lines to %1</source>
+        <translation>
+            <numerusform>exported %n line to %1</numerusform>
+            <numerusform>exported %n lines to %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+208"/>
         <source>%n skipped hold %1</source>
         <translation>
             <numerusform>%n skipped holds %1</numerusform>
@@ -670,7 +914,15 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+320"/>
+        <location line="+10"/>
+        <source>%n files selected</source>
+        <translation>
+            <numerusform>%n file selected</numerusform>
+            <numerusform>%n files selected</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+310"/>
         <source>%n selected</source>
         <translation>
             <numerusform>%n selected</numerusform>
@@ -703,7 +955,15 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+893"/>
+        <location line="+527"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+295"/>
         <source>renamed %n files</source>
         <translation>
             <numerusform>renamed %n file</numerusform>
@@ -711,11 +971,54 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+253"/>
+        <location line="+29"/>
+        <source>%n trackers added to %1</source>
+        <translation>
+            <numerusform>%n tracker added to %1</numerusform>
+            <numerusform>%n trackers added to %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+223"/>
         <source>%n downloading on a busy hard disk · s stops the selected</source>
         <translation>
             <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
             <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+989"/>
+        <source>%n of them are</source>
+        <translation>
+            <numerusform>%n of them is</numerusform>
+            <numerusform>%n of them are</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+574"/>
+        <source>%n stay</source>
+        <translation>
+            <numerusform>%n stays</numerusform>
+            <numerusform>%n stay</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>freed %1 · %n skipped files deleted</source>
+        <translation>
+            <numerusform>freed %1 · %n skipped file deleted</numerusform>
+            <numerusform>freed %1 · %n skipped files deleted</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>MoveRecheckSheet</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/MoveRecheckSheet.qml" line="+75"/>
+        <source>Recheck %n torrents</source>
+        <translation>
+            <numerusform>Recheck %n torrent</numerusform>
+            <numerusform>Recheck %n torrents</numerusform>
         </translation>
     </message>
 </context>
@@ -727,6 +1030,25 @@
         <translation>
             <numerusform>%n place</numerusform>
             <numerusform>%n places</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>QbtImportSheet</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/QbtImportSheet.qml" line="+51"/>
+        <source>apply %n changes</source>
+        <translation>
+            <numerusform>apply %n change</numerusform>
+            <numerusform>apply %n changes</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+111"/>
+        <source>%n entries</source>
+        <translation>
+            <numerusform>%n entry</numerusform>
+            <numerusform>%n entries</numerusform>
         </translation>
     </message>
 </context>
@@ -757,6 +1079,17 @@
         <translation>
             <numerusform>%n server</numerusform>
             <numerusform>%n servers</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>RemovedSheet</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/RemovedSheet.qml" line="+52"/>
+        <source>%n torrents an agent removed · each kept 30 days</source>
+        <translation>
+            <numerusform>%n torrent an agent removed · kept 30 days</numerusform>
+            <numerusform>%n torrents an agent removed · each kept 30 days</numerusform>
         </translation>
     </message>
 </context>
@@ -812,13 +1145,113 @@
     </message>
 </context>
 <context>
-    <name>RowWords</name>
+    <name>RestoreSheet</name>
     <message numerus="yes">
-        <location filename="../src/core/RowWords.cpp" line="+319"/>
-        <source>%n seeders</source>
+        <location filename="../src/ui/qml/Views/RestoreSheet.qml" line="+27"/>
+        <source>restore %n parts</source>
         <translation>
-            <numerusform>%n seeder</numerusform>
-            <numerusform>%n seeders</numerusform>
+            <numerusform>restore %n part</numerusform>
+            <numerusform>restore %n parts</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchAnswers</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SearchAnswers.qml" line="+44"/>
+        <source>%n results</source>
+        <translation>
+            <numerusform>%n result</numerusform>
+            <numerusform>%n results</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchBar</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SearchBar.qml" line="+58"/>
+        <location line="+1"/>
+        <source>%n plugins ▾</source>
+        <translation>
+            <numerusform>%n plugin ▾</numerusform>
+            <numerusform>%n plugins ▾</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchLine</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SearchLine.qml" line="+60"/>
+        <source>%n copies folded</source>
+        <translation>
+            <numerusform>%n copy folded</numerusform>
+            <numerusform>%n copies folded</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+7"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+4"/>
+        <source>%n results</source>
+        <translation>
+            <numerusform>%n result</numerusform>
+            <numerusform>%n results</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchPluginsPane</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SearchPluginsPane.qml" line="+241"/>
+        <source>%n installed</source>
+        <translation>
+            <numerusform>%n installed</numerusform>
+            <numerusform>%n installed</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchResultPane</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SearchResultPane.qml" line="+48"/>
+        <location line="+203"/>
+        <source>%n trackers</source>
+        <translation>
+            <numerusform>%n tracker</numerusform>
+            <numerusform>%n trackers</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchView</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SearchView.qml" line="+168"/>
+        <source>%n plugins</source>
+        <translation>
+            <numerusform>%n plugin</numerusform>
+            <numerusform>%n plugins</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+4"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+476"/>
+        <source>%n hidden: no seeds when the plugins looked · rows whose seeds aren&apos;t reported stay</source>
+        <translation>
+            <numerusform>%n hidden: no seeds when the plugin looked · rows whose seeds aren&apos;t reported stay</numerusform>
+            <numerusform>%n hidden: no seeds when the plugins looked · rows whose seeds aren&apos;t reported stay</numerusform>
         </translation>
     </message>
 </context>
@@ -834,6 +1267,28 @@
     </message>
 </context>
 <context>
+    <name>ServerSelect</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/ServerSelect.qml" line="+81"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ServerSheet</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/ServerSheet.qml" line="+447"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>SettingsModal</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1051"/>
@@ -841,6 +1296,68 @@
         <translation>
             <numerusform>%1: %n token left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</numerusform>
             <numerusform>%1: %n tokens left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1491"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+8"/>
+        <source>%n torrents last time</source>
+        <translation>
+            <numerusform>%n torrent last time</numerusform>
+            <numerusform>%n torrents last time</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SharedDataLine</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SharedDataLine.qml" line="+35"/>
+        <source>Its files are also seeded by %n torrents that aren&apos;t moving.</source>
+        <translation>
+            <numerusform>Its files are also seeded by %n torrent that isn&apos;t moving.</numerusform>
+            <numerusform>Its files are also seeded by %n torrents that aren&apos;t moving.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>Its files are also seeded by %n torrents you&apos;re not deleting.</source>
+        <translation>
+            <numerusform>Its files are also seeded by %n torrent you&apos;re not deleting.</numerusform>
+            <numerusform>Its files are also seeded by %n torrents you&apos;re not deleting.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>%n of them share</source>
+        <translation>
+            <numerusform>%n of them shares</numerusform>
+            <numerusform>%n of them share</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>TagPalette</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/TagPalette.qml" line="+58"/>
+        <source>%1 for %n torrents</source>
+        <translation>
+            <numerusform>%1 for %n torrent</numerusform>
+            <numerusform>%1 for %n torrents</numerusform>
         </translation>
     </message>
 </context>

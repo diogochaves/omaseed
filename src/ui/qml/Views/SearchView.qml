@@ -165,11 +165,11 @@ FocusScope {
     signal noteRequested(string text)
 
     function _pluginCount(n: int): string {
-        return n === 1 ? qsTr("1 plugin") : qsTr("%1 plugins").arg(n);
+        return qsTr("%n plugins", "", n);
     }
 
     function _torrentCount(n: int): string {
-        return n === 1 ? qsTr("1 torrent") : qsTr("%1 torrents").arg(n);
+        return qsTr("%n torrents", "", n);
     }
 
     function _names(rows: var): string {
@@ -645,10 +645,8 @@ FocusScope {
                         Accessible.name: text
                         Accessible.role: Accessible.StaticText
                         objectName: "searchHidden"
-                        text: root.results.hiddenDead === 1 ? qsTr(
-                                                                  "1 hidden: no seeds when the plugin looked · rows whose seeds aren't reported stay") :
-                                                              qsTr("%1 hidden: no seeds when the plugins looked · rows whose seeds aren't reported stay").arg(
-                                                                  root.results.hiddenDead)
+                        text: qsTr("%n hidden: no seeds when the plugins looked · rows whose seeds aren't reported stay", "",
+                                   root.results.hiddenDead)
                         visible: root.results.hideDead && root.results.hiddenDead > 0
                     }
                 }

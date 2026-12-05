@@ -78,7 +78,7 @@ Item {
             else if (failing)
                 note = qsTr("offline");
             else if (map.reachable === true && map.torrentCount >= 0)
-                note = map.torrentCount === 1 ? qsTr("1 torrent") : qsTr("%1 torrents").arg(map.torrentCount);
+                note = qsTr("%n torrents", "", map.torrentCount);
             out.push({
                          "text": map.name,
                          "glyph": Glyphs.dot,

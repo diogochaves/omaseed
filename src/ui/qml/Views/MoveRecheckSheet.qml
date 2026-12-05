@@ -72,9 +72,7 @@ Sheet {
                                         : root.hybrids.length === 1 ? qsTr("move it again or back instead")
                                                                     : qsTr("move them again or back instead")
     title: root.rechecked.length === 0 ? qsTr("Nothing to recheck")
-                                       : root.rechecked.length === 1 ? qsTr("Recheck 1 torrent")
-                                                                     : qsTr("Recheck %1 torrents").arg(
-                                                                           root.rechecked.length)
+                                       : qsTr("Recheck %n torrents", "", root.rechecked.length)
 
     onAccepted: {
         if (root.rechecked.length === 0)

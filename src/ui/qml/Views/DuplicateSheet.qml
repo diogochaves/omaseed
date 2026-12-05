@@ -39,9 +39,7 @@ Sheet {
     signal mergeRequested(string hash, var urls)
 
     readonly property string _showText: qsTr("show it")
-    readonly property string _mergeText: sheet.missingTrackers.length === 1
-                                         ? qsTr("merge 1 tracker")
-                                         : qsTr("merge %1 trackers").arg(sheet.missingTrackers.length)
+    readonly property string _mergeText: qsTr("merge %n trackers", "", sheet.missingTrackers.length)
 
     /// Either side carries the private flag: nothing is merged.
     readonly property bool isPrivate: sheet.sourcePrivate || (sheet.row !== null && sheet.row.isPrivate === true)
@@ -71,10 +69,8 @@ Sheet {
     }
 
     /// "This source lists 2 trackers it doesn't have."
-    readonly property string mergeHeadText: sheet.missingTrackers.length === 1
-                                            ? qsTr("This source lists 1 tracker it doesn't have.")
-                                            : qsTr("This source lists %1 trackers it doesn't have.").arg(
-                                                  sheet.missingTrackers.length)
+    readonly property string mergeHeadText: qsTr("This source lists %n trackers it doesn't have.", "",
+                                                 sheet.missingTrackers.length)
     readonly property string privateText: sheet.isPrivate
                                           ? qsTr("Private torrent: its trackers stay as they are. Adding another site's tracker would announce it outside its own tracker.")
                                           : qsTr("Its metadata hasn't arrived, so whether it is private isn't known yet: its trackers stay as they are.")

@@ -32,18 +32,11 @@ Rectangle {
         const count = root._outside.length;
         if (root.selectionCount === 1) {
             if (root.mode === "move")
-                return count === 1 ? qsTr(
-                                         "Its files are also seeded by 1 torrent that isn't moving.") :
-                                     qsTr("Its files are also seeded by %1 torrents that aren't moving.").arg(
-                                         count);
-            return count === 1 ? qsTr(
-                                     "Its files are also seeded by 1 torrent you're not deleting.") :
-                                 qsTr("Its files are also seeded by %1 torrents you're not deleting.").arg(
-                                     count);
+                return qsTr("Its files are also seeded by %n torrents that aren't moving.", "", count);
+            return qsTr("Its files are also seeded by %n torrents you're not deleting.", "", count);
         }
-        const torrents = count === 1 ? qsTr("1 torrent") : qsTr("%1 torrents").arg(count);
-        const who = root._sharing.length === 1 ? qsTr("1 of them shares") : qsTr("%1 of them share").arg(
-                                                     root._sharing.length);
+        const torrents = qsTr("%n torrents", "", count);
+        const who = qsTr("%n of them share", "", root._sharing.length);
         if (root.mode === "move")
             return qsTr("%1 files with %2 that %3 moving.").arg(who).arg(torrents).arg(count === 1
                                                                                        ? qsTr("isn't") :

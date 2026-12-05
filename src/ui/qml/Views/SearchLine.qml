@@ -57,20 +57,18 @@ Item {
         if (root.searchState === "asking") {
             const parts = [qsTr("%1 so far").arg(rows)];
             if (folded > 0 && !root.narrow)
-                parts.push(folded === 1 ? qsTr("1 copy folded") : qsTr("%1 copies folded").arg(
-                                              folded));
+                parts.push(qsTr("%n copies folded", "", folded));
             if (!root.narrow)
                 parts.push(root.orderWords);
             return parts.join(" · ");
         }
         if (rows === 0)
             return qsTr("0 results");
-        const torrents = rows === 1 ? qsTr("1 torrent") : qsTr("%1 torrents").arg(rows);
+        const torrents = qsTr("%n torrents", "", rows);
         if (root.narrow)
             return qsTr("%1 · %2").arg(torrents).arg(root.orderWords);
         const all = rows + folded;
-        return qsTr("%1 from %2 · %3").arg(torrents).arg(all === 1 ? qsTr("1 result") : qsTr(
-                                                                         "%1 results").arg(all)).arg(
+        return qsTr("%1 from %2 · %3").arg(torrents).arg(qsTr("%n results", "", all)).arg(
                     root.orderWords);
     }
 

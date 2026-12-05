@@ -238,8 +238,7 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: root.plugins.count === 1 ? qsTr("1 installed") : qsTr("%1 installed").arg(
-                                                     root.plugins.count)
+                text: qsTr("%n installed", "", root.plugins.count)
                 tracked: true
             }
 

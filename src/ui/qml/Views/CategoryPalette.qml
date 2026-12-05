@@ -69,12 +69,10 @@ Palette {
     items: root._rows
     // #79: a row's meta is its count.
     metaSpoken: true
-    title: root._labels ? (root.choiceMode ? qsTr("%1 for the new torrent").arg(root._words.catOne) : root.hashes.length
-                                             === 1 ? qsTr("%1 for 1 torrent").arg(root._words.catOne) : qsTr(
-                                                         "%1 for %2 torrents").arg(root._words.catOne).arg(root.hashes.length))
-                        : root.choiceMode ? qsTr("category for the new torrent") : root.hashes.length
-                                            === 1 ? qsTr("category for 1 torrent") : qsTr(
-                                                        "category for %1 torrents").arg(root.hashes.length)
+    title: root._labels ? (root.choiceMode ? qsTr("%1 for the new torrent").arg(root._words.catOne) : qsTr("%1 for %n torrents", "",
+                                                                                         root.hashes.length).arg(root._words.catOne))
+                        : root.choiceMode ? qsTr("category for the new torrent") : qsTr("category for %n torrents", "",
+                                                                                        root.hashes.length)
 
     readonly property var _rows: {
         // `App.categories.count` is a real NOTIFY-backed dependency, unlike the invokable

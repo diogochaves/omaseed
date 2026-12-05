@@ -559,11 +559,7 @@ Item {
             font.family: Theme.valueFamily
             font.pixelSize: Theme.spaceLineSize
             objectName: "spaceHeadSize"
-            text: (root.layout.count === 1 ? qsTr("%1 in 1 torrent").arg(App.sizeText(
-                                                                             root.layout.total)) :
-                                             qsTr("%1 in %2 torrents").arg(App.sizeText(
-                                                                               root.layout.total)).arg(
-                                                 root.layout.count)) + " · " + qsTr("by")
+            text: qsTr("%1 in %n torrents", "", root.layout.count).arg(App.sizeText(root.layout.total)) + " · " + qsTr("by")
             textFormat: Text.PlainText
         }
 

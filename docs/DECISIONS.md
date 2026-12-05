@@ -2650,7 +2650,9 @@ gives one, and omaseed shipped none. **Ruled: the Qt way**, not a per-string hel
   set of `%n` strings.
 - Guards such as `n > 1 ? qsTr("remove %n trackers", "", n) : qsTr("remove")` stay: each one's
   other branch says something else (no count, a name). The older `n === 1 ? qsTr("1 torrent") :
-  qsTr("%1 torrents").arg(n)` pairs are left as they are; new code writes `%n`.
+  qsTr("%1 torrents").arg(n)` pairs were left at first and became `%n` strings in #263; the
+  C++ `counted(n, one, many)` helpers (MoveWords, ScopeSentence, RowWords, TorrentStory) still
+  pick by hand. New code writes `%n`.
 
 ## C42 — The everything palette (board 63, ruled 2026-11-13)
 

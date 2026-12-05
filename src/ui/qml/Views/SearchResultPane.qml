@@ -45,8 +45,7 @@ Rectangle {
             return qsTr(
                         "On a tracker your library knows as private: kept as its own row, never given another copy's trackers.");
         return qsTr("From %1, with %2 in its magnet.").arg(root.details.plugins ?? "").arg(
-                    root.trackers.length === 1 ? qsTr("1 tracker") : qsTr("%1 trackers").arg(
-                                                     root.trackers.length));
+                    qsTr("%n trackers", "", root.trackers.length));
     }
     readonly property color factColor: {
         switch (root.details.health) {
@@ -249,9 +248,7 @@ Rectangle {
                         font.family: Theme.valueFamily
                         font.pixelSize: Theme.searchNoteSize
                         text: {
-                            const trackers = copy.modelData.trackers === 1 ? qsTr("1 tracker") :
-                                                                             qsTr("%1 trackers").arg(
-                                                                                 copy.modelData.trackers);
+                            const trackers = qsTr("%n trackers", "", copy.modelData.trackers);
                             const fresh = copy.modelData.newTrackers > 0 ? qsTr(", %1 new").arg(copy.modelData.newTrackers) :
                                                                            "";
                             const role = copy.modelData.naming ? qsTr(

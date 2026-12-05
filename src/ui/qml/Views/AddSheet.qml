@@ -470,8 +470,7 @@ Sheet {
         if (inLibrary <= 0)
             return qsTr("%1 ticked · add takes them together").arg(ticked);
         if (inLibrary >= ticked)
-            return ticked === 1 ? qsTr("1 ticked · already in the library")
-                                : qsTr("%1 ticked · all already in the library").arg(ticked);
+            return qsTr("%n ticked · all already in the library", "", ticked);
         return qsTr("%1 ticked · %2 already in the library · add takes %3").arg(ticked).arg(inLibrary).arg(
                     ticked - inLibrary);
     }
@@ -1399,9 +1398,7 @@ Sheet {
                         if (sheet._batchBytes > 0)
                             parts.push(App.sizeText(sheet._batchBytes));
                         if (sheet._batchUnsized > 0)
-                            parts.push(sheet._batchUnsized === 1 ? qsTr("1 without a size yet")
-                                                                 : qsTr("%1 without a size yet").arg(
-                                                                       sheet._batchUnsized));
+                            parts.push(qsTr("%n without a size yet", "", sheet._batchUnsized));
                         const out = sheet.batchRows.length - sheet.batchCount;
                         if (out > 0)
                             parts.push(qsTr("%1 left out").arg(out));

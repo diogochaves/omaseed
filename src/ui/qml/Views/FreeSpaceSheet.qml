@@ -159,15 +159,10 @@ Sheet {
             if (root.plan.running)
                 steps.push(qsTr("Stop the torrent so nothing writes while files go."));
             const only = qsTr("Only skipped files, only inside this torrent's folder, and none another torrent also uses.");
-            if (root.deletes === 1)
-                steps.push((root.plan.recheck ? qsTr("Delete 1 skipped file from the disk, one holding downloaded pieces.")
-                                              : qsTr("Delete 1 skipped file from the disk: one that holds no downloaded piece."))
-                           + " " + only);
-            else
-                steps.push((root.plan.recheck
-                            ? qsTr("Delete %1 skipped files from the disk, some holding downloaded pieces.").arg(root.deletes)
-                            : qsTr("Delete %1 skipped files from the disk: those that hold no downloaded piece.").arg(root.deletes))
-                           + " " + only);
+            steps.push((root.plan.recheck
+                        ? qsTr("Delete %n skipped files from the disk, some holding downloaded pieces.", "", root.deletes)
+                        : qsTr("Delete %n skipped files from the disk: those that hold no downloaded piece.", "", root.deletes))
+                       + " " + only);
             if (root.plan.running)
                 steps.push(root.plan.recheck ? qsTr("Start it again, then recheck it, so it downloads those pieces again when you tick them.")
                                              : qsTr("Start it again. The wanted files carry on. No recheck."));
@@ -289,12 +284,8 @@ Sheet {
                 const left = root.plan.leftWithPieces || 0;
                 const bytes = root.plan.leftText || "";
                 if (root.plan.version === "v2")
-                    return left === 1
-                           ? qsTr("1 file stays (%1) because this torrent is v2 and pieces of it were downloaded: deleting it leaves the torrent short of 100 % for good, a libtorrent bug.").arg(bytes)
-                           : qsTr("%1 files stay (%2) because this torrent is v2 and pieces of them were downloaded: deleting them leaves the torrent short of 100 % for good, a libtorrent bug.").arg(left).arg(bytes);
-                return left === 1
-                       ? qsTr("1 file stays (%1) because this torrent is hybrid and pieces of it were downloaded: deleting it safely needs a recheck, and a recheck there hits a libtorrent bug.").arg(bytes)
-                       : qsTr("%1 files stay (%2) because this torrent is hybrid and pieces of them were downloaded: deleting them safely needs a recheck, and a recheck there hits a libtorrent bug.").arg(left).arg(bytes);
+                    return qsTr("%n files stay (%1) because this torrent is v2 and pieces of them were downloaded: deleting them leaves the torrent short of 100 % for good, a libtorrent bug.", "", left).arg(bytes);
+                return qsTr("%n files stay (%1) because this torrent is hybrid and pieces of them were downloaded: deleting them safely needs a recheck, and a recheck there hits a libtorrent bug.", "", left).arg(bytes);
             }
             wrapMode: Text.Wrap
         }

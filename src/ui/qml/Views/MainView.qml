@@ -542,8 +542,7 @@ Item {
         const error = App.logLines.writeShown(path);
         const name = path.substring(path.lastIndexOf("/") + 1);
         root.flashFooterNote(error.length > 0 ? qsTr("not exported: %1").arg(error)
-                                              : count === 1 ? qsTr("exported 1 line to %1").arg(name)
-                                                            : qsTr("exported %1 lines to %2").arg(count).arg(name));
+                                              : qsTr("exported %n lines to %1", "", count).arg(name));
     }
 
     /// `~` (docs/32 D9): the log, or back to where the window was.
@@ -761,7 +760,7 @@ Item {
         // docs/12 F3: the Files tab's own selection (`space`, `v`, `ctrl+a`), while it shows.
         const files = App.details.files.selectedCount;
         if (files > 0 && details.currentTab === 1 && !details.collapsed) {
-            const filesWords = files === 1 ? qsTr("1 file selected") : qsTr("%1 files selected").arg(files);
+            const filesWords = qsTr("%n files selected", "", files);
             parts.push({
                 "value": "",
                 "label": step >= 2 ? qsTr("%1 files sel").arg(files) : filesWords,
@@ -1879,7 +1878,7 @@ Item {
                                                       "name": row.title,
                                                       "current": row.current,
                                                       "last": row.state === "failed" ? row.lastReason
-                                                                                     : row.lastCount >= 0 ? (row.lastCount === 1 ? qsTr("1 torrent") : qsTr("%1 torrents").arg(row.lastCount)) : ""
+                                                                                     : row.lastCount >= 0 ? qsTr("%n torrents", "", row.lastCount) : ""
                                                   })),
             "altKind": App.altSpeed.kind,
             "recent": App.recentCommands(),
@@ -2274,8 +2273,7 @@ Item {
             root.showTorrent(hash);
             root.showDetailsTab(details.tabTrackers);
             const name = App.torrentRow(hash).name || "";
-            root.flashFooterNote(count === 1 ? qsTr("1 tracker added to %1").arg(name)
-                                             : qsTr("%1 trackers added to %2").arg(count).arg(name));
+            root.flashFooterNote(qsTr("%n trackers added to %1", "", count).arg(name));
         }
 
         /// The jump palette's `tab` (Fig. 12's "tab actions"): jump there, then open Fig. 11
@@ -3489,7 +3487,7 @@ Item {
     function _showSubject(count: int, total: int): string {
         if (count === total)
             return total === 1 ? qsTr("it is") : qsTr("they are");
-        return count === 1 ? qsTr("1 of them is") : qsTr("%1 of them are").arg(count);
+        return qsTr("%n of them are", "", count);
     }
 
     /// Where a question's torrents are now, in a whole clause: "they are resting now".
@@ -4063,11 +4061,8 @@ Item {
                 root.flashFooterNote(qsTr("free the space failed: %1").arg(outcome.error));
                 return;
             }
-            const kept = outcome.kept === 1 ? " · " + qsTr("1 stays")
-                       : outcome.kept > 1 ? " · " + qsTr("%1 stay").arg(outcome.kept) : "";
-            const deleted = outcome.deleted === 1 ? qsTr("freed %1 · 1 skipped file deleted").arg(outcome.freedText)
-                                                  : qsTr("freed %1 · %2 skipped files deleted").arg(outcome.freedText).arg(
-                                                        outcome.deleted);
+            const kept = outcome.kept > 0 ? " · " + qsTr("%n stay", "", outcome.kept) : "";
+            const deleted = qsTr("freed %1 · %n skipped files deleted", "", outcome.deleted).arg(outcome.freedText);
             root.flashFooterNote(deleted + kept + (outcome.rechecked ? " · " + qsTr("rechecking") : ""));
         }
 

@@ -55,8 +55,7 @@ Palette {
     metaSpoken: true
     multi: true
     title: root.choiceMode ? qsTr("%1 for the new torrent").arg(root._words.many)
-                           : root.hashes.length === 1 ? qsTr("%1 for 1 torrent").arg(root._words.many)
-                                                      : qsTr("%1 for %2 torrents").arg(root._words.many).arg(root.hashes.length)
+                           : qsTr("%1 for %n torrents", "", root.hashes.length).arg(root._words.many)
 
     /// tag name -> bool, the state as it was when the palette opened.
     property var _original: ({})

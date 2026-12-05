@@ -41,7 +41,7 @@ Menu {
             let what = "";
             switch (plugin.state) {
             case "answered":
-                what = plugin.count === 1 ? qsTr("1 result") : qsTr("%1 results").arg(plugin.count);
+                what = qsTr("%n results", "", plugin.count);
                 break;
             case "failed":
                 what = plugin.seconds >= 0 ? qsTr("failed after %1 s").arg(plugin.seconds) : qsTr(
