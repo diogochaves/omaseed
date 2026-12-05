@@ -5,6 +5,11 @@
 // The URLs point nowhere (a discard port, a reserved name) and the torrent never starts:
 // the list is what is under test. The torrent and its category are deleted again.
 //
+// qBittorrent applies a web seed edit after it answers (TorrentImpl::addUrlSeeds and
+// removeUrlSeeds hand the change to libtorrent's thread and set the list when it comes back),
+// so a list read right after an edit can still be the one before it: under load the suite saw
+// 2 of 3 and 3 where 2 (#355). Every read after an edit waits until the server agrees.
+//
 // Nothing here touches the real library server: the URL comes from LiveServer (QBT_TEST_URL
 // or the playground). The whole case skips when :8081 is down.
 
@@ -114,6 +119,7 @@ private Q_SLOTS:
 
 private:
     QStringList webSeeds(QbtEngine &client);
+    bool seedsBecome(QbtEngine &client, const QStringList &expected);
 
     QUrl m_url;
     QString m_hash;
@@ -134,6 +140,11 @@ void TestWebSeedsLive::initTestCase()
 
     QbtEngine client;
     client.setBaseUrl(m_url);
+    // A run that died before its cleanup leaves the torrent with whatever its cases made of
+    // its web seeds, and adding it again would keep that list: start from none.
+    await(this, client.remove({m_hash}, /*deleteFiles=*/true));
+    QVERIFY2(waitFor([&]() { return await(this, client.webSeeds(m_hash)).isError(); }, 10000),
+             "a leftover torrent of an earlier run never went");
     AddOptions options;
     options.stopped = true; // never fetches from the made-up sources
     options.category = QString::fromLatin1(kCategory);
@@ -158,6 +169,24 @@ QStringList TestWebSeedsLive::webSeeds(QbtEngine &client)
 {
     const Result<QStringList> seeds = await(this, client.webSeeds(m_hash));
     return seeds.isError() ? QStringList() : urlsOf(seeds.value());
+}
+
+/// Whether the server's list comes to `expected` (sorted) within ten seconds: an edit lands
+/// after its answer (the header).
+bool TestWebSeedsLive::seedsBecome(QbtEngine &client, const QStringList &expected)
+{
+    QStringList last;
+    const bool agreed = waitFor(
+        [&]() {
+            last = webSeeds(client);
+            return last == expected;
+        },
+        10000);
+    if (!agreed)
+        qWarning("web seeds stayed %s, not %s",
+                 qPrintable(last.join(QLatin1Char(' '))),
+                 qPrintable(expected.join(QLatin1Char(' '))));
+    return agreed;
 }
 
 void TestWebSeedsLive::theTorrentsUrlListComesBack()
@@ -186,21 +215,22 @@ void TestWebSeedsLive::addEditAndRemove()
     client.setBaseUrl(m_url);
 
     QVERIFY(!await(this, client.addWebSeeds(m_hash, {kThird})).isError());
-    QCOMPARE(webSeeds(client), sorted({kFirst, kSecond, kThird}));
+    QVERIFY(seedsBecome(client, sorted({kFirst, kSecond, kThird})));
 
     const QString edited = QStringLiteral("https://edited.invalid/pub/");
     // The app never edits one; the endpoint is the transport's (QbtClient).
     QVERIFY(!await(this, client.client()->torrentsEditWebSeed(m_hash, kThird, edited)).isError());
-    QCOMPARE(webSeeds(client), sorted({kFirst, kSecond, edited}));
+    QVERIFY(seedsBecome(client, sorted({kFirst, kSecond, edited})));
 
     QVERIFY(!await(this, client.removeWebSeeds(m_hash, {edited})).isError());
-    QCOMPARE(webSeeds(client), sorted({kFirst, kSecond}));
+    QVERIFY(seedsBecome(client, sorted({kFirst, kSecond})));
 }
 
 void TestWebSeedsLive::theServerRefusesWhatItCannotUse()
 {
     QbtEngine client;
     client.setBaseUrl(m_url);
+    QVERIFY(seedsBecome(client, sorted({kFirst, kSecond})));
 
     // Not one of the torrent's: 409.
     const Result<QByteArray> edit =
@@ -214,7 +244,7 @@ void TestWebSeedsLive::theServerRefusesWhatItCannotUse()
     const Result<Done> add = await(this, client.addWebSeeds(m_hash, {QStringLiteral("not a url")}));
     QVERIFY(add.isError());
     QCOMPARE(add.error().httpStatus(), 400);
-    QCOMPARE(webSeeds(client), sorted({kFirst, kSecond}));
+    QCOMPARE(webSeeds(client), sorted({kFirst, kSecond})); // refused before any change: no wait
 
     // An unknown torrent: 404.
     const Result<QStringList> unknown =
