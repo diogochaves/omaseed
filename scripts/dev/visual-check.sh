@@ -29,6 +29,12 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # walk reads the table (its columns, its rows' order), so it pins the table: every scope starts
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
+# Text drawn as distance fields is antialiased in subpixel where the GPU has desktop OpenGL (the
+# AMD iGPU's Mesa; NVIDIA's EGL gives OpenGL ES, gray), but Qt 6.12 hands a Text that is redrawn
+# (its words or colour changed after its first frame) a recycled glyph node, reset to gray: a
+# state word the first sync repaints came out gray in some starts and subpixel in others, the
+# whole run alike (#260). Gray for every text, on every GPU, is what a recycled node draws.
+export QSG_DISTANCEFIELD_ANTIALIASING=gray
 APP="class:io.github.diogochaves.omaseed"
 BUILD="${OMASEED_BUILD:-$repo/build}"
 TORRENTS="${OMASEED_SWARM_PROFILE:-$HOME/.local/share/omaseed-swarm}/torrents"
@@ -85,10 +91,20 @@ chmod 600 "$home/.config/omaseed/servers.json"
 
 # ---- the app ----------------------------------------------------------------------------------
 # A pinned skin (#171) wins over Settings › Appearance's choice for the run.
-pass=(--pass OMASEED_DISPLAY)
+pass=(--pass OMASEED_DISPLAY --pass QSG_DISTANCEFIELD_ANTIALIASING)
 [ -n "${OMASEED_SKIN:-}" ] && pass+=(--pass OMASEED_SKIN)
 omabox run "${pass[@]}" -d --wait -- "$BUILD/omaseed"
 omabox wait --timeout 20s window "$APP"
+# sparklines ID: until the title bar's two sparklines are drawn, which they are from the server's
+# second poll on (#258): each is in the tree, named, once it is. A shot before would lack them.
+sparklines() {
+    local line
+    for line in "download history" "upload history"; do
+        omabox wait --timeout 20s tree "$line" --window "$APP" >/dev/null \
+            || die "$1: no $line under the title bar's speeds"
+    done
+}
+sparklines library
 
 # Window coordinates of what follows the real clock or the disk: the selected torrent's
 # "added today HH:MM", the time of the first line of its story's "what happened" (DECISIONS
@@ -287,9 +303,29 @@ sections=(general servers notifications keybindings appearance backup about
 omabox wait --timeout 90s until -- sh -c \
     'find /home/sbx/.local/share/omaseed/backups -type f -print -quit 2>/dev/null | grep -q .' \
     || die "settings-backup: no automatic copy in the box after 90 s"
+# Each section's pane title, its heading in the tree: a key lands once it reads the next one.
+titles=(General Servers Notifications Keybindings Appearance Backup About
+    Speed "Discovery and privacy" Connection Proxy Seeding Queue "Downloads and files" "Web UI"
+    Advanced "Search plugins" Backup)
+# section_key I: j to section I, once the pane before it has settled (a qBittorrent pane fills
+# in from the server and takes the keyboard as it does: a key sent then could change nothing,
+# #282), and back once its own title heads the pane. A j seen not to land is sent once more.
+section_key() {
+    local title="heading \"${titles[$1]}\"" try
+    for try in 1 2; do
+        omabox wait --timeout 10s still --window "$APP" >/dev/null || true
+        omabox keys --window "$APP" j >/dev/null
+        omabox wait --timeout 10s tree "$title" --window "$APP" >/dev/null && break
+        [ "$try" = 2 ] && die "settings-${sections[$1]}: j did not reach $title"
+        echo "visual-check: settings-${sections[$1]}: j did not land, sent again" >&2
+    done
+    omabox wait --timeout 10s still --window "$APP" >/dev/null || true
+}
 key comma
+omabox wait --timeout 10s tree "heading \"${titles[0]}\"" --window "$APP" >/dev/null \
+    || die "settings-general: the sheet did not open on ${titles[0]}"
 for i in "${!sections[@]}"; do
-    [ "$i" = 0 ] || key j
+    [ "$i" = 0 ] || section_key "$i"
     ignores=()
     IFS='|' read -ra panels <<<"${SECTION_CLOCK[${sections[$i]}]:-}"
     for name in "${panels[@]}"; do
@@ -449,5 +485,7 @@ printf '{"version":1,"defaultId":"box","servers":[%s,%s]}' \
     >"$home/.config/omaseed/servers.json"
 omabox run "${pass[@]}" -d --wait -- "$BUILD/omaseed"
 omabox wait --timeout 20s window "$APP"
+sparklines servers-two
 omabox pointer --window "$APP" -- move 900 600 >/dev/null
+omabox wait --timeout 10s still --window "$APP" >/dev/null || true
 moving_point servers-two --ignore "$ADDED" --ignore "$CREATED" --ignore "$FREE"
