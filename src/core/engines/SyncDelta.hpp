@@ -35,12 +35,12 @@ struct CategoryPatch
 /// The server-wide figures GlobalState shows. Each is absent when the poll did not carry it.
 struct ServerStatePatch
 {
-    std::optional<qint64> dlSpeed;   ///< bytes/s, every torrent together
-    std::optional<qint64> upSpeed;   ///< bytes/s
-    std::optional<qint64> dlSession; ///< bytes downloaded this session
-    std::optional<qint64> upSession; ///< bytes uploaded this session
-    std::optional<qint64> freeSpaceOnDisk;
-    std::optional<bool> altSpeedLimits; ///< the alternative limits are on
+    std::optional<qint64> dlSpeed;         ///< bytes/s, every torrent together
+    std::optional<qint64> upSpeed;         ///< bytes/s
+    std::optional<qint64> dlSession;       ///< bytes downloaded this session
+    std::optional<qint64> upSession;       ///< bytes uploaded this session
+    std::optional<qint64> freeSpaceOnDisk; ///< bytes; -1 when the server can't tell (#357)
+    std::optional<bool> altSpeedLimits;    ///< the alternative limits are on
     std::optional<QString> connectionStatus;
     std::optional<int> dhtNodes;
     std::optional<int> peerConnections;

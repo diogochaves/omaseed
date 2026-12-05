@@ -53,7 +53,8 @@ QString GlobalState::upRateLimitText() const
 
 QString GlobalState::freeSpaceText() const
 {
-    return Format::size(m_freeSpaceOnDisk);
+    // #357: unknown says nothing (the status line leaves the part out), never "0 B".
+    return m_freeSpaceOnDisk < 0 ? QString() : Format::size(m_freeSpaceOnDisk);
 }
 
 QString GlobalState::lastSyncText() const
@@ -138,7 +139,7 @@ void GlobalState::reset()
     defaults.upSpeed = 0;
     defaults.dlSession = 0;
     defaults.upSession = 0;
-    defaults.freeSpaceOnDisk = 0;
+    defaults.freeSpaceOnDisk = -1;
     defaults.altSpeedLimits = false;
     defaults.connectionStatus = QStringLiteral("disconnected");
     defaults.dhtNodes = 0;

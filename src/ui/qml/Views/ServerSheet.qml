@@ -471,7 +471,7 @@ Sheet {
     readonly property string _torrentsText: {
         if (root.testCount >= 0) {
             const live = !root.isNew && App.hasServer && App.serverName === root.editName
-                && App.globalState.connected;
+                && App.globalState.connected && App.globalState.freeSpaceText.length > 0;
             return live ? qsTr("%1 · %2 free").arg(root.testCount).arg(
                               App.globalState.freeSpaceText) : String(root.testCount);
         }

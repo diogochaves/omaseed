@@ -676,8 +676,12 @@ QJsonObject StatusWriter::content() const
                         {QStringLiteral("checking"), counts ? counts->checking() : 0},
                         {QStringLiteral("errored"), counts ? counts->errored() : 0},
                     });
-    document.insert(QStringLiteral("disk"),
-                    QJsonObject{{QStringLiteral("free"), state ? state->freeSpaceOnDisk() : 0}});
+    document.insert(
+        QStringLiteral("disk"),
+        QJsonObject{{QStringLiteral("free"),
+                     // #357: null while the server can't tell.
+                     state && state->freeSpaceOnDisk() >= 0 ? QJsonValue(state->freeSpaceOnDisk())
+                                                            : QJsonValue()}});
 
     const qint64 sessionUp = m_sessionUp.total();
     const qint64 sessionDown = m_sessionDown.total();

@@ -109,6 +109,7 @@ public:
     QString upSpeedText() const;
     QString dlRateLimitText() const;
     QString upRateLimitText() const;
+    /// Empty while the free space is unknown (freeSpaceOnDisk -1, #357).
     QString freeSpaceText() const;
     QString lastSyncText() const;
 
@@ -169,7 +170,7 @@ private:
     qint64 m_upInfoSpeed = 0;
     qint64 m_dlInfoData = 0;
     qint64 m_upInfoData = 0;
-    qint64 m_freeSpaceOnDisk = 0;
+    qint64 m_freeSpaceOnDisk = -1; ///< -1: not known (none said yet, or the server can't tell)
     bool m_useAltSpeedLimits = false;
     QString m_connectionStatus = QStringLiteral("disconnected");
     int m_dhtNodes = 0;
