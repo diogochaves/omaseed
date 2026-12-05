@@ -9,6 +9,7 @@
 #include <QSet>
 
 #include <chrono>
+#include <memory>
 
 namespace omaseed::core {
 
@@ -279,31 +280,60 @@ QUrl TransmissionEngine::reachableUrl(const QUrl &base) const
 
 // --- what the server is ---------------------------------------------------------------------
 
+Result<ServerInfo> TransmissionEngine::serverInfo(const TransmissionFingerprint::Reading &reading)
+{
+    if (reading.fingerprint != Fingerprint::Itself)
+        return Result<ServerInfo>(ApiError(ApiError::Kind::Parse,
+                                           QStringLiteral("session_get: this address doesn't "
+                                                          "answer as Transmission")));
+    ServerInfo info;
+    info.version = reading.version;
+    info.apiVersion = reading.rpcVersion.isEmpty() ? m_rpc->rpcVersionHeader() : reading.rpcVersion;
+    // K8: below RPC 6.0.0 (Transmission 4.1) refused, in EngineKind's words.
+    const EngineSupport support =
+        engineSupport(EngineKind::Transmission, info.version, info.apiVersion);
+    if (support.versionRefused)
+        return Result<ServerInfo>(ApiError(ApiError::Kind::Conflict, support.refusal));
+    return Result<ServerInfo>(info);
+}
+
 Reply<ServerInfo> *TransmissionEngine::probe()
 {
-    return mapReply<ServerInfo>(
-        m_rpc->post(TransmissionFingerprint::sessionGetBody(),
-                    QStringLiteral("session_get"),
-                    Retry::OnTransient),
-        this,
-        [this](const HttpAnswer &answer) {
-            const TransmissionFingerprint::Reading reading = TransmissionFingerprint::read(answer);
-            if (reading.fingerprint != Fingerprint::Itself)
-                return Result<ServerInfo>(
-                    ApiError(ApiError::Kind::Parse,
-                             QStringLiteral("session_get: this address doesn't answer as "
-                                            "Transmission")));
-            ServerInfo info;
-            info.version = reading.version;
-            info.apiVersion =
-                reading.rpcVersion.isEmpty() ? m_rpc->rpcVersionHeader() : reading.rpcVersion;
-            // K8: below RPC 6.0.0 (Transmission 4.1) refused, in EngineKind's words.
-            const EngineSupport support =
-                engineSupport(EngineKind::Transmission, info.version, info.apiVersion);
-            if (support.versionRefused)
-                return Result<ServerInfo>(ApiError(ApiError::Kind::Conflict, support.refusal));
-            return Result<ServerInfo>(info);
+    auto *probed = new Reply<ServerInfo>(this);
+    QPointer<Reply<HttpAnswer>> asked = m_rpc->post(TransmissionFingerprint::sessionGetBody(),
+                                                    QStringLiteral("session_get"),
+                                                    Retry::OnTransient);
+    const auto current = std::make_shared<QPointer<Reply<HttpAnswer>>>(asked);
+    connect(probed, &ReplyBase::abortRequested, probed, [current]() {
+        if (!current->isNull())
+            (*current)->abort();
+    });
+    asked->then(probed, [this, probed, current](const Result<HttpAnswer> &first) {
+        if (first.isError()) {
+            probed->complete(Result<ServerInfo>(first.error()));
+            return;
+        }
+        const TransmissionFingerprint::Reading reading =
+            TransmissionFingerprint::read(first.value());
+        if (reading.fingerprint != Fingerprint::Itself || !reading.legacy ||
+            !reading.version.isEmpty()) {
+            probed->complete(serverInfo(reading));
+            return;
+        }
+        // #358: 4.0 and 3.00 answer the JSON-RPC 2.0 session_get "method name not recognized"
+        // in their own envelope; asked once more in their dialect, they name their version.
+        Reply<HttpAnswer> *again = m_rpc->post(TransmissionFingerprint::legacySessionGetBody(),
+                                               QStringLiteral("session-get"),
+                                               Retry::OnTransient);
+        *current = again;
+        again->then(probed, [this, probed, reading](const Result<HttpAnswer> &second) {
+            const TransmissionFingerprint::Reading named =
+                second.isValid() ? TransmissionFingerprint::read(second.value()) : reading;
+            probed->complete(
+                serverInfo(named.fingerprint == Fingerprint::Itself ? named : reading));
         });
+    });
+    return probed;
 }
 
 EngineFeatures TransmissionEngine::features(const ServerInfo &info) const
@@ -385,8 +415,10 @@ Reply<SyncDelta> *TransmissionEngine::sync(int cursor)
             const QJsonObject stats =
                 results.value(1).isError() ? QJsonObject() : results.value(1).value();
             std::optional<QJsonObject> freeSpace;
-            if (results.size() > 3 && results.at(3).isValid())
-                freeSpace = results.at(3).value();
+            // #357: asked and refused (the download folder isn't there) is unknown, not
+            // unchanged: an empty answer, which serverState reads as no figure.
+            if (results.size() > 3)
+                freeSpace = results.at(3).isValid() ? results.at(3).value() : QJsonObject();
             if (!stats.isEmpty() || !sessionGet.isEmpty())
                 delta.serverState = TT::serverState(stats, sessionGet, freeSpace);
 

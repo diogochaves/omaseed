@@ -62,11 +62,20 @@ inline FakeServer::Handler transmission(const QByteArray &login = {},
                 headers.append("X-Transmission-Rpc-Version: " + rpcVersion);
             return httpResponse(409, "Conflict", "<h1>409: Conflict</h1>", headers);
         }
-        if (rpcVersion.isEmpty()) // 4.0 and older: the legacy envelope
+        if (rpcVersion.isEmpty()) {
+            // 3.00, as the real one answers (#358): the legacy envelope, JSON-RPC 2.0's
+            // session_get not recognised; its own session-get names the version and RPC 16
+            // (no semver: that came with 4.0).
+            if (methodOf(request) != QLatin1String("session-get"))
+                return json(
+                    {{QStringLiteral("result"), QStringLiteral("method name not recognized")},
+                     {QStringLiteral("arguments"), QJsonObject()}});
             return json(
                 {{QStringLiteral("result"), QStringLiteral("success")},
                  {QStringLiteral("arguments"),
-                  QJsonObject{{QStringLiteral("version"), QStringLiteral("3.00 (bb6b5a062e)")}}}});
+                  QJsonObject{{QStringLiteral("version"), QStringLiteral("3.00 (bb6b5a062e)")},
+                              {QStringLiteral("rpc-version"), 16}}}});
+        }
         // E4: a driven Transmission's test goes on to count its torrents (none here).
         const QJsonObject call = QJsonDocument::fromJson(request.body).object();
         const QJsonObject result =

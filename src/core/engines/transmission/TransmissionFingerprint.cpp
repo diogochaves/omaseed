@@ -41,6 +41,12 @@ QByteArray sessionGetBody()
         R"({"jsonrpc":"2.0","method":"session_get","params":{"fields":["version","rpc_version_semver"]},"id":1})");
 }
 
+QByteArray legacySessionGetBody()
+{
+    return QByteArrayLiteral(
+        R"({"method":"session-get","arguments":{"fields":["version","rpc-version-semver"]}})");
+}
+
 Reading read(const HttpAnswer &answer)
 {
     Reading reading;
@@ -74,12 +80,15 @@ Reading read(const HttpAnswer &answer)
     if (!rpc2 && !legacy)
         return reading;
     reading.fingerprint = Fingerprint::Itself;
+    reading.legacy = legacy;
     // "4.1.3 (6e5b2d1)": the number, without the commit.
     const QString version = fields.value(QStringLiteral("version")).toString();
     static const QRegularExpression number(QStringLiteral("^\\s*(\\d+(\\.\\d+)*)"));
     const QRegularExpressionMatch match = number.match(version);
     reading.version = match.hasMatch() ? match.captured(1) : version.trimmed();
     reading.rpcVersion = fields.value(QStringLiteral("rpc_version_semver")).toString();
+    if (reading.rpcVersion.isEmpty()) // 4.0's legacy name; 3.00 has none
+        reading.rpcVersion = fields.value(QStringLiteral("rpc-version-semver")).toString();
     return reading;
 }
 

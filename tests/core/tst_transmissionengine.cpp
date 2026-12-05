@@ -293,16 +293,37 @@ void TestTransmissionEngine::probeReadsVersionAndRpcVersion()
 
 void TestTransmissionEngine::probeRefusesADaemonOlderThan41()
 {
-    // 4.0: no RPC version in the 409, and its own envelope back.
+    // 4.0.6, as the real one answers (#358): no RPC version in the 409, JSON-RPC 2.0's
+    // session_get "method name not recognized" in its own envelope; asked again in its dialect
+    // (session-get), it names its version.
     m_daemon->rpcVersion.clear();
     m_daemon->legacy = true;
-    m_daemon->answer = [](const QString &, const QJsonObject &) {
-        return QJsonObject{{QStringLiteral("version"), QStringLiteral("4.0.6 (38c164933e)")}};
+    m_daemon->answer = [](const QString &method, const QJsonObject &params) {
+        Q_ASSERT(method == QLatin1String("session-get"));
+        Q_ASSERT(
+            params.value(QStringLiteral("fields")).toArray().contains(QStringLiteral("version")));
+        return QJsonObject{{QStringLiteral("version"), QStringLiteral("4.0.6 (38c164933e)")},
+                           {QStringLiteral("rpc-version-semver"), QStringLiteral("5.3.0")}};
     };
     Result<ServerInfo> info = wait(m_engine->probe());
     QCOMPARE(info.error().kind(), ApiError::Kind::Conflict);
     QCOMPARE(info.error().message(),
              QStringLiteral("Transmission 4.0.6 is too old: omaseed needs 4.1 or later"));
+    QCOMPARE(m_daemon->methods(), QStringList({"session_get", "session-get"}));
+
+    // One that names no version even then: its RPC's number, or none.
+    m_daemon->calls.clear();
+    m_daemon->answer = [](const QString &, const QJsonObject &) {
+        return QJsonObject{{QStringLiteral("rpc-version-semver"), QStringLiteral("5.3.0")}};
+    };
+    info = wait(m_engine->probe());
+    QCOMPARE(info.error().message(),
+             QStringLiteral(
+                 "This Transmission (RPC 5.3.0) is older than 4.1: omaseed needs 4.1 or later"));
+    m_daemon->answer = [](const QString &, const QJsonObject &) { return QJsonObject(); };
+    info = wait(m_engine->probe());
+    QCOMPARE(info.error().message(),
+             QStringLiteral("This Transmission is older than 4.1: omaseed needs 4.1 or later"));
 
     // Something that isn't Transmission at all.
     m_server->setHandler([](const Recorded &, int) { return ok("{\"hello\":1}"); });

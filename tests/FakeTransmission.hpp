@@ -109,8 +109,17 @@ private:
     QJsonObject respond(const QJsonObject &request, bool inBatch)
     {
         const QString method = request.value(QStringLiteral("method")).toString();
-        const QJsonObject params = request.value(QStringLiteral("params")).toObject();
+        const bool rpc2 =
+            request.value(QStringLiteral("jsonrpc")).toString() == QLatin1String("2.0");
+        const QJsonObject params =
+            request.value(rpc2 || !legacy ? QStringLiteral("params") : QStringLiteral("arguments"))
+                .toObject();
         calls.append({method, params, inBatch});
+        // As 4.0.6 and 3.00 answer (#358): a JSON-RPC 2.0 request isn't recognised, their own
+        // dialect's is answered in their envelope.
+        if (legacy && rpc2)
+            return {{QStringLiteral("result"), QStringLiteral("method name not recognized")},
+                    {QStringLiteral("arguments"), QJsonObject()}};
         const QJsonObject result = answer ? answer(method, params) : QJsonObject();
         if (legacy)
             return {{QStringLiteral("result"), QStringLiteral("success")},

@@ -21,6 +21,7 @@
 
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/SnapshotDiffer.hpp"
+#include "core/engines/transmission/TransmissionFingerprint.hpp"
 #include "core/engines/transmission/TransmissionTranslate.hpp"
 
 #include <functional>
@@ -151,6 +152,9 @@ public:
 
 private:
     using Results = QList<Result<QJsonObject>>;
+
+    /// What a session_get answer says the server is, or K8's refusal of one older than 4.1.
+    Result<ServerInfo> serverInfo(const TransmissionFingerprint::Reading &reading);
 
     /// A reply that settles on the next turn with `result`.
     template<class T>
