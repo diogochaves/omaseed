@@ -487,7 +487,7 @@ Item {
                 id: headingLine
 
                 anchors.left: parent.left
-                anchors.leftMargin: Theme.menuHeadInset + (root.headingOneLine ? oneLineTitle.width : 0)
+                anchors.leftMargin: Theme.menuHeadInset + (oneLineTitle.visible ? oneLineTitle.width : 0)
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.menuHeadInset
                 dim: true
@@ -514,7 +514,8 @@ Item {
                 text: root.headingTitle
                 verticalAlignment: Text.AlignVCenter
                 visible: root.headingOneLine && root.headingTitle.length > 0
-                width: oneLineTitle.visible ? implicitWidth : 0
+                // No width of its own: a Text left unsized takes its implicit width, where
+                // `width: implicitWidth` re-laid it out and looped (#311).
             }
 
             Label {
