@@ -668,7 +668,7 @@ export_library() {
     keys l
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Export Transmission's torrents" >/dev/null 2>&1 || fail "no save dialog"
-    omabox keys -b "$BOX" --wait Return >/dev/null 2>&1 || true
+    choose_save "$BOX"
     expect_text "the result names the server and the file" "Exported transmission's $SEEDED torrents to ~/torrents-transmission-" 30
     shot "Exported transmission's $SEEDED torrents to ~/torrents-transmission-<date>.omaseed-torrents."
     # The file, read as any tar: the manifest names the engine and counts the daemon's

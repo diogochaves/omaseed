@@ -4,9 +4,12 @@
 #
 #   choose_file BOX PATH    a file picked in an open dialog: "/" and its name are typed, which
 #                           searches ~ and below, then down to its one match, which the
-#                           caller's enter opens. PATH must be under the box's ~.
+#                           caller's enter (chooser_keys BOX Return) opens, after a shot of
+#                           the dialog if it takes one. PATH must be under the box's ~.
 #   choose_folder BOX PATH  a folder picked in a folder dialog, anywhere the box sees: ctrl+L
 #                           (type a path), PATH, enter goes there, ctrl+enter answers with it.
+#   choose_save BOX         a save dialog answered with the name and folder it proposes: once it
+#                           is still, enter. Nothing is typed, so nothing is searched for.
 # shellcheck shell=bash
 
 # chooser_keys BOX ARGS…: keys to whatever has the focus (the dialog is a window of its own).
@@ -32,4 +35,9 @@ choose_folder() {
     chooser_keys "$1" -t "$2" Return
     chooser_still "$1"
     chooser_keys "$1" ctrl+Return
+}
+
+choose_save() {
+    chooser_still "$1"
+    chooser_keys "$1" Return
 }

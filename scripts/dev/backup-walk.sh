@@ -242,11 +242,6 @@ PY
 in_box() { omabox run -b "$BOX" -- "$@" >/dev/null 2>&1; }
 
 keys() { omabox keys -b "$BOX" --window omaseed --wait "$@" >/dev/null 2>&1 || true; }
-# dialog_keys ARGS…: keys to whatever has the focus (the portal's file chooser).
-dialog_keys() { omabox keys -b "$BOX" --wait "$@" >/dev/null 2>&1 || true; }
-
-# choose PATH: PATH picked in the portal's open dialog (scripts/dev/chooser.sh, #353).
-choose() { choose_file "$BOX" "$1"; }
 
 # hash_of PREFIX: the source's torrent whose name starts with PREFIX.
 hash_of() {
@@ -590,7 +585,7 @@ PY
     keys j j j
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Export qBittorrent's torrents" >/dev/null 2>&1 || fail "no save dialog"
-    dialog_keys Return
+    choose_save "$BOX"
     wait_for "the file is written" 30 in_box test -s "$EXPORT"
 
     step "Switch to the Transmission" "omaseed's default server becomes the Transmission playground (its path map also says this machine sees the daemon's download folder, so omaseed sees its disks) and it starts again on it. Settings › Transmission (ctrl+shift+,), 7 for Backup, l to the rows, j to the second."
@@ -605,8 +600,8 @@ PY
     step "Import into the Transmission" "enter on Import torrents; the file's path typed into the portal's open dialog. The sheet: 3 to import, 2 left out; can't be kept on Transmission: 2 can't be added (red ×), 2 hybrids get their padding (yellow, its size), 1 saved without its top folder (yellow). enter imports."
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import torrents into transmission" >/dev/null 2>&1 || fail "no open dialog"
-    choose "$EXPORT"
-    dialog_keys Return
+    choose_file "$BOX" "$EXPORT"
+    chooser_keys "$BOX" Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into transmission" >/dev/null 2>&1 || true
     expect_text "the sheet is for the Transmission" "Import 5 torrents into transmission"
     expect_text "the red line counts 2 (XC1)" "2 can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a name"
@@ -700,8 +695,8 @@ PY
     keys j
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import torrents into deluge" >/dev/null 2>&1 || fail "no open dialog"
-    choose "$EXPORT"
-    dialog_keys Return
+    choose_file "$BOX" "$EXPORT"
+    chooser_keys "$BOX" Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into deluge" >/dev/null 2>&1 || true
     expect_text "the sheet is for the Deluge" "Import 5 torrents into deluge"
     expect_text "all five go" "import 5"
@@ -989,8 +984,8 @@ print(" ".join(l for l in ("notes", "music") if l not in have))')"
     step "Import into the Deluge" "enter on Import torrents; Transmission's file typed into the portal's open dialog. The sheet: 4 new, 1 link; labels: each torrent's first label kept (notes, music), the others left behind; can't be kept on Deluge: 2 have tags or labels Deluge can't keep; the + line counts the labels made first. enter imports."
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import torrents into deluge" >/dev/null 2>&1 || fail "no open dialog"
-    choose "$TR_EXPORT"
-    dialog_keys Return
+    choose_file "$BOX" "$TR_EXPORT"
+    chooser_keys "$BOX" Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into deluge" >/dev/null 2>&1 || true
     expect_text "the sheet is for the Deluge" "Import 5 torrents into deluge"
     expect_text "the file is Transmission's" "· Transmission"
@@ -1085,7 +1080,7 @@ PY
     keys k
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Export Deluge's torrents" >/dev/null 2>&1 || fail "no save dialog"
-    dialog_keys Return
+    choose_save "$BOX"
     wait_for "the file is written" 30 in_box test -s "$DE_EXPORT"
     if python3 - "$home/${DE_EXPORT#"$BOX_HOME"/}" "$TINY" "$TR_TINY" "$ALBUM" "$UNICODE" "$NESTED" "$MAGNET_HASH" <<'PY' 2>"$work/tar-error"; then
 import json, sys, tarfile
@@ -1123,7 +1118,7 @@ crossing_walk() {
     keys j j j
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Export qBittorrent's torrents" >/dev/null 2>&1 || fail "no save dialog"
-    dialog_keys Return
+    choose_save "$BOX"
     wait_for "the file is written" 30 in_box test -s "$EXPORT"
     shot "The note under the rows: Exported box's 5 torrents to ~/torrents-box-<date>.omaseed-torrents. 1 magnet went in as a link." note
 
@@ -1142,8 +1137,8 @@ crossing_walk() {
     step "Import into the Transmission" "enter on Import torrents; the file's path typed into the portal's open dialog. The sheet: 4 new, 1 link; the save path row from transmission's path map (~/Torrents as the daemon sees it); labels: each category and tag a label; can't be kept on Transmission: the seeding-time limit. enter imports."
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import torrents into transmission" >/dev/null 2>&1 || fail "no open dialog"
-    choose "$EXPORT"
-    dialog_keys Return
+    choose_file "$BOX" "$EXPORT"
+    chooser_keys "$BOX" Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into transmission" >/dev/null 2>&1 || true
     expect_text "the sheet is for the Transmission" "Import 5 torrents into transmission"
     expect_text "the row comes from the path map" "from transmission's path map"
@@ -1220,7 +1215,7 @@ PY
     keys k
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Export Transmission's torrents" >/dev/null 2>&1 || fail "no save dialog"
-    dialog_keys Return
+    choose_save "$BOX"
     wait_for "the file is written" 30 in_box test -s "$TR_EXPORT"
     if python3 - "$home/${TR_EXPORT#"$BOX_HOME"/}" "$TINY" "$ALBUM" "$UNICODE" "$NESTED" "$MAGNET_HASH" <<'PY' 2>"$work/tar-error"; then
 import json, sys, tarfile
@@ -1259,8 +1254,8 @@ PY
     keys j j j j
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-    choose "$back_export"
-    dialog_keys Return
+    choose_file "$BOX" "$back_export"
+    chooser_keys "$BOX" Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
     expect_text "the sheet says the file is $back_engine's" "· $back_engine"
     expect_text "the row comes from the path map" "from $back_server's path map"
@@ -1324,7 +1319,7 @@ shot "Backup, the torrents group: Export torrents (cursor) says 5 torrents with 
 keys Return
 omabox wait -b "$BOX" --timeout 10s window "Export qBittorrent's torrents" >/dev/null 2>&1 || fail "no save dialog"
 shot "The portal's save dialog, ~/torrents-box-<date>.omaseed-torrents proposed." dialog screen
-dialog_keys Return
+choose_save "$BOX"
 wait_for "the file is written" 30 in_box test -s "$EXPORT"
 perms="$(omabox run -b "$BOX" -- stat -c %a "$EXPORT")"
 if [ "$perms" = 600 ]; then pass "the file is private (0600)"; else fail "the file is $perms, not 600"; fi
@@ -1370,9 +1365,9 @@ keys Tab
 keys j j j j
 keys Return
 omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-choose "$EXPORT"
+choose_file "$BOX" "$EXPORT"
 shot "The portal's open dialog, the file's path typed." dialog screen
-dialog_keys Return
+chooser_keys "$BOX" Return
 omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
 sleep 1
 shot "Import 5 torrents into target: new to target 4 (added), already 0 (skipped), magnets 1 (added as links); save paths /home/sbx/Torrents → (empty), the ! line: save paths are kept as they are; then: check files, start the complete ones; + 1 category and 3 tags they use are created first; import 5." sheet
@@ -1405,8 +1400,8 @@ compare "$SOURCE_DIR" "$MOVED_DIR"
 step "The same file again" "Import torrents once more (the cursor is still on it): everything is already there (D8 a), the button says nothing to import; esc."
 keys Return
 omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-choose "$EXPORT"
-dialog_keys Return
+choose_file "$BOX" "$EXPORT"
+chooser_keys "$BOX" Return
 omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
 sleep 1
 shot "Import 5 torrents into target: new 0, already in target 5 (skipped); the button reads nothing to import." sheet
@@ -1424,8 +1419,8 @@ in_box sh -c 'printf "a stray file, not the album'"'"'s" >"$1"' sh "$ALBUM_DIR/0
 real_before="$(omabox run -b "$BOX" -- sha256sum "$ALBUM_DIR/01 - Harbour.flac" | cut -d' ' -f1)"
 keys Return
 omabox wait -b "$BOX" --timeout 10s window "Import qBittorrent's torrents" >/dev/null 2>&1 || fail "no open dialog"
-choose "$EXPORT"
-dialog_keys Return
+choose_file "$BOX" "$EXPORT"
+chooser_keys "$BOX" Return
 omabox wait -b "$BOX" --timeout 10s window --gone "Import qBittorrent's torrents" >/dev/null 2>&1 || true
 sleep 1
 keys Tab
