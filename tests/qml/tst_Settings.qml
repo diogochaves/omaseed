@@ -1550,7 +1550,7 @@ TestCase {
         verify(!none.visible);
         verify(!testCase.childNamed(modal, "skinYours").visible);
         // The choice reaches them in board order, the built-ins first.
-        compare(modal.skinChoices.map(option => option[0]),
+        compare(modal.settings.allOptions("appearance.skin").map(option => option[0]),
                 ["omarchy", "console", "desktop", "paper", "warm"]);
 
         verify(TestTheme.writeSkin("Amber", '{"version": 1}'));
@@ -1837,7 +1837,7 @@ TestCase {
         compare(row.title, "Agents");
         compare(row.description, "Agents can read your library through omaseed's commands. They can't change anything.");
         // After Start at login.
-        verify(row.y > testCase.childNamed(modal, "startAtLoginRow").y);
+        verify(row.mapToItem(modal, 0, 0).y > testCase.childNamed(modal, "startAtLoginRow").mapToItem(modal, 0, 0).y);
         verify(!App.agentSkill.linked);
         compare(testCase.childNamed(modal, "agentSkillLine").text,
                 "Skill · not linked. Linked, an agent started anywhere finds omaseed's guide.");
@@ -2287,7 +2287,7 @@ TestCase {
         verify(row !== null && toggle !== null);
         compare(row.title, "In the Omarchy menu");
         // After Widget, in the pane's keyboard order too.
-        verify(row.y > testCase.childNamed(modal, "barWidgetRow").y);
+        verify(row.mapToItem(modal, 0, 0).y > testCase.childNamed(modal, "barWidgetRow").mapToItem(modal, 0, 0).y);
         compare(App.omarchyMenuState, "noMenu");
         compare(row.description, "needs Omarchy's menu.");
         verify(!toggle.enabled);

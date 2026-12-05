@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Omaseed
+import Omaseed.Kit
 import Omaseed.Views
 
 // docs/63 §6, docs/DECISIONS.md C42 Z7: `Views/SettingsTable.qml`, every setting as a row.
@@ -156,6 +157,41 @@ TestCase {
             verify(row.title.length > 0, row.id);
             compare(row.id.indexOf(row.pane + "."), 0, row.id);
         }
+    }
+
+    // #269: the Settings modal draws omaseed's own panes from these rows. A pane draws every
+    // row of it but the gate's lines, which Agents draws; each has a glyph and words but
+    // About's line (a labelled field), a number its field, an action its button or its look.
+    function test_the_rows_a_pane_draws() {
+        const table = createTemporaryObject(tableComponent, testCase);
+        compare(["general", "notifications", "appearance", "backup", "about"].map(pane => table.paneRows(pane).length),
+                [6, 7, 15, 3, 1]);
+        compare(table.paneRows("general").map(row => row.id).indexOf("general.agents.reads"), -1);
+        compare(table.ownRows.filter(row => row.within === "general.agents").length, 6);
+        for (const row of table.ownRows) {
+            if (row.within !== undefined || row.look === "form")
+                continue;
+            verify(typeof Glyphs[row.glyph] === "string" && Glyphs[row.glyph].length > 0, row.id);
+            verify(table.description(row.id).length > 0, row.id);
+            if (row.control === "number")
+                verify(row.field.objectName.length > 0 && row.field.empty !== undefined, row.id);
+            if (row.control === "action")
+                verify(row.button !== undefined || row.look !== undefined, row.id);
+        }
+        compare(table.description("no.such"), "");
+        // Shown and enabled as the cursor and enter read them.
+        verify(!table.isShown("appearance.windowAlpha"));
+        App.windowGround = "translucent";
+        verify(table.isShown("appearance.windowAlpha"));
+        App.windowGround = "opaque";
+        App.agentReads = "off";
+        verify(!table.isEnabled("general.agents.fixes"));
+        App.agentReads = "on";
+        verify(table.isEnabled("general.agents.fixes"));
+        // The skin's options follow the person's skins without the rows being built again.
+        const rows = table.ownRows;
+        compare(table.allOptions("appearance.skin").slice(0, 3).map(option => option[0]), ["omarchy", "console", "desktop"]);
+        verify(table.ownRows === rows);
     }
 
     function test_every_id_is_unique() {

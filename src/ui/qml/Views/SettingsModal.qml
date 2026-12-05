@@ -809,16 +809,19 @@ Item {
         root.activateOwn(root.settings.rowAt(root.navRows[root.paneIndex].id, root.paneCursor));
     }
 
+    /// Settings open on own row `id`, then what `enter` does there: the palette's commands for
+    /// Backup's actions (C42 Z7, #269), whose notes land in the pane.
+    function runOwn(id: string): void {
+        root.openOn(id);
+        root.activateOwn(id);
+    }
+
     /// `enter` on omaseed's own row `id` (the table's, C42 Z7): the table flips a switch
     /// and moves a choice on; a number is its field here, an action its function.
     function activateOwn(id: string): void {
         const control = root.settings.activate(id);
         if (control === "number") {
-            ({
-                    "notifications.lowDiskThreshold": thresholdField,
-                    "appearance.baseSize": baseSizeField,
-                    "appearance.windowAlpha": alphaField
-                })[id].focusInput();
+            root._ownField(id).focusInput();
         } else if (control === "action") {
             ({
                     "general.handler": () => Xdg.registerAsDefaultHandler(),
@@ -831,8 +834,6 @@ Item {
         }
     }
 
-    // #31: the automatic copies' three choices, as [value, chip text].
-    readonly property var backupModes: root.settings.allOptions("backup.auto")
     /// What the last backup or restore said, under the Backup pane's rows.
     property string backupNote: ""
     property bool backupNoteError: false
@@ -939,11 +940,6 @@ Item {
         root.backupNoteError = error.length > 0;
     }
 
-    // docs/08 §5: the three scroll-hint looks, as [value, chip text]. Rail's first, and since
-    // N3 every palette's too; the stored key keeps its `railScrollHint` name.
-    readonly property var scrollHints: root.settings.allOptions("appearance.scrollHint")
-    // Start at login (charter §2, opt-in): no entry, in the tray (`--hidden`), or the window.
-    readonly property var loginStarts: root.settings.allOptions("general.startAtLogin")
     /// Board 67 §3's `KINDS` (C50 GT8, GT3): [kind, what it covers, objectName stem].
     readonly property var agentGateLines: [["reads", qsTr("status, errors, log, moves. Off: every word says no."), "agentReads"],
         ["fixes", qsTr("retry, start-here, recheck, reannounce, pause, resume, dismiss, locate"), "agentFixes"],
@@ -959,19 +955,6 @@ Item {
                                                 "delete": qsTr("Delete"),
                                                 "queueing": qsTr("Queueing")
                                             })
-    /// C32 D2 a: where ↓ and ↑ are drawn, as [place, chip text].
-    readonly property var speedsPlaces: root.settings.allOptions("appearance.speedsPlace")
-    /// C32 D16 a: the rail's tint, as [percent, chip text].
-    readonly property var tints: root.settings.allOptions("appearance.surfaceTint")
-    readonly property var hostStyles: root.settings.allOptions("appearance.trackerHosts")
-    // docs/10 §5: where Details sits.
-    readonly property var placements: root.settings.allOptions("appearance.detailsPlacement")
-    // DECISIONS C47 I14: the add window's two choices, as [value, chip text].
-    readonly property var addWindowLayouts: root.settings.allOptions("appearance.addWindow")
-
-    // DECISIONS C24 H11 (#171): the skins, board 46's three choices in its order, then the
-    // person's own (C37 U1).
-    readonly property var skinChoices: root.settings.allOptions("appearance.skin")
     /// The person's skins as App lists them (`{name, description, reads, reason, dropped}`).
     readonly property var _userSkins: App.userSkins
     /// Board 55 §4: the second line names each skin while there are at most three; past
@@ -980,24 +963,6 @@ Item {
     /// The person's skin the choice names, null for a built-in choice or a folder not listed.
     readonly property var _chosenUserSkin: root._userSkins.find(own => own.name === App.skinChoice) ?? null
     readonly property bool _choiceIsUserSkin: !root.settings.builtInSkins.some(option => option[0] === App.skinChoice)
-    /// Board 46's line under each choice; following the desktop also says what it draws now.
-    /// A skin of the person's says its own description, else its folder's name (C37 U1).
-    readonly property string _skinDescription: {
-        if (App.skinChoice === "console")
-            return qsTr("BASELINE's plates, labels and lamps, in any theme.");
-        if (App.skinChoice === "desktop")
-            return qsTr("The console when omarchy-console's skin is on, Omarchy otherwise. Now: %1.")
-                .arg(root._skinTitle(Theme.skin.name));
-        if (root._choiceIsUserSkin)
-            return root._chosenUserSkin && root._chosenUserSkin.description.length > 0
-                ? root._chosenUserSkin.description : App.skinChoice;
-        return qsTr("Quiet and monospace, in any theme. The default.");
-    }
-    /// A built-in skin's name as the chips print it.
-    function _skinTitle(name: string): string {
-        const choice = root.skinChoices.find(option => option[0] === name);
-        return choice ? choice[1] : name;
-    }
     /// The skin note's question 1, ruled: no font is bundled, so a choice that can draw
     /// Console names its fonts that aren't installed (none when the desktop asks for the
     /// shell's font, fx.fonts = system). A skin of the person's names its own.
@@ -1078,11 +1043,16 @@ Item {
         return qsTr("%1 and %2").arg(names.slice(0, -1).join(", ")).arg(names[names.length - 1]);
     }
 
+    /// The Agents row's ⋯, drawn in that row's delegate (#269), which sets it.
+    property Item _agentSkillMore: null
+
     /// The Agents row's ⋯: unlink, in a menu under the chip, its right edge on the chip's, so
     /// it stays inside the card (docs/65 §5).
     function openAgentSkillMenu(): void {
-        const at = agentSkillMore.mapToItem(root, agentSkillMore.width - agentSkillMenu.menuWidth,
-                                            agentSkillMore.height + Theme.space(4));
+        const more = root._agentSkillMore;
+        if (more === null)
+            return;
+        const at = more.mapToItem(root, more.width - agentSkillMenu.menuWidth, more.height + Theme.space(4));
         agentSkillMenu.openAt(Math.round(at.x), Math.round(at.y));
     }
 
@@ -1164,94 +1134,54 @@ Item {
         clipboard.deselect();
     }
 
-    /// The threshold field shows the stored value. `Field.text` is an alias on the editor,
-    /// so a binding would break at the first keystroke: it is written when the modal opens
-    /// and whenever App changes the value (a clamp, or the field's own accept).
-    function _syncThresholdField(): void {
-        thresholdField.text = String(App.lowDiskThresholdGiB);
+    /// The own rows' number fields by row id (#269: each registers itself as its row is
+    /// drawn).
+    property var _ownFields: ({})
+
+    /// Own row `id`'s field, or null.
+    function _ownField(id: string): var {
+        return root._ownFields[id] ?? null;
     }
 
-    /// The three number fields' values reach App on `enter` and when the caret leaves the
-    /// field (a click elsewhere), as the qBittorrent rows' fields do: typed and clicked away,
-    /// a value used to stay in the field unapplied. Either way, what does not parse is the
-    /// field's empty meaning, and the field then shows what App kept.
-    function _applyThreshold(): void {
-        App.lowDiskThresholdGiB = parseInt(thresholdField.text, 10) || 2;
-        root._syncThresholdField();
+    /// The number fields show a stored value, and nothing (the placeholder: follow, the
+    /// shell's value) when there is none, so a value set in an earlier session is visible, and
+    /// one App refused does not stay in the field. `Field.text` is an alias on the editor, so
+    /// a binding would break at the first keystroke: it is written when the modal opens and
+    /// whenever App changes a value. A field with the caret is left alone: another setting
+    /// changing must not eat its typing.
+    function _syncOwnField(id: string): void {
+        const field = root._ownField(id);
+        if (field === null || field.editing)
+            return;
+        const value = root.settings.own(id).read();
+        field.text = value > 0 ? String(value) : "";
     }
 
-    function _applyBaseSize(): void {
-        App.baseSizeOverride = parseInt(baseSizeField.text, 10) || 0;
-        root._syncAppearanceFields();
+    function _syncOwnFields(): void {
+        for (const id in root._ownFields)
+            root._syncOwnField(id);
     }
 
-    /// C24 H13: the transparency row shows only while the ground is translucent; the rows
-    /// after it move down one then.
-    readonly property int _groundShift: App.windowGround === "translucent" ? 1 : 0
-
-    function _applyAlpha(): void {
-        App.windowAlphaOverride = parseInt(alphaField.text, 10) || 0;
-        root._syncAppearanceFields();
+    /// A number field's value reaches App on `enter` and when the caret leaves the field (a
+    /// click elsewhere), as the qBittorrent rows' fields do. What does not parse is the
+    /// row's empty value, and the field then shows what App kept.
+    function _applyOwnField(id: string): void {
+        const row = root.settings.own(id);
+        row.write(parseInt(root._ownField(id).text, 10) || row.field.empty);
+        root._syncOwnField(id);
     }
 
-    /// Base size and transparency likewise show a stored override, and nothing (the
-    /// placeholder: follow / the shell's value) when there is none, so an override set in an
-    /// earlier session is visible, and a value App refused does not stay in the field. A
-    /// field with the caret is left alone: another setting changing must not eat its typing.
-    function _syncAppearanceFields(): void {
-        if (!baseSizeField.editing)
-            baseSizeField.text = App.baseSizeOverride > 0 ? String(App.baseSizeOverride) : "";
-        if (!alphaField.editing)
-            alphaField.text = App.windowAlphaOverride > 0 ? String(App.windowAlphaOverride) : "";
-    }
-
-    /// docs/33 D25 (DECISIONS C13): the tray icon and the bar widget as one choice. The ones the
-    /// widget needs are skipped while it cannot be had.
-    readonly property var inTheBarChoices: root.settings.allOptions("appearance.inTheBar").map(option => ({
-                "key": option[0],
-                "text": option[1]
-            }))
-
-    function _inTheBarOffered(choice: var): bool {
-        return root.settings.offers("appearance.inTheBar", choice.key);
+    /// A click on own row `id`: the cursor there, then what `enter` does.
+    function clickOwn(id: string): void {
+        root.paneCursor = root.settings.cursorOf(id);
+        root.area = "pane";
+        root.activateOwn(id);
     }
 
     /// docs/21: the widget's own settings live in its popup; this opens it there.
     function customizeBarWidget(): void {
         if (App.barWidget.inBar && !App.barWidget.busy)
             App.barWidget.openSettings();
-    }
-
-    function _inTheBarText(): string {
-        if (App.barWidget.busy)
-            return App.barWidget.inBar ? qsTr("taking the widget out of the bar…") : qsTr("putting the widget in the bar…");
-        if (App.barWidget.message.length > 0 && !App.barWidget.lastOk)
-            return App.barWidget.message;
-        const words = qsTr("widget: the tray icon hides while the widget runs. Both carry the same menu: servers, alternative limits, pause or resume torrents, settings, quit.");
-        if (!App.barWidget.available && !App.barWidget.inBar)
-            return words + "\n" + qsTr("The widget needs the Omarchy shell and omaseed's installed widget.");
-        return words;
-    }
-
-    /// Board 53 §6 (C36 M12–M15): In the Omarchy menu's words. Where the switch can move, what
-    /// the block holds; where it can't (a row of the user's, no safe place for a comma, no
-    /// Omarchy menu), why, and the row is dimmed.
-    function _omarchyMenuText(): string {
-        const file = App.omarchyMenuFile;
-        const reason = App.omarchyMenuReason;
-        switch (App.omarchyMenuState) {
-        case "usersRow":
-            {
-                const line = reason.match(/^line (\d+) uses (\S+)$/);
-                return line ? qsTr("another row in %1 uses %2, on line %3.").arg(file).arg(line[2]).arg(line[1]) : qsTr("another row in %1 uses trigger.torrents.").arg(file);
-            }
-        case "noSafePlace":
-            return qsTr("couldn't add the block to %1: %2.").arg(file).arg(reason);
-        case "noMenu":
-            return qsTr("needs Omarchy's menu.");
-        default:
-            return qsTr("Trigger › Torrents: add, search, speeds, pause and resume, servers. Type torr in the menu, or bind omarchy menu summon torrents.");
-        }
     }
 
     /// The tallest pane's own height. Keybindings is left out: it is a list with a scroller of
@@ -1362,11 +1292,7 @@ Item {
         }
         if (root.paneIndex >= root.qbtStart)
             return [];
-        const field = ({
-                           "notifications.lowDiskThreshold": thresholdField,
-                           "appearance.baseSize": baseSizeField,
-                           "appearance.windowAlpha": alphaField
-                       })[root.settings.rowAt(root.navRows[root.paneIndex].id, cursor)];
+        const field = root._ownField(root.settings.rowAt(root.navRows[root.paneIndex].id, cursor));
         return field ? [field] : [];
     }
 
@@ -1573,11 +1499,11 @@ Item {
 
     Connections {
         function onLowDiskThresholdGiBChanged(): void {
-            root._syncThresholdField();
+            root._syncOwnFields();
         }
 
         function onSettingsChanged(): void {
-            root._syncAppearanceFields();
+            root._syncOwnFields();
         }
 
         // Another server: its settings, read afresh.
@@ -1621,6 +1547,507 @@ Item {
         target: App.serverPrefs
     }
 
+    // General's handler row says what Xdg answered (the table keeps it).
+    Connections {
+        function onIsDefaultMagnetHandlerResult(isDefault: bool, currentHandler: string): void {
+            root.settings.handlerIsDefault = isDefault;
+            root.settings.handlerCurrent = currentHandler;
+        }
+
+        function onRegistrationFinished(success: bool): void {
+            if (success)
+                Xdg.isDefaultMagnetHandler();
+        }
+
+        target: Xdg
+
+        Component.onCompleted: Xdg.isDefaultMagnetHandler()
+    }
+
+    // #269: one row of omaseed's own panes, drawn from the settings table (SettingsTable's
+    // `ownRows`), as qbtPane draws a server's rows from its sections: a `SettingsRow` whose
+    // control the row's `control` picks; Agents, Skin and About's line are drawn their way.
+    // Every own pane is a Repeater of these over `settings.paneRows(pane)`.
+    Component {
+        id: ownRowDelegate
+
+        Loader {
+            id: ownHolder
+
+            required property var modelData
+            readonly property var own: ownHolder.modelData
+
+            Layout.fillWidth: true
+            sourceComponent: ownHolder.own.look === "form" ? ownFormRow
+                                                           : ownHolder.own.look === "agents" ? ownAgentsRow : ownRow
+            visible: root.settings.isShown(ownHolder.own.id)
+
+            Component {
+                id: ownRow
+
+                SettingsRow {
+                    id: settingRow
+
+                    readonly property var own: ownHolder.own
+
+                    description: root.settings.description(settingRow.own.id)
+                    glyph: settingRow.own.glyph ? Glyphs[settingRow.own.glyph] : ""
+                    hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf(settingRow.own.id)
+                    lead: settingRow.own.lead ? settingRow.own.lead() : ""
+                    objectName: settingRow.own.objectName ?? ""
+                    title: settingRow.own.title
+                    warning: settingRow.own.look === "skin" ? root._skinWarning
+                                                            : settingRow.own.warning ? settingRow.own.warning() : ""
+
+                    onClicked: root.clickOwn(settingRow.own.id)
+
+                    Loader {
+                        id: ownControl
+
+                        readonly property var button: settingRow.own.button ?? null
+
+                        sourceComponent: settingRow.own.look === "skin" ? skinControl
+                                         : settingRow.own.control === "switch" ? switchControl
+                                         : settingRow.own.control === "choice" ? choiceControl
+                                         : settingRow.own.control === "number" ? numberControl
+                                         : ownControl.button === null ? null
+                                         : ownControl.button.chip === true ? chipButtonControl : buttonControl
+
+                        /// A button's press: the row's action, or the button's own.
+                        function press(): void {
+                            if (ownControl.button.setsCursor === true)
+                                root.paneCursor = root.settings.cursorOf(settingRow.own.id);
+                            if (ownControl.button.run)
+                                ownControl.button.run();
+                            else
+                                root.activateOwn(settingRow.own.id);
+                        }
+
+                        Component {
+                            id: switchControl
+
+                            Toggle {
+                                id: ownToggle
+
+                                // #78: named by its row, whose title is a sibling text.
+                                Accessible.name: settingRow.title
+                                block: settingRow.ground
+                                checked: settingRow.own.read()
+                                enabled: root.settings.isEnabled(settingRow.own.id)
+                                objectName: settingRow.own.toggleName ?? ""
+                                opacity: enabled ? 1 : 0.45
+
+                                onToggled: {
+                                    settingRow.own.write(ownToggle.checked);
+                                    // What was stored says where the switch is: a write that
+                                    // failed leaves it where it was.
+                                    ownToggle.checked = Qt.binding(() => settingRow.own.read());
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: choiceControl
+
+                            RowLayout {
+                                spacing: Theme.space(6)
+
+                                // Backup's automatic copies: open folder before the chips.
+                                Button {
+                                    block: settingRow.ground
+                                    text: ownControl.button !== null ? ownControl.button.text : ""
+                                    visible: ownControl.button !== null
+
+                                    onClicked: ownControl.press()
+                                }
+
+                                Repeater {
+                                    model: root.settings.allOptions(settingRow.own.id)
+
+                                    Chip {
+                                        id: choiceChip
+
+                                        required property var modelData
+
+                                        block: settingRow.ground
+                                        checkable: true
+                                        enabled: root.settings.offers(settingRow.own.id, choiceChip.modelData[0])
+                                                 && !(settingRow.own.held && settingRow.own.held())
+                                        objectName: settingRow.own.chipName ? settingRow.own.chipName + choiceChip.modelData[0] : ""
+                                        opacity: enabled ? 1 : 0.45
+                                        selected: settingRow.own.read() === choiceChip.modelData[0]
+                                        text: choiceChip.modelData[1]
+
+                                        onClicked: settingRow.own.write(choiceChip.modelData[0])
+                                    }
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: numberControl
+
+                            Field {
+                                id: ownField
+
+                                readonly property var spec: settingRow.own.field
+
+                                block: settingRow.ground
+                                emptyValue: ownField.spec.emptyValue ? ownField.spec.emptyValue() : NaN
+                                implicitWidth: Theme.space(110)
+                                maximum: ownField.spec.maximum ?? Number.MAX_SAFE_INTEGER
+                                minimum: ownField.spec.minimum ?? 0
+                                numeric: true
+                                objectName: ownField.spec.objectName
+                                placeholder: ownField.spec.placeholder()
+                                trailing: ownField.spec.trailing
+
+                                onAccepted: {
+                                    root._applyOwnField(settingRow.own.id);
+                                    bodyItem.forceActiveFocus();
+                                }
+                                onCleared: {
+                                    settingRow.own.write(ownField.spec.empty);
+                                    root._syncOwnField(settingRow.own.id);
+                                    bodyItem.forceActiveFocus();
+                                }
+                                onEditingChanged: {
+                                    if (!ownField.editing)
+                                        root._applyOwnField(settingRow.own.id);
+                                }
+
+                                // Found by its row's id: enter, tab and the syncs reach it.
+                                Component.onCompleted: root._ownFields[settingRow.own.id] = ownField
+                                Component.onDestruction: delete root._ownFields[settingRow.own.id]
+                            }
+                        }
+
+                        Component {
+                            id: buttonControl
+
+                            Button {
+                                block: settingRow.ground
+                                bordered: ownControl.button.bordered === true
+                                enabled: ownControl.button.enabled ? ownControl.button.enabled() : true
+                                objectName: ownControl.button.objectName ?? ""
+                                primary: ownControl.button.primary === true
+                                text: ownControl.button.text
+
+                                onClicked: ownControl.press()
+                            }
+                        }
+
+                        Component {
+                            id: chipButtonControl
+
+                            Chip {
+                                block: settingRow.ground
+                                enabled: ownControl.button.enabled ? ownControl.button.enabled() : true
+                                objectName: ownControl.button.objectName ?? ""
+                                opacity: enabled ? 1 : 0.45
+                                text: ownControl.button.text
+
+                                onClicked: ownControl.press()
+                            }
+                        }
+
+                        // DECISIONS C24 H11 (#171): the skin, first as board 46 draws it.
+                        // Follow the desktop switches to the built-in Console while
+                        // omarchy-console's skin is on (the skin note, ruled).
+                        Component {
+                            id: skinControl
+
+                            ColumnLayout {
+                                spacing: Theme.space(6)
+
+                                RowLayout {
+                                    spacing: Theme.space(6)
+
+                                    Repeater {
+                                        model: root.settings.builtInSkins
+
+                                        Chip {
+                                            id: skinChip
+
+                                            required property var modelData
+
+                                            block: settingRow.ground
+                                            checkable: true
+                                            objectName: "skinChip-" + skinChip.modelData[0]
+                                            selected: App.skinChoice === skinChip.modelData[0]
+                                            text: skinChip.modelData[1]
+
+                                            onClicked: App.skinChoice = skinChip.modelData[0]
+                                        }
+                                    }
+                                }
+
+                                // Board 55 §4: the person's skins (C37 U1), at most three by
+                                // name, else yours ▾; then open folder.
+                                RowLayout {
+                                    objectName: "skinYoursLine"
+                                    spacing: Theme.space(6)
+
+                                    Label {
+                                        dim: true
+                                        ink: settingRow.ink
+                                        size: "small"
+                                        text: qsTr("yours")
+                                    }
+
+                                    Label {
+                                        dim: true
+                                        ink: settingRow.ink
+                                        objectName: "skinNoneYet"
+                                        size: "small"
+                                        text: qsTr("none yet")
+                                        visible: root._userSkins.length === 0
+                                    }
+
+                                    Repeater {
+                                        model: root._userSkinsFolded ? [] : root._userSkins
+
+                                        Chip {
+                                            id: userSkinChip
+
+                                            required property var modelData
+
+                                            block: settingRow.ground
+                                            checkable: true
+                                            objectName: "skinChip-" + userSkinChip.modelData.name
+                                            selected: App.skinChoice === userSkinChip.modelData.name
+                                            text: userSkinChip.modelData.name
+
+                                            onClicked: App.skinChoice = userSkinChip.modelData.name
+                                        }
+                                    }
+
+                                    Chip {
+                                        id: skinYoursChip
+
+                                        block: settingRow.ground
+                                        checkable: true
+                                        objectName: "skinYours"
+                                        selected: root._chosenUserSkin !== null
+                                        text: (root._chosenUserSkin !== null ? root._chosenUserSkin.name : qsTr("yours"))
+                                              + "  " + Glyphs.chevronDown
+                                        visible: root._userSkinsFolded
+
+                                        onClicked: {
+                                            root.paneCursor = root.settings.cursorOf("appearance.skin");
+                                            root.openUserSkinPick(skinYoursChip);
+                                        }
+                                    }
+
+                                    Button {
+                                        block: settingRow.ground
+                                        objectName: "skinOpenFolder"
+                                        text: qsTr("open folder")
+
+                                        onClicked: App.openSkinsFolder()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Board 65 §5 (DECISIONS C48 AS8 a): the Agents row. Its Skill line says what
+            // `omaseed skill status` says; link the skill runs what `omaseed skill link`
+            // does, and ⋯ holds unlink once linked. Under it the gate's lines, each a row of
+            // the table (`within` it).
+            Component {
+                id: ownAgentsRow
+
+                SettingsRow {
+                    id: agentsRow
+
+                    readonly property var own: ownHolder.own
+
+                    description: root.settings.description(agentsRow.own.id)
+                    glyph: Glyphs[agentsRow.own.glyph]
+                    hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf(agentsRow.own.id)
+                    objectName: agentsRow.own.objectName
+                    title: agentsRow.own.title
+                    warning: agentsRow.own.warning()
+
+                    onClicked: root.clickOwn(agentsRow.own.id)
+
+                    below: ColumnLayout {
+                        spacing: Theme.space(6)
+                        width: parent ? parent.width : 0
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.space(12)
+
+                            Label {
+                                id: agentSkillLine
+
+                                // A screen reader says the line too (and omabox tree finds it).
+                                Accessible.name: agentSkillLine.text
+                                Accessible.role: Accessible.StaticText
+                                Layout.fillWidth: true
+                                ink: agentsRow.ink
+                                objectName: "agentSkillLine"
+                                size: "small"
+                                text: App.agentSkill.linked ? qsTr("Skill · linked for %1. Your agent loads it when you ask about a download or omaseed's look.").arg(
+                                                                  root._joinedAgents(App.agentSkill.agents)) : qsTr(
+                                                                  "Skill · not linked. Linked, an agent started anywhere finds omaseed's guide.")
+                                wrapMode: Text.Wrap
+                            }
+
+                            Chip {
+                                block: agentsRow.ground
+                                enabled: !App.agentSkill.busy
+                                objectName: "agentSkillLink"
+                                opacity: enabled ? 1 : 0.45
+                                text: qsTr("link the skill")
+                                visible: !App.agentSkill.linked
+
+                                onClicked: App.agentSkill.link()
+                            }
+
+                            Chip {
+                                id: agentSkillMore
+
+                                // The glyph alone has no words: a screen reader hears what it holds.
+                                Accessible.name: qsTr("unlink")
+                                block: agentsRow.ground
+                                enabled: !App.agentSkill.busy
+                                glyph: Glyphs.more
+                                objectName: "agentSkillMore"
+                                opacity: enabled ? 1 : 0.45
+                                tooltip: qsTr("unlink")
+                                visible: App.agentSkill.linked
+
+                                onClicked: root.openAgentSkillMenu()
+
+                                Component.onCompleted: root._agentSkillMore = agentSkillMore
+                            }
+                        }
+
+                        // C45 V18: what the last act through `do` was; empty until one.
+                        // C50 GT6: add back… while anything an agent removed is kept.
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.space(12)
+                            // Not the children's own visible: those read false while
+                            // this row is hidden, so it would never show.
+                            visible: (App.agentLast.text ?? "").length > 0 || App.removedKept.length > 0
+
+                            Label {
+                                id: agentLastLine
+
+                                Accessible.name: agentLastLine.text
+                                Accessible.role: Accessible.StaticText
+                                Layout.fillWidth: true
+                                dim: true
+                                ink: agentsRow.ink
+                                objectName: "agentLastLine"
+                                size: "caption"
+                                text: App.agentLast.text ?? ""
+                                visible: agentLastLine.text.length > 0
+                                wrapMode: Text.Wrap
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                                visible: agentLastLine.text.length === 0
+                            }
+
+                            Chip {
+                                id: agentAddBack
+
+                                block: agentsRow.ground
+                                objectName: "agentAddBack"
+                                text: qsTr("add back… (%1 kept)").arg(App.removedKept.length)
+                                visible: App.removedKept.length > 0
+
+                                onClicked: removedSheet.open()
+                            }
+                        }
+
+                        Hairline {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Theme.hairWidth
+                            Layout.topMargin: Theme.space(2)
+                        }
+
+                        // Board 67 §3 (C50 GT8, GT3): Reads, then the three acting
+                        // kinds, greyed while Reads is off (their levels kept).
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Repeater {
+                                model: root.agentGateLines
+
+                                AgentGateLine {
+                                    id: gateLine
+
+                                    required property var modelData
+                                    readonly property string rowId: "general.agents." + gateLine.modelData[0]
+
+                                    Layout.fillWidth: true
+                                    block: agentsRow.ground
+                                    chipPrefix: gateLine.modelData[2] + "Chip_"
+                                    greyed: gateLine.modelData[0] !== "reads" && App.agentReads === "off"
+                                    hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf(gateLine.rowId)
+                                    ink: agentsRow.ink
+                                    objectName: gateLine.modelData[2] + "Line"
+                                    offered: value => root.settings.offers(gateLine.rowId, value)
+                                    options: root.settings.allOptions(gateLine.rowId)
+                                    subtitle: gateLine.modelData[1]
+                                    title: root.agentGateTitles[gateLine.modelData[0]]
+                                    value: root.settings.own(gateLine.rowId).read()
+
+                                    onChosen: value => root.settings.own(gateLine.rowId).write(value)
+                                    onClicked: {
+                                        root.paneCursor = root.settings.cursorOf(gateLine.rowId);
+                                        root.area = "pane";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // About's line to copy: a labelled field, not a behaviour row.
+            Component {
+                id: ownFormRow
+
+                FormRow {
+                    id: formRow
+
+                    readonly property var own: ownHolder.own
+
+                    label: formRow.own.title
+
+                    RowLayout {
+                        spacing: Theme.space(8)
+
+                        Field {
+                            Layout.fillWidth: true
+                            accessibleName: qsTr("command that adds the bar widget")
+                            hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf(formRow.own.id)
+                            text: App.barWidgetCommand
+                        }
+
+                        Button {
+                            bordered: true
+                            text: qsTr("copy")
+
+                            onClicked: root.activateOwn(formRow.own.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Timer {
         id: qbtNoteTimer
 
@@ -1639,8 +2066,7 @@ Item {
 
     onOpenedChanged: {
         if (root.opened) {
-            root._syncThresholdField();
-            root._syncAppearanceFields();
+            root._syncOwnFields();
         } else {
             root.navOnServer = false;
             root.switchNote = "";
@@ -2162,338 +2588,9 @@ Item {
                             spacing: Theme.space(8)
                             visible: root.paneIndex === 0
 
-                            SettingsRow {
-                                id: serversRailRow
-
-                                Layout.fillWidth: true
-                                // Batch-2 J8: plain words, and true to Rail.qml, which draws
-                                // the group only from two servers and never while this is off.
-                                description: qsTr("It appears once you add a second server. Off keeps it hidden even then.")
-                                glyph: Glyphs.mark
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("general.serversGroup")
-                                title: root.settings.own("general.serversGroup").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("general.serversGroup");
-                                    root.area = "pane";
-                                    App.showServersGroup = !App.showServersGroup;
-                                }
-
-                                Toggle {
-                                    // #78: named by its row, whose title is a sibling text.
-                                    Accessible.name: serversRailRow.title
-                                    block: serversRailRow.ground
-                                    checked: App.showServersGroup
-
-                                    onToggled: App.showServersGroup = checked
-                                }
-                            }
-
-                            SettingsRow {
-                                id: pathMapRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("Rewrites remote paths to local mounts before asking the file manager.")
-                                glyph: Glyphs.home
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("general.pathMap")
-                                title: root.settings.own("general.pathMap").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("general.pathMap");
-                                    root.area = "pane";
-                                    App.pathMapEnabled = !App.pathMapEnabled;
-                                }
-
-                                Toggle {
-                                    // #78: named by its row, whose title is a sibling text.
-                                    Accessible.name: pathMapRow.title
-                                    block: pathMapRow.ground
-                                    checked: App.pathMapEnabled
-
-                                    onToggled: App.pathMapEnabled = checked
-                                }
-                            }
-
-                            // T4.8: T4.5 left this out because T4.3, which owns the flag,
-                            // was not merged yet. It is the delete confirm's remembered
-                            // default (Fig. 8's "also delete the files" toggle).
-                            SettingsRow {
-                                id: deleteFilesRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("The delete confirm opens with \"also delete the files\" already on.")
-                                glyph: Glyphs.statusErrored
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("general.deleteFiles")
-                                objectName: "deleteFilesRow"
-                                title: root.settings.own("general.deleteFiles").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("general.deleteFiles");
-                                    root.area = "pane";
-                                    App.deleteFilesDefault = !App.deleteFilesDefault;
-                                }
-
-                                Toggle {
-                                    // #78: named by its row, whose title is a sibling text.
-                                    Accessible.name: deleteFilesRow.title
-                                    block: deleteFilesRow.ground
-                                    checked: App.deleteFilesDefault
-
-                                    onToggled: App.deleteFilesDefault = checked
-                                }
-                            }
-
-                            SettingsRow {
-                                id: handlerRow
-
-                                /// Filled by Xdg's answer; "" until the first check lands.
-                                property string currentHandler: ""
-                                property bool isDefault: false
-
-                                Layout.fillWidth: true
-                                description: handlerRow.isDefault ? qsTr("omaseed already opens magnet links and .torrent files.") : handlerRow.currentHandler.length
-                                                                    > 0 ? qsTr("Currently %1.").arg(handlerRow.currentHandler) : qsTr("Makes omaseed open magnet links and .torrent files.")
-                                glyph: Glyphs.add
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("general.handler")
-                                title: root.settings.own("general.handler").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("general.handler");
-                                    root.area = "pane";
-                                    Xdg.registerAsDefaultHandler();
-                                }
-
-                                Button {
-                                    block: handlerRow.ground
-                                    enabled: !handlerRow.isDefault
-                                    text: qsTr("register")
-
-                                    onClicked: Xdg.registerAsDefaultHandler()
-                                }
-
-                                Connections {
-                                    function onIsDefaultMagnetHandlerResult(isDefault: bool, currentHandler: string): void {
-                                        handlerRow.isDefault = isDefault;
-                                        handlerRow.currentHandler = currentHandler;
-                                    }
-
-                                    function onRegistrationFinished(success: bool): void {
-                                        if (success)
-                                            Xdg.isDefaultMagnetHandler();
-                                    }
-
-                                    target: Xdg
-                                }
-
-                                Component.onCompleted: Xdg.isDefaultMagnetHandler()
-                            }
-
-                            // Start at login: the XDG autostart entry is the setting
-                            // (integration/Autostart), so the chips show what the next login
-                            // will do. Off by default (charter §2, opt-in).
-                            SettingsRow {
-                                id: startAtLoginRow
-
-                                Layout.fillWidth: true
-                                description: App.startAtLogin === "tray" ? qsTr("omaseed starts in the tray, without its window, and keeps the seed history going. Launch it to open the window.") : App.startAtLogin
-                                                                           === "window" ? qsTr("omaseed opens its window when you log in.") : qsTr("The seed history only grows while omaseed runs. Start it at login, in the tray or with its window.")
-                                glyph: Glyphs.start
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("general.startAtLogin")
-                                objectName: "startAtLoginRow"
-                                title: root.settings.own("general.startAtLogin").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("general.startAtLogin");
-                                    root.area = "pane";
-                                    root.settings.activate("general.startAtLogin");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.loginStarts
-
-                                        Chip {
-                                            id: loginChip
-
-                                            required property var modelData
-
-                                            block: startAtLoginRow.ground
-                                            checkable: true
-                                            selected: App.startAtLogin === loginChip.modelData[0]
-                                            text: loginChip.modelData[1]
-
-                                            onClicked: App.startAtLogin = loginChip.modelData[0]
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Board 65 §5 (DECISIONS C48 AS8 a): the Agents row, on a row of its
-                            // own until #163's gate (C45 V16) joins it with its chips. Its Skill
-                            // line says what `omaseed skill status` says; link the skill runs
-                            // what `omaseed skill link` does, and ⋯ holds unlink once linked.
-                            SettingsRow {
-                                id: agentsRow
-
-                                Layout.fillWidth: true
-                                // Board 67 §3 (C50 GT8): what the lines below allow, in one sentence.
-                                description: App.agentReads === "off" ? qsTr(
-                                                                            "Agents get nothing from omaseed's commands. That's omaseed's side only: your agent's own settings are the wall (omaseed help agents).")
-                                                                      : App.agentFixes === "off" && App.agentMoves === "off"
-                                                                        && App.agentRemove === "off" && App.agentDelete === "off"
-                                                                        && App.agentQueueing === "off" ? qsTr(
-                                                                                                           "Agents can read your library through omaseed's commands. They can't change anything.")
-                                                                                                     : qsTr("Agents can read your library and do what the lines below allow. Renaming and settings stay yours.")
-                                glyph: Glyphs.agents
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("general.agents")
-                                objectName: "agentsRow"
-                                title: root.settings.own("general.agents").title
-                                warning: App.agentSkill.message
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("general.agents");
-                                    root.area = "pane";
-                                    root.activateOwn("general.agents");
-                                }
-
-                                below: ColumnLayout {
-                                    spacing: Theme.space(6)
-                                    width: parent ? parent.width : 0
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: Theme.space(12)
-
-                                        Label {
-                                            id: agentSkillLine
-
-                                            // A screen reader says the line too (and omabox tree finds it).
-                                            Accessible.name: agentSkillLine.text
-                                            Accessible.role: Accessible.StaticText
-                                            Layout.fillWidth: true
-                                            ink: agentsRow.ink
-                                            objectName: "agentSkillLine"
-                                            size: "small"
-                                            text: App.agentSkill.linked ? qsTr("Skill · linked for %1. Your agent loads it when you ask about a download or omaseed's look.").arg(
-                                                                              root._joinedAgents(App.agentSkill.agents)) : qsTr(
-                                                                              "Skill · not linked. Linked, an agent started anywhere finds omaseed's guide.")
-                                            wrapMode: Text.Wrap
-                                        }
-
-                                        Chip {
-                                            block: agentsRow.ground
-                                            enabled: !App.agentSkill.busy
-                                            objectName: "agentSkillLink"
-                                            opacity: enabled ? 1 : 0.45
-                                            text: qsTr("link the skill")
-                                            visible: !App.agentSkill.linked
-
-                                            onClicked: App.agentSkill.link()
-                                        }
-
-                                        Chip {
-                                            id: agentSkillMore
-
-                                            // The glyph alone has no words: a screen reader hears what it holds.
-                                            Accessible.name: qsTr("unlink")
-                                            block: agentsRow.ground
-                                            enabled: !App.agentSkill.busy
-                                            glyph: Glyphs.more
-                                            objectName: "agentSkillMore"
-                                            opacity: enabled ? 1 : 0.45
-                                            tooltip: qsTr("unlink")
-                                            visible: App.agentSkill.linked
-
-                                            onClicked: root.openAgentSkillMenu()
-                                        }
-                                    }
-
-                                    // C45 V18: what the last act through `do` was; empty until one.
-                                    // C50 GT6: add back… while anything an agent removed is kept.
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: Theme.space(12)
-                                        // Not the children's own visible: those read false while
-                                        // this row is hidden, so it would never show.
-                                        visible: (App.agentLast.text ?? "").length > 0 || App.removedKept.length > 0
-
-                                        Label {
-                                            id: agentLastLine
-
-                                            Accessible.name: agentLastLine.text
-                                            Accessible.role: Accessible.StaticText
-                                            Layout.fillWidth: true
-                                            dim: true
-                                            ink: agentsRow.ink
-                                            objectName: "agentLastLine"
-                                            size: "caption"
-                                            text: App.agentLast.text ?? ""
-                                            visible: agentLastLine.text.length > 0
-                                            wrapMode: Text.Wrap
-                                        }
-
-                                        Item {
-                                            Layout.fillWidth: true
-                                            visible: agentLastLine.text.length === 0
-                                        }
-
-                                        Chip {
-                                            id: agentAddBack
-
-                                            block: agentsRow.ground
-                                            objectName: "agentAddBack"
-                                            text: qsTr("add back… (%1 kept)").arg(App.removedKept.length)
-                                            visible: App.removedKept.length > 0
-
-                                            onClicked: removedSheet.open()
-                                        }
-                                    }
-
-                                    Hairline {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: Theme.hairWidth
-                                        Layout.topMargin: Theme.space(2)
-                                    }
-
-                                    // Board 67 §3 (C50 GT8, GT3): Reads, then the three acting
-                                    // kinds, greyed while Reads is off (their levels kept).
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 0
-
-                                        Repeater {
-                                            model: root.agentGateLines
-
-                                            AgentGateLine {
-                                                id: gateLine
-
-                                                required property var modelData
-                                                readonly property string rowId: "general.agents." + gateLine.modelData[0]
-
-                                                Layout.fillWidth: true
-                                                block: agentsRow.ground
-                                                chipPrefix: gateLine.modelData[2] + "Chip_"
-                                                greyed: gateLine.modelData[0] !== "reads" && App.agentReads === "off"
-                                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf(gateLine.rowId)
-                                                ink: agentsRow.ink
-                                                objectName: gateLine.modelData[2] + "Line"
-                                                offered: value => root.settings.offers(gateLine.rowId, value)
-                                                options: root.settings.allOptions(gateLine.rowId)
-                                                subtitle: gateLine.modelData[1]
-                                                title: root.agentGateTitles[gateLine.modelData[0]]
-                                                value: root.settings.own(gateLine.rowId).read()
-
-                                                onChosen: value => root.settings.own(gateLine.rowId).write(value)
-                                                onClicked: {
-                                                    root.paneCursor = root.settings.cursorOf(gateLine.rowId);
-                                                    root.area = "pane";
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                            Repeater {
+                                delegate: ownRowDelegate
+                                model: root.settings.paneRows("general")
                             }
 
                             Item {
@@ -2651,143 +2748,8 @@ Item {
                             visible: root.paneIndex === 2
 
                             Repeater {
-                                model: [
-                                    {
-                                        "key": "completed",
-                                        "glyph": Glyphs.check,
-                                        "title": root.settings.own("notifications.completed").title,
-                                        "description": qsTr("One notice per finished torrent, with open folder and show.")
-                                    },
-                                    {
-                                        "key": "added",
-                                        "glyph": Glyphs.add,
-                                        "title": root.settings.own("notifications.added").title,
-                                        "description": qsTr("One notice when the server takes an add made in the add window, with show.")
-                                    },
-                                    {
-                                        "key": "errored",
-                                        "glyph": Glyphs.statusErrored,
-                                        "title": root.settings.own("notifications.errored").title,
-                                        "description": qsTr("One notice each time a torrent stops with an error, with the reason from the server's log.")
-                                    },
-                                    {
-                                        "key": "serverLost",
-                                        "glyph": Glyphs.trayDisconnected,
-                                        "title": root.settings.own("notifications.serverLost").title,
-                                        "description": qsTr("One notice when the server stops answering, one when it returns.")
-                                    },
-                                    {
-                                        "key": "diskFull",
-                                        "glyph": Glyphs.folder,
-                                        "title": root.settings.own("notifications.diskFull").title,
-                                        "description": qsTr("From the server's own free-space figure for its default save path. Other disks and per-category paths are not watched.")
-                                    }
-                                ]
-
-                                SettingsRow {
-                                    id: notifyRow
-
-                                    required property int index
-                                    required property var modelData
-
-                                    Layout.fillWidth: true
-                                    description: notifyRow.modelData.description
-                                    glyph: notifyRow.modelData.glyph
-                                    hasCursor: root.area === "pane"
-                                               && root.paneCursor === root.settings.cursorOf("notifications." + notifyRow.modelData.key)
-                                    objectName: "notifyRow-" + notifyRow.modelData.key
-                                    title: notifyRow.modelData.title
-
-                                    onClicked: {
-                                        root.paneCursor = root.settings.cursorOf("notifications." + notifyRow.modelData.key);
-                                        root.area = "pane";
-                                        App.setNotificationEnabled(notifyRow.modelData.key,
-                                                                   !App.notificationsEnabled[notifyRow.modelData.key]);
-                                    }
-
-                                    Toggle {
-                                        // #78: named by its row, whose title is a sibling text.
-                                        Accessible.name: notifyRow.title
-                                        block: notifyRow.ground
-                                        checked: App.notificationsEnabled[notifyRow.modelData.key] === true
-
-                                        onToggled: App.setNotificationEnabled(notifyRow.modelData.key, checked)
-                                    }
-                                }
-                            }
-
-                            // Q16: the line the disk notice fires at, a setting rather than
-                            // the fixed 2 GiB of T4.7. The same row + field shape as the
-                            // Appearance pane's overrides.
-                            SettingsRow {
-                                id: lowDiskThresholdRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("The notice fires once when the free space drops below this.")
-                                glyph: Glyphs.altSpeed
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("notifications.lowDiskThreshold")
-                                objectName: "lowDiskThresholdRow"
-                                title: root.settings.own("notifications.lowDiskThreshold").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("notifications.lowDiskThreshold");
-                                    root.area = "pane";
-                                    thresholdField.focusInput();
-                                }
-
-                                Field {
-                                    id: thresholdField
-
-                                    block: lowDiskThresholdRow.ground
-                                    implicitWidth: Theme.space(110)
-                                    minimum: 1
-                                    numeric: true
-                                    objectName: "lowDiskThresholdField"
-                                    placeholder: qsTr("2")
-                                    trailing: qsTr("GiB")
-
-                                    onAccepted: {
-                                        root._applyThreshold();
-                                        bodyItem.forceActiveFocus();
-                                    }
-                                    onCleared: {
-                                        App.lowDiskThresholdGiB = 2;
-                                        root._syncThresholdField();
-                                        bodyItem.forceActiveFocus();
-                                    }
-                                    onEditingChanged: {
-                                        if (!thresholdField.editing)
-                                            root._applyThreshold();
-                                    }
-                                }
-                            }
-
-                            // #24 T8 (docs/22 §6, DECISIONS C6): one notice on Sunday evening,
-                            // off by default; its button opens the seed console on 7d.
-                            SettingsRow {
-                                id: weeklyRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("On Sunday evening: what the week gave, its best day, the rare torrents you kept alive. It opens the seed console on the week.")
-                                glyph: Glyphs.statusSeeding
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("notifications.weekly")
-                                objectName: "notifyRow-weekly"
-                                title: root.settings.own("notifications.weekly").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("notifications.weekly");
-                                    root.area = "pane";
-                                    App.setNotificationEnabled("weekly", !App.notificationsEnabled.weekly);
-                                }
-
-                                Toggle {
-                                    // #78: named by its row, whose title is a sibling text.
-                                    Accessible.name: weeklyRow.title
-                                    block: weeklyRow.ground
-                                    checked: App.notificationsEnabled.weekly === true
-
-                                    onToggled: App.setNotificationEnabled("weekly", checked)
-                                }
+                                delegate: ownRowDelegate
+                                model: root.settings.paneRows("notifications")
                             }
 
                             Item {
@@ -2903,639 +2865,9 @@ Item {
                             spacing: Theme.space(8)
                             visible: root.paneIndex === 4
 
-                            // DECISIONS C24 H11 (#171): the skin, first as board 46 draws it.
-                            // Follow the desktop switches to the built-in Console while
-                            // omarchy-console's skin is on (the skin note, ruled).
-                            SettingsRow {
-                                id: skinRow
-
-                                Layout.fillWidth: true
-                                description: root._skinDescription
-                                glyph: Glyphs.appearance
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.skin")
-                                objectName: "skinRow"
-                                title: root.settings.own("appearance.skin").title
-                                warning: root._skinWarning
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.skin");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.skin");
-                                }
-
-                                ColumnLayout {
-                                    spacing: Theme.space(6)
-
-                                    RowLayout {
-                                        spacing: Theme.space(6)
-
-                                        Repeater {
-                                            model: root.settings.builtInSkins
-
-                                            Chip {
-                                                id: skinChip
-
-                                                required property var modelData
-
-                                                block: skinRow.ground
-                                                checkable: true
-                                                objectName: "skinChip-" + skinChip.modelData[0]
-                                                selected: App.skinChoice === skinChip.modelData[0]
-                                                text: skinChip.modelData[1]
-
-                                                onClicked: App.skinChoice = skinChip.modelData[0]
-                                            }
-                                        }
-                                    }
-
-                                    // Board 55 §4: the person's skins (C37 U1), at most three by
-                                    // name, else yours ▾; then open folder.
-                                    RowLayout {
-                                        objectName: "skinYoursLine"
-                                        spacing: Theme.space(6)
-
-                                        Label {
-                                            dim: true
-                                            ink: skinRow.ink
-                                            size: "small"
-                                            text: qsTr("yours")
-                                        }
-
-                                        Label {
-                                            dim: true
-                                            ink: skinRow.ink
-                                            objectName: "skinNoneYet"
-                                            size: "small"
-                                            text: qsTr("none yet")
-                                            visible: root._userSkins.length === 0
-                                        }
-
-                                        Repeater {
-                                            model: root._userSkinsFolded ? [] : root._userSkins
-
-                                            Chip {
-                                                id: userSkinChip
-
-                                                required property var modelData
-
-                                                block: skinRow.ground
-                                                checkable: true
-                                                objectName: "skinChip-" + userSkinChip.modelData.name
-                                                selected: App.skinChoice === userSkinChip.modelData.name
-                                                text: userSkinChip.modelData.name
-
-                                                onClicked: App.skinChoice = userSkinChip.modelData.name
-                                            }
-                                        }
-
-                                        Chip {
-                                            id: skinYoursChip
-
-                                            block: skinRow.ground
-                                            checkable: true
-                                            objectName: "skinYours"
-                                            selected: root._chosenUserSkin !== null
-                                            text: (root._chosenUserSkin !== null ? root._chosenUserSkin.name : qsTr("yours"))
-                                                  + "  " + Glyphs.chevronDown
-                                            visible: root._userSkinsFolded
-
-                                            onClicked: {
-                                                root.paneCursor = root.settings.cursorOf("appearance.skin");
-                                                root.openUserSkinPick(skinYoursChip);
-                                            }
-                                        }
-
-                                        Button {
-                                            block: skinRow.ground
-                                            objectName: "skinOpenFolder"
-                                            text: qsTr("open folder")
-
-                                            onClicked: App.openSkinsFolder()
-                                        }
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: followThemeRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("Off keeps the bundled Tokyo Night whatever the desktop does.")
-                                glyph: Glyphs.appearance
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.followTheme")
-                                title: root.settings.own("appearance.followTheme").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.followTheme");
-                                    root.area = "pane";
-                                    App.followOmarchyTheme = !App.followOmarchyTheme;
-                                }
-
-                                Toggle {
-                                    // #78: named by its row, whose title is a sibling text.
-                                    Accessible.name: followThemeRow.title
-                                    block: followThemeRow.ground
-                                    checked: App.followOmarchyTheme
-
-                                    onToggled: App.followOmarchyTheme = checked
-                                }
-                            }
-
-                            SettingsRow {
-                                id: baseSizeRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("Everything scales from it. Empty follows shell.toml.")
-                                glyph: Glyphs.mark
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.baseSize")
-                                title: root.settings.own("appearance.baseSize").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.baseSize");
-                                    root.area = "pane";
-                                    baseSizeField.focusInput();
-                                }
-
-                                Field {
-                                    id: baseSizeField
-
-                                    block: baseSizeRow.ground
-                                    emptyValue: Theme.font.baseSize
-                                    maximum: 32
-                                    minimum: 8
-                                    numeric: true
-                                    objectName: "baseSizeField"
-                                    implicitWidth: Theme.space(110)
-                                    placeholder: qsTr("follow")
-                                    trailing: qsTr("px")
-
-                                    onAccepted: {
-                                        root._applyBaseSize();
-                                        bodyItem.forceActiveFocus();
-                                    }
-                                    onCleared: {
-                                        App.baseSizeOverride = 0;
-                                        bodyItem.forceActiveFocus();
-                                    }
-                                    onEditingChanged: {
-                                        if (!baseSizeField.editing)
-                                            root._applyBaseSize();
-                                    }
-                                }
-                            }
-
-                            // DECISIONS C24 H13: opaque by default, like every Omarchy 4.5
-                            // app; translucent takes the launcher's alpha (Q1), or the
-                            // transparency the next row sets.
-                            SettingsRow {
-                                id: windowGroundRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("Opaque like the other apps, or translucent: the launcher's wallpaper alpha.")
-                                glyph: Glyphs.appearance
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.window")
-                                objectName: "windowGroundRow"
-                                title: root.settings.own("appearance.window").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.window");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.window");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: ["opaque", "translucent"]
-
-                                        Chip {
-                                            id: groundChip
-
-                                            required property string modelData
-
-                                            block: windowGroundRow.ground
-                                            checkable: true
-                                            objectName: "groundChip-" + groundChip.modelData
-                                            selected: App.windowGround === groundChip.modelData
-                                            text: groundChip.modelData === "opaque" ? qsTr("opaque") : qsTr("translucent")
-
-                                            onClicked: App.windowGround = groundChip.modelData
-                                        }
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: windowAlphaRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("How much wallpaper shows through the window, 50–100. Empty follows shell.toml.")
-                                glyph: Glyphs.altSpeed
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.windowAlpha")
-                                objectName: "windowAlphaRow"
-                                title: root.settings.own("appearance.windowAlpha").title
-                                visible: root._groundShift > 0
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.windowAlpha");
-                                    root.area = "pane";
-                                    alphaField.focusInput();
-                                }
-
-                                Field {
-                                    id: alphaField
-
-                                    block: windowAlphaRow.ground
-                                    maximum: 100
-                                    minimum: 50
-                                    numeric: true
-                                    objectName: "windowAlphaField"
-                                    implicitWidth: Theme.space(110)
-                                    placeholder: String(Math.round(Theme.defaultWindowAlpha * 100))
-                                    trailing: qsTr("%")
-
-                                    onAccepted: {
-                                        root._applyAlpha();
-                                        bodyItem.forceActiveFocus();
-                                    }
-                                    onCleared: {
-                                        App.windowAlphaOverride = 0;
-                                        bodyItem.forceActiveFocus();
-                                    }
-                                    onEditingChanged: {
-                                        if (!alphaField.editing)
-                                            root._applyAlpha();
-                                    }
-                                }
-                            }
-
-                            // DECISIONS C47 I14: the add window in two columns (the
-                            // torrent beside its options) or one; no control in the window.
-                            SettingsRow {
-                                id: addWindowRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("two columns puts the torrent's files and About beside its options when the screen has the room; one column keeps them under.")
-                                glyph: Glyphs.add
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.addWindow")
-                                objectName: "addWindowRow"
-                                title: root.settings.own("appearance.addWindow").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.addWindow");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.addWindow");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.addWindowLayouts
-
-                                        Chip {
-                                            id: addWindowChip
-
-                                            required property var modelData
-
-                                            block: addWindowRow.ground
-                                            checkable: true
-                                            objectName: "addWindowChip-" + addWindowChip.modelData[0]
-                                            selected: App.addWindowLayout === addWindowChip.modelData[0]
-                                            text: addWindowChip.modelData[1]
-
-                                            onClicked: App.addWindowLayout = addWindowChip.modelData[0]
-                                        }
-                                    }
-                                }
-                            }
-
-                            // docs/33 D25 (W3): the tray icon and the bar widget as one
-                            // choice, since both carry the same menu (D24). Replaces the
-                            // "Tray icon" and "Bar widget" rows.
-                            SettingsRow {
-                                id: inTheBarRow
-
-                                Layout.fillWidth: true
-                                description: root._inTheBarText()
-                                glyph: Glyphs.mark
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.inTheBar")
-                                objectName: "inTheBarRow"
-                                title: root.settings.own("appearance.inTheBar").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.inTheBar");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.inTheBar");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.inTheBarChoices
-
-                                        Chip {
-                                            id: barChip
-
-                                            required property var modelData
-
-                                            block: inTheBarRow.ground
-                                            enabled: root._inTheBarOffered(barChip.modelData) && !App.barWidget.busy
-                                            objectName: "inTheBar_" + barChip.modelData.key
-                                            opacity: enabled ? 1 : 0.45
-                                            checkable: true
-                                            selected: App.inTheBar === barChip.modelData.key
-                                            text: barChip.modelData.text
-
-                                            onClicked: App.inTheBar = barChip.modelData.key
-                                        }
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: barWidgetRow
-
-                                Layout.fillWidth: true
-                                description: App.barWidget.inBar ? qsTr("what it shows and what its clicks do: the gear in its popup.") : qsTr("in the bar with widget or both.")
-                                glyph: Glyphs.settings
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.widget")
-                                objectName: "barWidgetRow"
-                                title: root.settings.own("appearance.widget").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.widget");
-                                    root.area = "pane";
-                                    root.customizeBarWidget();
-                                }
-
-                                Chip {
-                                    block: barWidgetRow.ground
-                                    enabled: App.barWidget.inBar && !App.barWidget.busy
-                                    objectName: "barWidgetCustomize"
-                                    opacity: enabled ? 1 : 0.45
-                                    text: qsTr("customize")
-
-                                    onClicked: root.customizeBarWidget()
-                                }
-                            }
-
-                            // Board 53 §6 (C36 M12–M15): Trigger › Torrents in Omarchy's menu,
-                            // with Follow the Omarchy theme's switch. Off until asked; dimmed,
-                            // saying why, where omaseed can't write its block.
-                            SettingsRow {
-                                id: omarchyMenuRow
-
-                                Layout.fillWidth: true
-                                description: root._omarchyMenuText()
-                                glyph: Glyphs.omarchyMenu
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.omarchyMenu")
-                                lead: App.omarchyMenuOffered && App.omarchyMenuReason.length > 0 ? App.omarchyMenuReason + ". " : ""
-                                objectName: "omarchyMenuRow"
-                                title: root.settings.own("appearance.omarchyMenu").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.omarchyMenu");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.omarchyMenu");
-                                }
-
-                                Toggle {
-                                    Accessible.name: omarchyMenuRow.title
-                                    block: omarchyMenuRow.ground
-                                    checked: App.inOmarchyMenu
-                                    enabled: App.omarchyMenuOffered
-                                    objectName: "omarchyMenuToggle"
-                                    opacity: enabled ? 1 : 0.45
-
-                                    onToggled: {
-                                        App.inOmarchyMenu = checked;
-                                        // The file says where the switch is: a write that
-                                        // failed leaves it where it was.
-                                        checked = Qt.binding(() => App.inOmarchyMenu);
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: scrollHintRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("how lists say there is more above or below: the rail and every palette.")
-                                glyph: Glyphs.scrollHint
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.scrollHint")
-                                title: root.settings.own("appearance.scrollHint").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.scrollHint");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.scrollHint");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.scrollHints
-
-                                        Chip {
-                                            id: hintChip
-
-                                            required property var modelData
-
-                                            block: scrollHintRow.ground
-                                            checkable: true
-                                            selected: App.railScrollHint === hintChip.modelData[0]
-                                            text: hintChip.modelData[1]
-
-                                            onClicked: App.railScrollHint = hintChip.modelData[0]
-                                        }
-                                    }
-                                }
-                            }
-
-                            // C32 D16 a: the rail only; its rows on C30's nested grounds.
-                            SettingsRow {
-                                id: surfaceTintRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("a light fill behind the rail.")
-                                glyph: Glyphs.sidebar
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.surfaceTint")
-                                objectName: "surfaceTintRow"
-                                title: root.settings.own("appearance.surfaceTint").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.surfaceTint");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.surfaceTint");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.tints
-
-                                        Chip {
-                                            id: tintChip
-
-                                            required property var modelData
-
-                                            block: surfaceTintRow.ground
-                                            checkable: true
-                                            objectName: "tintChip-" + tintChip.modelData[0]
-                                            selected: App.surfaceTint === tintChip.modelData[0]
-                                            text: tintChip.modelData[1]
-
-                                            onClicked: App.surfaceTint = tintChip.modelData[0]
-                                        }
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: trackerHostsRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("how a long tracker host fits the rail.")
-                                glyph: Glyphs.host
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.trackerHosts")
-                                title: root.settings.own("appearance.trackerHosts").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.trackerHosts");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.trackerHosts");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.hostStyles
-
-                                        Chip {
-                                            id: hostChip
-
-                                            required property var modelData
-
-                                            block: trackerHostsRow.ground
-                                            checkable: true
-                                            selected: App.trackerHostStyle === hostChip.modelData[0]
-                                            text: hostChip.modelData[1]
-
-                                            onClicked: App.trackerHostStyle = hostChip.modelData[0]
-                                        }
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: detailsPanelRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("auto puts it right when the window is 16:10 or wider, else at the bottom. I cycles it.")
-                                glyph: Glyphs.sidebar
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.detailsPlacement")
-                                title: root.settings.own("appearance.detailsPlacement").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.detailsPlacement");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.detailsPlacement");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.placements
-
-                                        Chip {
-                                            id: placementChip
-
-                                            required property var modelData
-
-                                            block: detailsPanelRow.ground
-                                            checkable: true
-                                            selected: App.detailsPlacement === placementChip.modelData[0]
-                                            text: placementChip.modelData[1]
-
-                                            onClicked: App.detailsPlacement = placementChip.modelData[0]
-                                        }
-                                    }
-                                }
-                            }
-
-                            // #24 T5 (docs/22 §6, DECISIONS C7): off by default.
-                            SettingsRow {
-                                id: pulseRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("a green tick at the left of each row that is uploading, breathing faster the more it sends. Still when the desktop asks for less motion.")
-                                glyph: Glyphs.statusSeeding
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.pulseRows")
-                                objectName: "pulseRowsRow"
-                                title: root.settings.own("appearance.pulseRows").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.pulseRows");
-                                    root.area = "pane";
-                                    App.pulseRows = !App.pulseRows;
-                                }
-
-                                Toggle {
-                                    // #78: named by its row, whose title is a sibling text.
-                                    Accessible.name: pulseRow.title
-                                    block: pulseRow.ground
-                                    checked: App.pulseRows
-
-                                    onToggled: App.pulseRows = checked
-                                }
-                            }
-
-                            // C32 D2 a: the title bar by default, a line under each; the status
-                            // line keeps the count, the free space and the sync either way.
-                            SettingsRow {
-                                id: speedsRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("where ↓ and ↑ are shown. The title bar draws the last minute under each.")
-                                glyph: Glyphs.arrowDown
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("appearance.speedsPlace")
-                                objectName: "speedsPlaceRow"
-                                title: root.settings.own("appearance.speedsPlace").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("appearance.speedsPlace");
-                                    root.area = "pane";
-                                    root.settings.activate("appearance.speedsPlace");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Repeater {
-                                        model: root.speedsPlaces
-
-                                        Chip {
-                                            id: placeChip
-
-                                            required property var modelData
-
-                                            block: speedsRow.ground
-                                            checkable: true
-                                            objectName: "speedsChip-" + placeChip.modelData[0]
-                                            selected: App.speedsPlace === placeChip.modelData[0]
-                                            text: placeChip.modelData[1]
-
-                                            onClicked: App.speedsPlace = placeChip.modelData[0]
-                                        }
-                                    }
-                                }
+                            Repeater {
+                                delegate: ownRowDelegate
+                                model: root.settings.paneRows("appearance")
                             }
 
                             Item {
@@ -4042,114 +3374,9 @@ Item {
                                 onLinkActivated: root.openTorrentsBackup()
                             }
 
-                            SettingsRow {
-                                id: backupRow
-
-                                Layout.fillWidth: true
-                                description: App.backupSummary
-                                glyph: Glyphs.arrowDown
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("backup.backUp")
-                                objectName: "backupRow"
-                                title: root.settings.own("backup.backUp").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("backup.backUp");
-                                    root.area = "pane";
-                                    root.backUp();
-                                }
-
-                                Button {
-                                    block: backupRow.ground
-                                    bordered: true
-                                    primary: true
-                                    text: qsTr("back up…")
-
-                                    onClicked: {
-                                        root.paneCursor = root.settings.cursorOf("backup.backUp");
-                                        root.backUp();
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: restoreRow
-
-                                Layout.fillWidth: true
-                                description: qsTr("From an omaseed backup. You pick the parts; what is here now is copied aside first.")
-                                glyph: Glyphs.arrowUp
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("backup.restore")
-                                objectName: "restoreRow"
-                                title: root.settings.own("backup.restore").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("backup.restore");
-                                    root.area = "pane";
-                                    root.chooseRestore();
-                                }
-
-                                Button {
-                                    block: restoreRow.ground
-                                    bordered: true
-                                    text: qsTr("restore…")
-
-                                    onClicked: {
-                                        root.paneCursor = root.settings.cursorOf("backup.restore");
-                                        root.chooseRestore();
-                                    }
-                                }
-                            }
-
-                            SettingsRow {
-                                id: autoBackupRow
-
-                                Layout.fillWidth: true
-                                description: {
-                                    // D3 a (#32): each server's qBittorrent settings go with them, which
-                                    // the scope line says now (docs/34 D1 a).
-                                    const where = qsTr("Into %1, the last 4 kept.").arg(App.backupsDirText);
-                                    if (App.autoBackupMode === "off")
-                                        return qsTr("Off: backups are made by hand only. On, they go into %1, the last 4 kept.").arg(App.backupsDirText);
-                                    return App.lastBackupText.length > 0 ? where + " " + qsTr("Last one: %1.").arg(App.lastBackupText)
-                                                                         : where + " " + qsTr("The first one is made within the hour.");
-                                }
-                                glyph: Glyphs.recheck
-                                hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("backup.auto")
-                                objectName: "autoBackupRow"
-                                title: root.settings.own("backup.auto").title
-
-                                onClicked: {
-                                    root.paneCursor = root.settings.cursorOf("backup.auto");
-                                    root.area = "pane";
-                                    root.settings.activate("backup.auto");
-                                }
-
-                                RowLayout {
-                                    spacing: Theme.space(6)
-
-                                    Button {
-                                        block: autoBackupRow.ground
-                                        text: qsTr("open folder")
-
-                                        onClicked: App.openBackupsFolder()
-                                    }
-
-                                    Repeater {
-                                        model: root.backupModes
-
-                                        Chip {
-                                            id: backupModeChip
-
-                                            required property var modelData
-
-                                            block: autoBackupRow.ground
-                                            checkable: true
-                                            selected: App.autoBackupMode === backupModeChip.modelData[0]
-                                            text: backupModeChip.modelData[1]
-
-                                            onClicked: App.autoBackupMode = backupModeChip.modelData[0]
-                                        }
-                                    }
-                                }
+                            Repeater {
+                                delegate: ownRowDelegate
+                                model: root.settings.paneRows("backup")
                             }
 
                             Label {
@@ -4204,29 +3431,9 @@ Item {
                                 onLinkActivated: url => Qt.openUrlExternally(url)
                             }
 
-                            FormRow {
-                                Layout.fillWidth: true
-                                label: root.settings.own("about.widgetLine").title
-
-                                RowLayout {
-                                    spacing: Theme.space(8)
-
-                                    Field {
-                                        id: pluginField
-
-                                        Layout.fillWidth: true
-                                        accessibleName: qsTr("command that adds the bar widget")
-                                        hasCursor: root.area === "pane" && root.paneCursor === root.settings.cursorOf("about.widgetLine")
-                                        text: App.barWidgetCommand
-                                    }
-
-                                    Button {
-                                        bordered: true
-                                        text: qsTr("copy")
-
-                                        onClicked: root.copyPluginLine()
-                                    }
-                                }
+                            Repeater {
+                                delegate: ownRowDelegate
+                                model: root.settings.paneRows("about")
                             }
 
                             Item {
