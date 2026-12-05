@@ -33,6 +33,13 @@ reads do (ref: library.md): 4 for not-current or first-sync.
 Sums carry no torrent names; ask --group only for the group the question
 needs.
 
+The window shows the same: Space groups by folder, drive or tracker (b),
+paints its blocks by state or by health (B), and a group's strip is its
+health split. To point the person at some torrents, give them a filter:
+seeds:well|thin|alone|nocount|unknown|incomplete keeps one health (at 10
+seeders, as here), in any display, beside is: and words. A click on a
+strip's piece types it for that group.
+
 ## A slow drive: status
 
 status --json: drives[] {folder, kind (hdd, ssd, unknown), busy (% over
