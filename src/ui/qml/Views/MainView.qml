@@ -1922,6 +1922,12 @@ Item {
             App.noteCommandRun(action);
             return;
         }
+        // C58 SB7: "show alone swarms…" types `seeds:alone` the same way.
+        if (action.startsWith(Keymap.showSeedsPrefix)) {
+            root.showSeeds(action.slice(Keymap.showSeedsPrefix.length));
+            App.noteCommandRun(action);
+            return;
+        }
         if (root.runAction(action))
             App.noteCommandRun(action);
     }
@@ -1932,6 +1938,67 @@ Item {
         root.setView("library");
         root.focusSearch();
         titleBar.searchField.text = "is:" + word + " ";
+    }
+
+    /// The palette's "show HEALTH swarms…" rows (C58 SB7): the library, filtered by that swarm
+    /// health, the caret in the field.
+    function showSeeds(word: string): void {
+        root.setView("library");
+        root.focusSearch();
+        titleBar.searchField.text = "seeds:" + word + " ";
+    }
+
+    /// C58 SB6: a Space group's name, its place in the rail (the folder, the tracker, the
+    /// drive's deepest rail row at or under its mount). It replaces the place and the question,
+    /// as the rail does, and Space stays the display. A drive the rail has no row for stays
+    /// put and says so; `elsewhere` does nothing. True when it went.
+    function goToSpacePlace(by: string, key: string): bool {
+        let folder = "";
+        if (by === "drive") {
+            if (key === "elsewhere")
+                return false;
+            folder = App.filtered.drivePlace(key, App.move.folders);
+            if (folder.length === 0) {
+                root.flashFooterNote(qsTr("no place in the rail for this drive"));
+                return false;
+            }
+        } else if (by === "folder") {
+            if (key.length === 0)
+                return false;
+            folder = key;
+        } else if (by !== "tracker" || key.length === 0) {
+            return false;
+        }
+        const wasSpace = App.display === "space";
+        App.filtered.question = TorrentFilterModel.AnyQuestion;
+        App.filtered.clearCategory();
+        App.filtered.clearTag();
+        if (by === "tracker") {
+            App.filtered.folder = "";
+            App.filtered.tracker = key;
+        } else {
+            App.filtered.clearTracker();
+            App.filtered.folder = folder;
+        }
+        if (wasSpace && App.display !== "space")
+            App.setDisplay("space");
+        return true;
+    }
+
+    /// C58 SB7: a piece of a group's strip, that group's place and the health's `seeds:` word
+    /// in the filter (one `seeds:` word at a time; the rest of the filter kept). It selects
+    /// nothing, and leaves the keys with the map.
+    function showSpaceSeeds(by: string, key: string, health: string): void {
+        const word = App.filtered.seedsWordOfHealth(health);
+        if (word.length === 0)
+            return;
+        // A group with no place (elsewhere, a drive the rail lacks) sets no word either.
+        if (!root.goToSpacePlace(by, key))
+            return;
+        const kept = titleBar.searchField.text.split(" ").filter(part => part.length > 0
+                                                                 && !/^seeds:/i.test(part));
+        titleBar.searchField.text = kept.concat(["seeds:" + word]).join(" ");
+        table.forceActiveFocus();
     }
 
     /// `ctrl+b` (docs/08 §5): fold the rail to its glyphs or open it again (#167 assumed 4),
@@ -2866,6 +2933,8 @@ Item {
                 visible: table.visible && App.display === "space"
 
                 onMoveFolderRequested: folder => root.openMoveFolder(folder, "")
+                onPlaceRequested: (by, key) => root.goToSpacePlace(by, key)
+                onSeedsRequested: (by, key, health) => root.showSpaceSeeds(by, key, health)
             }
 
             FilteredEmpty {

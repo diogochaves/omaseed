@@ -7,9 +7,15 @@ import Omaseed.Kit
 // seeded green, thin yellow, alone red, no count red at the selected fill under red stripes,
 // unknown the plain hover fill, incomplete the downloading blue. `health` is the group's split
 // as TorrentFilterModel gives it: `{wellSeeded: {count, bytes}, thin: …}`. It draws nothing
-// else; the caller sizes it (`Theme.spaceHealthHeight` tall).
+// else; the caller sizes it (`Theme.spaceHealthHeight` tall). With `clickable` (C58 SB7) a
+// piece is a button: its click emits `pieceClicked` with its health.
 Item {
     id: root
+
+    /// C58 SB7: each piece takes a click, a pointing hand over it.
+    property bool clickable: false
+    /// A piece clicked, by its health ("alone").
+    signal pieceClicked(string word)
 
     /// The split, `{word: {count, bytes}}`; a word missing or at 0 bytes gets no piece.
     property var health: ({})
@@ -108,6 +114,20 @@ Item {
                     objectName: "healthStripes"
                     spacing: Theme.space(3)
                     visible: piece.modelData.word === "notCounted"
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    enabled: root.clickable
+                    objectName: "healthPieceMouse"
+                    visible: root.clickable
+
+                    Accessible.name: root.wordOf(piece.modelData.word)
+                    Accessible.role: Accessible.Button
+                    Accessible.onPressAction: root.pieceClicked(piece.modelData.word)
+
+                    onClicked: root.pieceClicked(piece.modelData.word)
                 }
             }
         }

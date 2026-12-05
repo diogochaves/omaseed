@@ -160,6 +160,16 @@ TestCase {
         view.clearFilter();
     }
 
+    // C58 SB7: "show incomplete swarms…" types its `seeds:` word the same way.
+    function test_a_seeds_row_types_its_word() {
+        view.runCommand(Keymap.showSeedsPrefix + "incomplete");
+        compare(App.filtered.text, "seeds:incomplete");
+        verify(view.titleBar.searchField.editing);
+        for (let row = 0; row < App.filtered.count; ++row)
+            compare(App.filtered.data(App.filtered.index(row, 0), TorrentFilterModel.SpaceHealthRole), "incomplete");
+        view.clearFilter();
+    }
+
     // C24 H9: the mark opens the omaseed menu under it.
     function test_the_mark_opens_the_app_menu() {
         findChild(view.rail, "railMark").Accessible.pressAction();

@@ -1018,4 +1018,107 @@ TestCase {
         compare(App.filtered.count, all);
         view.table.clearSelection();
     }
+
+    /// The first framed group of Space's map: `{index, folder}` (layout's), or null.
+    function firstFramed(): var {
+        const folders = view.librarySpace.layout.folders;
+        for (let i = 0; i < folders.length; ++i)
+            if (folders[i].framed && folders[i].head > 0)
+                return {
+                    "index": i,
+                    "folder": folders[i]
+                };
+        return null;
+    }
+
+    function leaveSpacePlaces(): void {
+        view.clearFilter();
+        App.filtered.folder = "";
+        App.filtered.clearTracker();
+        App.setSpaceBy("folder");
+        App.resetDisplays(true);
+    }
+
+    // DECISIONS C58 SB6: a click on a group's name goes to its place in the rail, the tracker,
+    // the folder or the drive's deepest rail row; Space stays the display and nothing is
+    // selected.
+    function test_name_click_goes_to_place() {
+        App.setDisplay("space");
+        App.setSpaceBy("tracker");
+        waitForRendering(view);
+        let first = testCase.firstFramed();
+        verify(first !== null);
+        mouseClick(findChild(findChild(view.librarySpace, "spaceFolder_" + first.index), "spaceFolderName"));
+        compare(App.filtered.tracker, first.folder.key);
+        compare(App.display, "space");
+        compare(view.table.selectedCount, 0);
+        verify(App.filtered.count > 0);
+        // By folder, the folder; the tracker goes, as a place replaces a place.
+        App.filtered.clearTracker();
+        App.setSpaceBy("folder");
+        waitForRendering(view);
+        first = testCase.firstFramed();
+        verify(first !== null);
+        mouseClick(findChild(findChild(view.librarySpace, "spaceFolder_" + first.index), "spaceFolderName"));
+        compare(App.filtered.folder, first.folder.key);
+        compare(App.filtered.tracker, undefined);
+        compare(App.display, "space");
+        // By drive, the drive's rail row, or it stays put and says so.
+        App.filtered.folder = "";
+        App.setSpaceBy("drive");
+        tryVerify(() => App.filtered.spaceBy === TorrentFilterModel.SpaceByDrive);
+        waitForRendering(view);
+        // The demo's drives may be one group, with no frame to click: then as its click would.
+        first = testCase.firstFramed();
+        const drive = first !== null ? first.folder.key : App.filtered.groups[0].key;
+        const place = drive === "elsewhere" ? "" : App.filtered.drivePlace(drive, App.move.folders);
+        if (first !== null)
+            mouseClick(findChild(findChild(view.librarySpace, "spaceFolder_" + first.index), "spaceFolderName"));
+        else
+            compare(view.goToSpacePlace("drive", drive), place.length > 0);
+        compare(App.filtered.folder, place);
+        if (place.length === 0 && drive !== "elsewhere")
+            compare(view.footerNote, "no place in the rail for this drive");
+        compare(App.display, "space");
+        testCase.leaveSpacePlaces();
+    }
+
+    // DECISIONS C58 SB7: a click on a piece of a strip sets the group's place and the health's
+    // `seeds:` word, the same torrents in every display; it selects nothing, and `esc` clears
+    // the word.
+    function test_strip_click_sets_seeds_word_and_selects_nothing() {
+        App.setDisplay("space");
+        App.setSpaceBy("tracker");
+        waitForRendering(view);
+        const first = testCase.firstFramed();
+        verify(first !== null);
+        const strip = findChild(findChild(view.librarySpace, "spaceFolder_" + first.index), "spaceFolderStrip");
+        verify(strip.clickable);
+        const piece = strip.pieces[strip.pieces.length - 1];
+        const word = App.filtered.seedsWordOfHealth(piece.word);
+        verify(word.length > 0);
+        const pieceItem = findChild(strip, "healthPiece_" + piece.word);
+        verify(pieceItem !== null && pieceItem.width > 0);
+        mouseClick(findChild(pieceItem, "healthPieceMouse"));
+        compare(App.filtered.tracker, first.folder.key);
+        compare(App.filtered.text, "seeds:" + word);
+        compare(view.titleBar.searchField.text, "seeds:" + word);
+        compare(view.table.selectedCount, 0);
+        compare(App.display, "space");
+        const count = App.filtered.count;
+        verify(count > 0);
+        for (let row = 0; row < count; ++row)
+            compare(App.filtered.data(App.filtered.index(row, 0), TorrentFilterModel.SpaceHealthRole), piece.word);
+        // The same torrents in rows.
+        App.setDisplay("rows");
+        compare(App.filtered.count, count);
+        App.setDisplay("space");
+        waitForRendering(view);
+        // esc clears it; the place stays.
+        view.table.forceActiveFocus();
+        keyClick(Qt.Key_Escape);
+        compare(App.filtered.text, "");
+        compare(App.filtered.tracker, first.folder.key);
+        testCase.leaveSpacePlaces();
+    }
 }
