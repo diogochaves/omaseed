@@ -105,6 +105,10 @@ void TestEngineRecognizer::transmissionsRpcIsFoundFromAnyOfItsAddresses()
              QStringLiteral("https://box.example/tr/transmission/rpc"));
     QCOMPARE(rpc("https://box.example/seedbox"),
              QStringLiteral("https://box.example/seedbox/transmission/rpc"));
+    // A custom rpc-url: the web UI beside the RPC, whatever the path (#252).
+    QCOMPARE(rpc("https://box.example:8443/seedbox/web/"),
+             QStringLiteral("https://box.example:8443/seedbox/rpc"));
+    QCOMPARE(rpc("http://h:9091/web"), QStringLiteral("http://h:9091/rpc"));
 }
 
 void TestEngineRecognizer::delugeWebsJsonIsFoundFromItsAddress()

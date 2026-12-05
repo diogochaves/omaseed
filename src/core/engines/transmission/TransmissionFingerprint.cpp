@@ -18,6 +18,11 @@ QUrl rpcUrl(const QUrl &address)
     const qsizetype at = path.lastIndexOf(marker);
     if (path.endsWith(QLatin1String("/rpc"))) {
         // The RPC's own address, under whatever `rpc-url` or a proxy made of it.
+    } else if (path.endsWith(QLatin1String("/web"))) {
+        // The web UI's address: Transmission serves it at `rpc-url` + web/ and the RPC at
+        // `rpc-url` + rpc, so a custom rpc-url (/seedbox/web/ → /seedbox/rpc) is found too (#252).
+        path.chop(4);
+        path += QStringLiteral("/rpc");
     } else if (at >= 0 &&
                (at + marker.size() == path.size() || path.at(at + marker.size()) == '/')) {
         // …/transmission, …/transmission/web, …/transmission/rpc: the RPC sits beside the web
