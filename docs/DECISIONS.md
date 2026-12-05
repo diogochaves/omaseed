@@ -3749,6 +3749,30 @@ step 3 note).
   groups' splits (C++), so the line never moves the map. The strips are unchanged.
 - No count's stripes are the board's: red at 22 %, 2 px, 7 px apart, over the red ground.
 
+*Built (#315), step 5 (2026-12-04): the clicks into places and `seeds:` (SB6, SB7).* Calls made
+in the build:
+
+- `seeds:` takes the six words `well · thin · alone · nocount · unknown · incomplete`, each
+  SpaceSums::healthOf() at 10 seeders (the blocks' SpaceHealthRole). Several make a set a
+  torrent is in one of (it has one health); the set **ANDs** with `is:` and the other words.
+  Only a whole word narrows: a part of one (`seeds:al`), even one only one word has, narrows
+  nothing yet (unlike `is:`'s unique prefix: the words are short and the click types them
+  whole); a word none starts with stays a query word. The palette offers one row per word
+  after the `is:` rows, "show alone swarms…" (the legend's name; its detail `seeds:alone`),
+  which types the word: a title with the token in it ("show seeds:unknown…") read, with the
+  group's word, as a scattered match for other queries ("weekly").
+- SB6: a place **replaces** the place and the question, as the rail does (folder, category,
+  tag, tracker cleared, then the one set); Space is kept by setting it for the new place when
+  that place would show another display. A folder goes to its save path; a tracker to its host
+  (trackerless included); a drive to the **deepest rail row** (heading or folder) at or above
+  all of the drive's save paths, under `/`; when the rail has none, the window stays and the
+  status line says "no place in the rail for this drive". `elsewhere`'s name does nothing, nor
+  does its strip.
+- SB7: a strip's piece goes to that place, then puts `seeds:WORD` in the filter, replacing any
+  `seeds:` word there and keeping the rest; the keys stay with the map, nothing is selected.
+  The one-group strip under the cursor's line takes clicks too. `esc` (or the field's
+  "× esc") clears the filter; the place stays.
+
 ## C59 — New placements: the rail on the right, the status line on top (board 70, ruled 2026-12-03)
 
 Board [70](70-new-placements.html), #289, PL1–PL10 all as recommended. Two placements become

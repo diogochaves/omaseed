@@ -16,6 +16,12 @@ before it will tag a release.
   "replaced?" (a private tracker no longer counts it), "no count", "not asked yet" or "62 %",
   and the line over the map says how what you see splits: "well seeded 42 % · thin 20 % · …".
   omaseed remembers the paint. (#315)
+- **A filter word for swarm health, and clicks from Space into places.** `seeds:well`,
+  `seeds:thin`, `seeds:alone`, `seeds:nocount`, `seeds:unknown` and `seeds:incomplete` keep the
+  torrents of that health in every display, beside `is:` and your words; the palette offers
+  them. In Space, a click on a group's name goes to its folder, drive or tracker in the rail
+  (Space stays), and a click on a piece of its health strip goes there with that `seeds:` word
+  set, selecting nothing: `ctrl+a` then selects them, `esc` clears the word. (#315)
 
 ## v0.26.1 — 2026-12-04
 
