@@ -8,8 +8,8 @@
 # then says it can't see the daemon's .torrent files, and offers their folder or links. Then,
 # where omaseed sees the daemon's disks (#233), Backup reads them where the daemon says and
 # exports the library to a file (its manifest, a record and a .torrent per torrent), and a
-# second torrent's Move… sheet with a file by its name already at the destination (board 47
-# §E, M8: left out, Transmission would replace it) and a move that copies, frozen halfway so
+# second torrent's Move… sheet with a file by its name already at the destination (board 72,
+# C61 FT1: left out, its file there differs) and a move that copies, frozen halfway so
 # the busy band shows the growth probe's "N of M there". After each step it checks what the
 # daemon says (its RPC) and what is on disk, and stops at the first mismatch.
 #
@@ -41,9 +41,15 @@
 # seeds it. The box (scripts/dev/app-box.sh up --transmission) reaches only :8085; the daemon
 # runs on this machine, so the paths typed into the app are this machine's, under the profile.
 # The box doesn't see them until the steps where omaseed sees the disks: there it comes up
-# again with the profile bound in (--ro-bind). The move that copies needs a second file
-# system under the profile, a btrfs subvolume; elsewhere that step is skipped. The podman
-# playground's two mounts are always two to rename(2).
+# again with the profile bound in (--ro-bind).
+#
+# Nothing big is written to a drive (DECISIONS C63): the big torrent's file is sparse (a hole
+# the daemon verifies as zeros), and the folder it is moved to, FAR, is in RAM: a folder in
+# /tmp (a tmpfs, bound into the box too: omabox binds nothing of /dev) for the native
+# playground, the podman playground's far/ (a link to one, test-engine.sh). Transmission copies a hole's zeros for real, so the copy
+# still grows and can be frozen halfway, all of it in RAM. Where FAR isn't on a tmpfs (an old
+# podman profile whose far/ holds files) the move that copies is skipped. A run writes the
+# small torrent's 64 KB twice (made, then put where it is added) and the exported file.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -65,15 +71,16 @@ native)
     FLAG=--transmission
     PROFILE="$ROOT/transmission"
     WALK="$PROFILE/walk"
-    # The second file system for the move that copies: a subvolume in the walk's folder.
-    FAR="$WALK/far"
+    # The other file system for the move that copies: a folder in RAM (DECISIONS C63).
+    FAR="${OMASEED_TRANSMISSION_WALK_RAM:-/tmp}/omaseed-transmission-walk-far-$(id -u)"
     ;;
 podman)
     PORT="${OMASEED_TRANSMISSION_PODMAN_PORT:-8087}"
     FLAG=--transmission-podman
     PROFILE="$ROOT/transmission-podman"
     CONTAINER="${OMASEED_TRANSMISSION_PODMAN_NAME:-omaseed-transmission}"
-    # The container sees the profile's downloads/ as /downloads and its far/ as /far.
+    # The container sees the profile's downloads/ as /downloads and its far/ (a link to a
+    # folder in RAM, test-engine.sh) as /far.
     WALK="$PROFILE/downloads/walk"
     FAR="$PROFILE/far/walk"
     # The daemon's .torrent files: its /config/torrents, the profile's config/ on this machine.
@@ -86,11 +93,16 @@ NAME="Walk Sampler"
 RENAMED="Walk Sampler (renamed)"
 IN="$WALK/in"
 MOVED="$WALK/moved"
-# The torrent of the steps where omaseed sees the disks: one file, big enough that a copy of
-# it can be frozen halfway, in a no-copy-on-write folder (btrfs would clone it at once).
+# The torrent of the steps where omaseed sees the disks: one sparse file (nothing written),
+# big enough that the daemon's copy into RAM (~5 GB/s) can be frozen halfway; BIG_TEXT is its
+# size as omaseed writes it.
 BIG=walk-big.bin
 BIG_DIR="$WALK/big"
-BIG_SIZE=$((1024 * 1024 * 1024))
+BIG_SIZE=$((256 * 1024 * 1024))
+BIG_TEXT="256 MB"
+# The small torrent's sample: with its two text files (1566 bytes) it makes 64 KB.
+SAMPLE_SIZE=$((64 * 1024 - 1566))
+SMALL_TEXT="64 KB"
 
 # remote PATH: PATH on this machine as the daemon sees it (the container's mounts).
 remote() {
@@ -353,7 +365,8 @@ cleanup() {
         "$APP_BOX" down -b "$BOX" >/dev/null 2>&1 || true
         if [ "$STARTED" = 1 ]; then
             "$TEST_SERVER" stop "$FLAG" >/dev/null 2>&1 || true
-            rm -rf "${PROFILE:?}"
+            # FAR and the podman profile's far/ are in RAM, outside the profile.
+            rm -rf "$(readlink -f "$FAR")" "$(readlink -f "$PROFILE/far")" "${PROFILE:?}"
         else
             [ -z "$INCOMPLETE_WAS" ] || trpc session_set "$INCOMPLETE_WAS" >/dev/null 2>&1 || true
             remove_walk_torrents
@@ -379,25 +392,22 @@ remove_walk_torrents
 mkdir -p "$WALK/src/$NAME/Docs" "$IN"
 printf 'A text file for the Transmission walk.\n%.0s' $(seq 1 40) >"$WALK/src/$NAME/Docs/README.txt"
 printf 'notes\n' >"$WALK/src/$NAME/notes.txt"
-head -c $((3 * 1024 * 1024)) /dev/urandom >"$WALK/src/$NAME/sample.bin"
+head -c "$SAMPLE_SIZE" /dev/urandom >"$WALK/src/$NAME/sample.bin"
 transmission-create -c "omaseed transmission walk" -o "$WALK/$NAME.torrent" "$WALK/src/$NAME" >/dev/null
 cp -R "$WALK/src/$NAME" "$IN/"
 HASH="$(transmission-show "$WALK/$NAME.torrent" | sed -n 's/^ *Hash v1: *//p')"
 [ -n "$HASH" ] || { echo "no infohash read from the walk's .torrent" >&2; exit 1; }
-# The big one (zeros: only its size matters), no copy-on-write where the file system has it.
+# The big one: a hole (zeros: only its size matters), so nothing of it is written (C63 W3).
 mkdir -p "$BIG_DIR"
-chattr +C "$BIG_DIR" 2>/dev/null || true
-head -c "$BIG_SIZE" /dev/zero >"$BIG_DIR/$BIG"
+truncate -s "$BIG_SIZE" "$BIG_DIR/$BIG"
 transmission-create -c "omaseed transmission walk" -o "$WALK/$BIG.torrent" "$BIG_DIR/$BIG" >/dev/null
 BIG_HASH="$(transmission-show "$WALK/$BIG.torrent" | sed -n 's/^ *Hash v1: *//p')"
-if [ "$FROM" = native ]; then
-    btrfs subvolume create "$FAR" >/dev/null 2>&1 || mkdir -p "$FAR"
-else
-    mkdir -p "$FAR"
-fi
-# Whether a move from BIG_DIR to FAR copies (another file system for the daemon) or renames.
-COPIES=1
-if [ "$FROM" = native ] && [ "$(stat -c %d "$BIG_DIR")" = "$(stat -c %d "$FAR")" ]; then COPIES=0; fi
+mkdir -p "$FAR"
+# Whether the move from BIG_DIR to FAR copies into RAM: FAR on a tmpfs (another file system
+# than the profile's, so a copy for the daemon too). Not so, it would write the drive: skipped.
+COPIES=0
+if [ "$(findmnt -no FSTYPE -T "$(readlink -f "$FAR")" 2>/dev/null)" = tmpfs ] &&
+    [ "$(stat -L -c %d "$BIG_DIR")" != "$(stat -L -c %d "$FAR")" ]; then COPIES=1; fi
 # The torrents already there (the seeded three, on a playground this walk started): they must
 # come through untouched.
 OTHERS="$(trpc torrent_get '{"fields":["hash_string"]}' | python3 -c '
@@ -447,14 +457,14 @@ step "The room with an incomplete folder" "The daemon's incomplete_dir is on ($(
 keys a
 expect_text "the add sheet is open" "Add torrent" 10
 keys -t "$BOX_HOME/Downloads/$NAME.torrent"
-expect_text "it reads the .torrent" "$NAME · 3.00 MB · from file" 10
+expect_text "it reads the .torrent" "$NAME · $SMALL_TEXT · from file" 10
 expect_text "two lines: downloads first to the incomplete folder (C47 I8)" "downloads first to $R_INCOMING" 10
 # "then moves to" across drives, "then moved to … on the same drive" (I8) when the incomplete
 # folder shares it, as the podman one's do.
 expect_text "…then moves to where it ends" "then move" 10
 expect_text "…the first line says it is the daemon's, for every torrent (I9)" "Transmission's setting, for every torrent." 10
 expect_no_text "…and has no switch (I9: session-wide)" "download to the temp folder first" 3
-shot "The add sheet: under Save to, ↓ downloads first to $(short "$R_INCOMING") · needs 3.00 MB · free space unknown (the box can't see the daemon's disk), the dim line Transmission's setting, for every torrent.; then → then moves to … · needs 3.00 MB." sheet
+shot "The add sheet: under Save to, ↓ downloads first to $(short "$R_INCOMING") · needs $SMALL_TEXT · free space unknown (the box can't see the daemon's disk), the dim line Transmission's setting, for every torrent.; then → then moves to … · needs $SMALL_TEXT." sheet
 for _ in 1 2 3; do
     keys Escape
     omabox wait -b "$BOX" --timeout 2s tree "Add torrent" --window omaseed --gone >/dev/null 2>&1 && break
@@ -469,7 +479,7 @@ step "Add with a label and a save path" "a: the add sheet; ~/Downloads/$NAME.tor
 keys a
 expect_text "the add sheet is open" "Add torrent" 10
 keys -t "$BOX_HOME/Downloads/$NAME.torrent"
-expect_text "it reads the .torrent" "$NAME · 3.00 MB · from file" 10
+expect_text "it reads the .torrent" "$NAME · $SMALL_TEXT · from file" 10
 keys Tab space
 expect_text "the label palette is open" "Labels for the new torrent" 10
 keys -t walk-label
@@ -478,7 +488,7 @@ keys Return
 expect_text "the label is picked in the sheet" "walk-label" 10
 keys Tab -t "$R_IN"
 expect_text "Save to holds the path" "$R_IN" 10
-shot "The add sheet: $NAME · 3.00 MB · from file, Labels walk-label, Save to PROFILE/walk/in, the three files." sheet
+shot "The add sheet: $NAME · $SMALL_TEXT · from file, Labels walk-label, Save to PROFILE/walk/in, the three files." sheet
 keys Return
 expect_no_text "the sheet closed" "Add torrent" 10
 expect "the daemon has it" "$HASH" 't is not None' 20
@@ -532,7 +542,7 @@ if [ "$FROM" = podman ]; then
     expect_no_text "…and names there are checked here, not \"can't be checked\"" "Names at the destination can't be checked" 5
     shot "The Move… sheet: $R_MOVED; the same drive, renamed; no line about disks omaseed can't see or names it can't check; goes alone." sheet
 else
-    expect_text "the sheet read the room on the server" "Room. 3.00 MB to move" 20
+    expect_text "the sheet read the room on the server" "Room. $SMALL_TEXT to move" 20
     expect_text "…and says names there can't be checked on Transmission" "Names at the destination can't be checked on Transmission" 10
     shot "The Move… sheet: PROFILE/walk/moved; room by Transmission's count; names can't be checked on Transmission; goes alone." sheet
 fi
@@ -628,7 +638,7 @@ if omabox tree -b "$BOX" --window omaseed --find "also delete files" 2>/dev/null
 else
     fail "the toggle \"also delete files from disk\" is not on"
 fi
-shot "Delete this torrent? $RENAMED, 3.00 MB on disk; also delete files from disk on." dialog
+shot "Delete this torrent? $RENAMED, $SMALL_TEXT on disk; also delete files from disk on." dialog
 keys l Return
 expect "gone from the daemon" "$HASH" 't is None' 30
 expect_disk "its folder is gone from disk" ! "$MOVED/$RENAMED" 30
@@ -692,9 +702,8 @@ PY
 # ---- where omaseed sees the disks (#233) ---------------------------------------------------
 
 if [ "$FROM" = native ]; then
-    # The same box again, now seeing the profile (omabox binds what is there at `up`). FAR is
-    # bound on its own too: a subvolume is no mount here, so omaseed would take it for the same
-    # drive (a rename) while the daemon copies; its own mount in the box says what it is.
+    # The same box again, now seeing the profile (omabox binds what is there at `up`), and FAR,
+    # the folder in RAM, at its own path: its own mount in the box says it is another drive.
     up_args=(--transmission -b "$BOX" --ro-bind "$PROFILE" --ro-bind "$FAR")
     [ "$INTERACTIVE" = 1 ] && up_args+=(--interactive)
     "$APP_BOX" up "${up_args[@]}" >/dev/null
@@ -730,15 +739,16 @@ trpc torrent_add "{\"metainfo\":\"$(base64 -w0 "$WALK/$BIG.torrent")\",\"downloa
 expect "$BIG verified complete from its data and seeding" "$BIG_HASH" "t is not None and t['percent_done'] == 1 and t['status'] == 6" 90
 expect_text "its row is in the table" "$BIG" 20
 
-step "A name already at the destination" "A file named $BIG put in $R_FAR by hand; then $BIG's Move… sheet to $R_FAR. omaseed sees that folder, so it leaves the torrent out and says Transmission would replace that file (board 47 §E, M8). Esc: nothing sent."
+step "A name already at the destination" "A file named $BIG put in $R_FAR by hand; then $BIG's Move… sheet to $R_FAR. omaseed sees that folder, so it leaves the torrent out: its file there differs, 0 of 1 at their sizes (board 72, DECISIONS C61 FT1). Esc: nothing sent."
 printf 'a file that happens to have the torrent'"'"'s name\n' >"$FAR/$BIG"
 menu_on "$BIG"
 keys m
 expect_text "the Move… sheet is open" "new path on" 10
 keys ctrl+a -t "$R_FAR"
 expect_text "it is left out" "1 left out" 20
-expect_text "…because Transmission would replace that file" "would replace that file with theirs" 10
-shot "The Move… sheet: 1 left out, $R_FAR already has a file with its name; Transmission would replace that file with theirs." sheet
+expect_text "…because its file there differs" "its files there differ (0 of 1 at their sizes" 10
+expect_text "…and what to do" "Compare them and clear the copy there" 10
+shot "The Move… sheet: 1 left out, $BIG: its files there differ (0 of 1 at their sizes; it is N B there, $BIG_TEXT here); compare them and clear the copy there." sheet
 keys Escape
 expect_no_text "the sheet closed" "new path on" 10
 expect "nothing was sent: still in $R_BIG_DIR" "$BIG_HASH" "t['download_dir'].rstrip('/') == '$R_BIG_DIR'"
@@ -750,8 +760,8 @@ if [ "$COPIES" = 1 ]; then
     keys m
     expect_text "the Move… sheet is open" "new path on" 10
     keys ctrl+a -t "$R_FAR"
-    expect_text "the sheet read the room here" "Room. 1.00 GB to move" 20
-    shot "The Move… sheet: $R_FAR, 1.00 GB to move, read on this machine." sheet
+    expect_text "the sheet read the room here" "Room. $BIG_TEXT to move" 20
+    shot "The Move… sheet: $R_FAR, $BIG_TEXT to move, read on this machine." sheet
     DAEMON="$(daemon_pid)"
     [ -n "$DAEMON" ] || fail "no daemon process found to freeze"
     # Freeze it once the copy has begun (the file at the destination has bytes), not before.
@@ -775,8 +785,8 @@ FREEZE
     there="$(stat -c %s "$FAR/$BIG")"
     if [ "$there" -lt "$BIG_SIZE" ]; then pass "frozen halfway: $there of $BIG_SIZE bytes there"; else fail "the copy was done before the freeze"; fi
     expect_text "the busy band: Transmission is busy moving it" "is busy moving $BIG" 20
-    expect_text "…with what has arrived there, read on disk" "of 1.00 GB there" 10
-    shot "Busy moving: the band's growth line, N of 1.00 GB there; the list's time; speeds —." busy
+    expect_text "…with what has arrived there, read on disk" "of $BIG_TEXT there" 10
+    shot "Busy moving: the band's growth line, N of $BIG_TEXT there; the list's time; speeds —." busy
     kill -CONT "$FROZEN"
     FROZEN=""
     expect "the daemon's download_dir is $R_FAR" "$BIG_HASH" "t['download_dir'].rstrip('/') == '$R_FAR'" 120
@@ -786,8 +796,8 @@ FREEZE
     expect_no_text "the busy band is gone" "is busy moving" 30
     shot "Moved: the band gone, the row seeding from $R_FAR."
 else
-    echo "  (the move that copies is skipped: $FAR is on the same file system as $BIG_DIR; it needs btrfs)"
-    [ "$INTERACTIVE" = 1 ] || printf '\n*The move that copies was skipped: no second file system under the profile (it needs btrfs).*\n' >>"$OUT/index.md"
+    echo "  (the move that copies is skipped: $FAR is not a folder in RAM; it would write the drive)"
+    [ "$INTERACTIVE" = 1 ] || printf '\n*The move that copies was skipped: FAR is not in RAM (DECISIONS C63).*\n' >>"$OUT/index.md"
 fi
 trpc torrent_remove "{\"ids\":[\"$BIG_HASH\"],\"delete_local_data\":true}" >/dev/null
 expect "$BIG removed, with its data" "$BIG_HASH" 't is None' 30
