@@ -186,7 +186,10 @@ expect_text() {
 # The wait goes in rounds of BRIEF_ROUND seconds (#340): a tree read that starts as the strip
 # comes can stall about as long as the strip lasts (seen on full runs: the strip shown its 6 s,
 # the read back only after it went), and one wait gives that read all its time; a round's end
-# drops it, and the next round's fresh read finds the strip.
+# drops it, and the next round's fresh read finds the strip. Not always: a read under way as the
+# strip came stalled 6.3 s, until the strip went, and the rounds in that time found nothing,
+# though the strip was up on screen all 6 s; so a step whose strip may come while the walk can't
+# watch rests the pointer where it comes first (rest_for_strip), which holds it.
 BRIEF_ROUND=2
 expect_brief() {
     local what="$1" text="$2" limit="${3:-30}" said="" end
@@ -327,6 +330,24 @@ for node in json.load(sys.stdin):
         print(node["x"] + node["w"] // 2, node["y"] + node["h"] // 2)
         break' "$1")"
     [ -n "$at" ] || fail "no \"$1\" to rest the pointer on"
+    # shellcheck disable=SC2086 # "X Y"
+    omabox pointer -b "$BOX" --window omaseed -- move $at >/dev/null 2>&1 || true
+}
+
+# rest_for_strip: the pointer rests where the outcome strip comes, bottom middle of the rows, so
+# a done strip that comes while the walk can't read the window is held there (#340): a tree
+# read under way as the strip comes can stall past the strip's 6 s, the reads after it too. A
+# person's pointer resting there holds it the same way (#24 T7).
+rest_for_strip() {
+    local at
+    at="$(omabox tree -b "$BOX" --window omaseed --json 2>/dev/null | python3 -c '
+import json, sys
+for node in json.load(sys.stdin):
+    if node.get("role") == "list" and node.get("name") == "torrents" and node.get("w", 0) > 0:
+        # The strip sits 12 px over the rows bottom, 43 px high: its middle.
+        print(node["x"] + node["w"] // 2, node["y"] + node["h"] - 32)
+        break')"
+    [ -n "$at" ] || fail "no rows to rest the pointer under"
     # shellcheck disable=SC2086 # "X Y"
     omabox pointer -b "$BOX" --window omaseed -- move $at >/dev/null 2>&1 || true
 }
@@ -1114,8 +1135,13 @@ expect_text "details list it, waiting (J3)" "waiting: Arcade Set 003" 10
 shot "The band's details: waiting: Arcade Set 003, with cancel." details
 # Its strip, or its band's summary when it ran past 3 s (C16 L6, C18 D1). Looked for first,
 # with the details still open: the note lasts 6 s, while closing them waits out the films'
-# desktop notice (press) and the server checks below take seconds on a busy machine.
+# desktop notice (press) and the server checks below take seconds on a busy machine. The
+# pointer rests where the strip comes, which holds it (#340): it comes about a second after the
+# films' summary, when the window is busiest and a tree read can stall past its 6 s.
+rest_for_strip
 expect_brief "it says Arcade Set 003 moved" "Arcade Set 003 moved to $SEL/after" 400
+sleep 7
+expect_text "…and it stays while the pointer rests on it (C18 D3)" "Arcade Set 003 moved to $SEL/after" 5
 press details
 expect_count "all films land on ~/sel/films" count_at "$SEL/films" -eq "$nfilms" 400
 expect_at "Arcade Set 003 moved after them" "Arcade Set 003" "$SEL/after" 60
