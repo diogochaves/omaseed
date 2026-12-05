@@ -829,7 +829,7 @@
 <context>
     <name>Keymap</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Keymap.qml" line="+2710"/>
+        <location filename="../src/ui/qml/Keymap.qml" line="+2727"/>
         <location line="+6"/>
         <source>%n selected</source>
         <translation>
@@ -857,7 +857,7 @@
 <context>
     <name>LibrarySpace</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/LibrarySpace.qml" line="+515"/>
+        <location filename="../src/ui/qml/Views/LibrarySpace.qml" line="+562"/>
         <source>%1 in %n torrents</source>
         <translation>
             <numerusform>%1 in %n torrent</numerusform>
@@ -963,7 +963,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+295"/>
+        <location line="+366"/>
         <source>renamed %n files</source>
         <translation>
             <numerusform>renamed %n file</numerusform>
@@ -987,7 +987,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+989"/>
+        <location line="+991"/>
         <source>%n of them are</source>
         <translation>
             <numerusform>%n of them is</numerusform>
@@ -1152,6 +1152,17 @@
         <translation>
             <numerusform>restore %n part</numerusform>
             <numerusform>restore %n parts</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>RowWords</name>
+    <message numerus="yes">
+        <location filename="../src/core/RowWords.cpp" line="+319"/>
+        <source>%n seeders</source>
+        <translation>
+            <numerusform>%n seeder</numerusform>
+            <numerusform>%n seeders</numerusform>
         </translation>
     </message>
 </context>
