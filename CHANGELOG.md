@@ -5,6 +5,14 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Fixed
+
+- **A skin made after omaseed's first start is listed at once.** When omaseed had never saved
+  anything yet, a skin cloned or dropped into its skins folder only showed after a restart;
+  now it joins the Skin row in Settings as soon as it is there. (#360)
+
 ## v0.26.4 — 2026-12-05
 
 ### Fixed
