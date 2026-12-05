@@ -618,7 +618,7 @@
 <context>
     <name>Keymap</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Keymap.qml" line="+2710"/>
+        <location filename="../src/ui/qml/Keymap.qml" line="+2727"/>
         <location line="+6"/>
         <source>%n selected</source>
         <translation>
@@ -687,7 +687,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+822"/>
+        <location line="+893"/>
         <source>renamed %n files</source>
         <translation>
             <numerusform>renamed %n file</numerusform>
@@ -792,6 +792,17 @@
         <translation>
             <numerusform>%n not valid</numerusform>
             <numerusform>%n not valid</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>RowWords</name>
+    <message numerus="yes">
+        <location filename="../src/core/RowWords.cpp" line="+319"/>
+        <source>%n seeders</source>
+        <translation>
+            <numerusform>%n seeder</numerusform>
+            <numerusform>%n seeders</numerusform>
         </translation>
     </message>
 </context>
