@@ -44,6 +44,8 @@ private slots:
     void savedTwiceDrawsTheSecond();
     void aRewriteThatReadsTheSameIsSilent();
     void aNewFolderIsListed();
+    void aFirstStartListsSkinsMadeLater();
+    void aFirstStartListsSkinsMadeLater_data();
     void theSkinsAccentIsTheAccent();
 
 private:
@@ -346,6 +348,41 @@ void TestUserSkins::aNewFolderIsListed()
     QCOMPARE(folder->skins().first().name, QStringLiteral("paper"));
     QCOMPARE(folder->skins().first().description, QStringLiteral("Paper."));
     QVERIFY(listed.count() >= 2);
+}
+
+void TestUserSkins::aFirstStartListsSkinsMadeLater_data()
+{
+    QTest::addColumn<bool>("omaseedFirst");
+    QTest::newRow("omaseed/skins/<name> at once") << false;
+    QTest::newRow("omaseed/, then skins/") << true;
+}
+
+/// #360: on a first start the config folder has no omaseed/ yet; one made later, then its
+/// skins/, then a skin, is listed without a restart.
+void TestUserSkins::aFirstStartListsSkinsMadeLater()
+{
+    QFETCH(bool, omaseedFirst);
+    const QString config = m_tmp->filePath(QStringLiteral("config"));
+    QVERIFY(QDir().mkpath(config));
+    const QString omaseed = config + QStringLiteral("/omaseed");
+    UserSkins folder(omaseed + QStringLiteral("/skins"));
+    QVERIFY(folder.skins().isEmpty());
+    QSignalSpy listed(&folder, &UserSkins::changed);
+    if (omaseedFirst) {
+        QVERIFY(QDir().mkpath(omaseed));
+        QTest::qWait(2 * UserSkins::kDebounceMs);
+        QVERIFY(QDir().mkpath(omaseed + QStringLiteral("/skins")));
+        QTest::qWait(2 * UserSkins::kDebounceMs);
+    }
+    const QString skin = omaseed + QStringLiteral("/skins/warm");
+    QVERIFY(QDir().mkpath(skin));
+    QFile file(skin + QStringLiteral("/skin.json"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"({"version": 1})");
+    file.close();
+    QTRY_VERIFY_WITH_TIMEOUT(listed.count() >= 1, 5000);
+    QCOMPARE(folder.skins().size(), 1);
+    QCOMPARE(folder.skins().first().name, QStringLiteral("warm"));
 }
 
 /// #287: a skin that casts another role as its accent repaints everything in the accent

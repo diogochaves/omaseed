@@ -50,8 +50,17 @@ void UserSkins::rewatch()
     const QStringList watched = m_watcher.directories() + m_watcher.files();
     if (!watched.isEmpty())
         m_watcher.removePaths(watched);
-    // The parent too, so a skins/ made after the start is seen.
-    QStringList wanted{QFileInfo(m_dir).absolutePath(), m_dir};
+    // The nearest folder above that exists too, so a skins/ made after the start is seen,
+    // and on a first start (no omaseed/ yet, #360) the omaseed/ made later: each event
+    // rewatches, so the watch steps down onto omaseed/, then skins/, as they appear.
+    QStringList wanted{m_dir};
+    for (QString above = QFileInfo(m_dir).absolutePath();;) {
+        wanted << above;
+        const QString next = QFileInfo(above).absolutePath();
+        if (QFileInfo::exists(above) || next == above)
+            break;
+        above = next;
+    }
     for (const UserSkin &skin : std::as_const(m_skins))
         wanted << skin.path << skin.path + QStringLiteral("/skin.json");
     if (!m_drawn.isEmpty()) {
