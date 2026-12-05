@@ -27,7 +27,10 @@
 #       and /far to the profile's folders), the box seeing those folders. It opens on first
 #       run, whose detector must find the container; every daemon check reads the container's
 #       paths and every disk check the mapped ones on this machine; the Move… sheet reads the
-#       room and the names here; open folder must resolve to this machine's path.
+#       room and the names here; open folder must resolve to this machine's path. Backup's
+#       export goes through "their folder…": the container's /config/torrents as this machine
+#       has it (the profile's config/torrents, bound into the box), picked in the portal's
+#       folder dialog, then the file read back as above (#259).
 #
 # The server is the Transmission playground (scripts/dev/test-server.sh start --transmission,
 # :8085, its profile under ~/.local/share/omaseed-test/transmission). When it isn't running,
@@ -48,6 +51,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # the table's rows, so it pins the table (App's OMASEED_DISPLAY, passed on by app-box.sh).
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
 cd "$repo"
+# shellcheck source=scripts/dev/chooser.sh
+. "$repo/scripts/dev/chooser.sh"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 TEST_SERVER="$repo/scripts/dev/test-server.sh"
 BOX="${OMASEED_TRANSMISSION_BOX:-transmission-walk}"
@@ -71,6 +76,8 @@ podman)
     # The container sees the profile's downloads/ as /downloads and its far/ as /far.
     WALK="$PROFILE/downloads/walk"
     FAR="$PROFILE/far/walk"
+    # The daemon's .torrent files: its /config/torrents, the profile's config/ on this machine.
+    TORRENTS="$PROFILE/config/torrents"
     ;;
 *) echo "OMASEED_TRANSMISSION_WALK_FROM is native or podman, not $FROM" >&2; exit 2 ;;
 esac
@@ -406,9 +413,11 @@ r = json.load(sys.stdin)["result"]
 print(json.dumps({k: r[k] for k in ("incomplete_dir", "incomplete_dir_enabled")}))')"
 trpc session_set "{\"incomplete_dir_enabled\": true, \"incomplete_dir\": \"$R_INCOMING\"}" >/dev/null
 
-# The podman box opens on first run (its servers.json put aside), for the detector's step.
+# The podman box opens on first run (its servers.json put aside), for the detector's step. It
+# also sees the container's .torrent files where this machine has them (its /config/torrents,
+# outside the path map, so Backup still can't find them by itself), for "their folder…".
 up_args=("$FLAG" -b "$BOX")
-[ "$FROM" = podman ] && up_args+=(--first-run)
+[ "$FROM" = podman ] && up_args+=(--first-run --ro-bind "$TORRENTS")
 [ "$INTERACTIVE" = 1 ] && up_args+=(--interactive)
 if [ "$INTERACTIVE" = 0 ]; then
     mkdir -p "$OUT"
@@ -641,26 +650,11 @@ expect_text "and links" "export links…" 10
 shot "Settings › Transmission › Backup: omaseed can't see transmission's .torrent files; their folder… and export links…."
 keys Escape
 
-# ---- where omaseed sees the disks (#233) ---------------------------------------------------
-
-if [ "$FROM" = native ]; then
-    # The same box again, now seeing the profile (omabox binds what is there at `up`). FAR is
-    # bound on its own too: a subvolume is no mount here, so omaseed would take it for the same
-    # drive (a rename) while the daemon copies; its own mount in the box says what it is.
-    up_args=(--transmission -b "$BOX" --ro-bind "$PROFILE" --ro-bind "$FAR")
-    [ "$INTERACTIVE" = 1 ] && up_args+=(--interactive)
-    "$APP_BOX" up "${up_args[@]}" >/dev/null
-    expect_text "omaseed is back, seeing the profile's folders" "$SEEDED torrents" 30
-
-    # ---- Backup: the export (#88; DECISIONS C40 X1, X3) -------------------------------------
+# export_library: export…'s save dialog answered with its proposal, then the file read back
+# (#88; DECISIONS C40 X1, X3), from Backup's export row with export… its one button.
+export_library() {
+    local EXPORT got
     EXPORT="$BOX_HOME/torrents-transmission-$(date +%F).omaseed-torrents"
-    step "Backup: export the library" "Settings › Transmission, 7 for Backup: the box now sees the daemon's folder, so the row is plain and says where the .torrent files are read from. l, enter: the portal's save dialog proposes ~/torrents-transmission-<date>.omaseed-torrents; enter saves it."
-    keys ctrl+shift+comma
-    keys 7
-    expect_text "Backup again" "Export transmission's torrents" 20
-    expect_text "the .torrent files are seen: the row's one button is export…" "export…" 20
-    expect_no_text "it offers no folder to give" "their folder…" 5
-    shot "Settings › Transmission › Backup: Export transmission's torrents, $SEEDED torrents…, its .torrent files read from PROFILE/torrents; export…." pane
     keys l
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Export Transmission's torrents" >/dev/null 2>&1 || fail "no save dialog"
@@ -693,6 +687,44 @@ PY
         fail "the exported file: $got"
     fi
     keys Escape
+}
+
+# ---- where omaseed sees the disks (#233) ---------------------------------------------------
+
+if [ "$FROM" = native ]; then
+    # The same box again, now seeing the profile (omabox binds what is there at `up`). FAR is
+    # bound on its own too: a subvolume is no mount here, so omaseed would take it for the same
+    # drive (a rename) while the daemon copies; its own mount in the box says what it is.
+    up_args=(--transmission -b "$BOX" --ro-bind "$PROFILE" --ro-bind "$FAR")
+    [ "$INTERACTIVE" = 1 ] && up_args+=(--interactive)
+    "$APP_BOX" up "${up_args[@]}" >/dev/null
+    expect_text "omaseed is back, seeing the profile's folders" "$SEEDED torrents" 30
+
+    # ---- Backup: the export (#88; DECISIONS C40 X1, X3) -------------------------------------
+    step "Backup: export the library" "Settings › Transmission, 7 for Backup: the box now sees the daemon's folder, so the row is plain and says where the .torrent files are read from. l, enter: the portal's save dialog proposes ~/torrents-transmission-<date>.omaseed-torrents; enter saves it."
+    keys ctrl+shift+comma
+    keys 7
+    expect_text "Backup again" "Export transmission's torrents" 20
+    expect_text "the .torrent files are seen: the row's one button is export…" "export…" 20
+    expect_no_text "it offers no folder to give" "their folder…" 5
+    shot "Settings › Transmission › Backup: Export transmission's torrents, $SEEDED torrents…, its .torrent files read from PROFILE/torrents; export…." pane
+    export_library
+else
+    # ---- Backup through "their folder…" (#259; DECISIONS C40 X3) ----------------------------
+    # The container keeps its .torrent files in its /config/torrents, which no path map
+    # reaches: the person gives that folder as this machine sees it (the box sees it bound in).
+    step "Backup: their folder…, then export" "Settings › Transmission, 7 for Backup: still out of sight, l, enter is their folder…: the portal's folder dialog, ctrl+L and the container's torrents folder as this machine has it (PROFILE/config/torrents), ctrl+enter. omaseed checks the folder holds the daemon's .torrent files and the row turns plain. l, enter: the save dialog; enter saves."
+    keys ctrl+shift+comma
+    keys 7
+    expect_text "Backup again, still out of sight" "their folder…" 20
+    keys l
+    keys Return
+    omabox wait -b "$BOX" --timeout 10s window "title:torrent files" >/dev/null 2>&1 || fail "no folder dialog"
+    choose_folder "$BOX" "$TORRENTS"
+    expect_text "the folder holds them: the row's one button is export…" "export…" 20
+    expect_no_text "it offers no folder any more" "their folder…" 20
+    shot "Settings › Transmission › Backup after their folder…: its .torrent files read from PROFILE/config/torrents; export…." pane
+    export_library
 fi
 trpc torrent_add "{\"metainfo\":\"$(base64 -w0 "$WALK/$BIG.torrent")\",\"download_dir\":\"$R_BIG_DIR\"}" >/dev/null
 expect "$BIG verified complete from its data and seeding" "$BIG_HASH" "t is not None and t['percent_done'] == 1 and t['status'] == 6" 90
