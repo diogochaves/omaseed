@@ -885,10 +885,31 @@ Item {
                                     - (row.isFolder ? glyph.width : 0);
                             if (!row.showFolder)
                                 return room;
-                            return Math.min(nameCell.implicitWidth, room
-                                            - Math.min(folderCell.implicitWidth, room / 2)
+                            return Math.min(nameMeasure.implicitWidth, room
+                                            - Math.min(folderMeasure.implicitWidth, room / 2)
                                             - Theme.space(8));
                         }
+                    }
+
+                    // The two cells' full widths, measured apart: sizing a cell from its own
+                    // implicitWidth re-laid it out and looped (#311). Same font, same words,
+                    // never drawn; empty outside flat.
+                    Text {
+                        id: nameMeasure
+
+                        font: nameCell.font
+                        text: row.showFolder ? row.name : ""
+                        textFormat: nameCell.textFormat
+                        visible: false
+                    }
+
+                    Text {
+                        id: folderMeasure
+
+                        font: folderCell.font
+                        text: row.showFolder ? row.folderPath : ""
+                        textFormat: folderCell.textFormat
+                        visible: false
                     }
 
                     // C47 I6: in flat, the file's folder, dim; it elides from its start.

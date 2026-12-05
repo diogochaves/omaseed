@@ -3011,6 +3011,7 @@ TestCase {
     // C47 I6: shift+t flips tree · flat; the cursor stays on its file, and flat says each
     // file's folder dim after its name.
     function test_TFlipsFlatAndKeepsTheCursor() {
+        failOnWarning(/Binding loop/); // #311
         const view = testCase.filesView();
         const files = App.details.files;
         view.filesCursor = files.rowOfPath("Big Buck Bunny 4K/subs/bbb.pt.srt");
