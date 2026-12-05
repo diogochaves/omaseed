@@ -252,7 +252,7 @@ void EngineRecognizer::askTransmission()
          });
 }
 
-void EngineRecognizer::askTransmissionAgain(const QByteArray &sessionId)
+void EngineRecognizer::askTransmissionAgain(const QByteArray &sessionId, bool legacy)
 {
     const QUrl rpc = m_result.endpoint;
     QNetworkRequest request(rpc);
@@ -265,39 +265,51 @@ void EngineRecognizer::askTransmissionAgain(const QByteArray &sessionId)
             "Authorization",
             "Basic " + QStringLiteral("%1:%2").arg(m_username, m_password).toUtf8().toBase64());
     }
-    QNetworkReply *reply = m_nam->post(request, TransmissionFingerprint::sessionGetBody());
+    QNetworkReply *reply = m_nam->post(request,
+                                       legacy ? TransmissionFingerprint::legacySessionGetBody()
+                                              : TransmissionFingerprint::sessionGetBody());
     m_replies.append(reply);
     const quint64 run = m_run;
     const bool sentLogin = !m_username.isEmpty() || !m_password.isEmpty();
     const bool hadSession = !sessionId.isEmpty();
-    connect(reply, &QNetworkReply::finished, this, [this, run, reply, sentLogin, hadSession]() {
-        reply->deleteLater();
-        m_replies.removeAll(reply);
-        if (run != m_run || m_done)
-            return;
-        HttpAnswer answer;
-        answer.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        answer.body = reply->readAll();
-        answer.headers = reply->rawHeaderPairs();
-        const TransmissionFingerprint::Reading reading = TransmissionFingerprint::read(answer);
-        if (answer.status == 409 && !hadSession && !reading.sessionId.isEmpty()) {
-            // Signed in at the first try, then the session dance.
-            if (!reading.rpcVersion.isEmpty())
-                m_result.apiVersion = reading.rpcVersion;
-            askTransmissionAgain(reading.sessionId);
-            return;
-        }
-        if (answer.status == 401) {
-            m_result.signInRefused = sentLogin;
-            m_result.wantsSignIn = !sentLogin;
-        } else if (answer.status == 200) {
-            m_result.version = reading.version;
-            if (!reading.rpcVersion.isEmpty())
-                m_result.apiVersion = reading.rpcVersion;
-        }
-        // Anything else leaves what the first answer said: it is Transmission all the same.
-        finish();
-    });
+    connect(reply,
+            &QNetworkReply::finished,
+            this,
+            [this, run, reply, sentLogin, hadSession, sessionId, legacy]() {
+                reply->deleteLater();
+                m_replies.removeAll(reply);
+                if (run != m_run || m_done)
+                    return;
+                HttpAnswer answer;
+                answer.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                answer.body = reply->readAll();
+                answer.headers = reply->rawHeaderPairs();
+                const TransmissionFingerprint::Reading reading =
+                    TransmissionFingerprint::read(answer);
+                if (answer.status == 409 && !hadSession && !reading.sessionId.isEmpty()) {
+                    // Signed in at the first try, then the session dance.
+                    if (!reading.rpcVersion.isEmpty())
+                        m_result.apiVersion = reading.rpcVersion;
+                    askTransmissionAgain(reading.sessionId);
+                    return;
+                }
+                if (answer.status == 401) {
+                    m_result.signInRefused = sentLogin;
+                    m_result.wantsSignIn = !sentLogin;
+                } else if (answer.status == 200) {
+                    if (reading.legacy && reading.version.isEmpty() && !legacy) {
+                        // #358: 4.0 and 3.00 answer "method name not recognized" in their own
+                        // envelope; asked once more in their dialect, they name their version.
+                        askTransmissionAgain(sessionId, true);
+                        return;
+                    }
+                    m_result.version = reading.version;
+                    if (!reading.rpcVersion.isEmpty())
+                        m_result.apiVersion = reading.rpcVersion;
+                }
+                // Anything else leaves what the first answer said: it is Transmission all the same.
+                finish();
+            });
 }
 
 void EngineRecognizer::askDeluge()

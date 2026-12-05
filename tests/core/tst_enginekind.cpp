@@ -57,6 +57,12 @@ void TestEngineKind::transmissionNeedsRpcSix()
     QVERIFY(support.versionRefused);
     QCOMPARE(support.refusal,
              QStringLiteral("This Transmission is older than 4.1: omaseed needs 4.1 or later"));
+    // #358: no version named, but its RPC's: that number.
+    support = engineSupport(EngineKind::Transmission, QString(), QStringLiteral("5.3.0"));
+    QVERIFY(support.versionRefused);
+    QCOMPARE(support.refusal,
+             QStringLiteral(
+                 "This Transmission (RPC 5.3.0) is older than 4.1: omaseed needs 4.1 or later"));
     support =
         engineSupport(EngineKind::Transmission, QStringLiteral("4.0.6"), QStringLiteral("5.4.0"));
     QVERIFY(support.versionRefused);

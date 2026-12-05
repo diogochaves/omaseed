@@ -22,6 +22,9 @@ QUrl rpcUrl(const QUrl &address);
 
 /// JSON-RPC 2.0 session_get for the version fields (4.1's snake_case names).
 QByteArray sessionGetBody();
+/// #358: the same in the legacy dialect (`session-get`), for a daemon older than 4.1, which
+/// answers the JSON-RPC 2.0 one "method name not recognized" and so never names its version.
+QByteArray legacySessionGetBody();
 
 struct Reading
 {
@@ -30,6 +33,7 @@ struct Reading
     QString rpcVersion;      ///< "6.0.0", from the 409's header or session_get
     QString version;         ///< "4.1.3", from session_get
     bool wantsLogin = false; ///< 401: Basic auth asked for
+    bool legacy = false;     ///< answered in the legacy envelope (older than 4.1)
 };
 
 /// Any answer to a POST at rpcUrl(): the first (409 or 401) or the one after the session id.

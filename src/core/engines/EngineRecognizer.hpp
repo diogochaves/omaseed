@@ -96,7 +96,9 @@ private:
     void askNext();
     void askQbittorrent();
     void askTransmission();
-    void askTransmissionAgain(const QByteArray &sessionId);
+    /// `legacy`: session-get in the dialect older than 4.1 speak, once one answered the
+    /// JSON-RPC 2.0 session_get with the legacy envelope and no version (#358).
+    void askTransmissionAgain(const QByteArray &sessionId, bool legacy = false);
     void askDeluge();
     void delugeCall(const QString &method,
                     const QJsonArray &params,

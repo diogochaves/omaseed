@@ -96,10 +96,17 @@ EngineSupport engineSupport(EngineKind kind, const QString &version, const QStri
         const QVersionNumber rpc = readVersion(apiVersion);
         if (rpc.isNull() || rpc < QVersionNumber(6, 0, 0)) {
             support.versionRefused = true;
-            support.refusal =
-                shown.isEmpty()
-                    ? tr("This Transmission is older than 4.1: omaseed needs 4.1 or later")
-                    : tr("Transmission %1 is too old: omaseed needs 4.1 or later").arg(shown);
+            // #358: its version when it names one, else its RPC's, else no number.
+            if (!shown.isEmpty())
+                support.refusal =
+                    tr("Transmission %1 is too old: omaseed needs 4.1 or later").arg(shown);
+            else if (!rpc.isNull())
+                support.refusal = tr("This Transmission (RPC %1) is older than 4.1: omaseed "
+                                     "needs 4.1 or later")
+                                      .arg(apiVersion.trimmed());
+            else
+                support.refusal =
+                    tr("This Transmission is older than 4.1: omaseed needs 4.1 or later");
             support.advice = tr("omaseed speaks Transmission's JSON-RPC 2.0, which came with "
                                 "4.1. Update Transmission on that machine, then test again.");
         }

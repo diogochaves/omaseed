@@ -234,6 +234,13 @@ void TestEngineRecognizer::anOldTransmissionHasNoRpcVersion()
     QCOMPARE(found.engine, EngineKind::Transmission);
     QCOMPARE(found.version, QStringLiteral("3.00"));
     QVERIFY(found.apiVersion.isEmpty());
+    // #358: as the real 3.00, it took JSON-RPC 2.0's session_get for an unknown method; the
+    // version came from its own session-get, asked once after.
+    QStringList methods;
+    for (const Recorded &request : std::as_const(server.requests))
+        methods.append(methodOf(request));
+    QCOMPARE(methods.count(QStringLiteral("session-get")), 1);
+    QCOMPARE(methods.last(), QStringLiteral("session-get"));
     const EngineSupport support = engineSupport(found.engine, found.version, found.apiVersion);
     QVERIFY(support.versionRefused);
     QCOMPARE(support.refusal,
