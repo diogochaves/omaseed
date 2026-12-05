@@ -5,6 +5,16 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Fixed
+
+- **A Transmission web UI under a custom RPC path is found.** Pasting its address
+  (`https://host/seedbox/web/`) now finds the RPC beside it instead of no engine. (#252)
+- **A Transmission that wants a login asks for one.** It used to read "older than 4.1", since
+  a daemon answers 401 before it tells its version; now it says the server asks for a username
+  and password. (#252)
+
 ## v0.26.3 — 2026-12-05
 
 ### Added

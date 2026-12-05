@@ -84,16 +84,12 @@ follows. The commands themselves are listed in `CLAUDE.md`; `README.md` says how
    two qBittorrents of its own; a plan's own script fills it (`scripts/dev/move-library.sh` for
    [moves](manual-tests/moves.md)). A plan across engines starts its box with `app-box.sh up
    --qbt --and-transmission --and-deluge --interactive` instead
-<<<<<<< HEAD
-   ([a library crossing engines](manual-tests/library-crossing.md)). [The window, judged by
-   eye](manual-tests/the-window.md) is the pass over the frame, library, details, sheets and
-   menus: each line asks only what a person judges and names the test that covers the rest.
-   Every plan is optional and never holds a release (DECISIONS C33).
-=======
    ([a library crossing engines](manual-tests/library-crossing.md)). Transmission and Deluge as
    people run them (a login, HTTPS on a path of its own, an old daemon, disks omaseed can't see)
    have [their own pass](manual-tests/engines.md), on `scripts/dev/engines-walk.sh --interactive`.
->>>>>>> a2e4a5d6 (Write the manual pass for Transmission and Deluge as people run them)
+   [The window, judged by eye](manual-tests/the-window.md) is the pass over the frame, library,
+   details, sheets and menus: each line asks only what a person judges and names the test that
+   covers the rest. Every plan is optional and never holds a release (DECISIONS C33).
 
 ## The order
 
