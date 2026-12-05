@@ -232,32 +232,32 @@ TestCase {
         compare(row.helpKeys, ": ctrl+shift+p");
     }
 
-    // §5: 58 rows from the table (docs/32 added `~`, board 42 "move folder…", C24 H2 a "show
-    // STATE…" per `is:` word, C24 H3 three displays, C26 "search…", #146 "create torrent…"), plus the focused area's own: Files 16 (C47 I6's tree · flat),
+    // §5: 64 rows from the table (docs/32 added `~`, board 42 "move folder…", C24 H2 a "show
+    // STATE…" per `is:` word and C58 SB7 "show HEALTH swarms…" per `seeds:` word, C24 H3 three displays, C26 "search…", #146 "create torrent…"), plus the focused area's own: Files 16 (C47 I6's tree · flat),
     // Trackers 4, Peers 3, HTTP sources 3, the seed console 3, the log 14.
     function test_the_rows_from_each_area() {
-        compare(Keymap.commandRows(testCase._context({})).length, 58);
+        compare(Keymap.commandRows(testCase._context({})).length, 64);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "rail"
-                                                     })).length, 58);
+                                                     })).length, 64);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "files"
-                                                     })).length, 74);
+                                                     })).length, 80);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "trackers"
-                                                     })).length, 62);
+                                                     })).length, 68);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "peers"
-                                                     })).length, 61);
+                                                     })).length, 67);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "webseeds"
-                                                     })).length, 61);
+                                                     })).length, 67);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "console"
-                                                     })).length, 61);
+                                                     })).length, 67);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "log"
-                                                     })).length, 73); // board 51 D5 a: export log…
+                                                     })).length, 79); // board 51 D5 a: export log…
         // Every action id is listed once, and movements never.
         const actions = Keymap.commandRows(testCase._context({})).map(row => row.action);
         for (const action of actions)
@@ -359,7 +359,8 @@ TestCase {
     }
 
     // DECISIONS C24 H2: the states the rail no longer lists, one "show STATE…" row each after
-    // "filter", which types `is:STATE`; none while the filter can't run.
+    // "filter", which types `is:STATE`, then the `seeds:` words (C58 SB7); none while the filter
+    // can't run.
     function test_the_states_have_palette_rows() {
         const rows = Keymap.commandRows(testCase._context({}));
         const at = rows.findIndex(row => row.action === "filter");
@@ -371,10 +372,20 @@ TestCase {
         compare(states[5].action, Keymap.showStatePrefix + "stalled");
         compare(states[5].detail, "library · is:stalled");
         verify(states.every(row => !row.disabled));
+        // C58 SB7: then the six swarm healths, one "show HEALTH swarms…" row each, which types
+        // `seeds:WORD`.
+        const seeds = rows.slice(at + 9, at + 15);
+        compare(seeds.map(row => row.title), ["show well seeded swarms…", "show thin swarms…",
+                                              "show alone swarms…", "show no count swarms…",
+                                              "show unknown swarms…", "show incomplete swarms…"]);
+        compare(seeds[2].action, Keymap.showSeedsPrefix + "alone");
+        compare(seeds[2].detail, "library · seeds:alone");
+        verify(seeds.every(row => !row.disabled));
         const lost = Keymap.commandRows(testCase._context({
                                                               "serverLost": true
                                                           }));
         compare(lost.filter(row => row.action.startsWith(Keymap.showStatePrefix)).length, 0);
+        compare(lost.filter(row => row.action.startsWith(Keymap.showSeedsPrefix)).length, 0);
     }
 
     // P6, Fig. 23: only settings, shortcuts, hide and quit run; the rest is read-only.

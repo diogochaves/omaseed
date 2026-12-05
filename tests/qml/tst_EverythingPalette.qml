@@ -214,8 +214,8 @@ TestCase {
                                            "recent": ["stop", "location"]
                                        });
         compare(palette.title, "commands for 2 selected");
-        compare(palette.counter, "58 commands");
-        compare(palette.items.length, 58);
+        compare(palette.counter, "64 commands");
+        compare(palette.items.length, 64);
         compare(palette.items[0].title, "stop");
         compare(palette.items[1].title, "move…");
         compare(palette.cursorIndex, 0);
@@ -237,7 +237,7 @@ TestCase {
                                      "row": "03 - Dawn Chorus.flac"
                                  });
         compare(palette.title, "commands for 3 marked files");
-        compare(palette.counter, "74 commands"); // C47 I6 added tree · flat
+        compare(palette.counter, "80 commands"); // C47 I6 added tree · flat; C58 SB7 the seeds: rows
         palette.close();
         palette = testCase._open({
                                      "serverLost": true
@@ -253,7 +253,7 @@ TestCase {
         compare(palette.items[0].title, "delete");
         compare(palette.items[1].title, "delete with files");
         verify(palette.items.length > 2);
-        compare(palette.counter, palette.items.length + " of 58");
+        compare(palette.counter, palette.items.length + " of 64");
         compare(palette.hints[palette.hints.length - 1].label, "clear");
         verify(palette.items.every(row => row.heading !== true && row.more !== true),
                "the commands' own list is cut into sections");
@@ -323,7 +323,7 @@ TestCase {
                                                    "target": palette
                                                });
         testCase._type("open movie");
-        compare(palette.counter, "0 of 58");
+        compare(palette.counter, "0 of 64");
         compare(palette.emptyText, "No command matches “open movie”.");
         compare(palette.items.length, 1);
         compare(palette.items[0].title, "search the plugins for “open movie”");
@@ -380,8 +380,8 @@ TestCase {
         const palette = testCase._openOn("", {});
         compare(palette.chip, "");
         compare(palette.title, "commands for 2 selected");
-        compare(palette.counter, "58 commands");
-        compare(palette.items.length, 58);
+        compare(palette.counter, "64 commands");
+        compare(palette.items.length, 64);
         compare(testCase._headings(palette), []);
         compare(testCase._hints(palette), ["↑↓ move", "enter run", "shift+tab kind", "esc close"]);
         compare(palette.footerRight, "type to find torrents, servers");
@@ -501,7 +501,7 @@ TestCase {
         testCase._type("/");
         compare(palette.items.map(row => row.title + " " + row.meta), ["commands /commands", "settings /settings",
                                                                        "servers /servers", "torrents /torrents"]);
-        compare(palette.items[0].detail, "58 that make sense now");
+        compare(palette.items[0].detail, "64 that make sense now");
         compare(palette.items[2].detail, "2 saved");
         verify(palette.items[3].detail.startsWith("16"), palette.items[3].detail);
         compare(palette.counter, "4 kinds");
@@ -552,7 +552,7 @@ TestCase {
         compare(palette.filter, "");
         compare(palette.chip, "");
         compare(palette.query, "");
-        compare(palette.items.length, 58);
+        compare(palette.items.length, 64);
         palette.close();
     }
 
@@ -565,7 +565,7 @@ TestCase {
         keyClick(Qt.Key_Backspace);
         compare(palette.chip, "");
         compare(palette.opened, true);
-        compare(palette.items.length, 58);
+        compare(palette.items.length, 64);
         palette.close();
     }
 
@@ -719,7 +719,7 @@ TestCase {
     // Z6: nothing typed and no filter is still the commands alone.
     function test_no_settings_with_nothing_typed() {
         const palette = testCase._openWith(testCase._ownTable(), "");
-        compare(palette.items.length, 58);
+        compare(palette.items.length, 64);
         verify(palette.items.every(row => row.kind === "commands"));
         compare(palette.footerRight, "type to find settings, servers, torrents");
         palette.close();

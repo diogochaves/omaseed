@@ -2484,6 +2484,11 @@ QtObject {
     /// The words `is:` takes (TorrentFilterModel::isWords()).
     readonly property var stateWords: ["downloading", "seeding", "completed", "stopped", "active",
         "stalled", "checking", "errored"]
+    /// DECISIONS C58 SB7: one "show HEALTH swarms…" row per swarm health, after the states', its
+    /// action "showSeeds:<word>"; the window types `seeds:<word>` into the filter.
+    readonly property string showSeedsPrefix: "showSeeds:"
+    /// The words `seeds:` takes (TorrentFilterModel::seedsWords()).
+    readonly property var seedsWords: ["well", "thin", "alone", "nocount", "unknown", "incomplete"]
 
     // ---- what the server can do (docs/36 §4.3, DECISIONS C14 E4) -------------------------
     // An action whose engine feature is off is hidden wherever it would be offered: the
@@ -2896,9 +2901,40 @@ QtObject {
         return rows;
     }
 
-    /// DECISIONS C24 H2: "show stalled…" and the like, one per `is:` word, after "filter".
+    /// A `seeds:` word as the legend names its health (C58 SB5), for its palette row.
+    function seedsWhat(word: string): string {
+        switch (word) {
+        case "well":
+            return qsTr("well seeded");
+        case "thin":
+            return qsTr("thin");
+        case "alone":
+            return qsTr("alone");
+        case "nocount":
+            return qsTr("no count");
+        case "unknown":
+            return qsTr("unknown");
+        default:
+            return qsTr("incomplete");
+        }
+    }
+
+    /// DECISIONS C24 H2: "show stalled…" and the like, one per `is:` word, after "filter"; then
+    /// C58 SB7's "show alone swarms…", one per `seeds:` word.
     function stateRows(context: var, group: var): var {
         const ctx = context || {};
+        const seeds = root.seedsWords.map(word => ({
+                                                       "action": root.showSeedsPrefix + word,
+                                                       "key": root.showSeedsPrefix + word,
+                                                       "title": qsTr("show %1 swarms…").arg(root.seedsWhat(word)),
+                                                       "meta": "",
+                                                       "via": "",
+                                                       "detail": [group.word, "seeds:" + word].join(" · "),
+                                                       "disabled": false,
+                                                       "group": group.group,
+                                                       "word": group.word,
+                                                       "recent": (ctx.recent || []).indexOf(root.showSeedsPrefix + word)
+                                                   }));
         return root.stateWords.map(word => ({
                                                 "action": root.showStatePrefix + word,
                                                 "key": root.showStatePrefix + word,
@@ -2910,7 +2946,7 @@ QtObject {
                                                 "group": group.group,
                                                 "word": group.word,
                                                 "recent": (ctx.recent || []).indexOf(root.showStatePrefix + word)
-                                            }));
+                                            })).concat(seeds);
     }
 
     /// `label` of (area, key), falling back to the global entry and then to the key itself,

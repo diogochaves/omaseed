@@ -23,7 +23,9 @@ import Omaseed.Kit
 // SpaceDriveLine, from SpaceDrives' reading off the window's thread). The line's "paint state ·
 // health" (SB3, a click or `B`) paints the blocks by their state or by their swarm's health
 // (SpaceTile, the health from C++); in the health paint the legend's line gives the scope's
-// split, "well seeded 42 % · thin 20 % · …".
+// split, "well seeded 42 % · thin 20 % · …". A click on a group's name asks for its place in the
+// rail (SB6, `placeRequested`), on a piece of its strip for that place and the health's
+// `seeds:` word (SB7, `seedsRequested`); neither selects anything.
 //
 // A face of the table (TorrentTable `face`), as the rows display is: the same proxy, grouped by
 // folder the largest first, the torrents the largest first inside each (App sets
@@ -45,6 +47,11 @@ Item {
 
     /// "move this folder…" on the cursor's folder.
     signal moveFolderRequested(string folder)
+    /// C58 SB6: a group's name clicked; `by` is "folder", "drive" or "tracker", `key` the
+    /// group's (a save path, a drive's root or "elsewhere", a host or the trackerless key).
+    signal placeRequested(string by, string key)
+    /// C58 SB7: a piece of a group's strip clicked, its health ("alone").
+    signal seedsRequested(string by, string key, string health)
 
     // ---- the face the table asks (TorrentTable `face`) ----------------------------------
     readonly property real scrollY: 0
@@ -71,6 +78,10 @@ Item {
     readonly property bool byFolder: root.filtered.spaceBy === TorrentFilterModel.SpaceByFolder
     /// Space by drive, once the drives are read: each group a drive, with its line (SB8).
     readonly property bool byDrive: root.filtered.spaceBy === TorrentFilterModel.SpaceByDrive
+    /// What the groups are, as placeRequested() names it.
+    readonly property string groupedBy: root.byDrive ? "drive" : root.filtered.spaceBy
+                                                       === TorrentFilterModel.SpaceByTracker
+                                                       ? "tracker" : "folder"
     /// SB3: the blocks painted by their swarm's health (`App.spacePaint`, `B`).
     readonly property bool healthPaint: App.spacePaint === "health"
     /// The six healths, in core/SpaceSums' order.
@@ -857,12 +868,18 @@ Item {
         HealthStrip {
             id: oneStrip
 
+            clickable: true
             health: root.cursorFolder !== null ? root.cursorFolder.health ?? ({}) : ({})
             height: Theme.spaceHealthHeight
             objectName: "spaceOneStrip"
             visible: root.layout.folders.length === 1
             width: parent.width
             y: folderWords.implicitHeight + Theme.spaceTileGap
+
+            onPieceClicked: word => {
+                if (root.cursorFolder !== null)
+                    root.seedsRequested(root.groupedBy, root.cursorFolder.key, word);
+            }
         }
 
         // By drive, the one drive's line under its strip (SB8).
@@ -915,7 +932,7 @@ Item {
                 }
 
                 // Its words over its blocks, then its health strip (SB3); a click on the words
-                // puts the cursor on its first.
+                // goes to its place in the rail (SB6).
                 Row {
                     id: label
 
@@ -932,7 +949,7 @@ Item {
                                                                                   "") + " "
                                      + labelSize.text
                     Accessible.role: Accessible.Button
-                    Accessible.onPressAction: root.table.moveCursorTo(frame.modelData.first)
+                    Accessible.onPressAction: root.placeRequested(root.groupedBy, frame.modelData.key)
 
                     Text {
                         id: labelTitle
@@ -986,20 +1003,25 @@ Item {
                 }
 
                 MouseArea {
+                    cursorShape: Qt.PointingHandCursor
                     height: Theme.spaceFolderHead
+                    objectName: "spaceFolderName"
                     visible: label.visible
                     width: parent.width
 
                     onClicked: {
                         root.table.forceActiveFocus();
-                        root.table.moveCursorTo(frame.modelData.first);
+                        root.placeRequested(root.groupedBy, frame.modelData.key);
                     }
                 }
 
                 HealthStrip {
+                    clickable: true
                     health: frame.modelData.health
                     height: Theme.spaceHealthHeight
                     objectName: "spaceFolderStrip"
+
+                    onPieceClicked: word => root.seedsRequested(root.groupedBy, frame.modelData.key, word)
                     visible: label.visible
                     width: parent.width - 2 * Theme.spaceTileGap
                     x: Theme.spaceTileGap
