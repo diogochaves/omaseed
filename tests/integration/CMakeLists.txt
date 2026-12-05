@@ -105,7 +105,7 @@ omaseed_add_test(tst_widgetheartbeat
 # #73: the shared menu of the tray and the bar widget (docs/33 §11).
 omaseed_add_test(tst_barmenu
     SOURCES tst_barmenu.cpp
-    LIBRARIES omaseed::integration
+    LIBRARIES omaseed::integration omaseed::i18n
 )
 
 omaseed_add_test(tst_statusbus

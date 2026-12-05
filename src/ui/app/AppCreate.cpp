@@ -58,8 +58,7 @@ QString stateName(FolderCheck::State state)
 
 QString filesText(int files)
 {
-    return files == 1 ? QCoreApplication::translate("App", "1 file")
-                      : QCoreApplication::translate("App", "%1 files").arg(files);
+    return QCoreApplication::translate("App", "%n files", nullptr, files);
 }
 
 /// "~/Downloads/x.torrent" for a path under the home folder.
@@ -245,8 +244,7 @@ void App::checkCreateFolder(const QString &path, bool ignoreDotfiles)
             if (!check.sized) {
                 line = tr("%1 in it, listed by %2's qBittorrent · omaseed can't see %2's disks, "
                           "so the size shows once it is hashed")
-                           .arg(check.files == 1 ? tr("1 name") : tr("%1 names").arg(check.files),
-                                serverName);
+                           .arg(tr("%n names", nullptr, check.files), serverName);
                 break;
             }
             QStringList parts;
@@ -282,9 +280,7 @@ void App::checkCreateFolder(const QString &path, bool ignoreDotfiles)
             break;
         case FolderCheck::State::OnlyHidden:
             line = tr("%1 has nothing to share (%2 left out)")
-                       .arg(folder,
-                            check.hidden == 1 ? tr("1 hidden file")
-                                              : tr("%1 hidden files").arg(check.hidden));
+                       .arg(folder, tr("%n hidden files", nullptr, check.hidden));
             break;
         case FolderCheck::State::Unknown:
             line = tr("%1 isn't answering: nothing can start; create when back").arg(serverName);
@@ -370,15 +366,13 @@ QString App::pieceSizeText(double bytes) const
 QVariantList App::createPieceRows(double bytes, int files) const
 {
     QVariantList rows;
-    const QLocale locale = QLocale::c();
     for (const auto &row : core::CreatePlan::pieceRows(qint64(bytes), files)) {
-        rows.append(QVariantMap{
-            {QStringLiteral("size"), double(row.size)},
-            {QStringLiteral("text"), pieceSizeText(double(row.size))},
-            {QStringLiteral("countText"),
-             row.count == 1 ? tr("1 piece") : tr("%1 pieces").arg(locale.toString(row.count))},
-            {QStringLiteral("torrentText"), core::Format::size(row.torrentBytes)},
-            {QStringLiteral("automatic"), row.automatic}});
+        rows.append(
+            QVariantMap{{QStringLiteral("size"), double(row.size)},
+                        {QStringLiteral("text"), pieceSizeText(double(row.size))},
+                        {QStringLiteral("countText"), tr("%n pieces", nullptr, int(row.count))},
+                        {QStringLiteral("torrentText"), core::Format::size(row.torrentBytes)},
+                        {QStringLiteral("automatic"), row.automatic}});
     }
     return rows;
 }

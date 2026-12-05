@@ -88,7 +88,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+852"/>
+        <location line="+844"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
             <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
@@ -117,6 +117,22 @@
         <translation>
             <numerusform>%n is saved without its top folder: Transmission keeps one, so it stays stopped: %1.</numerusform>
             <numerusform>%n are saved without their top folder: Transmission keeps one, so they stay stopped: %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/ui/app/App.cpp" line="+7026"/>
+        <source>%n days</source>
+        <translation>
+            <numerusform>%n day</numerusform>
+            <numerusform>%n days</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/ui/app/AppCreate.cpp" line="+61"/>
+        <source>%n files</source>
+        <translation>
+            <numerusform>%n file</numerusform>
+            <numerusform>%n files</numerusform>
         </translation>
     </message>
 </context>
@@ -840,14 +856,103 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+886"/>
+        <location filename="../src/ui/app/App.cpp" line="-6140"/>
         <location line="+3029"/>
         <location line="+35"/>
         <location line="+31"/>
+        <location filename="../src/ui/app/AppServers.cpp" line="+406"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
             <numerusform>%n torrents</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1039"/>
+        <source>%n files</source>
+        <translation>
+            <numerusform>%n file</numerusform>
+            <numerusform>%n files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1840"/>
+        <source>ratio 1.00 · %n days</source>
+        <translation>
+            <numerusform>ratio 1.00 · %n day</numerusform>
+            <numerusform>ratio 1.00 · %n days</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+236"/>
+        <source>%n servers</source>
+        <translation>
+            <numerusform>%n server</numerusform>
+            <numerusform>%n servers</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/ui/app/AppCreate.cpp" line="+186"/>
+        <source>%n names</source>
+        <translation>
+            <numerusform>%n name</numerusform>
+            <numerusform>%n names</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+36"/>
+        <source>%n hidden files</source>
+        <translation>
+            <numerusform>%n hidden file</numerusform>
+            <numerusform>%n hidden files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+90"/>
+        <source>%n pieces</source>
+        <translation>
+            <numerusform>%n piece</numerusform>
+            <numerusform>%n pieces</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-736"/>
+        <source>%n torrents with their folders, labels, limits and renames, in one private file.</source>
+        <translation>
+            <numerusform>%n torrent with its folder, labels, limits and renames, in one private file.</numerusform>
+            <numerusform>%n torrents with their folders, labels, limits and renames, in one private file.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+6"/>
+        <source>%n torrents with their folders, label, limits and renames, in one private file.</source>
+        <translation>
+            <numerusform>%n torrent with its folder, label, limits and renames, in one private file.</numerusform>
+            <numerusform>%n torrents with their folders, label, limits and renames, in one private file.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+13"/>
+        <source>%n torrents with their save paths, categories, tags and limits.</source>
+        <translation>
+            <numerusform>%n torrent with its save path, category, tags and limits.</numerusform>
+            <numerusform>%n torrents with their save paths, categories, tags and limits.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+577"/>
+        <source>Import %n torrents into %1</source>
+        <translation>
+            <numerusform>Import %n torrent into %1</numerusform>
+            <numerusform>Import %n torrents into %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+60"/>
+        <source>%n save paths don&apos;t start with %1 and are kept as they are</source>
+        <translation>
+            <numerusform>%n save path doesn&apos;t start with %1 and is kept as it is</numerusform>
+            <numerusform>%n save paths don&apos;t start with %1 and are kept as they are</numerusform>
         </translation>
     </message>
 </context>
@@ -859,6 +964,44 @@
         <translation>
             <numerusform>%1 and %n more</numerusform>
             <numerusform>%1 and %n more</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>omaseed::core::AddFilesModel</name>
+    <message numerus="yes">
+        <location filename="../src/core/AddFilesModel.cpp" line="+142"/>
+        <source>%n files · %1</source>
+        <translation>
+            <numerusform>%n file · %1</numerusform>
+            <numerusform>%n files · %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>%1 of %n files · %2</source>
+        <translation>
+            <numerusform>%1 of %n file · %2</numerusform>
+            <numerusform>%1 of %n files · %2</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+34"/>
+        <source>%n extras: %1 (%2).</source>
+        <translation>
+            <numerusform>%n extra: %1 (%2).</numerusform>
+            <numerusform>%n extras: %1 (%2).</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>omaseed::integration::BarMenu</name>
+    <message numerus="yes">
+        <location filename="../src/integration/BarMenu.cpp" line="+80"/>
+        <source>%n torrents</source>
+        <translation>
+            <numerusform>%n torrent</numerusform>
+            <numerusform>%n torrents</numerusform>
         </translation>
     </message>
 </context>

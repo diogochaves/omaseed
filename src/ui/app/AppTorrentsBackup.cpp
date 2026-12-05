@@ -316,18 +316,16 @@ QString App::torrentsExportSummary() const
     // docs/57 §3: Transmission's words; where its .torrent files are read from follows in
     // the row, by what torrentFilesReach says (C40 X3).
     if (transmissionEngine() != nullptr)
-        return n == 1 ? tr("1 torrent with its folder, labels, limits and renames, in one private "
-                           "file.")
-                      : tr("%1 torrents with their folders, labels, limits and renames, in one "
-                           "private file.")
-                            .arg(n);
+        return tr("%n torrents with their folders, labels, limits and renames, in one private "
+                  "file.",
+                  nullptr,
+                  n);
     // A Deluge keeps one label per torrent (C40 X4).
     if (delugeEngine() != nullptr)
-        return n == 1 ? tr("1 torrent with its folder, label, limits and renames, in one private "
-                           "file.")
-                      : tr("%1 torrents with their folders, label, limits and renames, in one "
-                           "private file.")
-                            .arg(n);
+        return tr("%n torrents with their folders, label, limits and renames, in one private "
+                  "file.",
+                  nullptr,
+                  n);
     qint64 bytes = 0;
     int magnets = 0;
     for (int row = 0; row < n; ++row) {
@@ -337,8 +335,7 @@ QString App::torrentsExportSummary() const
             ++magnets;
     }
     QString text =
-        n == 1 ? tr("1 torrent with its save path, category, tags and limits.")
-               : tr("%1 torrents with their save paths, categories, tags and limits.").arg(n);
+        tr("%n torrents with their save paths, categories, tags and limits.", nullptr, n);
     text += QLatin1Char(' ') + tr("The %1 of files stay where they are.").arg(Format::size(bytes));
     if (magnets > 0)
         text += QLatin1Char(' ') + count(magnets,
@@ -915,9 +912,7 @@ QVariantMap App::torrentsImportInfo()
              crossing && losses.isEmpty()
                  ? tr("Everything in the file has a place on %1.").arg(hereName)
                  : QString()},
-            {QStringLiteral("title"),
-             n == 1 ? tr("Import 1 torrent into %1").arg(name)
-                    : tr("Import %1 torrents into %2").arg(n).arg(name)},
+            {QStringLiteral("title"), tr("Import %n torrents into %1", nullptr, n).arg(name)},
             {QStringLiteral("sub"), fromText},
             {QStringLiteral("plan"), rows},
             {QStringLiteral("paths"), paths},
@@ -977,11 +972,8 @@ QString App::torrentsImportPathsNote(const QVariantList &rows) const
     if (n == 0)
         return QString();
     if (froms.size() == 1)
-        return n == 1 ? tr("1 save path doesn't start with %1 and is kept as it is")
-                            .arg(froms.constFirst())
-                      : tr("%1 save paths don't start with %2 and are kept as they are")
-                            .arg(n)
-                            .arg(froms.constFirst());
+        return tr("%n save paths don't start with %1 and are kept as they are", nullptr, n)
+            .arg(froms.constFirst());
     return count(n,
                  "1 save path no row covers is kept as it is",
                  "%1 save paths no row covers are kept as they are");

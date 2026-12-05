@@ -5017,9 +5017,7 @@ QString App::stuckMoveCopies(const QString &hash) const
     if (copies.files == 0)
         return tr("No partial copies are left in the destination.");
     return tr("Partial copies are left in %1: %2, %3.")
-        .arg(there,
-             copies.files == 1 ? tr("1 file") : tr("%1 files").arg(copies.files),
-             Format::size(copies.bytes));
+        .arg(there, tr("%n files", nullptr, copies.files), Format::size(copies.bytes));
 }
 
 QString App::pickDirectory(const QString &startDir) const
@@ -6859,8 +6857,7 @@ void App::attachStatusWriter(omaseed::integration::StatusWriter *writer)
                                   hash,
                                   ratio == 1 ? tr("%1 paid back").arg(name)
                                              : tr("%1 · %2×").arg(name).arg(ratio),
-                                  ratio == 1 ? (days == 1 ? tr("ratio 1.00 · 1 day")
-                                                          : tr("ratio 1.00 · %1 days").arg(days))
+                                  ratio == 1 ? tr("ratio 1.00 · %n days", nullptr, days)
                                              : tr("%1 given").arg(sizeText(t.uploaded)));
             });
     m_console->setRecentProvider([this]() {
@@ -7026,8 +7023,7 @@ QString tildePath(const QString &path)
 
 QString daysText(int days)
 {
-    return days == 1 ? QCoreApplication::translate("App", "1 day")
-                     : QCoreApplication::translate("App", "%1 days").arg(days);
+    return QCoreApplication::translate("App", "%n days", nullptr, days);
 }
 
 QString dayText(qint64 secs)
@@ -7097,8 +7093,7 @@ QString App::backupSummary() const
         if (start > 0 && (earliest == 0 || start < earliest))
             earliest = start;
     }
-    const QString serverText =
-        servers.size() == 1 ? tr("1 server") : tr("%1 servers").arg(servers.size());
+    const QString serverText = tr("%n servers", nullptr, int(servers.size()));
     // docs/34 D1 a: whose qBittorrent settings go with it, "with public's and private's
     // qBittorrent settings" (what qbtBackupExtras would put in the file now).
     QStringList owners;

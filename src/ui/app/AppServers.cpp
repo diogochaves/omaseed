@@ -403,9 +403,7 @@ QVariantList App::serverRows() const
 {
     QVariantList current;
     QVariantList others;
-    const auto torrentsText = [](int count) {
-        return count == 1 ? tr("1 torrent") : tr("%1 torrents").arg(count);
-    };
+    const auto torrentsText = [](int count) { return tr("%n torrents", nullptr, count); };
     for (int row = 0; row < m_serverList->count(); ++row) {
         const QModelIndex at = m_serverList->index(row, 0);
         const auto role = [&](ServerListModel::Role r) { return m_serverList->data(at, r); };
