@@ -279,6 +279,12 @@ Item {
         }
 
         Sparkline {
+            id: spark
+
+            // Named once it draws (two polls in): a screen reader hears the line is there, and
+            // the visual check waits for it after a server switch (#258).
+            Accessible.name: spark._drawn ? qsTr("%1 history").arg(figure.name) : ""
+            Accessible.role: Accessible.Graphic
             Layout.preferredHeight: Theme.titleBarSparkHeight
             Layout.preferredWidth: Theme.titleBarSparkWidth
             color: figure.tone
