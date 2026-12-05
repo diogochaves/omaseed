@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtQuickTest>
 
@@ -45,12 +46,20 @@ public:
     /// Writes `text` to `relativePath` under folder(), making its folders; whether it worked.
     Q_INVOKABLE bool write(const QString &relativePath, const QString &text)
     {
-        const QString path = m_dir.filePath(relativePath);
-        if (!m_dir.isValid() || !QDir().mkpath(QFileInfo(path).path()))
+        return m_dir.isValid() && writeFile(m_dir.filePath(relativePath), text);
+    }
+
+    /// Writes `text` to `relativePath` under the config home, making its folders; whether it
+    /// worked. The config home is the harness's: ctest gives each file its own empty one
+    /// (tests/qml/CMakeLists.txt, #195), a direct run the build's (tests/OffscreenDefault.cpp).
+    /// For a test that needs a file a used install has, such as omaseed/state.json.
+    Q_INVOKABLE bool writeConfig(const QString &relativePath, const QString &text)
+    {
+        const QString home =
+            QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        if (!home.startsWith(QStringLiteral(OMASEED_TEST_BUILD_DIR)))
             return false;
-        QFile file(path);
-        const QByteArray bytes = text.toUtf8();
-        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        return writeFile(home + QLatin1Char('/') + relativePath, text);
     }
 
     /// What `relativePath` under folder() holds, or "" when it can't be read.
@@ -68,6 +77,15 @@ public:
     }
 
 private:
+    static bool writeFile(const QString &path, const QString &text)
+    {
+        if (!QDir().mkpath(QFileInfo(path).path()))
+            return false;
+        QFile file(path);
+        const QByteArray bytes = text.toUtf8();
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    }
+
     QTemporaryDir m_dir;
 };
 

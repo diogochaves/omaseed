@@ -249,6 +249,9 @@ TestCase {
         const modal = createTemporaryObject(modalComponent, testCase);
         modal.open();
         keyClick(Qt.Key_6);
+        // A used install's settings, for the backup to carry: the file's config home starts
+        // empty (#195), and the demo App never writes one.
+        verify(TestFiles.writeConfig("omaseed/state.json", "{}"));
         // The tests' own data home (tests/CMakeLists.txt), never the real one.
         const path = String(StandardPaths.writableLocation(StandardPaths.GenericDataLocation)).replace(/^file:\/\//, "")
                      + "/omaseed-tst-settings.omaseed";
