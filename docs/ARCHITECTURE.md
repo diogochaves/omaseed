@@ -296,7 +296,8 @@ fallback, and a component branches on a token's value, never on the skin's name 
 each a Kit component with a fixed API whose body `Kit/FaceLoader` loads from `Theme.face(seam)`.
 The choice is Settings › Appearance › Skin (state.json's `appearance.skin`); `OMASEED_SKIN`
 (`omarchy`, `console`, `desktop`) pins it for a run, as tests and walks do. The QML suite runs
-once per skin, ctest labels `skin-omarchy` (`tst_qml`) and `skin-console` (`tst_qml_console`);
+once per skin, one ctest per file, labels `skin-omarchy` (`tst_qml:<Name>`) and `skin-console`
+(`tst_qml_console:<Name>`);
 `scripts/dev/visual-check.sh` has a pass per skin, each with its own baseline.
 
 **User skins (C37).** A person's skin is `skins/<name>/skin.json` under

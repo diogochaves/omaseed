@@ -7,6 +7,11 @@ follows. The commands themselves are listed in `CLAUDE.md`; `README.md` says how
 
 1. **Unit and QML tests** (`ctest --test-dir build -LE live`). QtTest for every `core` class and
    most of `integration` and `App`; `tst_<Name>.qml` (qmltestrunner) for each Kit component.
+   Each QML file is its own ctest, once per skin (`tst_qml:<Name>`, label `skin-omarchy`;
+   `tst_qml_console:<Name>`, label `skin-console`; all labelled `qml`), each in its own process
+   with its own folders under `build/tests/qml-env/<skin>/<Name>`, so `ctest -j` runs them side
+   by side and no file leans on another running first (#195). `ctest -R ':Main$'` runs one
+   file; `build/tests/tst_qml` started by hand still runs the whole suite in one process.
    They run offscreen and need nothing else. CI runs them on every push, with warnings as errors.
 2. **Live tests** (`ctest -L live`). Against two throwaway qBittorrents from
    `scripts/dev/test-server.sh`: the playground on `:8081` (no login from localhost) and the

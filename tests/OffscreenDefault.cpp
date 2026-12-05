@@ -5,11 +5,12 @@
 // defer to QT_QPA_PLATFORM: to see a test's windows on purpose (inside a nested session such
 // as omabox), name the platform in OMASEED_TEST_PLATFORM instead.
 //
-// The same goes for the XDG homes. ctest points tst_qml's config and state at
-// build/tests/qml-env and every test's data at build/tests/data-home; run directly, a test
-// read and wrote the developer's real ~/.config/omaseed/state.json (an agent's run did,
-// 2026-10-12). So a home that does not already point inside the build tree is pointed at the
-// tests' own folder here, before anything reads it, and the desktop's `omarchy` is never run.
+// The same goes for the XDG homes. ctest points each QML file's homes at its own
+// build/tests/qml-env/<skin>/<Name> and every other test's data at build/tests/data-home;
+// run directly, a test read and wrote the developer's real ~/.config/omaseed/state.json (an
+// agent's run did, 2026-10-12). So a home that does not already point inside the build tree is
+// pointed at the tests' own folder here, before anything reads it, and the desktop's `omarchy`
+// is never run.
 //
 // And for the input method. Omarchy exports QT_IM_MODULE=fcitx, and a test inherits it with
 // the session bus: on offscreen, fcitx5-qt still opened an input context in the desktop's own

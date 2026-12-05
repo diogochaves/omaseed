@@ -64,6 +64,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ctest --test-dir build --output-on-failure        # unit + qml tests
 ctest --test-dir build -L skin-console            # the QML suite again, under the Console skin
+ctest --test-dir build -R ':Main$'                 # one QML file, both skins (tst_qml:Main, tst_qml_console:Main; #195)
 QT_QPA_PLATFORM=offscreen ./build/omaseed --help  # headless smoke
 ./build/omaseed                                   # real run under Hyprland
 qmllint src/ui/qml/**/*.qml && qmlformat -i <file>
