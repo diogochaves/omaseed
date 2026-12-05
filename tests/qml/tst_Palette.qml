@@ -530,6 +530,11 @@ TestCase {
     // The pointer on a row moves the cursor there, as the kit Menu's rows do, with a pointing
     // hand; rows that move under a still pointer (the keyboard scrolling) do not take it back.
     function test_the_pointer_moves_the_cursor() {
+        // Tests share the pointer: an earlier one left it over a row (the right-click's row 0),
+        // and Qt re-delivers hover there once the palette is drawn, sometimes before the first
+        // mouseMove below and sometimes after (#282). Parked in the corner, left of the panel,
+        // the first hover a row sees is that mouseMove's.
+        mouseMove(testCase, 1, 1);
         const palette = createTemporaryObject(paletteComponent, testCase);
         palette.open();
         waitForRendering(palette.listView);
