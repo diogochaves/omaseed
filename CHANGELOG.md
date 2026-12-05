@@ -14,6 +14,17 @@ before it will tag a release.
 - **A Transmission that wants a login asks for one.** It used to read "older than 4.1", since
   a daemon answers 401 before it tells its version; now it says the server asks for a username
   and password. (#252)
+- **Open folder on a remote server says where the folder is.** Where omaseed can't see the
+  server's disks (no path map reaches the folder), it no longer hands the server's path to the
+  file manager: it says the folder is there on the server, and that a path map in Settings ›
+  Servers makes it openable. (#356)
+- **A server that can't tell its free space shows no figure.** The status line used to read
+  "0 free", or keep the last figure, when Transmission answered that it didn't know (its
+  download folder missing); now it leaves the free space out until the server knows again.
+  (#357)
+- **An older Transmission's refusal names its version.** 4.0.6 and 3.00 used to read "This
+  Transmission is older than 4.1"; omaseed now asks them in their own dialect and says
+  "Transmission 4.0.6 is too old". (#358)
 
 ## v0.26.3 — 2026-12-05
 

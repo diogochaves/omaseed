@@ -18,9 +18,10 @@
 #               drive says "omaseed can't see this drive".
 #
 # Its first run found two bugs, fixed with it: a Transmission with a login read "older than
-# 4.1" before one was typed, and a web UI address under a custom rpc-url found no RPC. Three
-# checks fail until #356 (open folder), #357 (free space unknown) and #358 (the old version
-# named) are done.
+# 4.1" before one was typed, and a web UI address under a custom rpc-url found no RPC. Its
+# next three were fixed after: open folder handing the daemon's path to the file manager
+# (#356, DECISIONS C52 S8), an unknown free space read as 0 or the last figure (#357), and the
+# old versions never named (#358).
 #
 #   scripts/dev/engines-walk.sh [OUT_DIR]       # agents: headless boxes, shots and checks in
 #                                               # OUT_DIR/index.md; exit 1 if a check failed
@@ -75,7 +76,6 @@ OLD300_NAME=omaseed-e252-tr300
 SEEDBOX=/seedbox/
 # Everything else in RAM (C63).
 WORK="${OMASEED_ENGINES_WALK_RAM:-/tmp}/omaseed-engines-walk-$(id -u)"
-BOX_HOME=/home/sbx
 STAGES=(auth https-path old remote)
 
 INTERACTIVE=0
@@ -250,12 +250,6 @@ except (OSError, ValueError, IndexError, KeyError):
 secret = os.environ["TR_AUTH_PASS"]
 sys.exit(0 if eval(sys.argv[2]) else 1)' "$CONFIG/servers.json" "$1"
 }
-
-# First run opens on the welcome (enter sets up); step 1's rows end with remote, install, so
-# j to the bottom and one k lands on remote, whatever the detector found (strict-walk's way).
-# In step 2 the tab order is URL, name, the sign-in chips, the chosen mode's fields, then
-# test, open web UI, save anyway (after a failed test), continue.
-REMOTE="Return -s 500ms j j j k Return -s 500ms"
 
 # ---- the daemons --------------------------------------------------------------------------
 
@@ -669,7 +663,7 @@ if run_stage remote; then
     press "menu item" "open folder"
     if has_text "can't see" 5; then
         pass "omaseed says it can't see the folder"
-    elif app_log | grep -qF "open folder: $REMOTE_IN"; then
+    elif grep -qF "open folder: $REMOTE_IN" <<<"$(app_log)"; then
         fail "omaseed says it can't see the folder (it asked the file manager for $REMOTE_IN, a path of the daemon's machine, and said nothing; #356)"
     else
         fail "omaseed says it can't see the folder (nothing in the window or its log)"
