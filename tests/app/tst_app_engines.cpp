@@ -69,6 +69,7 @@ private Q_SLOTS:
     void aPickedQbittorrentIsNotAskedTwice();
     void aTransmissionIsRecognisedThenProbedAndCounted();
     void anOldTransmissionIsRefusedForItsVersion();
+    void aTransmissionWithALoginAsksForIt();
     void aDelugeIsProbedAndCounted();
     void aDelugeWithoutADaemonAsksWhichOne();
     void aWrongDelugePasswordIsTheSignIn();
@@ -164,6 +165,31 @@ void TestAppEngines::anOldTransmissionIsRefusedForItsVersion()
              QStringLiteral("Transmission 3.00 is too old: omaseed needs 4.1 or later"));
     QVERIFY(answer.info.value(QStringLiteral("refused")).toBool());
     QVERIFY(answer.info.value(QStringLiteral("versionRefused")).toBool());
+}
+
+// #252: a Transmission with rpc-authentication-required answers 401 before it names its
+// version; tested with no login, it asks for one, and is not refused as older than 4.1.
+void TestAppEngines::aTransmissionWithALoginAsksForIt()
+{
+    FakeServer server;
+    server.setHandler(transmission("walk:secret"));
+    QUrl url = server.url();
+    url.setPath(QStringLiteral("/transmission/web/"));
+    App app;
+    const Tested none = test(app, fieldsFor(url));
+    QVERIFY(!none.ok);
+    QCOMPARE(none.error, QStringLiteral("this server asks for a login"));
+    QCOMPARE(none.detail, QStringLiteral("Transmission asks for a username and password"));
+    QVERIFY(!none.info.value(QStringLiteral("versionRefused")).toBool());
+    QVERIFY(none.info.value(QStringLiteral("wantsSignIn")).toBool());
+
+    QVariantMap fields = fieldsFor(url, QStringLiteral("cookie"));
+    fields.insert(QStringLiteral("username"), QStringLiteral("walk"));
+    const Tested wrong = test(app, fields, QStringLiteral("nope"));
+    QCOMPARE(wrong.error, QStringLiteral("wrong username or password"));
+    const Tested right = test(app, fields, QStringLiteral("secret"));
+    QVERIFY2(right.ok, qPrintable(right.error));
+    QCOMPARE(right.version, QStringLiteral("4.1.3"));
 }
 
 void TestAppEngines::aDelugeIsProbedAndCounted()
