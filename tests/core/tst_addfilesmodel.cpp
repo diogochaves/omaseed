@@ -4,7 +4,9 @@
 
 #include "core/AddFilesModel.hpp"
 #include "core/TorrentFile.hpp"
+#include "ui/i18n/Translations.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -68,6 +70,11 @@ class TestAddFilesModel : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // The %n words read as people read them (C41).
+        QVERIFY(omaseed::i18n::installTranslations(QCoreApplication::instance()));
+    }
     void loadsTheTreeAllNormal();
     void spaceSkipsAFolderAndBringsItBack();
     void partlySkippedFolderIsHalfChecked();

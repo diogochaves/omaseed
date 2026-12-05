@@ -138,11 +138,9 @@ QString AddFilesModel::summaryText() const
     const int wanted = wantedCount();
     const QString size = Format::size(wantedSize());
     const int total = int(m_files.size());
-    // No translations ship yet, so "%n file(s)" would print as written: pick the word here.
-    const QString files = total == 1 ? tr("file") : tr("files");
     if (wanted == total)
-        return tr("%1 %2 · %3").arg(total).arg(files, size);
-    return tr("%1 of %2 %3 · %4").arg(wanted).arg(total).arg(files, size);
+        return tr("%n files · %1", nullptr, total).arg(size);
+    return tr("%1 of %n files · %2", nullptr, total).arg(wanted).arg(size);
 }
 
 QList<int> AddFilesModel::extraIds() const
@@ -176,8 +174,7 @@ QString AddFilesModel::extrasText() const
     const QString list =
         parts.isEmpty() ? last : tr("%1 and %2").arg(parts.join(QStringLiteral(", ")), last);
     const int count = int(m_extras.size());
-    QString text = (count == 1 ? tr("1 extra: %1 (%2).") : tr("%3 extras: %1 (%2)."))
-                       .arg(list, Format::size(bytes), QString::number(count));
+    QString text = tr("%n extras: %1 (%2).", nullptr, count).arg(list, Format::size(bytes));
     if (allTicked)
         text += QLatin1Char(' ') + tr("Ticked, so the torrent seeds whole.");
     return text;

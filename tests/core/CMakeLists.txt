@@ -428,7 +428,7 @@ omaseed_add_test(tst_webseeds_live LIVE
 # docs/11 D1 — the add sheet's file picker, over the .torrent fixtures.
 omaseed_add_test(tst_addfilesmodel
     SOURCES tst_addfilesmodel.cpp
-    LIBRARIES omaseed::core
+    LIBRARIES omaseed::core omaseed::i18n
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 

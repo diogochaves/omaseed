@@ -77,7 +77,7 @@ QString BarMenu::serverDetail(const Server &server)
         return tr("first sync");
     if (server.count < 0)
         return QString();
-    return server.count == 1 ? tr("1 torrent") : tr("%1 torrents").arg(server.count);
+    return tr("%n torrents", nullptr, server.count);
 }
 
 BarMenu::BarMenu(QObject *parent)

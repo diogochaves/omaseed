@@ -3,7 +3,9 @@
 // status file's two lists, and which ids it answers.
 
 #include "integration/BarMenu.hpp"
+#include "ui/i18n/Translations.hpp"
 
+#include <QCoreApplication>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
@@ -44,6 +46,11 @@ class TestBarMenu : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // The %n words read as people read them (C41).
+        QVERIFY(omaseed::i18n::installTranslations(QCoreApplication::instance()));
+    }
     void oneServerHasNoServersBlock();
     void twoServersAddTheBlockFirst();
     void serverDetailSaysWhatTheRowShows();
