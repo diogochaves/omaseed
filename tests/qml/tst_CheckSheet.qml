@@ -6,8 +6,8 @@ import Omaseed.Kit
 import Omaseed.Views
 
 // Views/CheckSheet, `omaseed check`'s picture (DECISIONS C37 U5): every part is there, by its
-// objectName, drawn from the demo library. The suite runs once per skin (tst_qml,
-// tst_qml_console), so both skins draw it.
+// objectName, drawn from the demo library. The suite runs once per skin (tst_qml:CheckSheet,
+// tst_qml_console:CheckSheet), so both skins draw it.
 TestCase {
     id: testCase
 

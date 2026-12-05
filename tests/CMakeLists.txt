@@ -2,8 +2,24 @@
 # `LIVE` marks a test that talks to the :8081/:8082 test servers: those share one ctest
 # resource lock so `ctest -j` never runs two of them at once (they add, count and delete
 # torrents on the same playground and used to fail each other under parallel runs).
+# `NO_TEST` builds the binary and registers no ctest of its name: the caller registers its own
+# runs of it with ${omaseed_test_env} (tests/qml, one ctest per file, #195).
+#
+# omaseed_test_env, every test's environment:
+# XDG_DATA_HOME: an App that start()s opens its seed ledger and makes automatic backups
+# (#31) under the data home; a test must never write into the real one.
+# OMASEED_DISPLAY: every App starts on the table (DECISIONS C24 H4 would give a new
+# install's state.json the rows), so a test sees the table's one sorted list unless it
+# picks another display; tst_app unsets it to test the default itself.
+# OMARCHY_PATH: an App reads Omarchy's menu file under the real $HOME (#216); pointed at a
+# folder with no Omarchy, it finds no menu and never writes there. A test that wants the
+# file points App at its own (setOmarchyMenuPaths).
+# QT_IM_MODULE(S): no input-method plugin, so a test never joins the desktop's fcitx5 and
+# takes its input focus (#261; tests/OffscreenDefault.cpp says the same for a direct run).
+set(omaseed_test_env
+    "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=;QT_IM_MODULES=;QT_LOGGING_RULES=qt.qml.*=false;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home;OMASEED_DISPLAY=table;OMARCHY_PATH=${CMAKE_BINARY_DIR}/tests/no-omarchy")
 function(omaseed_add_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "LIVE" "XDG_DIR" "SOURCES;LIBRARIES;DEFINES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "LIVE;NO_TEST" "XDG_DIR" "SOURCES;LIBRARIES;DEFINES")
 
     # OffscreenDefault.cpp: a test run outside ctest still never opens a window
     # (OMASEED_TEST_PLATFORM names another platform on purpose), and never reads or writes
@@ -28,20 +44,11 @@ function(omaseed_add_test name)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
     )
 
+    if(arg_NO_TEST)
+        return()
+    endif()
     add_test(NAME ${name} COMMAND ${name})
-    # XDG_DATA_HOME: an App that start()s opens its seed ledger and makes automatic backups
-    # (#31) under the data home; a test must never write into the real one.
-    # OMASEED_DISPLAY: every App starts on the table (DECISIONS C24 H4 would give a new
-    # install's state.json the rows), so a test sees the table's one sorted list unless it
-    # picks another display; tst_app unsets it to test the default itself.
-    # OMARCHY_PATH: an App reads Omarchy's menu file under the real $HOME (#216); pointed at a
-    # folder with no Omarchy, it finds no menu and never writes there. A test that wants the
-    # file points App at its own (setOmarchyMenuPaths).
-    # QT_IM_MODULE(S): no input-method plugin, so a test never joins the desktop's fcitx5 and
-    # takes its input focus (#261; tests/OffscreenDefault.cpp says the same for a direct run).
-    set_tests_properties(${name} PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=;QT_IM_MODULES=;QT_LOGGING_RULES=qt.qml.*=false;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home;OMASEED_DISPLAY=table;OMARCHY_PATH=${CMAKE_BINARY_DIR}/tests/no-omarchy"
-    )
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "${omaseed_test_env}")
     if(arg_LIVE)
         set_tests_properties(${name} PROPERTIES RESOURCE_LOCK test-servers LABELS "live")
     endif()
