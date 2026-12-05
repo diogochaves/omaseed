@@ -366,7 +366,7 @@ omaseed_add_test(tst_app_qbtbackup
 # qBittorrents.
 omaseed_add_test(tst_app_torrentsbackup_live LIVE
     SOURCES tst_app_torrentsbackup_live.cpp
-    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    LIBRARIES omaseed::app omaseed::core omaseed::integration omaseed::i18n Qt6::Network
 )
 
 # C50 GT6 (#295): a torrent kept, removed and added back through App, on the playgrounds

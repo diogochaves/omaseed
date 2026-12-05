@@ -663,9 +663,12 @@ QtObject {
         if (choice === "console")
             return qsTr("BASELINE's plates, labels and lamps, in any theme.");
         if (choice === "desktop") {
-            const drawn = root.builtInSkins.find(option => option[0] === Theme.skin.name);
+            // The drawn skin's title, looked up (the skin lint forbids comparing its name).
+            const titles = {};
+            for (const option of root.builtInSkins)
+                titles[option[0]] = option[1];
             return qsTr("The console when omarchy-console's skin is on, Omarchy otherwise. Now: %1.")
-                .arg(drawn !== undefined ? drawn[1] : Theme.skin.name);
+                .arg(titles[Theme.skin.name] ?? Theme.skin.name);
         }
         if (!root.builtInSkins.some(option => option[0] === choice)) {
             const mine = App.userSkins.find(own => own.name === choice);

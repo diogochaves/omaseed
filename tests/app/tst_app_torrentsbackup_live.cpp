@@ -11,6 +11,7 @@
 #include "core/SyncEngine.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "ui/app/App.hpp"
+#include "ui/i18n/Translations.hpp"
 
 #include "LiveServer.hpp"
 #include "ThrowawayQbt.hpp"
@@ -68,6 +69,8 @@ private Q_SLOTS:
     void initTestCase()
     {
         QVERIFY(m_dir.isValid());
+        // The %n words read as people read them (C41, #263).
+        QVERIFY(omaseed::i18n::installTranslations(QCoreApplication::instance()));
         qputenv("XDG_DATA_HOME", m_dir.filePath(QStringLiteral("data")).toUtf8());
         qunsetenv("OMASEED_SERVER_URL");
     }
