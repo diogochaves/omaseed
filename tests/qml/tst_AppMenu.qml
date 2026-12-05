@@ -163,6 +163,7 @@ TestCase {
     // Board 51 D14 b (DECISIONS C32): no head of its own, the mark says omaseed; the first
     // line is the version, then the status line's server words, on one line.
     function test_the_first_line_is_the_version_and_the_server() {
+        failOnWarning(/Binding loop/); // #311
         const menu = createTemporaryObject(menuComponent, testCase);
         compare(menu.headingTitle, "0.5.0");
         compare(menu.heading, "public · qBittorrent 5.3.0");
@@ -197,6 +198,7 @@ TestCase {
 
     // What a pick sends: a C13 id, or the window row's Keymap action; a row's own key picks it.
     function test_picks_send_c13_ids_and_window_actions() {
+        failOnWarning(/Binding loop/); // #311
         const menu = createTemporaryObject(menuComponent, testCase);
         const spy = createTemporaryObject(spyComponent, testCase, {
                                               "target": menu
