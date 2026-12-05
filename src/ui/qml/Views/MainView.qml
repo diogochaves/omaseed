@@ -1733,6 +1733,16 @@ Item {
         "settings": () => App.openSettings(),
         "switchServer": () => root.openServerPalette(),
         "qbtSettings": () => root.openQbtSettings(),
+        // C42 Z7 (#269): Backup's actions, in Settings on their rows. First run holds them as
+        // it holds `,`.
+        "backUp": () => {
+            if (!root.firstRun)
+                settingsModal.runOwn("backup.backUp");
+        },
+        "restoreBackup": () => {
+            if (!root.firstRun)
+                settingsModal.runOwn("backup.restore");
+        },
         "help": () => root.helpOpen = true,
         "commands": () => root.openCommandPalette(),
         "appMenu": () => root.openAppMenu(),

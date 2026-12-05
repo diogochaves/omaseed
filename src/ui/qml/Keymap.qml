@@ -592,6 +592,34 @@ QtObject {
             "help": qsTr("qBittorrent settings"),
             "about": qsTr("Settings, open on the server's own: speed, discovery, port, seeding, queue…")
         },
+        // DECISIONS C42 Z7 (#269): Settings › Backup's two actions are commands, not settings
+        // rows; each opens Settings on its row and runs it there (its note lands in the pane).
+        {
+            "area": "global",
+            "key": "",
+            "via": ":",
+            "action": "backUp",
+            "title": qsTr("back up omaseed…"),
+            "needs": "",
+            "label": qsTr("back up"),
+            "column": "",
+            "rank": 0,
+            "helpKeys": "",
+            "help": ""
+        },
+        {
+            "area": "global",
+            "key": "",
+            "via": ":",
+            "action": "restoreBackup",
+            "title": qsTr("restore omaseed from a backup…"),
+            "needs": "",
+            "label": qsTr("restore"),
+            "column": "",
+            "rank": 0,
+            "helpKeys": "",
+            "help": ""
+        },
         // docs/08 §5: fold the rail to its glyphs or open it (#167 assumed 4; the sidebar key
         // of most editors).
         {
@@ -2422,7 +2450,7 @@ QtObject {
         {
             "group": "app",
             "word": qsTr("app"),
-            "actions": ["switchServer", "settings", "qbtSettings", "help", "hide", "quit"]
+            "actions": ["switchServer", "settings", "qbtSettings", "backUp", "restoreBackup", "help", "hide", "quit"]
         },
         {
             "group": "files",
