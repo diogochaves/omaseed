@@ -12,7 +12,10 @@
 # grouping kept across a quit, read back in the box's state.json. The health paint (SB3, SB5):
 # `B` (and a click on "paint health") paints the blocks by health, a shot per grouping, the
 # blocks' facts ("38 seeders", "only you", "no count", a percent) and the legend's
-# split in words; the paint kept across the quit too. OMASEED_SPACE_WALK_BOX names the box.
+# split in words; the paint kept across the quit too. The clicks (SB6, SB7): a tracker's name
+# goes to it in the rail, Space kept; its strip's "alone" sets seeds:alone there, selecting
+# nothing; the same torrents in rows, ctrl+a selects them, esc clears the word.
+# OMASEED_SPACE_WALK_BOX names the box.
 #
 #   scripts/dev/space-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                              # OUT_DIR/index.md says what to look for in each
@@ -291,6 +294,38 @@ lines = {l["title"]: l["words"] for l in json.loads(sys.stdin.read())}
 print("  elsewhere: %s" % lines.get("elsewhere"), file=sys.stderr)
 sys.exit(0 if lines.get("elsewhere") == "omaseed can\x27t see this drive" else 1)' <<<"$(drive_lines)"
 }
+
+# until_tree TEXT: the window's tree holds TEXT within 5 s; until_gone TEXT: it no longer does.
+until_tree() {
+    for _ in $(seq 1 10); do grep -qF -- "$1" <<<"$(tree)" && return 0; sleep 0.5; done
+    echo "  (the tree has no $1)" >&2
+    return 1
+}
+until_gone() {
+    for _ in $(seq 1 10); do grep -qF -- "$1" <<<"$(tree)" || return 0; sleep 0.5; done
+    echo "  (the tree still has $1)" >&2
+    return 1
+}
+
+# shown_are_alone: the torrents the window lists (a block or a row, each a list item named as
+# the torrent) are the ones made alone (one seeder) and whole on 127.0.0.2, and only those.
+shown_are_alone() {
+    for _ in $(seq 1 10); do
+        tree | python3 -I -c '
+import json, re, sys
+made = json.load(open(sys.argv[1]))
+names = {t["name"] for t in made}
+want = {t["name"] for t in made if t["tracker"] == sys.argv[2] and t["seeds"] == 1 and t["add"] == "seed"}
+shown = {m.group(1) for m in re.finditer(r"list item \"([^\"]+)\"", sys.stdin.read())} & names
+print("  shown: %s" % sorted(shown), file=sys.stderr)
+sys.exit(0 if shown == want else 1)' "$RUN/space-walk-made.json" "$B_URL" && return 0
+        sleep 0.5
+    done
+    return 1
+}
+
+# until_place HOST: the rail's place is the tracker HOST (C58 SB6): its row is the selected one.
+until_place() { until_tree "\"$1\" [selected]"; }
 
 saved_by() {
     jq -r '.displays.spaceBy // "folder"' "$(omabox path -b "$BOX" --home)/.config/omaseed/state.json" 2>/dev/null
@@ -576,6 +611,47 @@ check "after a quit and a start: still paint health" until_paint health
 check "and state.json still says tracker and health" \
     test "$(saved_by) $(saved_paint)" = "tracker health"
 step "By tracker after a restart" "The same map as By tracker, health paint, after omaseed quit and started again: the grouping and the paint kept."
+
+# SB6: a click on a tracker's name goes to it in the rail; Space stays the display.
+B_NAME="$(groups_json | python3 -I -c '
+import json, sys
+g = [x for x in json.load(sys.stdin)["groups"] if x["title"] == "127.0.0.2" and x["drawn"]]
+print(g[0]["title"] + " · " + g[0]["size"] if g else "")')"
+check "127.0.0.2 is a group of the map ($B_NAME)" test -n "$B_NAME"
+omabox click -b "$BOX" --window "$APP_ID" --find "$B_NAME" >/dev/null
+check "a click on 127.0.0.2's name: the rail on 127.0.0.2" until_place 127.0.0.2
+check "and Space stays: the map's line still \"by tracker\"" until_by tracker
+tree >"$ANSWERS/tree-place.txt"
+step "A tracker's name clicked" "The title says 127.0.0.2 and its rail row is lit; still Space, by tracker, health paint: one group, no frame, its strip under the map's line."
+
+# SB7: a click on the strip's "alone" piece: the word seeds:alone in the filter, inside the
+# place; nothing selected. The same torrents in rows; ctrl+a selects them; esc clears.
+ALONE="$(python3 -I -c '
+import json, sys
+print(sum(1 for t in json.load(open(sys.argv[1]))
+          if t["tracker"] == sys.argv[2] and t["seeds"] == 1 and t["add"] == "seed"))' \
+    "$RUN/space-walk-made.json" "$B_URL")"
+omabox click -b "$BOX" --window "$APP_ID" --find "alone" >/dev/null
+check "a click on the strip's alone: the filter says seeds:alone" until_tree 'seeds:alone'
+check "the map shows the $ALONE alone on 127.0.0.2, no other" shown_are_alone
+# shellcheck disable=SC2016 # expanded by the inner bash, from its positional arguments
+check "nothing is selected by the click" bash -c '! grep -q " selected\"" <<<"$1"' _ "$(tree)"
+tree >"$ANSWERS/tree-seeds.txt"
+step "seeds:alone from the strip" "The filter field holds a seeds:alone chip; the map shows only the red alone blocks of 127.0.0.2 (\"only you\"); nothing selected."
+key colon
+omabox keys -b "$BOX" --window "$APP_ID" -t "show as rows" >/dev/null || true
+key Return
+check "the palette's show as rows: the rows display" until_gone '"by tracker"'
+tree >"$ANSWERS/tree-rows.txt"
+check "rows: the same $ALONE torrents" shown_are_alone
+step "seeds:alone in rows" "The rows display, still 127.0.0.2 and seeds:alone: the same $ALONE torrents."
+key ctrl+a
+check "ctrl+a: the $ALONE are selected" until_tree "\"$ALONE selected\""
+key Escape
+key Escape
+check "esc, esc: the selection, then the word goes" until_gone 'seeds:alone'
+check "and the place stays: 127.0.0.2" until_place 127.0.0.2
+step "esc cleared the word" "Rows, 127.0.0.2, no filter: every torrent on it, nothing selected."
 
 if [ "$INTERACTIVE" = 0 ]; then
     printf '\n## Checks\n\n%s' "$CHECKS" >>"$OUT/index.md"
