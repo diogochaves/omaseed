@@ -53,6 +53,12 @@
 // of them has. Several are ANDed. An empty or shared prefix narrows nothing yet, so the list
 // does not empty while one is typed; a word no state starts with stays a word of the query.
 //
+// `seeds:` (DECISIONS C58 SB7) names swarm healths: `well`, `thin`, `alone`, `nocount`,
+// `unknown`, `incomplete` (seedsWords()), each SpaceSums::healthOf() at kSpaceThinBelow, as
+// Space paints it. Several make a set a row is in one of (a torrent has one health); the set
+// ANDs with `is:` and the rest. Only a whole word narrows: a part of one (`seeds:al`) narrows
+// nothing yet, and a word none starts with stays a word of the query.
+//
 // The text is matched by words (DECISIONS C22, #125, through SearchWords): a torrent shows
 // when every word of the query appears in its name, category or tags, folded the same way
 // (`.`, `_`, `-` and spaces are one space), or when the query is a prefix of its hash, as
@@ -72,6 +78,7 @@
 // group, and the rows display's words (core/RowWords), as roles of its own; whenever a source
 // role of a row changes, a second dataChanged names those roles too.
 
+#include "core/FolderModel.hpp"
 #include "core/RowWords.hpp"
 #include "core/ScopeSentence.hpp"
 #include "core/SearchWords.hpp"
@@ -86,6 +93,7 @@
 #include <QString>
 #include <QVariant>
 
+#include <functional>
 #include <optional>
 
 namespace omaseed::core {
@@ -206,6 +214,20 @@ public:
     /// The StatusFilter `word` names, whole or by a prefix only it has (case-insensitive);
     /// All when none or several do.
     static StatusFilter statusFilterForWord(QStringView word);
+    /// The words `seeds:` takes, in SpaceSums::healths()' order (C58 SB7).
+    static QStringList seedsWords();
+    /// The health (SpaceSums::healths()) `word` names, whole and case-insensitive; "" when none.
+    Q_INVOKABLE static QString healthOfSeedsWord(const QString &word);
+    /// The `seeds:` word for a health ("wellSeeded" → "well"); "" for none.
+    Q_INVOKABLE static QString seedsWordOfHealth(const QString &health);
+    /// C58 SB6: where a drive group goes in the rail. The deepest row `isRow` knows (a heading
+    /// or a folder) at or above every one of `folders` (the drive's save paths, as the server
+    /// writes them) and under "/"; "" when there is none.
+    static QString drivePlaceOf(const QStringList &folders,
+                                const std::function<bool(const QString &)> &isRow);
+    /// drivePlaceOf() for Space's group `key` (SpaceByDrive), its rows' save paths against the
+    /// rail's `folders`; "" when the rail has no place for it.
+    Q_INVOKABLE QString drivePlace(const QString &key, omaseed::core::FolderModel *folders) const;
 
     QVariant category() const;
     void setCategory(const QVariant &category);
@@ -412,6 +434,8 @@ private:
     QPointer<LocalDay> m_day;
     /// The text's `is:` words, as groups a row must all be in.
     StatusGroups m_isGroups;
+    /// The text's `seeds:` words, as the healths a row must be one of (C58 SB7); empty is any.
+    QSet<QString> m_seedsHealths;
     /// The text without its `is:` words: what the name, category, tags and hash meet.
     QString m_queryText;
     /// Local midnight in ms since the epoch, for one filter pass (m_day's, or the clock's).

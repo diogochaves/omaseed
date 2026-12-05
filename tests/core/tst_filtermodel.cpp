@@ -281,6 +281,11 @@ private slots:
     void spaceGroupDrawsItsEightLargest();
     void spaceGroupsCarryHealthSplit();
     void spaceHealthRole();
+    void seedsWordFiltersByHealth_data();
+    void seedsWordFiltersByHealth();
+    void seedsWordAndsWithIs();
+    void partialSeedsWordNarrowsNothing();
+    void drivePlaceIsTheDeepestRailRow();
     void spaceByTrackerUsesOneHostPerTorrent();
     void spaceByDriveGroupsElsewhere();
     void spaceByTrackerMatchesAgentSums();
@@ -1662,6 +1667,153 @@ void TestFilterModel::spaceGroupsCarryHealthSplit()
 // C58 SB3, SB5: each row's health is a role (the one its group's split counts it under, 10
 // seeders for thin), and its fact in the health paint the board's words: seeders, "only you",
 // S7's hint (private "replaced?", public "no count"), "not asked yet", the percent done.
+namespace {
+
+/// C58 SB7's six healths over the six torrents: 2222 well, 3333 thin, 1111 alone, 6666 no
+/// count, 4444 unknown, 5555 incomplete.
+void sixHealths(TorrentModel &source)
+{
+    const auto swarm = [](double progress, int seeders) {
+        return QJsonObject{{QStringLiteral("progress"), progress},
+                           {QStringLiteral("num_complete"), seeders}};
+    };
+    spaceFolders(source,
+                 {{QStringLiteral("2222"), swarm(1.0, 38)},
+                  {QStringLiteral("5555"), swarm(0.5, 40)},
+                  {QStringLiteral("1111"), swarm(1.0, 1)},
+                  {QStringLiteral("6666"), swarm(1.0, 0)},
+                  {QStringLiteral("3333"), swarm(1.0, 4)},
+                  {QStringLiteral("4444"), swarm(1.0, -1)}});
+}
+
+QStringList sortedShown(const TorrentFilterModel &proxy)
+{
+    QStringList shown = visibleHashes(proxy);
+    shown.sort();
+    return shown;
+}
+
+} // namespace
+
+void TestFilterModel::seedsWordFiltersByHealth_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QStringList>("hashes");
+    QTest::newRow("well") << QStringLiteral("seeds:well") << QStringList{QStringLiteral("2222")};
+    QTest::newRow("thin") << QStringLiteral("seeds:thin") << QStringList{QStringLiteral("3333")};
+    QTest::newRow("alone") << QStringLiteral("seeds:alone") << QStringList{QStringLiteral("1111")};
+    QTest::newRow("no count, any case")
+        << QStringLiteral("SEEDS:NoCount") << QStringList{QStringLiteral("6666")};
+    QTest::newRow("unknown") << QStringLiteral("seeds:unknown")
+                             << QStringList{QStringLiteral("4444")};
+    QTest::newRow("incomplete") << QStringLiteral("seeds:incomplete")
+                                << QStringList{QStringLiteral("5555")};
+    // Several are a set: a torrent has one health.
+    QTest::newRow("thin or alone") << QStringLiteral("seeds:thin seeds:alone")
+                                   << QStringList{QStringLiteral("1111"), QStringLiteral("3333")};
+    // A word no health starts with stays a word of the query, which nothing matches.
+    QTest::newRow("no such health") << QStringLiteral("seeds:plenty") << QStringList();
+}
+
+// DECISIONS C58 SB7: `seeds:` keeps the torrents of a swarm health, as Space paints them
+// (SpaceSums::healthOf at 10 seeders).
+void TestFilterModel::seedsWordFiltersByHealth()
+{
+    QFETCH(QString, text);
+    QFETCH(QStringList, hashes);
+    sixHealths(m_source);
+    m_proxy.setText(text);
+    QCOMPARE(sortedShown(m_proxy), hashes);
+    QCOMPARE(TorrentFilterModel::seedsWords(),
+             (QStringList{QStringLiteral("well"),
+                          QStringLiteral("thin"),
+                          QStringLiteral("alone"),
+                          QStringLiteral("nocount"),
+                          QStringLiteral("unknown"),
+                          QStringLiteral("incomplete")}));
+    QCOMPARE(TorrentFilterModel::seedsWordOfHealth(QStringLiteral("notCounted")),
+             QStringLiteral("nocount"));
+    QCOMPARE(TorrentFilterModel::healthOfSeedsWord(QStringLiteral("well")),
+             QStringLiteral("wellSeeded"));
+    // Each row's word is its SpaceHealthRole's.
+    for (int row = 0; row < m_proxy.rowCount(); ++row) {
+        const QString health =
+            m_proxy.data(m_proxy.index(row, 0), TorrentFilterModel::SpaceHealthRole).toString();
+        QVERIFY(text.contains(TorrentFilterModel::seedsWordOfHealth(health), Qt::CaseInsensitive));
+    }
+}
+
+// C58 SB7: the word ANDs with `is:` and with the rest of the query.
+void TestFilterModel::seedsWordAndsWithIs()
+{
+    sixHealths(m_source);
+    m_proxy.setText(QStringLiteral("is:downloading seeds:thin"));
+    QCOMPARE(sortedShown(m_proxy), QStringList{QStringLiteral("3333")});
+    m_proxy.setText(QStringLiteral("seeds:thin is:downloading seeds:alone"));
+    QCOMPARE(sortedShown(m_proxy), (QStringList{QStringLiteral("1111"), QStringLiteral("3333")}));
+    m_proxy.setText(QStringLiteral("seeds:well is:downloading"));
+    QCOMPARE(sortedShown(m_proxy), QStringList());
+    m_proxy.setText(QStringLiteral("bunny seeds:well"));
+    QCOMPARE(sortedShown(m_proxy), QStringList{QStringLiteral("2222")});
+    m_proxy.setText(QStringLiteral("bunny seeds:alone"));
+    QCOMPARE(sortedShown(m_proxy), QStringList());
+    // A place narrows too: the word works inside it.
+    m_proxy.setFolder(QStringLiteral("/data/linux"));
+    m_proxy.setText(QStringLiteral("seeds:alone"));
+    QCOMPARE(sortedShown(m_proxy), QStringList{QStringLiteral("1111")});
+    m_proxy.setFolder(QStringLiteral("/data/films"));
+    QCOMPARE(sortedShown(m_proxy), QStringList());
+}
+
+// C58 SB7: while one is typed nothing empties.
+void TestFilterModel::partialSeedsWordNarrowsNothing()
+{
+    sixHealths(m_source);
+    const QStringList all{QStringLiteral("1111"),
+                          QStringLiteral("2222"),
+                          QStringLiteral("3333"),
+                          QStringLiteral("4444"),
+                          QStringLiteral("5555"),
+                          QStringLiteral("6666")};
+    for (const char *text : {"seeds:", "seeds:al", "seeds:no", "seeds:w", "seeds:i"}) {
+        m_proxy.setText(QLatin1String(text));
+        QCOMPARE(sortedShown(m_proxy), all);
+    }
+    // Only a whole word narrows, even a part only one word has.
+    m_proxy.setText(QStringLiteral("seeds:alon"));
+    QCOMPARE(sortedShown(m_proxy), all);
+    m_proxy.setText(QStringLiteral("seeds:alone"));
+    QCOMPARE(sortedShown(m_proxy), QStringList{QStringLiteral("1111")});
+}
+
+// C58 SB6: a drive's name goes to the deepest rail row over all its folders, never "/".
+void TestFilterModel::drivePlaceIsTheDeepestRailRow()
+{
+    const QStringList rows{QStringLiteral("/mnt/a"),
+                           QStringLiteral("/mnt/a/films"),
+                           QStringLiteral("/mnt/a/films/old"),
+                           QStringLiteral("/mnt/a/music"),
+                           QStringLiteral("/home/me/t")};
+    const auto isRow = [&rows](const QString &path) { return rows.contains(path); };
+    QCOMPARE(TorrentFilterModel::drivePlaceOf(
+                 {QStringLiteral("/mnt/a/films"), QStringLiteral("/mnt/a/music")}, isRow),
+             QStringLiteral("/mnt/a"));
+    QCOMPARE(TorrentFilterModel::drivePlaceOf(
+                 {QStringLiteral("/mnt/a/films/old"), QStringLiteral("/mnt/a/films")}, isRow),
+             QStringLiteral("/mnt/a/films"));
+    QCOMPARE(TorrentFilterModel::drivePlaceOf({QStringLiteral("/mnt/a/films/old/")}, isRow),
+             QStringLiteral("/mnt/a/films/old"));
+    // Folders with only "/" in common: no place; nor with none.
+    QCOMPARE(TorrentFilterModel::drivePlaceOf(
+                 {QStringLiteral("/mnt/a/films"), QStringLiteral("/home/me/t")}, isRow),
+             QString());
+    QCOMPARE(TorrentFilterModel::drivePlaceOf({}, isRow), QString());
+    // "/mnt/ab" is not under "/mnt/a".
+    QCOMPARE(TorrentFilterModel::drivePlaceOf(
+                 {QStringLiteral("/mnt/a/films"), QStringLiteral("/mnt/ab/x")}, isRow),
+             QString());
+}
+
 void TestFilterModel::spaceHealthRole()
 {
     const auto swarm = [](double progress, int seeders, bool isPrivate = false) {

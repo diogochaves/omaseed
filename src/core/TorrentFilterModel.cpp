@@ -1,6 +1,7 @@
 #include "core/TorrentFilterModel.hpp"
 
 #include "core/AgentWords.hpp"
+#include "core/FolderTree.hpp"
 #include "core/LocalDay.hpp"
 #include "core/RowWords.hpp"
 #include "core/SharedData.hpp"
@@ -131,12 +132,93 @@ const QStringList &statusWords()
 }
 
 const QLatin1StringView kIsPrefix("is:");
+const QLatin1StringView kSeedsPrefix("seeds:");
+
+/// C58 SB7: `seeds:`'s words, beside SpaceSums::healths() in the same order.
+const QStringList &seedsWordList()
+{
+    static const QStringList words{QStringLiteral("well"),
+                                   QStringLiteral("thin"),
+                                   QStringLiteral("alone"),
+                                   QStringLiteral("nocount"),
+                                   QStringLiteral("unknown"),
+                                   QStringLiteral("incomplete")};
+    return words;
+}
 
 } // namespace
 
 QStringList TorrentFilterModel::isWords()
 {
     return statusWords();
+}
+
+QStringList TorrentFilterModel::seedsWords()
+{
+    return seedsWordList();
+}
+
+QString TorrentFilterModel::healthOfSeedsWord(const QString &word)
+{
+    for (int i = 0; i < seedsWordList().size(); ++i) {
+        if (seedsWordList().at(i).compare(word, Qt::CaseInsensitive) == 0)
+            return SpaceSums::healths().at(i);
+    }
+    return {};
+}
+
+QString TorrentFilterModel::seedsWordOfHealth(const QString &health)
+{
+    const qsizetype at = SpaceSums::healths().indexOf(health);
+    return at >= 0 ? seedsWordList().at(at) : QString();
+}
+
+QString TorrentFilterModel::drivePlaceOf(const QStringList &folders,
+                                         const std::function<bool(const QString &)> &isRow)
+{
+    // The deepest path at or above every folder: their common parts, whole parts only.
+    QString common;
+    bool first = true;
+    for (const QString &folder : folders) {
+        const QString path = SharedData::normalize(folder);
+        if (path.isEmpty())
+            continue;
+        if (first) {
+            common = path;
+            first = false;
+            continue;
+        }
+        while (!common.isEmpty() && common != QLatin1String("/") &&
+               !SharedData::isUnder(path, common) && path != common)
+            common = FolderTree::parentOf(common);
+    }
+    // Then up to the first row the rail has; "/" is no place (every drive is under it).
+    for (QString up = common; !up.isEmpty() && up != QLatin1String("/");
+         up = FolderTree::parentOf(up)) {
+        if (isRow && isRow(up))
+            return up;
+    }
+    return {};
+}
+
+QString TorrentFilterModel::drivePlace(const QString &key, FolderModel *folders) const
+{
+    if (folders == nullptr || key.isEmpty() || key == elsewhereKey())
+        return {};
+    const auto *source = qobject_cast<const TorrentModel *>(sourceModel());
+    if (source == nullptr)
+        return {};
+    QStringList paths;
+    for (int row = 0; row < rowCount(); ++row) {
+        const Torrent &t = source->torrentAt(mapToSource(index(row, 0)).row());
+        if (m_spaceBy == SpaceByDrive && spaceKeyOf(t) != key)
+            continue;
+        const QString path = SharedData::normalize(t.savePath);
+        if (!path.isEmpty() && !paths.contains(path))
+            paths.append(path);
+    }
+    return drivePlaceOf(paths,
+                        [folders](const QString &path) { return folders->node(path) != nullptr; });
 }
 
 TorrentFilterModel::StatusFilter TorrentFilterModel::statusFilterForWord(QStringView word)
@@ -588,6 +670,7 @@ void TorrentFilterModel::setText(const QString &text)
     m_text = next;
     // C24 H2: `is:` words name states; the rest is the query.
     StatusGroups groups;
+    QSet<QString> seeds;
     QStringList rest;
     for (const QString &word : next.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
         if (word.startsWith(kIsPrefix, Qt::CaseInsensitive)) {
@@ -603,9 +686,24 @@ void TorrentFilterModel::setText(const QString &text)
             if (partOfOne)
                 continue; // still being typed: narrows nothing yet
         }
+        // C58 SB7: `seeds:` names healths, a whole word only.
+        if (word.startsWith(kSeedsPrefix, Qt::CaseInsensitive)) {
+            const QString named = word.mid(kSeedsPrefix.size());
+            const QString health = healthOfSeedsWord(named);
+            if (!health.isEmpty()) {
+                seeds.insert(health);
+                continue;
+            }
+            bool partOfOne = named.isEmpty();
+            for (const QString &seedsWord : seedsWordList())
+                partOfOne = partOfOne || seedsWord.startsWith(named, Qt::CaseInsensitive);
+            if (partOfOne)
+                continue; // still being typed: narrows nothing yet
+        }
         rest.append(word);
     }
     m_isGroups = groups;
+    m_seedsHealths = std::move(seeds);
     m_queryText = rest.join(QLatin1Char(' '));
     m_query = SearchWords::parse(m_queryText);
     m_matchRanks.clear();
@@ -783,6 +881,9 @@ bool TorrentFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sour
         return false;
 
     if (m_isGroups != StatusGroup::NoGroup && (t.statusGroups() & m_isGroups) != m_isGroups)
+        return false;
+    if (!m_seedsHealths.isEmpty() &&
+        !m_seedsHealths.contains(SpaceSums::healthOf(t.progress, t.numComplete, kSpaceThinBelow)))
         return false;
 
     if (!inScope(t, *source, dayStartMSecs()))
