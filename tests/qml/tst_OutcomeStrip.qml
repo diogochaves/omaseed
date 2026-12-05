@@ -167,6 +167,23 @@ TestCase {
         tryCompare(expiredSpy, "count", 1, 2000);
     }
 
+    // #340: a strip that comes under a pointer already resting there is held as well: the
+    // pointer never moved onto it, and its time still waits for the pointer to leave.
+    function test_a_strip_that_comes_under_the_pointer_is_held() {
+        strip.outcome = testCase.done;
+        laidOut();
+        const middle = strip.mapToItem(testCase, strip.width / 2, strip.height / 2);
+        strip.outcome = {};
+        tryVerify(() => !strip.visible);
+        mouseMove(testCase, middle.x, middle.y);
+        expiredSpy.clear();
+        strip.outcome = testCase.done;
+        wait(1300);
+        compare(expiredSpy.count, 0, "it went from under the pointer resting where it came");
+        mouseMove(testCase, 1, 1);
+        tryCompare(expiredSpy, "count", 1, 2000);
+    }
+
     // #202: it floats over the rows, so its ground hides them in both skins (the window's
     // ground under its fill): its top padding reads the same over rows of any colour.
     function test_its_ground_hides_the_rows() {
