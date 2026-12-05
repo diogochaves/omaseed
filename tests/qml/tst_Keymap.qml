@@ -196,6 +196,19 @@ TestCase {
         return rows.find(row => row.action === action) || null;
     }
 
+    // C42 Z7 (#269): Backup's two actions are commands with no key, in the app group after
+    // the server's settings; never while the server is lost (P6).
+    function test_back_up_and_restore_are_commands() {
+        const rows = Keymap.commandRows(testCase._context({}));
+        const backUp = testCase._row(rows, "backUp");
+        const restore = testCase._row(rows, "restoreBackup");
+        verify(backUp !== null && restore !== null);
+        compare([backUp.title, restore.title], ["back up omaseed…", "restore omaseed from a backup…"]);
+        const actions = rows.map(row => row.action);
+        compare(actions.indexOf("restoreBackup"), actions.indexOf("backUp") + 1);
+        verify(!Keymap.isOffline("backUp") && !Keymap.isOffline("restoreBackup"));
+    }
+
     // docs/31 S1: A's line follows the word; mixed, the same or not known keep today's, and
     // every one still says "alternative", so a search for "alt" finds it.
     function test_the_alt_speed_rows_follow_the_set() {
@@ -232,32 +245,32 @@ TestCase {
         compare(row.helpKeys, ": ctrl+shift+p");
     }
 
-    // §5: 64 rows from the table (docs/32 added `~`, board 42 "move folder…", C24 H2 a "show
+    // §5: 66 rows from the table (#269 added Backup's back up… and restore…, docs/32 added `~`, board 42 "move folder…", C24 H2 a "show
     // STATE…" per `is:` word and C58 SB7 "show HEALTH swarms…" per `seeds:` word, C24 H3 three displays, C26 "search…", #146 "create torrent…"), plus the focused area's own: Files 16 (C47 I6's tree · flat),
     // Trackers 4, Peers 3, HTTP sources 3, the seed console 3, the log 14.
     function test_the_rows_from_each_area() {
-        compare(Keymap.commandRows(testCase._context({})).length, 64);
+        compare(Keymap.commandRows(testCase._context({})).length, 66);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "rail"
-                                                     })).length, 64);
+                                                     })).length, 66);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "files"
-                                                     })).length, 80);
+                                                     })).length, 82);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "trackers"
-                                                     })).length, 68);
+                                                     })).length, 70);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "peers"
-                                                     })).length, 67);
+                                                     })).length, 69);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "webseeds"
-                                                     })).length, 67);
+                                                     })).length, 69);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "console"
-                                                     })).length, 67);
+                                                     })).length, 69);
         compare(Keymap.commandRows(testCase._context({
                                                          "area": "log"
-                                                     })).length, 79); // board 51 D5 a: export log…
+                                                     })).length, 81); // board 51 D5 a: export log…
         // Every action id is listed once, and movements never.
         const actions = Keymap.commandRows(testCase._context({})).map(row => row.action);
         for (const action of actions)

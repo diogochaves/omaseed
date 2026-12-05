@@ -5,6 +5,14 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Added
+
+- **Back up and restore from the palette.** "back up omaseed…" and "restore omaseed from a
+  backup…" are commands now: each opens Settings › Backup on its row and asks for the file
+  there, as the row's button does. (#269)
+
 ## v0.26.2 — 2026-12-04
 
 ### Added
