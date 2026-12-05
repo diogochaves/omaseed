@@ -10,11 +10,29 @@ import Omaseed.Kit
 // An own row is {id, pane, title, control, read, write, options, offered, shown, enabled}:
 //   control   "switch" | "choice" | "number" | "action": what the pane's row holds
 //   read      () => its value now; write: value => stores it (none on an action)
-//   options   [[value, text], …] for a choice, in the pane's order
+//   options   [[value, text], …] for a choice, in the pane's order (or () => them, for
+//             options that change: the rows themselves never do, so the panes drawn from
+//             them are not built again)
 //   offered   value => whether that option can be had now (none: every one)
 //   shown     () => whether the pane has the row now (none: always); the pane's cursor
 //             counts the shown ones, in this order, which is the markup's
 //   enabled   () => whether `enter` does anything on it (none: always)
+//
+// and how the Settings modal draws it, one `SettingsRow` each (#269):
+//   glyph     its `Glyphs` name (the skin picks the glyph; a name keeps these rows the
+//             same whatever the skin, so the panes are not built again on a switch)
+//   description (a string, or () => it), lead, warning (() => them; none: "")
+//   objectName  the row's; toggleName, chipName: its switch's, its chips' stem (+ value)
+//   held      () => whether its chips wait (a choice that is busy elsewhere)
+//   field     a number's field: {minimum, maximum, emptyValue (), placeholder (), trailing,
+//             empty: what a blank or unreadable entry stores}
+//   button    an action's (or a choice's leading) button: {text, primary, bordered, chip
+//             (drawn as a chip), enabled (), objectName, setsCursor, run (); none: the row's
+//             action}
+//   look      a row drawn its own way: "skin", "agents" (its lines under it), "form" (a
+//             labelled field, About's)
+//   within    the row whose lines it is drawn among (the gate's lines in Agents): a cursor
+//             stop of its own, drawn by that row
 //
 // `rows()` gives own and server rows in one shape:
 //   {id, pane, title, kind: "switch" | "choice" | "go", value, valueText, options, enabled,
@@ -23,6 +41,10 @@ import Omaseed.Kit
 // the pane asks about first, a dimmed one.
 QtObject {
     id: root
+
+    /// The magnet handler as Xdg last answered: the modal's check fills these in.
+    property bool handlerIsDefault: false
+    property string handlerCurrent: ""
 
     /// What the server can do and its engine's name (App's; a test gives its own).
     property var features: App.features
@@ -92,11 +114,14 @@ QtObject {
         return (value !== "widget" && value !== "both") || App.barWidget.available || App.barWidget.inBar;
     }
 
-    function _notification(key: string, title: string): var {
+    function _notification(key: string, title: string, glyph: string, description: string): var {
         return {
             "id": "notifications." + key,
             "pane": "notifications",
             "title": title,
+            "glyph": glyph,
+            "description": description,
+            "objectName": "notifyRow-" + key,
             "control": "switch",
             "read": () => App.notificationsEnabled[key] === true,
             "write": on => App.setNotificationEnabled(key, on)
@@ -114,6 +139,10 @@ QtObject {
             "id": "general.serversGroup",
             "pane": "general",
             "title": qsTr("Show the Servers group in the rail"),
+            // Batch-2 J8: plain words, and true to Rail.qml, which draws the group only from two
+            // servers and never while this is off.
+            "glyph": "mark",
+            "description": qsTr("It appears once you add a second server. Off keeps it hidden even then."),
             "control": "switch",
             "read": () => App.showServersGroup,
             "write": on => App.showServersGroup = on
@@ -122,6 +151,8 @@ QtObject {
             "id": "general.pathMap",
             "pane": "general",
             "title": qsTr("Open folder through path mapping"),
+            "glyph": "home",
+            "description": qsTr("Rewrites remote paths to local mounts before asking the file manager."),
             "control": "switch",
             "read": () => App.pathMapEnabled,
             "write": on => App.pathMapEnabled = on
@@ -130,6 +161,10 @@ QtObject {
             "id": "general.deleteFiles",
             "pane": "general",
             "title": qsTr("Delete files by default"),
+            // T4.8: the delete confirm's remembered default (Fig. 8's "also delete the files").
+            "glyph": "statusErrored",
+            "description": qsTr("The delete confirm opens with \"also delete the files\" already on."),
+            "objectName": "deleteFilesRow",
             "control": "switch",
             "read": () => App.deleteFilesDefault,
             "write": on => App.deleteFilesDefault = on
@@ -138,6 +173,14 @@ QtObject {
             "id": "general.handler",
             "pane": "general",
             "title": qsTr("Register as the magnet and .torrent handler"),
+            "glyph": "add",
+            "description": () => root.handlerIsDefault ? qsTr("omaseed already opens magnet links and .torrent files.")
+                                                       : root.handlerCurrent.length > 0 ? qsTr("Currently %1.").arg(root.handlerCurrent)
+                                                                                        : qsTr("Makes omaseed open magnet links and .torrent files."),
+            "button": {
+                "text": qsTr("register"),
+                "enabled": () => !root.handlerIsDefault
+            },
             "control": "action"
         },
         {
@@ -146,6 +189,13 @@ QtObject {
             "id": "general.startAtLogin",
             "pane": "general",
             "title": qsTr("Start at login"),
+            // The XDG autostart entry is the setting (integration/Autostart), so the chips show
+            // what the next login will do.
+            "glyph": "start",
+            "description": () => App.startAtLogin === "tray" ? qsTr("omaseed starts in the tray, without its window, and keeps the seed history going. Launch it to open the window.")
+                                                             : App.startAtLogin === "window" ? qsTr("omaseed opens its window when you log in.")
+                                                                                             : qsTr("The seed history only grows while omaseed runs. Start it at login, in the tray or with its window."),
+            "objectName": "startAtLoginRow",
             "control": "choice",
             "options": [["off", qsTr("off")], ["tray", qsTr("in the tray")], ["window", qsTr("window")]],
             "read": () => App.startAtLogin,
@@ -157,6 +207,16 @@ QtObject {
             "id": "general.agents",
             "pane": "general",
             "title": qsTr("Agents"),
+            "glyph": "agents",
+            // Board 67 §3 (C50 GT8): what the lines below allow, in one sentence.
+            "description": () => App.agentReads === "off" ? qsTr("Agents get nothing from omaseed's commands. That's omaseed's side only: your agent's own settings are the wall (omaseed help agents).")
+                                                          : App.agentFixes === "off" && App.agentMoves === "off" && App.agentRemove === "off"
+                                                            && App.agentDelete === "off" && App.agentQueueing === "off"
+                                                            ? qsTr("Agents can read your library through omaseed's commands. They can't change anything.")
+                                                            : qsTr("Agents can read your library and do what the lines below allow. Renaming and settings stay yours."),
+            "warning": () => App.agentSkill.message,
+            "objectName": "agentsRow",
+            "look": "agents",
             "control": "action"
         },
         // DECISIONS C50 GT8, GT3 (board 67 §3): the gate's four lines under the Agents row,
@@ -166,6 +226,7 @@ QtObject {
             "id": "general.agents.reads",
             "pane": "general",
             "title": qsTr("Agents · Reads"),
+            "within": "general.agents",
             "control": "choice",
             "options": [["on", qsTr("on")], ["off", qsTr("off")]],
             "read": () => App.agentReads,
@@ -175,6 +236,7 @@ QtObject {
             "id": "general.agents.fixes",
             "pane": "general",
             "title": qsTr("Agents · Fixes"),
+            "within": "general.agents",
             "control": "choice",
             "options": root.agentLevels,
             "enabled": () => App.agentReads !== "off",
@@ -185,6 +247,7 @@ QtObject {
             "id": "general.agents.moves",
             "pane": "general",
             "title": qsTr("Agents · Moves"),
+            "within": "general.agents",
             "control": "choice",
             "options": root.agentLevels,
             "offered": value => value !== "allow",
@@ -196,6 +259,7 @@ QtObject {
             "id": "general.agents.remove",
             "pane": "general",
             "title": qsTr("Agents · Remove"),
+            "within": "general.agents",
             "control": "choice",
             "options": root.agentLevels,
             "offered": value => value !== "allow",
@@ -207,6 +271,7 @@ QtObject {
             "id": "general.agents.delete",
             "pane": "general",
             "title": qsTr("Agents · Delete with files"),
+            "within": "general.agents",
             "control": "choice",
             "options": root.agentLevels,
             "offered": value => value !== "allow",
@@ -218,6 +283,7 @@ QtObject {
             "id": "general.agents.queueing",
             "pane": "general",
             "title": qsTr("Agents · Queueing"),
+            "within": "general.agents",
             "control": "choice",
             "options": root.agentLevels,
             "offered": value => value !== "allow",
@@ -225,21 +291,39 @@ QtObject {
             "read": () => App.agentQueueing,
             "write": value => App.agentQueueing = value
         },
-        root._notification("completed", qsTr("Torrent completed")),
-        root._notification("added", qsTr("Torrent added")),
-        root._notification("errored", qsTr("Torrent errored")),
-        root._notification("serverLost", qsTr("Server lost and back")),
-        root._notification("diskFull", qsTr("Disk almost full")),
+        root._notification("completed", qsTr("Torrent completed"), "check",
+                           qsTr("One notice per finished torrent, with open folder and show.")),
+        root._notification("added", qsTr("Torrent added"), "add",
+                           qsTr("One notice when the server takes an add made in the add window, with show.")),
+        root._notification("errored", qsTr("Torrent errored"), "statusErrored",
+                           qsTr("One notice each time a torrent stops with an error, with the reason from the server's log.")),
+        root._notification("serverLost", qsTr("Server lost and back"), "trayDisconnected",
+                           qsTr("One notice when the server stops answering, one when it returns.")),
+        root._notification("diskFull", qsTr("Disk almost full"), "folder",
+                           qsTr("From the server's own free-space figure for its default save path. Other disks and per-category paths are not watched.")),
         {
             "id": "notifications.lowDiskThreshold",
             "pane": "notifications",
             "title": qsTr("Low-disk threshold"),
+            // Q16: the line the disk notice fires at, a setting rather than T4.7's fixed 2 GiB.
+            "glyph": "altSpeed",
+            "description": qsTr("The notice fires once when the free space drops below this."),
+            "objectName": "lowDiskThresholdRow",
+            "field": {
+                "objectName": "lowDiskThresholdField",
+                "minimum": 1,
+                "placeholder": () => qsTr("2"),
+                "trailing": qsTr("GiB"),
+                "empty": 2
+            },
             "control": "number",
             "read": () => App.lowDiskThresholdGiB,
             "write": value => App.lowDiskThresholdGiB = value
         },
-        // #24 T8: the weekly recap.
-        root._notification("weekly", qsTr("Weekly recap")),
+        // #24 T8 (docs/22 §6, DECISIONS C6): one notice on Sunday evening, off by default;
+        // its button opens the seed console on 7d.
+        root._notification("weekly", qsTr("Weekly recap"), "statusSeeding",
+                           qsTr("On Sunday evening: what the week gave, its best day, the rare torrents you kept alive. It opens the seed console on the week.")),
         {
             // DECISIONS C24 H11 (#171): the skins, board 46's three choices in its order,
             // then the person's own by folder name (C37 U1), so enter, the everything
@@ -247,8 +331,13 @@ QtObject {
             "id": "appearance.skin",
             "pane": "appearance",
             "title": qsTr("Skin"),
+            "glyph": "appearance",
+            "description": () => root.skinDescription(),
+            "objectName": "skinRow",
+            "chipName": "skinChip-",
+            "look": "skin",
             "control": "choice",
-            "options": root.builtInSkins.concat(App.userSkins.map(own => [own.name, own.name])),
+            "options": () => root.builtInSkins.concat(App.userSkins.map(own => [own.name, own.name])),
             "read": () => App.skinChoice,
             "write": value => App.skinChoice = value
         },
@@ -256,6 +345,8 @@ QtObject {
             "id": "appearance.followTheme",
             "pane": "appearance",
             "title": qsTr("Follow the Omarchy theme"),
+            "glyph": "appearance",
+            "description": qsTr("Off keeps the bundled Tokyo Night whatever the desktop does."),
             "control": "switch",
             "read": () => App.followOmarchyTheme,
             "write": on => App.followOmarchyTheme = on
@@ -265,6 +356,17 @@ QtObject {
             "id": "appearance.baseSize",
             "pane": "appearance",
             "title": qsTr("Base size"),
+            "glyph": "mark",
+            "description": qsTr("Everything scales from it. Empty follows shell.toml."),
+            "field": {
+                "objectName": "baseSizeField",
+                "minimum": 8,
+                "maximum": 32,
+                "emptyValue": () => Theme.font.baseSize,
+                "placeholder": () => qsTr("follow"),
+                "trailing": qsTr("px"),
+                "empty": 0
+            },
             "control": "number",
             "read": () => App.baseSizeOverride,
             "write": value => App.baseSizeOverride = value
@@ -274,6 +376,12 @@ QtObject {
             "id": "appearance.window",
             "pane": "appearance",
             "title": qsTr("Window"),
+            // Opaque by default, like every Omarchy 4.5 app; translucent takes the launcher's
+            // alpha (Q1), or the transparency the next row sets.
+            "glyph": "appearance",
+            "description": qsTr("Opaque like the other apps, or translucent: the launcher's wallpaper alpha."),
+            "objectName": "windowGroundRow",
+            "chipName": "groundChip-",
             "control": "choice",
             "options": [["opaque", qsTr("opaque")], ["translucent", qsTr("translucent")]],
             "read": () => App.windowGround,
@@ -284,6 +392,17 @@ QtObject {
             "id": "appearance.windowAlpha",
             "pane": "appearance",
             "title": qsTr("Window transparency"),
+            "glyph": "altSpeed",
+            "description": qsTr("How much wallpaper shows through the window, 50–100. Empty follows shell.toml."),
+            "objectName": "windowAlphaRow",
+            "field": {
+                "objectName": "windowAlphaField",
+                "minimum": 50,
+                "maximum": 100,
+                "placeholder": () => String(Math.round(Theme.defaultWindowAlpha * 100)),
+                "trailing": qsTr("%"),
+                "empty": 0
+            },
             "control": "number",
             "shown": () => App.windowGround === "translucent",
             "read": () => App.windowAlphaOverride,
@@ -294,6 +413,10 @@ QtObject {
             "id": "appearance.addWindow",
             "pane": "appearance",
             "title": qsTr("Add window"),
+            "glyph": "add",
+            "description": qsTr("two columns puts the torrent's files and About beside its options when the screen has the room; one column keeps them under."),
+            "objectName": "addWindowRow",
+            "chipName": "addWindowChip-",
             "control": "choice",
             "options": [["two", qsTr("two columns")], ["one", qsTr("one column")]],
             "read": () => App.addWindowLayout,
@@ -303,6 +426,12 @@ QtObject {
             "id": "appearance.inTheBar",
             "pane": "appearance",
             "title": qsTr("In the bar"),
+            // docs/33 D25 (W3): one choice, since both carry the same menu (D24).
+            "glyph": "mark",
+            "description": () => root._inTheBarText(),
+            "objectName": "inTheBarRow",
+            "chipName": "inTheBar_",
+            "held": () => App.barWidget.busy,
             "control": "choice",
             "options": [["widget", qsTr("widget")], ["tray", qsTr("tray icon")], ["both", qsTr("both")],
                 ["none", qsTr("none")]],
@@ -315,6 +444,16 @@ QtObject {
             "id": "appearance.widget",
             "pane": "appearance",
             "title": qsTr("Widget"),
+            "glyph": "settings",
+            "description": () => App.barWidget.inBar ? qsTr("what it shows and what its clicks do: the gear in its popup.")
+                                                     : qsTr("in the bar with widget or both."),
+            "objectName": "barWidgetRow",
+            "button": {
+                "text": qsTr("customize"),
+                "chip": true,
+                "objectName": "barWidgetCustomize",
+                "enabled": () => App.barWidget.inBar && !App.barWidget.busy
+            },
             "control": "action",
             "enabled": () => App.barWidget.inBar && !App.barWidget.busy
         },
@@ -323,6 +462,13 @@ QtObject {
             "id": "appearance.omarchyMenu",
             "pane": "appearance",
             "title": qsTr("In the Omarchy menu"),
+            // Board 53 §6 (C36 M12–M15): off until asked; dimmed, saying why, where omaseed
+            // can't write its block.
+            "glyph": "omarchyMenu",
+            "description": () => root._omarchyMenuText(),
+            "lead": () => App.omarchyMenuOffered && App.omarchyMenuReason.length > 0 ? App.omarchyMenuReason + ". " : "",
+            "objectName": "omarchyMenuRow",
+            "toggleName": "omarchyMenuToggle",
             "control": "switch",
             "enabled": () => App.omarchyMenuOffered,
             "read": () => App.inOmarchyMenu,
@@ -334,6 +480,8 @@ QtObject {
             "id": "appearance.scrollHint",
             "pane": "appearance",
             "title": qsTr("Scroll hint"),
+            "glyph": "scrollHint",
+            "description": qsTr("how lists say there is more above or below: the rail and every palette."),
             "control": "choice",
             "options": [["chevrons", qsTr("counted")], ["fade", qsTr("fade")], ["scrollbar", qsTr("scrollbar")]],
             "read": () => App.railScrollHint,
@@ -344,6 +492,10 @@ QtObject {
             "id": "appearance.surfaceTint",
             "pane": "appearance",
             "title": qsTr("Surface tint"),
+            "glyph": "sidebar",
+            "description": qsTr("a light fill behind the rail."),
+            "objectName": "surfaceTintRow",
+            "chipName": "tintChip-",
             "control": "choice",
             "options": [[0, qsTr("off")], [4, qsTr("4 %")], [8, qsTr("8 %")]],
             "read": () => App.surfaceTint,
@@ -354,6 +506,8 @@ QtObject {
             "id": "appearance.trackerHosts",
             "pane": "appearance",
             "title": qsTr("Tracker hosts"),
+            "glyph": "host",
+            "description": qsTr("how a long tracker host fits the rail."),
             "control": "choice",
             "options": [["prefix", qsTr("drop prefix")], ["left", qsTr("cut start")], ["right", qsTr("cut end")]],
             "read": () => App.trackerHostStyle,
@@ -364,6 +518,8 @@ QtObject {
             "id": "appearance.detailsPlacement",
             "pane": "appearance",
             "title": qsTr("Details panel"),
+            "glyph": "sidebar",
+            "description": qsTr("auto puts it right when the window is 16:10 or wider, else at the bottom. I cycles it."),
             "control": "choice",
             "options": [["auto", qsTr("auto")], ["right", qsTr("right")], ["bottom", qsTr("bottom")]],
             "read": () => App.detailsPlacement,
@@ -374,6 +530,10 @@ QtObject {
             "id": "appearance.pulseRows",
             "pane": "appearance",
             "title": qsTr("Pulse sending rows"),
+            // Off by default (docs/22 §6, DECISIONS C7).
+            "glyph": "statusSeeding",
+            "description": qsTr("a green tick at the left of each row that is uploading, breathing faster the more it sends. Still when the desktop asks for less motion."),
+            "objectName": "pulseRowsRow",
             "control": "switch",
             "read": () => App.pulseRows,
             "write": on => App.pulseRows = on
@@ -383,6 +543,12 @@ QtObject {
             "id": "appearance.speedsPlace",
             "pane": "appearance",
             "title": qsTr("Speeds"),
+            // The title bar by default, a line under each; the status line keeps the count, the
+            // free space and the sync either way.
+            "glyph": "arrowDown",
+            "description": qsTr("where ↓ and ↑ are shown. The title bar draws the last minute under each."),
+            "objectName": "speedsPlaceRow",
+            "chipName": "speedsChip-",
             "control": "choice",
             "options": [["title", qsTr("title bar")], ["status", qsTr("status line")]],
             "read": () => App.speedsPlace,
@@ -392,12 +558,29 @@ QtObject {
             "id": "backup.backUp",
             "pane": "backup",
             "title": qsTr("Back up omaseed"),
+            "glyph": "arrowDown",
+            "description": () => App.backupSummary,
+            "objectName": "backupRow",
+            "button": {
+                "text": qsTr("back up…"),
+                "primary": true,
+                "bordered": true,
+                "setsCursor": true
+            },
             "control": "action"
         },
         {
             "id": "backup.restore",
             "pane": "backup",
             "title": qsTr("Restore"),
+            "glyph": "arrowUp",
+            "description": qsTr("From an omaseed backup. You pick the parts; what is here now is copied aside first."),
+            "objectName": "restoreRow",
+            "button": {
+                "text": qsTr("restore…"),
+                "bordered": true,
+                "setsCursor": true
+            },
             "control": "action"
         },
         {
@@ -405,6 +588,21 @@ QtObject {
             "id": "backup.auto",
             "pane": "backup",
             "title": qsTr("Automatic copies"),
+            "glyph": "recheck",
+            // D3 a (#32): each server's qBittorrent settings go with them, which the scope line
+            // says now (docs/34 D1 a).
+            "description": () => {
+                const where = qsTr("Into %1, the last 4 kept.").arg(App.backupsDirText);
+                if (App.autoBackupMode === "off")
+                    return qsTr("Off: backups are made by hand only. On, they go into %1, the last 4 kept.").arg(App.backupsDirText);
+                return App.lastBackupText.length > 0 ? where + " " + qsTr("Last one: %1.").arg(App.lastBackupText)
+                                                     : where + " " + qsTr("The first one is made within the hour.");
+            },
+            "objectName": "autoBackupRow",
+            "button": {
+                "text": qsTr("open folder"),
+                "run": () => App.openBackupsFolder()
+            },
             "control": "choice",
             "options": [["off", qsTr("off")], ["weekly", qsTr("weekly")], ["daily", qsTr("daily")]],
             "read": () => App.autoBackupMode,
@@ -415,6 +613,7 @@ QtObject {
             "id": "about.widgetLine",
             "pane": "about",
             "title": qsTr("Companion bar widget"),
+            "look": "form",
             "control": "action"
         }
     ]
@@ -429,6 +628,83 @@ QtObject {
     /// The own row `id`, or null.
     function own(id: string): var {
         return root._ownById[id] ?? null;
+    }
+
+    /// The rows own pane `pane` draws, in order: every row of it but those drawn inside
+    /// another (`within`), shown or not (a row hides while it isn't).
+    function paneRows(pane: string): var {
+        return root.ownRows.filter(row => row.pane === pane && row.within === undefined);
+    }
+
+    /// Whether own row `id` is in its pane now.
+    function isShown(id: string): bool {
+        const row = root.own(id);
+        return row !== null && root._shown(row);
+    }
+
+    /// Whether `enter` and its control do anything on own row `id` now.
+    function isEnabled(id: string): bool {
+        const row = root.own(id);
+        return row !== null && root._enabled(row);
+    }
+
+    /// Own row `id`'s words under its title, as they read now.
+    function description(id: string): string {
+        const row = root.own(id);
+        if (row === null || row.description === undefined)
+            return "";
+        return typeof row.description === "function" ? row.description() : row.description;
+    }
+
+    /// Board 46's line under each skin; following the desktop also says what it draws now.
+    /// A skin of the person's says its own description, else its folder's name (C37 U1).
+    function skinDescription(): string {
+        const choice = App.skinChoice;
+        if (choice === "console")
+            return qsTr("BASELINE's plates, labels and lamps, in any theme.");
+        if (choice === "desktop") {
+            const drawn = root.builtInSkins.find(option => option[0] === Theme.skin.name);
+            return qsTr("The console when omarchy-console's skin is on, Omarchy otherwise. Now: %1.")
+                .arg(drawn !== undefined ? drawn[1] : Theme.skin.name);
+        }
+        if (!root.builtInSkins.some(option => option[0] === choice)) {
+            const mine = App.userSkins.find(own => own.name === choice);
+            return mine && mine.description.length > 0 ? mine.description : choice;
+        }
+        return qsTr("Quiet and monospace, in any theme. The default.");
+    }
+
+    /// docs/33 D25: In the bar's words, or what the widget is doing now.
+    function _inTheBarText(): string {
+        if (App.barWidget.busy)
+            return App.barWidget.inBar ? qsTr("taking the widget out of the bar…") : qsTr("putting the widget in the bar…");
+        if (App.barWidget.message.length > 0 && !App.barWidget.lastOk)
+            return App.barWidget.message;
+        const words = qsTr("widget: the tray icon hides while the widget runs. Both carry the same menu: servers, alternative limits, pause or resume torrents, settings, quit.");
+        if (!App.barWidget.available && !App.barWidget.inBar)
+            return words + "\n" + qsTr("The widget needs the Omarchy shell and omaseed's installed widget.");
+        return words;
+    }
+
+    /// Board 53 §6 (C36 M12–M15): In the Omarchy menu's words. Where the switch can move, what
+    /// the block holds; where it can't (a row of the user's, no safe place for a comma, no
+    /// Omarchy menu), why, and the row is dimmed.
+    function _omarchyMenuText(): string {
+        const file = App.omarchyMenuFile;
+        const reason = App.omarchyMenuReason;
+        switch (App.omarchyMenuState) {
+        case "usersRow":
+            {
+                const line = reason.match(/^line (\d+) uses (\S+)$/);
+                return line ? qsTr("another row in %1 uses %2, on line %3.").arg(file).arg(line[2]).arg(line[1]) : qsTr("another row in %1 uses trigger.torrents.").arg(file);
+            }
+        case "noSafePlace":
+            return qsTr("couldn't add the block to %1: %2.").arg(file).arg(reason);
+        case "noMenu":
+            return qsTr("needs Omarchy's menu.");
+        default:
+            return qsTr("Trigger › Torrents: add, search, speeds, pause and resume, servers. Type torr in the menu, or bind omarchy menu summon torrents.");
+        }
     }
 
     function _shown(row: var): bool {
@@ -468,7 +744,9 @@ QtObject {
     /// Every option of own choice `id`, as `[[value, text], …]`, offered or not.
     function allOptions(id: string): var {
         const row = root.own(id);
-        return row !== null && row.options ? row.options : [];
+        if (row === null || !row.options)
+            return [];
+        return typeof row.options === "function" ? row.options() : row.options;
     }
 
     /// Own choice `id` can take `value` now.
