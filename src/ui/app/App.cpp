@@ -5292,75 +5292,84 @@ void App::runServerTest(const Server &server, const QString &secret, bool announ
     QElapsedTimer elapsed;
     elapsed.start();
     const QString id = server.id;
-    connect(recognizer,
-            &EngineRecognizer::finished,
-            this,
-            [this, recognizer, server, secret, announce, elapsed, id](const Recognition &found) {
-                recognizer->deleteLater();
-                // C14 E4: an engine this build drives goes on to its own signed-in probe and
-                // count; a version it refuses (K8) stops here, in the recogniser's words.
-                if (found.recognised() && !found.signInRefused &&
-                    engineSupport(found.engine, found.version, found.apiVersion).usable()) {
-                    runEngineTest(server, secret, announce, elapsed, found.engine);
-                    return;
+    connect(
+        recognizer,
+        &EngineRecognizer::finished,
+        this,
+        [this, recognizer, server, secret, announce, elapsed, id](const Recognition &found) {
+            recognizer->deleteLater();
+            // C14 E4: an engine this build drives goes on to its own signed-in probe and
+            // count; a version it refuses (K8) stops here, in the recogniser's words.
+            if (found.recognised() && !found.signInRefused &&
+                engineSupport(found.engine, found.version, found.apiVersion).usable()) {
+                runEngineTest(server, secret, announce, elapsed, found.engine);
+                return;
+            }
+            const int latency = int(elapsed.elapsed());
+            QVariantMap info = testInfo(found.engine, found.endpoint);
+            QString error;
+            QString detail;
+            QString version = found.version;
+            QString apiVersion = found.apiVersion;
+            if (found.outcome == Recognition::Outcome::Failed) {
+                // As the engine's own probe would have said it.
+                const QString pinned = server.certificateSha256;
+                error = found.error.toString();
+                if (found.error.kind() == ApiError::Kind::Certificate) {
+                    detail = error;
+                    error = certificateRefusedText(pinned);
+                    if (announce)
+                        Q_EMIT serverCertificateRefused(
+                            id, found.error.certificateSha256(), pinned);
                 }
-                const int latency = int(elapsed.elapsed());
-                QVariantMap info = testInfo(found.engine, found.endpoint);
-                QString error;
-                QString detail;
-                QString version = found.version;
-                QString apiVersion = found.apiVersion;
-                if (found.outcome == Recognition::Outcome::Failed) {
-                    // As the engine's own probe would have said it.
-                    const QString pinned = server.certificateSha256;
-                    error = found.error.toString();
-                    if (found.error.kind() == ApiError::Kind::Certificate) {
-                        detail = error;
-                        error = certificateRefusedText(pinned);
-                        if (announce)
-                            Q_EMIT serverCertificateRefused(
-                                id, found.error.certificateSha256(), pinned);
-                    }
-                } else if (found.outcome == Recognition::Outcome::Unrecognised) {
-                    // K8: says so, and "save anyway" stays.
-                    info.insert(QStringLiteral("unrecognised"), true);
-                    const QList<EngineKind> asked = found.asked;
-                    error = asked.size() == 1
-                                ? tr("%1 didn't answer as %2")
-                                      .arg(server.url.toString(QUrl::RemoveUserInfo),
-                                           engineDisplayName(asked.first()))
-                                : tr("%1 answered, but not as qBittorrent, Transmission or Deluge")
-                                      .arg(server.url.toString(QUrl::RemoveUserInfo));
-                    detail = found.error.toString();
-                } else if (found.signInRefused) {
-                    error = credentialRefusedText(ApiError(ApiError::Kind::Unauthorized, {}),
-                                                  server.authMode);
-                    detail = tr("%1 turned the login down").arg(engineDisplayName(found.engine));
-                } else {
-                    // K8, K9: a version omaseed refuses, or an engine it can't drive yet.
-                    const EngineSupport support =
-                        engineSupport(found.engine, found.version, found.apiVersion);
-                    info.insert(QStringLiteral("refused"), !support.usable());
-                    info.insert(QStringLiteral("versionRefused"), support.versionRefused);
-                    error = support.refusal;
-                    detail = support.advice;
-                }
-                info.insert(QStringLiteral("wantsSignIn"), found.wantsSignIn);
-                info.insert(QStringLiteral("daemons"), found.daemons);
-                info.insert(QStringLiteral("daemonConnected"), found.daemonConnected);
-                m_probing.remove(id);
-                m_serverList->setProbeResult(id,
-                                             false,
-                                             QString(),
-                                             QString(),
-                                             -1,
-                                             latency,
-                                             error,
-                                             info.value("engine").toString());
-                if (announce)
-                    Q_EMIT serverTested(
-                        id, false, version, apiVersion, -1, latency, error, detail, info);
-            });
+            } else if (found.outcome == Recognition::Outcome::Unrecognised) {
+                // K8: says so, and "save anyway" stays.
+                info.insert(QStringLiteral("unrecognised"), true);
+                const QList<EngineKind> asked = found.asked;
+                error = asked.size() == 1
+                            ? tr("%1 didn't answer as %2")
+                                  .arg(server.url.toString(QUrl::RemoveUserInfo),
+                                       engineDisplayName(asked.first()))
+                            : tr("%1 answered, but not as qBittorrent, Transmission or Deluge")
+                                  .arg(server.url.toString(QUrl::RemoveUserInfo));
+                detail = found.error.toString();
+            } else if (found.signInRefused) {
+                error = credentialRefusedText(ApiError(ApiError::Kind::Unauthorized, {}),
+                                              server.authMode);
+                detail = tr("%1 turned the login down").arg(engineDisplayName(found.engine));
+            } else if (found.wantsSignIn) {
+                // #252: a Transmission with rpc-authentication-required answers 401 before
+                // it names its version, so this is a login to ask for, not a version
+                // to refuse.
+                error = credentialRefusedText(ApiError(ApiError::Kind::Unauthorized, {}),
+                                              AuthMode::None);
+                detail =
+                    tr("%1 asks for a username and password").arg(engineDisplayName(found.engine));
+            } else {
+                // K8, K9: a version omaseed refuses, or an engine it can't drive yet.
+                const EngineSupport support =
+                    engineSupport(found.engine, found.version, found.apiVersion);
+                info.insert(QStringLiteral("refused"), !support.usable());
+                info.insert(QStringLiteral("versionRefused"), support.versionRefused);
+                error = support.refusal;
+                detail = support.advice;
+            }
+            info.insert(QStringLiteral("wantsSignIn"), found.wantsSignIn);
+            info.insert(QStringLiteral("daemons"), found.daemons);
+            info.insert(QStringLiteral("daemonConnected"), found.daemonConnected);
+            m_probing.remove(id);
+            m_serverList->setProbeResult(id,
+                                         false,
+                                         QString(),
+                                         QString(),
+                                         -1,
+                                         latency,
+                                         error,
+                                         info.value("engine").toString());
+            if (announce)
+                Q_EMIT serverTested(
+                    id, false, version, apiVersion, -1, latency, error, detail, info);
+        });
     recognizer->start(server.url, only);
 }
 
