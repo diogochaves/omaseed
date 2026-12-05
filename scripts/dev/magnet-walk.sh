@@ -30,7 +30,9 @@
 # name, two trackers and the guess; coming with the list; meanwhile led by "Fill in the
 # left"), on a lookup clock 6 times faster, through "still looking" to "may never come".
 # OMASEED_MAGNET_WALK_FROM=program (or guess, or wait) runs that step alone, on a box with its
-# own qBittorrent.
+# own qBittorrent. On that second box, after the add before the list, the Sampler's .torrent is
+# added from the add window with sampler.mkv unticked (#181): its priority 0 on the server, the
+# file never written, then taken off; OMASEED_MAGNET_WALK_FROM=unticked runs that step alone.
 #
 #   scripts/dev/magnet-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                               # OUT_DIR/index.md says what to look for in each
@@ -405,6 +407,58 @@ for n in json.load(sys.stdin):
     omabox click -b "$BOX" --window "$ADD_WIN" $at >/dev/null
 }
 
+# ---- the box's own qBittorrent (app-box.sh --qbt) and the swarm's seeder ------------------
+SEEDER="http://127.0.0.1:8083/api/v2"
+# seeder_field NAME KEY: KEY of the seeder's torrent called NAME.
+seeder_field() {
+    curl -fs "$SEEDER/torrents/info" | python3 -c '
+import json, sys
+for t in json.load(sys.stdin):
+    if t["name"] == sys.argv[1]:
+        print(t[sys.argv[2]]); break' "$1" "$2"
+}
+# box_files HASH: the file priorities the box's qBittorrent holds for HASH, comma-separated.
+box_files() {
+    omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/torrents/files?hash=$1" |
+        python3 -c 'import json, sys; print(",".join(str(f["priority"]) for f in json.load(sys.stdin)))'
+}
+# box_priorities_are HASH LIST [SECONDS]: until HASH's priorities read LIST.
+box_priorities_are() {
+    for _ in $(seq 1 $((${3:-10} * 2))); do
+        [ "$(box_files "$1" 2>/dev/null)" = "$2" ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
+# box_progress HASH: HASH's progress on the box's qBittorrent ("" when it has none).
+box_progress() {
+    omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/torrents/info?hashes=$1" |
+        python3 -c 'import json, sys; t = json.load(sys.stdin); print(t[0]["progress"] if t else "")'
+}
+box_finished() {
+    for _ in $(seq 1 60); do
+        [ "$(box_progress "$1" 2>/dev/null)" = 1 ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
+# box_appears HASH: until the box's qBittorrent has HASH.
+box_appears() {
+    for _ in $(seq 1 20); do
+        [ -n "$(box_progress "$1" 2>/dev/null)" ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
+# gone_from_box HASH: until the box's qBittorrent no longer has HASH.
+gone_from_box() {
+    for _ in $(seq 1 20); do
+        [ -z "$(box_progress "$1" 2>/dev/null)" ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
+
 MOVIE="Open Movie Night (2026)"
 # Board 68 (DECISIONS C57 AX3, AX4, AX11, #172): a program in a film's torrent, in the add
 # window on a box with its own qBittorrent. Never added: the window is closed each time.
@@ -556,6 +610,92 @@ wait_step() {
     guess_cleanup
 }
 
+# #181: a .torrent added through the add sheet with a file unticked, on a box with its own
+# qBittorrent. A magnet sends its priorities with the add (step 6); a .torrent goes another way:
+# added stopped, then its file priorities, then started. The Sampler's .torrent (app-box.sh put
+# every swarm .torrent in ~/Downloads) with sampler.mkv (24 MB) unticked: only the 43 KB of
+# README.txt and sampler.srt come from the seeder, into the box's ~/Torrents (DECISIONS C63).
+# file_prio HASH NAME: NAME's priority on the box's qBittorrent ("" when it has no such file).
+file_prio() {
+    omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/torrents/files?hash=$1" | python3 -c '
+import json, sys
+print(next((str(f["priority"]) for f in json.load(sys.stdin) if f["name"].split("/")[-1] == sys.argv[1]), ""))' "$2"
+}
+# skipped_alone HASH NAME [SECONDS]: until NAME's priority is 0 and every other file's is not.
+skipped_alone() {
+    local files
+    for _ in $(seq 1 $((${3:-10} * 2))); do
+        files="$(omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/torrents/files?hash=$1" 2>/dev/null)"
+        printf '%s' "$files" | python3 -c '
+import json, sys
+fs = json.load(sys.stdin)
+sys.exit(0 if fs and all((f["priority"] == 0) == (f["name"].split("/")[-1] == sys.argv[1]) for f in fs) else 1)' "$2" 2>/dev/null &&
+            return 0
+        sleep 0.5
+    done
+    echo "    priorities: $(box_files "$1" 2>/dev/null)" >&2
+    return 1
+}
+# untick NAME: a click on the download tick of the add window's file row NAME.
+untick() {
+    local at
+    at="$(omabox tree -b "$BOX" --window "$ADD_WIN" --json 2>/dev/null | python3 -c '
+import json, sys
+nodes = [n for n in json.load(sys.stdin) if n.get("w", 0) > 0]
+row = next((n for n in nodes if n.get("name") == sys.argv[1] and n.get("role") == "list item"), None)
+if row:
+    for n in nodes:
+        mid = n["y"] + n["h"] // 2
+        if n.get("name") == "download" and row["y"] <= mid < row["y"] + row["h"]:
+            print(n["x"] + n["w"] // 2, mid)
+            break' "$1")"
+    [ -n "$at" ] || return 1
+    # shellcheck disable=SC2086 # "X Y"
+    omabox click -b "$BOX" --window "$ADD_WIN" $at >/dev/null
+}
+# never_written PATH: PATH is absent from the box, or has no block allocated (stat -c %b).
+never_written() {
+    # shellcheck disable=SC2016 # expands in the box's sh, which gets PATH as $1
+    omabox run -b "$BOX" -- sh -c '[ ! -e "$1" ] || [ "$(stat -c %b "$1")" = 0 ]' _ "$1"
+}
+box_has_file() { omabox run -b "$BOX" -- test -s "$1"; }
+unticked_step() {
+    local hash dir
+    hash="$(seeder_field "$PUBLIC" hash)"
+    [ -n "$hash" ] || { echo "the seeder lacks $PUBLIC: run scripts/dev/swarm.sh seed" >&2; exit 1; }
+    dir="$HOME_IN_BOX/Torrents/$PUBLIC"
+    close_window main || true
+    sleep 1
+    open_in_box "$HOME_IN_BOX/Downloads/$PUBLIC.torrent"
+    check "a .torrent: the add window read the Sampler" add_shows "$PUBLIC"
+    check "a .torrent: its three files listed" add_shows "sampler.mkv"
+    if untick "sampler.mkv"; then
+        check "sampler.mkv unticked: Files says 2 of 3" add_shows "2 of 3 files"
+    else
+        check "sampler.mkv: its row's tick in the add window" false
+    fi
+    step "A .torrent, a file unticked" "The add window for $PUBLIC from its .torrent: Files \"2 of 3 files · 43 KB\", sampler.mkv unticked and \"skip\", README.txt and sampler.srt ticked; the free line needs 43 KB."
+    check "add pressed" add_click "add" "button"
+    check "the add window closed" add_gone
+    check "on the box's qBittorrent" box_appears "$hash"
+    check "sampler.mkv's priority is 0, the others' are not (#181)" skipped_alone "$hash" "sampler.mkv"
+    if box_finished "$hash"; then
+        check "and it finished (started after its priorities)" true
+    else
+        # Not done after 30 s: the disk is still read below, and this line says how far it got.
+        check "and it finished (started after its priorities): progress $(box_progress "$hash")" false
+    fi
+    check "sampler.mkv was never written (absent or no blocks)" never_written "$dir/sampler.mkv"
+    check "sampler.srt was" box_has_file "$dir/sampler.srt"
+    check "README.txt was" box_has_file "$dir/README.txt"
+    # shellcheck disable=SC2016 # expands in the inner sh, which gets the priority as $1
+    check "sampler.mkv still at priority 0 once done" sh -c '[ "$1" = 0 ]' _ "$(file_prio "$hash" sampler.mkv)"
+    omabox run -b "$BOX" -- curl -fs -X POST "http://127.0.0.1:8090/api/v2/torrents/delete" \
+        -d "hashes=$hash" -d deleteFiles=true >/dev/null
+    check "the Sampler is off the box with its files" gone_from_box "$hash"
+    check "and its folder is gone" never_written "$dir/sampler.srt"
+}
+
 # finish_walk: the checks into index.md, and a failed check fails the walk, so a caller need
 # not read index.md to know.
 finish_walk() {
@@ -580,7 +720,7 @@ finish_walk() {
 cleanup() {
     [ -z "$OUT" ] || "$repo/scripts/dev/look.sh" "$OUT" || true  # copies to Read (#251)
     if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = guess ] ||
-        [ "${OMASEED_MAGNET_WALK_FROM:-}" = wait ]; then
+        [ "${OMASEED_MAGNET_WALK_FROM:-}" = wait ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = unticked ]; then
         [ "$INTERACTIVE" = 1 ] || omabox down -b "$BOX" >/dev/null 2>&1 || true
         return 0
     fi
@@ -609,9 +749,9 @@ cleanup() {
 trap cleanup EXIT
 
 # OMASEED_MAGNET_WALK_FROM=program|guess|wait: one of board 68's steps alone, on a box with its
-# own qBittorrent (app-box.sh --qbt --handlers); the playground is left as it is.
+# own qBittorrent; =unticked: #181's .torrent with a file unticked, the same way (app-box.sh --qbt --handlers); the playground is left as it is.
 case "${OMASEED_MAGNET_WALK_FROM:-}" in
-program | guess | wait)
+program | guess | wait | unticked)
     BOX="${OMASEED_MAGNET_BOX:-magnet-walk}-qbt"
     omabox down -b "$BOX" >/dev/null 2>&1 || true
     if [ "$INTERACTIVE" = 0 ]; then
@@ -633,6 +773,7 @@ program | guess | wait)
     program) program_step ;;
     guess) guess_step ;;
     wait) wait_step ;;
+    unticked) unticked_step ;;
     esac
     finish_walk
     exit 0
@@ -957,15 +1098,6 @@ check "in the tray: the main window stayed there" main_in_tray
 # 127.0.0.1 tracker, so once one is in the library the Sampler's magnet would read as a private
 # tracker's (F5). First an add pressed before the Sampler's list is in (#193). The lookup's clock runs 6 times faster (OMASEED_LOOKUP_CLOCK_SCALE), so the
 # private magnet's "still looking" (10 s) and "may never come" (60 s) come in 2 and 10 s.
-SEEDER="http://127.0.0.1:8083/api/v2"
-# seeder_field NAME KEY: KEY of the seeder's torrent called NAME.
-seeder_field() {
-    curl -fs "$SEEDER/torrents/info" | python3 -c '
-import json, sys
-for t in json.load(sys.stdin):
-    if t["name"] == sys.argv[1]:
-        print(t[sys.argv[2]]); break' "$1" "$2"
-}
 PRIVATE_NAME="Field Recordings Vol. 3 [FLAC]"
 SAMPLER_MAGNET="$(seeder_field "$PUBLIC" magnet_uri)"
 SAMPLER_HASH="$(seeder_field "$PUBLIC" hash)"
@@ -980,40 +1112,9 @@ qbt_args=(up -b "$BOX" --qbt --handlers)
 [ "$INTERACTIVE" = 1 ] && qbt_args+=(--interactive)
 OMASEED_LOOKUP_CLOCK_SCALE=6 "$repo/scripts/dev/app-box.sh" "${qbt_args[@]}" >/dev/null
 SAMPLER_DIR=/home/sbx/Torrents/$PUBLIC
+# shellcheck disable=SC2016 # the box's $HOME, expanded inside the box
+HOME_IN_BOX="$(omabox run -b "$BOX" -- sh -c 'printf %s "$HOME"')"
 
-# box_files HASH: the file priorities the box's qBittorrent holds for HASH, comma-separated.
-box_files() {
-    omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/torrents/files?hash=$1" |
-        python3 -c 'import json, sys; print(",".join(str(f["priority"]) for f in json.load(sys.stdin)))'
-}
-# box_priorities_are HASH LIST [SECONDS]: until HASH's priorities read LIST.
-box_priorities_are() {
-    for _ in $(seq 1 $((${3:-10} * 2))); do
-        [ "$(box_files "$1" 2>/dev/null)" = "$2" ] && return 0
-        sleep 0.5
-    done
-    return 1
-}
-# box_progress HASH: HASH's progress on the box's qBittorrent ("" when it has none).
-box_progress() {
-    omabox run -b "$BOX" -- curl -fs "http://127.0.0.1:8090/api/v2/torrents/info?hashes=$1" |
-        python3 -c 'import json, sys; t = json.load(sys.stdin); print(t[0]["progress"] if t else "")'
-}
-box_finished() {
-    for _ in $(seq 1 60); do
-        [ "$(box_progress "$1" 2>/dev/null)" = 1 ] && return 0
-        sleep 0.5
-    done
-    return 1
-}
-# box_appears HASH: until the box's qBittorrent has HASH.
-box_appears() {
-    for _ in $(seq 1 20); do
-        [ -n "$(box_progress "$1" 2>/dev/null)" ] && return 0
-        sleep 0.5
-    done
-    return 1
-}
 no_mkv() { omabox run -b "$BOX" -- test ! -e "$SAMPLER_DIR/sampler.mkv"; }
 has_srt() { omabox run -b "$BOX" -- test -f "$SAMPLER_DIR/sampler.srt"; }
 
@@ -1047,13 +1148,6 @@ else
 fi
 omabox run -b "$BOX" -- curl -fs -X POST "http://127.0.0.1:8090/api/v2/torrents/delete" \
     -d "hashes=$SAMPLER_HASH" -d deleteFiles=true >/dev/null
-gone_from_box() {
-    for _ in $(seq 1 20); do
-        [ -z "$(box_progress "$1" 2>/dev/null)" ] && return 0
-        sleep 0.5
-    done
-    return 1
-}
 check "the Sampler is off the box again" gone_from_box "$SAMPLER_HASH"
 # And off the app's list, before step 6 hides the window (a hidden window syncs less often): a
 # Sampler still listed would make its magnet a duplicate there.
@@ -1066,6 +1160,13 @@ gone_from_app() {
 }
 check "and off the app's list" gone_from_app
 step "An add before the list" "The sheet is gone; Public Domain Sampler was a row, seeding, before the walk took it off again: the table is empty and the app is connected (the server is up)."
+
+# 5c. #181: the Sampler's .torrent added from the add window with sampler.mkv unticked, then
+# taken off again; the main window back and the Sampler off its list before step 6.
+unticked_step
+omabox run -b "$BOX" -d -- "$repo/build/omaseed" >/dev/null 2>&1
+check "a plain launch brought the main window back" main_focused
+check "the Sampler is off the app's list again" gone_from_app
 
 # 6. The Sampler's magnet with the app in the tray: the add window comes up with the sheet
 # (C35 W1), the main window stays in the tray, and the tree arrives in the sheet (F2).
