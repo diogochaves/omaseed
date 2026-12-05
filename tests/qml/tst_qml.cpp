@@ -4,6 +4,8 @@
 #include "ui/app/App.hpp"
 #include "ui/i18n/Translations.hpp"
 
+#include "OwnClock.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -131,8 +133,19 @@ private:
     omaseed::integration::ThemeReader *m_reader;
 };
 
-/// Hook for the QML test engine: hands each test file's engine the TestFiles and TestTheme
-/// above. The reader is the one every engine's Theme binds to, as main() wires its own.
+/// tests/OwnClock.hpp's clock, as `TestClock` (a context property): for a time limit that a
+/// loaded machine's wait for a CPU should not trip (#355). Read on the GUI thread, as QML is.
+class TestClock : public QObject
+{
+    Q_OBJECT
+
+public:
+    /// Milliseconds; only the difference of two readings means anything.
+    Q_INVOKABLE double now() const { return ownclock::nowMs(); }
+};
+
+/// Hook for the QML test engine: hands each test file's engine the TestFiles, TestTheme and
+/// TestClock above. The reader is the one every engine's Theme binds to, as main() wires its own.
 class Setup : public QObject
 {
     Q_OBJECT
@@ -151,12 +164,14 @@ public slots:
     {
         engine->rootContext()->setContextProperty(QStringLiteral("TestFiles"), &m_files);
         engine->rootContext()->setContextProperty(QStringLiteral("TestTheme"), m_theme.get());
+        engine->rootContext()->setContextProperty(QStringLiteral("TestClock"), &m_clock);
     }
 
     void cleanupTestCase() { omaseed::integration::Theme::setDefaultReader(nullptr); }
 
 private:
     TestFiles m_files;
+    TestClock m_clock;
     std::unique_ptr<omaseed::integration::ThemeReader> m_reader;
     std::unique_ptr<TestTheme> m_theme;
 };

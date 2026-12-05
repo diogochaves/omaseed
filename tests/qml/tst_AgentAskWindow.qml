@@ -54,7 +54,9 @@ TestCase {
         }
     }
 
-    // The longest the loop went without turning while it watches (#323).
+    // The longest the loop went without turning while it watches (#323), on TestClock: wall
+    // time less the GUI thread's wait for a CPU, so a busy machine is not read as a stall but
+    // a freeze still is (#355, tests/OwnClock.hpp).
     Timer {
         id: stallWatch
 
@@ -63,20 +65,20 @@ TestCase {
 
         function watch() {
             stallWatch.longest = 0;
-            stallWatch.last = Date.now();
+            stallWatch.last = TestClock.now();
             stallWatch.start();
         }
 
         function watched() {
             stallWatch.stop();
-            return Math.max(stallWatch.longest, Date.now() - stallWatch.last);
+            return Math.max(stallWatch.longest, TestClock.now() - stallWatch.last);
         }
 
         interval: 5
         repeat: true
 
         onTriggered: {
-            const now = Date.now();
+            const now = TestClock.now();
             stallWatch.longest = Math.max(stallWatch.longest, now - stallWatch.last);
             stallWatch.last = now;
         }
@@ -454,9 +456,9 @@ TestCase {
             };
         };
         request.groups = [group(0, 264), group(1, 338), group(2, 768)];
-        let clock = Date.now();
+        let clock = TestClock.now();
         const opened = testCase.makeOpen(request);
-        const openMs = Date.now() - clock;
+        const openMs = TestClock.now() - clock;
         const window = opened.window;
         // The rest of the boxes made over the next turns, each in its group's order.
         const last = "askTick-2:" + (1e6 + 2e4 + 767).toString(16);
@@ -466,25 +468,25 @@ TestCase {
         const fillStall = stallWatch.watched();
         compare(findChild(window.sheet, "askTick-1:" + (1e6 + 1e4 + 337).toString(16)).modelData.name,
                 "Lantern Festival 1.337");
-        clock = Date.now();
+        clock = TestClock.now();
         window.toggle("1:" + (1e6 + 1e4 + 5).toString(16));
-        const toggleMs = Date.now() - clock;
+        const toggleMs = TestClock.now() - clock;
         verify(window.sheet.note.startsWith("1369 rechecks ticked\n"), window.sheet.note);
-        clock = Date.now();
+        clock = TestClock.now();
         keyClick(Qt.Key_Tab);
         keyClick(Qt.Key_Tab);
-        const tabMs = (Date.now() - clock) / 2;
+        const tabMs = (TestClock.now() - clock) / 2;
         compare(window.sheet.focusables()[window.sheet.focusedIndex()].objectName,
                 "askTick-0:" + (1e6 + 1).toString(16));
-        clock = Date.now();
+        clock = TestClock.now();
         window.allow();
         wait(0);
-        const closeMs = Date.now() - clock;
+        const closeMs = TestClock.now() - clock;
         console.log(("#323: open %1 ms, the rest of the boxes at most %2 ms a turn, a tick %3 ms, "
                      + "a tab %4 ms, allow and close %5 ms").arg(openMs).arg(fillStall).arg(
                         toggleMs).arg(tabMs).arg(closeMs));
         compare(opened.ask.ticks.length, 1369);
-        // Generous, for a Debug build on a CI runner.
+        // Generous, for a Debug build on a CI runner; on TestClock, so load doesn't trip them.
         verify(openMs < 400, openMs);
         verify(toggleMs < 200, toggleMs);
         verify(tabMs < 200, tabMs);

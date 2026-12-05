@@ -19,6 +19,7 @@
 #include "ui/app/App.hpp"
 
 #include "FakeHttp.hpp"
+#include "OwnClock.hpp"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -717,7 +718,8 @@ void TestAppAgentPlan::usageFromTheBus()
 namespace {
 
 /// The longest the event loop went without turning while it lives (#323): a 5 ms timer that
-/// notes the widest gap between two of its turns.
+/// notes the widest gap between two of its turns, on tests/OwnClock.hpp's clock, so a loaded
+/// machine's wait for a CPU is not read as a stall (#355) while a freeze still is.
 class LoopWatch
 {
 public:
@@ -725,21 +727,23 @@ public:
     {
         m_timer.setInterval(5);
         QObject::connect(&m_timer, &QTimer::timeout, [this]() {
-            m_longest = std::max(m_longest, m_clock.restart());
+            const double now = ownclock::nowMs();
+            m_longest = std::max(m_longest, qint64(now - m_last));
+            m_last = now;
         });
-        m_clock.start();
+        m_last = ownclock::nowMs();
         m_timer.start();
     }
     qint64 longest() const { return m_longest; }
     void reset()
     {
         m_longest = 0;
-        m_clock.restart();
+        m_last = ownclock::nowMs();
     }
 
 private:
     QTimer m_timer;
-    QElapsedTimer m_clock;
+    double m_last = 0;
     qint64 m_longest = 0;
 };
 
