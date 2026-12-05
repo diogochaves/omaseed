@@ -260,14 +260,16 @@ int runSyncDemo()
                        .arg(text(TorrentModel::EtaTextRole), 8)
                        .arg(text(TorrentModel::CategoryRole), -12);
         }
-        out << QStringLiteral(
-                   "%1 torrents · %2 downloading · %3 seeding · ↓ %4 · ↑ %5 · %6 free · %7\n")
+        out << QStringLiteral("%1 torrents · %2 downloading · %3 seeding · ↓ %4 · ↑ %5 · %6 · %7\n")
                    .arg(torrents->count())
                    .arg(engine.counts()->downloading())
                    .arg(engine.counts()->seeding())
                    .arg(state->dlSpeedText(),
                         state->upSpeedText(),
-                        state->freeSpaceText(),
+                        // #357: a server that can't tell its free space.
+                        state->freeSpaceText().isEmpty()
+                            ? QStringLiteral("free space unknown")
+                            : QStringLiteral("%1 free").arg(state->freeSpaceText()),
                         state->connectionStatus());
     };
 

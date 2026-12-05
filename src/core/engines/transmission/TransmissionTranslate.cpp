@@ -656,8 +656,12 @@ ServerStatePatch serverState(const QJsonObject &stats,
     }
     if (has(sessionGet, "download_queue_enabled") || has(sessionGet, "seed_queue_enabled"))
         s.queueing = session.queueing;
-    if (freeSpace && has(*freeSpace, "size_bytes") && number(*freeSpace, "size_bytes") >= 0)
-        s.freeSpaceOnDisk = number(*freeSpace, "size_bytes");
+    // #357: asked, but no figure (a folder that isn't there answers -1, an error none): the
+    // free space is unknown (-1), never 0 and never the last figure.
+    if (freeSpace) {
+        const qint64 bytes = has(*freeSpace, "size_bytes") ? number(*freeSpace, "size_bytes") : -1;
+        s.freeSpaceOnDisk = bytes >= 0 ? bytes : -1;
+    }
     return s;
 }
 

@@ -311,7 +311,7 @@ void TestTransmissionTranslate::sessionFiguresAndLimits()
     QCOMPARE(slow.dlRateLimit, std::optional<qint64>(50 * 1000));
     QCOMPARE(slow.upRateLimit, std::optional<qint64>(50 * 1000));
     QVERIFY(!slow.freeSpaceOnDisk.has_value());
-    // A folder that isn't there answers -1 sizes: no figure.
+    // A folder that isn't there answers -1 sizes: unknown (-1, #357), so the last figure goes.
     const QJsonObject missing = fixture("free_space_missing.json")
                                     .value(QStringLiteral("error"))
                                     .toObject()
@@ -319,7 +319,9 @@ void TestTransmissionTranslate::sessionFiguresAndLimits()
                                     .toObject()
                                     .value(QStringLiteral("result"))
                                     .toObject();
-    QVERIFY(!TT::serverState({}, {}, missing).freeSpaceOnDisk.has_value());
+    QCOMPARE(TT::serverState({}, {}, missing).freeSpaceOnDisk, std::optional<qint64>(-1));
+    // Asked and refused (an empty answer): unknown too.
+    QCOMPARE(TT::serverState({}, {}, QJsonObject()).freeSpaceOnDisk, std::optional<qint64>(-1));
 
     const GlobalLimits limits = TT::globalLimits(sessionGet);
     QCOMPARE(limits.download, std::optional<qint64>(0));

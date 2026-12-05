@@ -738,7 +738,8 @@ Item {
                 "label": qsTr("checking"),
                 "spoken": qsTr("checking")
             });
-        if (step < 4)
+        // #357: a server that can't tell its free space gets no part, never "0 free".
+        if (step < 4 && App.globalState.freeSpaceText.length > 0)
             parts.push({
                 "value": App.globalState.freeSpaceText,
                 "label": qsTr("free")
