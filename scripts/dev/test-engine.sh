@@ -14,8 +14,9 @@
 #                   (linuxserver/transmission, pinned to a 4.1 build) in a rootless podman
 #                   container "omaseed-transmission", its RPC published on 127.0.0.1:8087 only, no
 #                   login. The container sees two host folders: /downloads (the profile's
-#                   downloads/) and /far (its far/, a btrfs subvolume where the profile is on
-#                   btrfs, so a move there is a copy, not a rename). A server saved for it needs
+#                   downloads/) and /far (its far/, a link to a folder in RAM, /tmp: a move
+#                   there is a copy, not a rename, and writes no drive, DECISIONS C63; what is
+#                   moved there is gone after a reboot). A server saved for it needs
 #                   the path map /downloads -> PROFILE/downloads and /far -> PROFILE/far. It runs
 #                   in podman's keep-id user namespace, so its files are the current user's.
 #   --deluge        deluged (its RPC on 127.0.0.1:58847) and deluge-web on 127.0.0.1:8086
@@ -67,6 +68,7 @@ transmission-podman)
   # A LinuxServer build of Transmission 4.1.3, the version the native playground runs.
   IMAGE="docker.io/linuxserver/transmission:4.1.3-r0-ls366"
   FAR="$PROFILE/far"
+  FAR_RAM="${OMASEED_TRANSMISSION_PODMAN_FAR_RAM:-/tmp/omaseed-transmission-podman-far-$(id -u)}"
   refuse_home "$PORT"
   ;;
 deluge)
@@ -232,10 +234,19 @@ podman_running() {
 # every address (podman publishes it on the host's 127.0.0.1 only); peers on its loopback.
 podman_settings() {
   mkdir -p "$PROFILE/config" "$DOWNLOADS"
-  if [ ! -d "$FAR" ]; then
-    # A subvolume is another device to rename(2): a move from /downloads to /far copies.
-    btrfs subvolume create "$FAR" >/dev/null 2>&1 || mkdir -p "$FAR"
+  # far/ is a link to a folder in RAM (DECISIONS C63): another file system to rename(2), so a
+  # move from /downloads to /far copies, and the copy writes no drive. The folder is made again
+  # after a reboot (empty). An empty far/ of an older profile (a folder or a btrfs subvolume) is
+  # replaced; one with files in it is kept, and said.
+  mkdir -p "$FAR_RAM"
+  if [ ! -L "$FAR" ] && [ -d "$FAR" ]; then
+    if [ -z "$(ls -A "$FAR")" ]; then
+      rm -rf "$FAR"
+    else
+      echo "note: $FAR holds files, so it stays on the drive (moves to /far write it)" >&2
+    fi
   fi
+  [ -e "$FAR" ] || [ -L "$FAR" ] || ln -s "$FAR_RAM" "$FAR"
   python3 - "$PROFILE/config/settings.json" <<'PY2'
 import json, sys
 path = sys.argv[1]
@@ -499,6 +510,7 @@ cmd_stop() {
 cmd_reset() {
   cmd_stop
   rm -rf "$PROFILE"
+  [ "$ENGINE" != podman ] || rm -rf "${FAR_RAM:?}"
   # far/ may be a btrfs subvolume: rm empties it and removes it as a folder (Linux 4.18+).
   [ ! -e "$PROFILE" ] || { echo "could not remove $PROFILE" >&2; exit 1; }
   if [ "$ENGINE" = deluge ]; then DELUGE_PASS="${DELUGE_TEST_PASS:-$(dev_env_get DELUGE_TEST_PASS)}"; fi

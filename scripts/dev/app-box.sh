@@ -35,8 +35,8 @@
 #       for each engine (DECISIONS C25 K32, #86).
 #       --transmission-podman: the Transmission in rootless podman instead (:8087, test-server.sh
 #       start --transmission-podman, started if it isn't; #233), the box reaching only that port
-#       and seeing the container's two host folders (its downloads/ and far/, read-only, at their
-#       own paths); omaseed's server is "transmission" with the path map /downloads and /far to
+#       and seeing the container's two host folders (its downloads/ and the folder in RAM its
+#       far/ links to, read-only, at their own paths); omaseed's server is "transmission" with the path map /downloads and /far to
 #       those folders. The box can't reach this machine's podman: a `podman` in the box (on
 #       omaseed's PATH) answers `ps` with the container's line as the host's podman printed it
 #       at `up`, for first run's detector.
@@ -283,7 +283,7 @@ deluge_pass() {
 up_app() {
     local build="$1" interactive="$2" handlers="$3" qbt="$4" plugin="${5:-}" transmission="${6:-0}"
     local both="${7:-0}" deluge="${8:-0}"
-    local home url name engine=qbittorrent auth=none up_args=() second="" pathmap='[]'
+    local home url name engine=qbittorrent auth=none up_args=() second="" pathmap='[]' tp_far=""
     [ -x "$build/omaseed" ] || die "no $build/omaseed: build it first (cmake --build $build)"
     if [ "$transmission" = 1 ] && [ "$qbt" = 1 ]; then die "--qbt and --transmission: pick one"; fi
     if [ "$also_tr" = 1 ] && [ "$qbt" = 0 ]; then die "--and-transmission goes with --qbt"; fi
@@ -357,8 +357,12 @@ up_app() {
     elif [ "$transmission" = 1 ]; then
         up_args=(--net isolated --allow "$TR_PORT")
     elif [ "$tpod" = 1 ]; then
+        # far/ is a link to a folder in RAM (test-engine.sh, DECISIONS C63), which omabox
+        # doesn't bind at the link's path: the box sees that folder at its own path, and the
+        # path map's /far leads there.
+        tp_far="$(readlink -f "$TP_PROFILE/far")"
         up_args=(--net isolated --allow "$TP_PORT" --ro-bind "$TP_PROFILE/downloads"
-            --ro-bind "$TP_PROFILE/far")
+            --ro-bind "$tp_far")
     elif [ "$deluge" = 1 ] && [ "$both" = 1 ]; then
         up_args=(--net isolated --allow "$DE_PORT,$PLAY_PORT")
     elif [ "$deluge" = 1 ]; then
@@ -402,7 +406,7 @@ up_app() {
         url="$TP_WEB"
         name=transmission
         engine=transmission
-        pathmap="$(python3 -c 'import json, sys; print(json.dumps([{"remote": "/downloads", "local": sys.argv[1] + "/downloads"}, {"remote": "/far", "local": sys.argv[1] + "/far"}]))' "$TP_PROFILE")"
+        pathmap="$(python3 -c 'import json, sys; print(json.dumps([{"remote": "/downloads", "local": sys.argv[1] + "/downloads"}, {"remote": "/far", "local": sys.argv[2]}]))' "$TP_PROFILE" "$tp_far")"
         # The host's podman, for the box's stand-in: the container's line only.
         mkdir -p "$home/$BOX_BIN"
         podman ps --filter "name=^$TP_CONTAINER\$" --format '{{.Names}} {{.Image}} {{.Ports}}' \
