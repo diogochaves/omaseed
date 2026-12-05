@@ -4934,19 +4934,41 @@ void App::copyToClipboard(const QString &text) const
 
 void App::openFolder(const QString &hash)
 {
-    if (hash.isEmpty() || m_xdg.isNull())
-        return;
-    if (m_engine->torrents()->indexOfHash(hash) < 0)
+    if (hash.isEmpty() || m_engine->torrents()->indexOfHash(hash) < 0)
         return;
     // A torrent without metadata yet (a stopped magnet) has no content path; the save
     // folder is the next best thing to show.
     const Torrent torrent = m_engine->torrents()->torrent(hash);
     const QString remote = torrent.contentPath.isEmpty() ? torrent.savePath : torrent.contentPath;
-    const QString local = mapContentPathToLocal(remote);
+    QString local = mapContentPathToLocal(remote);
     if (local.isEmpty()) {
         qInfo().noquote() << QStringLiteral("open folder: no path known for %1").arg(hash);
         return;
     }
+    // DECISIONS C52 S8 (#356): the daemon's path, where this machine can't see it, means
+    // nothing to the file manager. Its save folder when that alone is here; else say so.
+    if (!QFileInfo::exists(local)) {
+        const QString save = mapContentPathToLocal(torrent.savePath);
+        if (!save.isEmpty() && QFileInfo::exists(save)) {
+            local = save;
+        } else {
+            const bool mapped = pathMapEnabled() && serverPathMap().covers(remote);
+            qInfo().noquote()
+                << QStringLiteral("open folder: %1 is not on this machine").arg(local);
+            if (mapped)
+                Q_EMIT actionFailed(QStringLiteral("open folder"),
+                                    tr("%1 is not on this computer").arg(local));
+            else
+                Q_EMIT actionFailed(
+                    QString(),
+                    tr("omaseed can't see this server's disks: the folder is %1 on the server "
+                       "· a path map in Settings › Servers makes it openable")
+                        .arg(remote));
+            return;
+        }
+    }
+    if (m_xdg.isNull())
+        return;
     qInfo().noquote() << QStringLiteral("open folder: %1").arg(local);
     m_xdg->showInFileManager(local);
 }

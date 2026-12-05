@@ -63,12 +63,13 @@ What the walk uses, so you know what you are looking at:
    found the RPC beside it? Is the address saved the one you typed (Settings › Servers)?
 6. **An old Transmission** (old). 4.0.6, then 3.00. Read the red line and the one under it: do
    they tell you what to do (update the daemon), and is it clear omaseed won't save this server?
-   Would you want the version named? (The walk records today's wording.)
+   Is the version named (#358)?
 7. **A daemon whose disks omaseed can't see** (remote). In the library, try **o** (open folder):
-   what happens, and is it what you'd expect from a seedbox? Then **m**: does the Move… sheet make
-   it clear the room and names are the daemon's word, not this machine's? Then **display ›
-   space**, by drive: does "omaseed can't see this drive" read right, and does the status line's
-   free space read as the daemon's?
+   the note says where the folder is on the server (C52 S8): would you know what to do? Then
+   **m**: does the Move… sheet make it clear the room and names are the daemon's word, not this
+   machine's? Then **display › space**, by drive: does "omaseed can't see this drive" read right,
+   and does the status line's free space read as the daemon's (and drop out when it can't tell,
+   #357)?
 
 ## Deluge
 

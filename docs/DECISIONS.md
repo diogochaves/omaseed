@@ -3388,6 +3388,14 @@ window's Space by tracker waits for a board (#315's part 2).
   `replaced?` (the tracker most likely dropped it), public `no count` (no scrape; the swarm is
   likely alive); null on every other health. space.md says what each calls for. The tracker's
   own message (unregistered) is not read yet; it would beat the guess.
+- **S8.** (#356, assumed 2026-12-05.) Open folder on a torrent whose folder this machine can't
+  see (its content path, after the path map, is not here, nor its save path) hands nothing to
+  the file manager: the daemon's path means nothing on this machine. The footer says so, as any
+  action that can't be done here does: "omaseed can't see this server's disks: the folder is
+  FOLDER on the server", with the way out when no path map covers it ("a path map in Settings ›
+  Servers makes it openable"). The action stays listed, not hidden as E4 would: hidden, it
+  would leave people wondering where the files are, and the note tells them. A save folder that
+  is here while its content isn't yet (a magnet still fetching) opens the save folder.
 
 *Built (#315) step 3 (2026-12-04), amends S2's reading:* `drives[]` no longer stats every save
 folder on the window's thread while the agent waits (a sleeping drive or a mount gone away held

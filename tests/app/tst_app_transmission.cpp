@@ -24,6 +24,7 @@
 #include "ui/app/App.hpp"
 #include "ui/app/MoveController.hpp"
 
+#include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -203,6 +204,8 @@ private Q_SLOTS:
     void omaseedsBackupHoldsNoTransmissionSettings();
     void aDeleteKeepsWhatIsntTheTorrents();
     void aDeleteWithNothingElseIsTransmissions();
+    void openFolderSaysWhereThisMachineCantSee();
+    void anUnknownFreeSpaceIsNoFigure();
 
 private:
     /// Starts `app` on `daemon` through the environment, polling every 100 ms, and waits for
@@ -1034,11 +1037,15 @@ void TestAppTransmission::resumeRightAfterPauseWaitsForTheStopToLand()
 
 void TestAppTransmission::anOldTransmissionIsRefusedInK8sWords()
 {
+    // As the real 4.0.6 answers (#358): no RPC version with its 409, JSON-RPC 2.0 not
+    // recognised, its version only through its own session-get.
     Daemon daemon;
-    daemon.wire.rpcVersion = "5.4.0";
-    daemon.library.sessionGet.insert(QStringLiteral("version"),
-                                     QStringLiteral("4.0.6 (38c164933e)"));
-    daemon.library.sessionGet.insert(QStringLiteral("rpc_version_semver"), QStringLiteral("5.4.0"));
+    daemon.wire.rpcVersion.clear();
+    daemon.wire.legacy = true;
+    daemon.wire.answer = [](const QString &, const QJsonObject &) {
+        return QJsonObject{{QStringLiteral("version"), QStringLiteral("4.0.6 (38c164933e)")},
+                           {QStringLiteral("rpc-version-semver"), QStringLiteral("5.3.0")}};
+    };
     App app;
     qputenv("OMASEED_SERVER_URL", daemon.url().toString().toUtf8());
     qputenv("OMASEED_SERVER_ENGINE", "transmission");
@@ -1124,6 +1131,62 @@ void TestAppTransmission::aDeleteWithNothingElseIsTransmissions()
                  ->params.value(QStringLiteral("delete_local_data"))
                  .toBool(),
              true);
+}
+
+// DECISIONS C52 S8 (#356): open folder on a daemon whose disks this machine can't see (its
+// recorded folders aren't here, no path map) hands the file manager nothing and says where the
+// folder is on the server; a save folder that is here opens when the content isn't yet.
+void TestAppTransmission::openFolderSaysWhereThisMachineCantSee()
+{
+    Daemon daemon;
+    QTemporaryDir here;
+    QVERIFY(here.isValid());
+    daemon.library.byHash(kSingle).insert(QStringLiteral("download_dir"), here.path());
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy failed(&app, &App::actionFailed);
+
+    const QString remote = app.torrents()->torrent(kPack).contentPath;
+    QVERIFY2(!remote.isEmpty() && !QFileInfo::exists(remote), qPrintable(remote));
+    app.openFolder(kPack);
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().at(0).toString(), QString());
+    QCOMPARE(failed.first().at(1).toString(),
+             QStringLiteral("omaseed can't see this server's disks: the folder is %1 on the "
+                            "server · a path map in Settings › Servers makes it openable")
+                 .arg(remote));
+
+    // Its save folder is on this machine, its content not yet: nothing to say.
+    QTRY_COMPARE_WITH_TIMEOUT(app.torrents()->torrent(kSingle).savePath, here.path(), 3000);
+    app.openFolder(kSingle);
+    QCOMPARE(failed.size(), 1);
+    app.engine()->stop();
+}
+
+// #357: a daemon that can't tell its free space (its download folder gone: free_space errs,
+// as 4.1.3 does) shows no figure: never 0, never the last one.
+void TestAppTransmission::anUnknownFreeSpaceIsNoFigure()
+{
+    Daemon daemon;
+    bool gone = false;
+    daemon.wire.answer = [&daemon, &gone](const QString &method, const QJsonObject &params) {
+        if (gone && method == QLatin1String("free_space"))
+            return QJsonObject{{QStringLiteral("__error"),
+                                fixture("free_space_missing.json").value(QStringLiteral("error"))}};
+        return daemon.answer(method, params);
+    };
+    App app;
+    // Nothing said yet is unknown too, not 0.
+    QCOMPARE(app.globalState()->freeSpaceOnDisk(), qint64(-1));
+    QCOMPARE(app.globalState()->freeSpaceText(), QString());
+    QVERIFY(startOn(app, daemon));
+    QTRY_COMPARE_WITH_TIMEOUT(app.globalState()->freeSpaceOnDisk(), qint64(400000000000), 3000);
+    QVERIFY(!app.globalState()->freeSpaceText().isEmpty());
+
+    gone = true;
+    QTRY_COMPARE_WITH_TIMEOUT(app.globalState()->freeSpaceOnDisk(), qint64(-1), 3000);
+    QCOMPARE(app.globalState()->freeSpaceText(), QString());
+    app.engine()->stop();
 }
 
 QTEST_MAIN(TestAppTransmission)
