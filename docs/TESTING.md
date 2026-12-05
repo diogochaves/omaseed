@@ -124,6 +124,15 @@ step, so it is checked every time after.
   more, `sync.apply`, `sync.models`, `sync.synced`, `rows.changed` (the row changes' signals
   and everything they set off, QML included), `rows.updated`). Unset, no timer is made. `app-box.sh`
   passes both through; `big-walk.sh` reads them per stage.
+- **Costly checks once per step (#196, #209).** While working, a plain `omabox check run` (one
+  run, about a third of `--approve`'s time) says what changed: read its `report.png`. Approve
+  (`--approve`, three runs, the new baseline) once per step, at its last commit. A walk longer
+  than a few minutes runs in the background and its end is waited for (the agent's own
+  completion notice, `omabox wait`), never polled with `until pgrep …; sleep`; a loop that greps
+  its own command line never ends. Builds take `-j4` (`CMAKE_BUILD_PARALLEL_LEVEL=4` in the
+  project's agent settings), at most two builds at once; a builder runs only the tests it
+  touched, and the full suite, walks and visual check run once at the end of a build. When
+  `ccache` is installed, CMake uses it for every build tree (worktrees share objects).
 - **Anything with a window runs in a box.** Apps, test binaries outside `ctest`, the tray, the
   bar, notifications, the keyring: an omabox, never the desktop you are using.
 - **Test scripts are committed and re-runnable.** A script that builds test state (a library,

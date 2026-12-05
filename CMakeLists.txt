@@ -12,6 +12,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(OMASEED_WERROR "Treat compiler warnings as errors (CI turns this on)" OFF)
+
+# #209: worktrees share compiled objects through ccache when it is installed (opt out with
+# -DOMASEED_CCACHE=OFF). base_dir makes the cache key independent of the checkout's path.
+option(OMASEED_CCACHE "Use ccache when it is installed" ON)
+if(OMASEED_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(OMASEED_CCACHE_PROGRAM ccache)
+    if(OMASEED_CCACHE_PROGRAM)
+        set(CMAKE_CXX_COMPILER_LAUNCHER
+            "${CMAKE_COMMAND};-E;env;CCACHE_BASEDIR=${CMAKE_SOURCE_DIR};CCACHE_NOHASHDIR=1;${OMASEED_CCACHE_PROGRAM}")
+    endif()
+endif()
 option(BUILD_TESTING "Build the unit and QML tests" ON)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Sql Qml Quick QuickControls2 QuickLayouts DBus Svg Widgets LinguistTools)

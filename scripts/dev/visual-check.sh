@@ -11,6 +11,8 @@
 #       GPU and machine, so it is not committed). Read the baseline.png it prints first.
 #   omabox check run --base .local/visual --plugin plugin -- scripts/dev/visual-check.sh
 #       after a change: same, or changed with each region and the tree's lines; report.png first.
+#   While working, use the plain run; `--approve` (three runs) once per step, at its last commit
+#   (#196, docs/TESTING.md "Costly checks once per step").
 #
 #   OMASEED_SKIN=console omabox check run [--approve] --keep fonts --base .local/visual-console \
 #       --plugin plugin -- scripts/dev/visual-check.sh
