@@ -82,8 +82,7 @@ Flickable {
             // #79: the scope line as one label ("scope: the selection, 2 torrents"); the
             // caption and count around it publish nothing themselves.
             Text {
-                Accessible.name: qsTr("scope: %1, %2").arg(text).arg(root.seed.scopeCount === 1 ? qsTr("1 torrent")
-                                                                                               : qsTr("%1 torrents").arg(root.seed.scopeCount))
+                Accessible.name: qsTr("scope: %1, %2").arg(text).arg(qsTr("%n torrents", "", root.seed.scopeCount))
                 Accessible.role: Accessible.StaticText
                 Layout.alignment: Qt.AlignBaseline
                 color: Theme.brightForeground
@@ -96,7 +95,7 @@ Flickable {
 
             Label {
                 Layout.alignment: Qt.AlignBaseline
-                text: root.seed.scopeCount === 1 ? qsTr("· 1 torrent") : qsTr("· %1 torrents").arg(root.seed.scopeCount)
+                text: qsTr("· %n torrents", "", root.seed.scopeCount)
                 tracked: true
             }
 

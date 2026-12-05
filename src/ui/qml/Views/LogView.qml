@@ -131,7 +131,7 @@ FocusScope {
             root.noteRequested(qsTr("nothing to copy"));
             return;
         }
-        root.copyRequested(root.lines.copyText(root.cursor), count === 1 ? qsTr("copied 1 line") : qsTr("copied %1 lines").arg(count));
+        root.copyRequested(root.lines.copyText(root.cursor), qsTr("copied %n lines", "", count));
     }
 
     /// `enter`: the cursor line's torrent in the library.
@@ -553,8 +553,7 @@ FocusScope {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.font.small
                 objectName: "newerText"
-                text: root.newLines === 1 ? qsTr("1 new line below · follow is paused")
-                                          : qsTr("%1 new lines below · follow is paused").arg(root.newLines)
+                text: qsTr("%n new lines below · follow is paused", "", root.newLines)
             }
         }
 

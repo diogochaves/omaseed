@@ -52,8 +52,7 @@ ConfirmDialog {
     destructive: true
     message: qsTr("Add %1 again?").arg(root.name)
     panelWidth: Theme.space(480)
-    subtitle: (root.files === 1 ? qsTr("It is removed from qBittorrent keeping its files, 1 skipped file is deleted%1, and it comes back with the same files ticked, names, category, tags and limits.").arg(root._size)
-               : root.files > 1 ? qsTr("It is removed from qBittorrent keeping its files, %1 skipped files are deleted%2, and it comes back with the same files ticked, names, category, tags and limits.").arg(root.files).arg(root._size)
+    subtitle: (root.files > 0 ? qsTr("It is removed from qBittorrent keeping its files, %n skipped files are deleted%1, and it comes back with the same files ticked, names, category, tags and limits.", "", root.files).arg(root._size)
                                 : qsTr("It is removed from qBittorrent keeping its files, and comes back with the same files ticked, names, category, tags and limits."))
               + " " + qsTr("It loses its ratio, seeding time and added date.")
 

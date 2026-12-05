@@ -362,7 +362,7 @@ Sheet {
         const rows = root.privateHosts.map(row => ({
             "section": qsTr("private trackers in your library"),
             "text": row.host,
-            "detail": row.count === 1 ? qsTr("1 torrent") : qsTr("%1 torrents").arg(row.count),
+            "detail": qsTr("%n torrents", "", row.count),
             "value": row.host
         }));
         rows.push({
@@ -744,8 +744,7 @@ Sheet {
                     return qsTr("another tracker ▾");
                 if (root.hostRow === null)
                     return qsTr("paste an announce URL ▾");
-                return root.hostRow.count === 1 ? qsTr("%1 · 1 torrent in your library ▾").arg(root.host)
-                                                : qsTr("%1 · %2 torrents in your library ▾").arg(root.host).arg(root.hostRow.count);
+                return qsTr("%1 · %n torrents in your library ▾", "", root.hostRow.count).arg(root.host);
             }
 
             onClicked: root._openList("hosts")
@@ -981,8 +980,7 @@ Sheet {
             checked: root.ignoreDotfiles
             objectName: "createHidden"
             text: !root.checked || !(root.check.hidden > 0) ? qsTr("leave hidden files out")
-                  : root.check.hidden === 1 ? qsTr("leave hidden files out · 1 file")
-                                            : qsTr("leave hidden files out · %1 files").arg(root.check.hidden)
+                  : qsTr("leave hidden files out · %n files", "", root.check.hidden)
             visible: root.moreOpen
 
             onToggled: {

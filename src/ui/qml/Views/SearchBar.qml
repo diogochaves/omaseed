@@ -55,9 +55,8 @@ Item {
     readonly property string pluginsText: {
         const on = root.plugins ? root.plugins.enabledCount : 0;
         if (root.pluginPick.length > 0 && root.pluginPick.length < on)
-            return root.pluginPick.length === 1 ? qsTr("1 plugin ▾") : qsTr("%1 plugins ▾").arg(
-                                                      root.pluginPick.length);
-        return on === 1 ? qsTr("1 plugin ▾") : qsTr("%1 plugins ▾").arg(on);
+            return qsTr("%n plugins ▾", "", root.pluginPick.length);
+        return qsTr("%n plugins ▾", "", on);
     }
     readonly property string typeText: {
         if (root.category === "all")

@@ -48,8 +48,7 @@ Sheet {
     readonly property var machineRows: sheet.rows.filter(row => (row.group ?? "").length > 0)
     /// docs/34 D2 a: "export public first", naming the server the sheet writes to.
     readonly property string exportText: sheet.info.exportText ?? qsTr("export current first")
-    readonly property string applyText: sheet.count === 1 ? qsTr("apply 1 change")
-                                                           : qsTr("apply %1 changes").arg(sheet.count)
+    readonly property string applyText: qsTr("apply %n changes", "", sheet.count)
     /// The ticked rows that change something (the folders row only says how).
     readonly property int count: {
         let n = 0;
@@ -160,7 +159,7 @@ Sheet {
         }
         if (typeof value === "object") {
             const count = Array.isArray(value) ? value.length : Object.keys(value).length;
-            return count === 0 ? qsTr("none") : count === 1 ? qsTr("1 entry") : qsTr("%1 entries").arg(count);
+            return count === 0 ? qsTr("none") : qsTr("%n entries", "", count);
         }
         if (typeof value === "string")
             return value.length === 0 ? qsTr("none") : value;

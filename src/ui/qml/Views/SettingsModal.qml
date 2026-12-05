@@ -2539,9 +2539,7 @@ Item {
                                         if (serverRow.engineText.length > 0)
                                             parts.push(serverRow.engineText);
                                         if (serverRow.torrentCount >= 0)
-                                            parts.push(serverRow.torrentCount === 1 ? qsTr("1 torrent") : qsTr(
-                                                                                          "%1 torrents").arg(
-                                                           serverRow.torrentCount));
+                                            parts.push(qsTr("%n torrents", "", serverRow.torrentCount));
                                         else if (serverRow.lastError.length > 0)
                                             parts.push(serverRow.lastError);
                                         // docs/33 D11 (D5): what omaseed saw last on it, instead of
@@ -2549,8 +2547,7 @@ Item {
                                         else if (serverRow.lastFailed)
                                             parts.push(qsTr("%1 %2").arg(serverRow.lastReason).arg(serverRow.lastSeen));
                                         else if (serverRow.lastCount >= 0)
-                                            parts.push(serverRow.lastCount === 1 ? qsTr("1 torrent last time")
-                                                                                 : qsTr("%1 torrents last time").arg(serverRow.lastCount));
+                                            parts.push(qsTr("%n torrents last time", "", serverRow.lastCount));
                                         return parts.join(" · ");
                                     }
                                     /// The server the app is on (`tableStateKey()` is its id; the

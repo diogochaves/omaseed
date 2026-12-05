@@ -444,8 +444,7 @@ Sheet {
     readonly property string _maskedKey: "•".repeat(20)
 
     /// The test's torrent count in words: "1 torrent", "4 torrents".
-    readonly property string _testCountText: root.testCount === 1 ? qsTr("1 torrent") : qsTr(
-                                                                       "%1 torrents").arg(root.testCount)
+    readonly property string _testCountText: qsTr("%n torrents", "", root.testCount)
 
     /// A pass in words: "reached URL · Deluge 2.2.0 · 3 torrents", with "API 2.15.1" when the
     /// engine has one apart from its version (Deluge doesn't).

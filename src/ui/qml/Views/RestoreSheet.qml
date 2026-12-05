@@ -24,7 +24,7 @@ Sheet {
     signal restored(string text, bool ok)
 
     readonly property var parts: sheet.info.parts ?? []
-    readonly property string _restoreText: sheet.count === 1 ? qsTr("restore 1 part") : qsTr("restore %1 parts").arg(sheet.count)
+    readonly property string _restoreText: qsTr("restore %n parts", "", sheet.count)
     /// The parts that would be restored as ticked now.
     readonly property int count: {
         let n = 0;

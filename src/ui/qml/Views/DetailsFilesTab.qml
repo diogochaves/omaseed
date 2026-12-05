@@ -109,17 +109,14 @@ Item {
     /// (" · 2 folders · 3.91 GB"; folders only when there are), then the skipped files (#9,
     /// `skippedText`).
     readonly property string summaryCountText: root.fileCount === 0 ? qsTr("no files")
-                                                                    : root.fileCount === 1
-                                                                      ? qsTr("1 file")
-                                                                      : qsTr("%1 files").arg(
-                                                                            root.fileCount)
+                                                                    : qsTr("%n files", "", root.fileCount)
     readonly property string summaryFactsText: {
         if (root.model === null || root.fileCount === 0)
             return "";
         const parts = [""];
         const folders = root.model.folderCount;
         if (folders > 0)
-            parts.push(folders === 1 ? qsTr("1 folder") : qsTr("%1 folders").arg(folders));
+            parts.push(qsTr("%n folders", "", folders));
         parts.push(root.model.totalSizeText);
         return parts.join(" · ");
     }
@@ -488,9 +485,7 @@ Item {
             title: {
                 const count = root.skipped.holding || 0;
                 const where = (root.skipped.where || "").length > 0 ? root.skipped.where : qsTr("this disk");
-                return count === 1 ? qsTr("1 skipped file holds %1 on %2").arg(root.skipped.heldText).arg(where)
-                                   : qsTr("%1 skipped files hold %2 on %3").arg(count).arg(
-                                         root.skipped.heldText).arg(where);
+                return qsTr("%n skipped files hold %1 on %2", "", count).arg(root.skipped.heldText).arg(where);
             }
             width: parent.width
             actions: root.skipped.busy === true ? [] : [
@@ -517,8 +512,7 @@ Item {
             shown: root.hintShown
             title: {
                 const count = root.skipped.partlyWritten || 0;
-                return count === 1 ? qsTr("At least 1 skipped file was partly written")
-                                   : qsTr("At least %1 skipped files were partly written").arg(count);
+                return qsTr("At least %n skipped files were partly written", "", count);
             }
             width: parent.width
             actions: [
