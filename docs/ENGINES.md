@@ -29,7 +29,9 @@ failing, and its key says so once in the status line: categories, a magnet's fil
 the add, super seeding, first and last pieces first, automatic management, adding or
 banning peers, editing web seeds, the log face, search, creating a torrent, and
 qBittorrent's settings export and import. Its torrents do move: Settings › Transmission ›
-Backup exports them to a file and imports a file exported on any engine. When Transmission
+Backup exports them to a file and imports a file exported on any engine; the import asks
+Transmission to check every torrent it adds (its own check on add can take older files as
+whole), and starts only those it finds complete. When Transmission
 names unfinished files `.part`, the import offers to keep their names: it turns that setting
 off while it checks the torrents and back on after, so the engine they came from still finds
 them.

@@ -2632,6 +2632,9 @@ hybrid names.*
 *Amended by C64 (2026-12-07): an import into Transmission may turn the daemon's "Add .part to
 unfinished files" off for its length (X6's checks then name nothing .part), and puts it back.*
 
+*Amended by C65 (2026-12-07): X6's "Transmission's own check on add counts" no longer holds:
+every torrent an import adds to Transmission with its .torrent is asked a check of its own.*
+
 ## C41 — Plurals through Qt Linguist (ruled 2026-11-12)
 
 #197. A `qsTr("%n servers", "", n)` read "1 servers": `%n` only picks a form when a translation
@@ -4119,3 +4122,34 @@ setting on. What the build settled:
   more than a few seconds before as whole, so an unfinished torrent reads 100 % there until
   omaseed asks a check of its own (#363); the walk's short torrent that keeps its names is
   Hybrid Held.
+
+## C65 — Every torrent a crossing adds to Transmission is checked (#363, ruled 2026-12-07)
+
+The maintainer left the call to the agent. **Amends** C40 X6 ("Transmission's own check on add
+counts, one more is asked after a rename"). Measured on Transmission 4.1.4 (#363): its own check
+on a paused add hashes nothing when the files on disk were last written more than a few seconds
+before the add and takes every piece as present; added within a second of the write, a torrent
+with half its bytes wrong read 50 %, added 6 s or 15 s after, 100 %, and `torrent_verify` then
+gave 50 %. A library's files are always older than that, so every unfinished torrent crossing
+into Transmission read complete, and "start the complete ones" could start it seeding bytes that
+aren't the torrent's.
+
+- **VC1.** Every torrent an import adds to Transmission with its .torrent gets an explicit
+  `torrent_verify`, once its renames are in, complete in the file or not, whatever the sheet's
+  Then choice ("check files, start the complete ones" or "leave them stopped"). One per torrent:
+  a renamed torrent's check is the same one. Links are excluded: they have nothing to check
+  until their details come, and are then checked as C40 X7 says.
+- **VC2.** "Start the complete ones" reads that check: only a torrent it finds complete starts,
+  and the result's counts read its percent.
+- **VC3.** C64's hold covers these checks: the setting goes back on only once none of the run's
+  torrents is checking or waiting to check, "leave them stopped" included. A run cut off between
+  a torrent's add and its check asks that check when it is resumed.
+- **Why the cost is fine.** A check only reads: the library is read once more on import, nothing
+  is written.
+
+**Built (#363).** `TransmissionTorrentsImport::followUps` asks `torrent_verify` for every
+torrent after its names, links only in `finishLinks` with "check files"; a journal stage `added`
+(added, not yet checked) gets its check on resume. Checked by the unit tests (the fake daemon's
+add-time check reads every piece present, as 4.1's does), live on the playground with an
+unfinished torrent whose files are aged with `os.utime`, and in `backup-walk.sh` FROM=hybrids,
+where Half Done (exported at 50 %) now reads 50 % on Transmission, stopped, its names kept.

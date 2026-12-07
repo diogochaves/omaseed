@@ -9,6 +9,12 @@ before it will tag a release.
 
 ### Fixed
 
+- **An unfinished torrent moved into Transmission no longer reads 100 %.** Transmission's own
+  check, when a torrent is added, can take files that have sat on disk for a while as whole, so
+  an unfinished torrent looked complete and "start the complete ones" could start it. The
+  import now asks Transmission to check every torrent it adds, whichever way it ends, and
+  starts only those that check finds complete. (#363)
+
 - **A library moved into Transmission keeps its file names.** With Transmission's "Add .part
   to unfinished files" on, every torrent that ended its check short of 100 % had its files
   renamed NAME.part, so the client it came from no longer found them. The import sheet now
