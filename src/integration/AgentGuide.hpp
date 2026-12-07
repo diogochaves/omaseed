@@ -2,10 +2,11 @@
 
 // AgentGuide — the guide for coding agents, generated from omaseed's skill (DECISIONS C48,
 // amending C37 U4 and C45 V19). The skill is data/agents/skill/: SKILL.md, the map (the reads,
-// the never list, the skin loop), and the pages in ref/ (library, space, skins, files), compiled in
-// here and installed as is. `omaseed --skill` prints the map with each `ref: X.md` written as
-// `omaseed skill X`; every primary start writes that same map into omaseed's config folder as
-// AGENTS.md, with a CLAUDE.md that points at it and skin.schema.json, which holds every token.
+// the never list, the skin loop), and the pages in ref/ (library, space, skins, layouts, files),
+// compiled in here and installed as is. `omaseed --skill` prints the map with each `ref: X.md`
+// written as `omaseed skill X`; every primary start writes that same map into omaseed's config
+// folder as AGENTS.md, with a CLAUDE.md that points at it and skin.schema.json, which holds every
+// token.
 
 #include <QMap>
 #include <QString>
@@ -20,15 +21,15 @@ QString header();
 QMap<QString, QString> frontmatter();
 /// SKILL.md's body: everything after the frontmatter, leading blank lines cut.
 QString map();
-/// The pages in the skill's ref/ folder, by name (library, space, skins, files; C48, C52). A new
-/// page is a file there and nothing else (C49's layouts).
+/// The pages in the skill's ref/ folder, by name (library, space, skins, layouts, files; C48, C52,
+/// C49). A new page is a file there and nothing else (C49's layouts).
 QStringList pages();
 /// The page `name` (ref/`name`.md), or empty for a name that isn't one of pages().
 QString page(const QString &name);
 /// map() as printed and written to AGENTS.md: each `ref: X.md` as `omaseed skill X`, and the
 /// line about ref/ said for a terminal (docs/65 §4). No `ref:` and no "beside this file" left.
 QString printedMap();
-/// The last line of a printed map: "Pages: omaseed skill library, skins, files."
+/// The last line of a printed map: "Pages: omaseed skill library, space, skins, layouts, files."
 QString pagesLine();
 
 /// skin.schema.json as written: `$comment` (header()) first, then SkinReader::schema().
