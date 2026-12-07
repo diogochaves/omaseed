@@ -54,8 +54,8 @@
 # on for the stage and put back to what it was after: the sheet's red line counts 2, the yellow
 # padding line says its size, the no-top-folder line, the yellow .part line (C64 PN1) with its
 # switch "keep their names" on, the import count down by 2; on the daemon the padded one at
-# 100 % and seeding, the conflicting one stopped and short, Half Done stopped (read whole by
-# Transmission's add-time check until #363), the refused ones absent, rename_partial_files on
+# 100 % and seeding, the conflicting one stopped and short, Half Done stopped at 50 % (omaseed's
+# own check, C65: Transmission's add-time one reads it whole), the refused ones absent, rename_partial_files on
 # again (PN2); the result names them all and says the setting is on again (PN3), no "Not done";
 # the pad files sparse (0 blocks); no file named *.part in ~/Torrents; the data's sha256
 # unchanged. With DELUGE_TEST_PASS, the same file into the Deluge
@@ -687,10 +687,9 @@ t = every[held]
 say(t["percent_done"] < 1 and t["status"] == 0, "Hybrid Held: stopped, short (%.3f)" % t["percent_done"])
 say(every[flat]["status"] == 0, "Flat Pack: stopped")
 t = every[half]
-# Transmission 4.1's add-time check takes files older than a few seconds as whole, and omaseed
-# asks no check of its own for it (#363): until that is fixed, Half Done is checked stopped and
-# its percent said, not 50 %. C64's .part check still bites on Hybrid Held, short of its padding.
-say(t["status"] == 0, "Half Done: stopped (%.3f done as Transmission reads it; 0.5 once #363 is fixed)" % t["percent_done"])
+# Transmission 4.1's add-time check takes files older than a few seconds as whole; omaseed's own
+# check of every torrent it adds reads it at 50 % (C65), and C64 keeps its names.
+say(t["percent_done"] == 0.5 and t["status"] == 0, "Half Done: stopped at 50 %% (%.3f)" % t["percent_done"])
 say(twins not in every, "Hybrid Twins was never sent")
 say(not any(t["name"] == "V2 Only" for t in every.values()), "V2 Only was never sent")
 PY
