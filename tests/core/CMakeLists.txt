@@ -971,3 +971,9 @@ omaseed_add_test(tst_layoutreader
     SOURCES tst_layoutreader.cpp
     LIBRARIES omaseed::core
 )
+
+# #288 (DECISIONS C49 LY1 a): the person's layouts folder, its name rule, its reads, the watch.
+omaseed_add_test(tst_userlayouts
+    SOURCES tst_userlayouts.cpp
+    LIBRARIES omaseed::core
+)

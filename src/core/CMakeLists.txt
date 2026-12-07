@@ -329,6 +329,8 @@ qt_add_library(omaseed-core STATIC
     TrackerMerge.hpp
     TrackerModel.cpp
     TrackerModel.hpp
+    UserLayouts.cpp
+    UserLayouts.hpp
     Version.cpp
     Version.hpp
     WeeklyRecap.cpp
