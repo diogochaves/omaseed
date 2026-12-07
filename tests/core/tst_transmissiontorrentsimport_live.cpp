@@ -7,11 +7,15 @@
 // gives the same record. Then the same with its top folder and a file renamed on the daemon,
 // stopped: the import renames before the check and leaves it stopped at 100 %. The server's
 // other torrents are only read (they are "already there"); the test's own is removed.
+// Last, DECISIONS C64: a qBittorrent's torrent exported unfinished, imported with `keepNames`
+// while "Add .part to unfinished files" is on: its check ends short and no file is named
+// .part; the setting is on again after, and put back as the playground had it whatever happens.
 // QSKIPs when nothing listens on :8085.
 
 #include "LiveServer.hpp"
 
 #include "core/Bencode.hpp"
+#include "core/TarArchive.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "core/engines/transmission/TransmissionEngine.hpp"
@@ -30,7 +34,9 @@
 #include <QSignalSpy>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+
 #include <QTest>
+#include <optional>
 
 #include "FakeHttp.hpp"
 
@@ -81,6 +87,7 @@ private Q_SLOTS:
     void cleanupTestCase();
     void aSeedingTorrentComesBackSeeding();
     void renamedOnTheDaemonComesBackRenamedAndStopped();
+    void aShortCrossingKeepsItsNames();
 
 private:
     QJsonObject call(const QString &method, const QJsonObject &params = {});
@@ -90,14 +97,20 @@ private:
     void addOwn();
     /// Exports the daemon, and gives the file read back with the test's record.
     TorrentsBackup::Contents exportTo(const QString &name, TorrentRecord *own);
-    Import::Outcome import(const TorrentsBackup::Contents &contents, Import::Plan *plan = nullptr);
+    Import::Outcome import(const TorrentsBackup::Contents &contents,
+                           Import::Plan *plan = nullptr,
+                           bool keepNames = false);
+    bool partialNames();
+    void setPartialNames(bool on);
 
     std::unique_ptr<TransmissionEngine> m_engine;
     QTemporaryDir m_dir;
     QString m_data;
     QByteArray m_torrent;
     QString m_hash;
-    QStringList m_names; ///< its files, as the .torrent names them
+    QStringList m_names;              ///< its files, as the .torrent names them
+    std::optional<bool> m_partialWas; ///< the playground's rename_partial_files, put back after
+    QString m_shortHash;              ///< C64's torrent, removed after
 };
 
 QJsonObject TestTransmissionTorrentsImportLive::call(const QString &method,
@@ -182,12 +195,31 @@ void TestTransmissionTorrentsImportLive::initTestCase()
     QCOMPARE(TorrentsBackup::namesUnder(parsed, QStringLiteral("Original")), m_names);
     // A leftover of an earlier run goes first (its data was that run's).
     await(this, m_engine->remove({m_hash}, false), 20000);
+    m_partialWas = partialNames();
 }
 
 void TestTransmissionTorrentsImportLive::cleanupTestCase()
 {
-    if (m_engine)
-        await(this, m_engine->remove({m_hash}, false), 20000);
+    if (!m_engine)
+        return;
+    await(this, m_engine->remove({m_hash}, false), 20000);
+    if (!m_shortHash.isEmpty())
+        await(this, m_engine->remove({m_shortHash}, false), 20000);
+    if (m_partialWas)
+        setPartialNames(*m_partialWas);
+}
+
+bool TestTransmissionTorrentsImportLive::partialNames()
+{
+    return call(QStringLiteral("session_get"),
+                {{QStringLiteral("fields"), QJsonArray{QStringLiteral("rename_partial_files")}}})
+        .value(QStringLiteral("rename_partial_files"))
+        .toBool();
+}
+
+void TestTransmissionTorrentsImportLive::setPartialNames(bool on)
+{
+    call(QStringLiteral("session_set"), {{QStringLiteral("rename_partial_files"), on}});
 }
 
 void TestTransmissionTorrentsImportLive::addOwn()
@@ -232,7 +264,8 @@ TorrentsBackup::Contents TestTransmissionTorrentsImportLive::exportTo(const QStr
 }
 
 Import::Outcome TestTransmissionTorrentsImportLive::import(const TorrentsBackup::Contents &contents,
-                                                           Import::Plan *plan)
+                                                           Import::Plan *plan,
+                                                           bool keepNames)
 {
     // What the daemon has now: everything but the test's torrent is already there.
     Import::Here here;
@@ -246,6 +279,7 @@ Import::Outcome TestTransmissionTorrentsImportLive::import(const TorrentsBackup:
     Import::Options options;
     options.journalPath = m_dir.filePath(QStringLiteral("imports/live.json"));
     options.pollMs = 100;
+    options.keepNames = keepNames;
     // The daemon is on this machine: its folders are this machine's.
     options.localPathFor = [](const QString &path) { return path; };
     Import importer(m_engine.get());
@@ -389,6 +423,104 @@ void TestTransmissionTorrentsImportLive::renamedOnTheDaemonComesBackRenamedAndSt
     TorrentRecord again;
     exportTo(QStringLiteral("renamed-again.omaseed-torrents"), &again);
     QCOMPARE(QJsonDocument(again.toJson()).toJson(), QJsonDocument(exported.toJson()).toJson());
+}
+
+void TestTransmissionTorrentsImportLive::aShortCrossingKeepsItsNames()
+{
+    // Two 16 KiB files, one piece each, in RAM where there is some (C63); the second one's
+    // bytes are not the torrent's, so its check ends at 50 %.
+    QTemporaryDir ram(QDir(QStringLiteral("/dev/shm")).exists()
+                          ? QStringLiteral("/dev/shm/omaseed-live-XXXXXX")
+                          : QDir::tempPath() + QStringLiteral("/omaseed-live-XXXXXX"));
+    QVERIFY(ram.isValid());
+    const QString top = QStringLiteral("omaseed-short-live");
+    constexpr qint64 piece = 16384;
+    bencode::List list;
+    QByteArray pieces;
+    for (int i = 0; i < 2; ++i) {
+        const QByteArray content = contentOf(10 + i, piece);
+        pieces += QCryptographicHash::hash(content, QCryptographicHash::Sha1);
+        QVERIFY(QDir().mkpath(ram.filePath(top)));
+        QFile file(ram.filePath(top + QStringLiteral("/%1.bin").arg(i)));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write(i == 0 ? content : QByteArray(piece, 'x')) == piece);
+        list.append(bencode::Value(bencode::Dict{
+            {"length", bencode::Value(piece)},
+            {"path",
+             bencode::Value(bencode::List{bencode::Value(QByteArray::number(i) + ".bin")})}}));
+    }
+    const bencode::Dict info{{"files", bencode::Value(list)},
+                             {"name", bencode::Value(top.toUtf8())},
+                             {"piece length", bencode::Value(piece)},
+                             {"pieces", bencode::Value(pieces)},
+                             {"private", bencode::Value(qint64(1))}};
+    const QByteArray bytes = bencode::encode(bencode::Value(
+        bencode::Dict{{"announce", bencode::Value(QByteArray("http://127.0.0.1:9/announce"))},
+                      {"info", bencode::Value(info)}}));
+    const TorrentFile parsed = TorrentFile::parse(bytes);
+    QVERIFY(parsed.isValid());
+    m_shortHash = parsed.infoHashV1;
+    await(this, m_engine->remove({m_shortHash}, false), 20000);
+
+    // As a qBittorrent exports it: stopped at 50 %.
+    TorrentRecord r;
+    r.id = parsed.torrentId();
+    r.infohashV1 = parsed.infoHashV1;
+    r.name = parsed.name;
+    r.size = parsed.totalSize;
+    r.progress = 0.5;
+    r.savePath = ram.path();
+    r.state = QStringLiteral("stopped");
+    TorrentsManifest manifest;
+    manifest.created = QDateTime::currentDateTimeUtc();
+    manifest.appVersion = QStringLiteral("test");
+    manifest.serverName = QStringLiteral("source");
+    manifest.serverUrl = QStringLiteral("http://source:8080");
+    manifest.engine = EngineKind::Qbittorrent;
+    manifest.version = QStringLiteral("5.1.2");
+    manifest.savePath = ram.path();
+    manifest.count = 1;
+    const QString path = ram.filePath(QStringLiteral("short.omaseed-torrents"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        TarWriter writer(&file);
+        QVERIFY(
+            writer.add(TorrentsBackup::kManifest, QJsonDocument(manifest.toJson()).toJson(), 0));
+        QVERIFY(
+            writer.add(TorrentsBackup::recordEntry(r.id), QJsonDocument(r.toJson()).toJson(), 0));
+        QVERIFY(writer.add(TorrentsBackup::torrentEntry(r.id), bytes, 0));
+        QVERIFY(writer.finish());
+    }
+    QString error;
+    const auto contents = TorrentsBackup::read(path, &error);
+    QVERIFY2(contents.has_value(), qPrintable(error));
+
+    setPartialNames(true);
+    const Import::Outcome outcome = import(*contents, nullptr, true);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.added, 1);
+    QCOMPARE(outcome.leftStopped, 1);
+    QCOMPARE(outcome.shortNamed, 1);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QVERIFY(partialNames());
+
+    // Short, stopped, and under the names the source knows: no .part.
+    const QList<QJsonObject> rows = TransmissionTranslate::rows(
+        call(QStringLiteral("torrent_get"),
+             {{QStringLiteral("ids"), QJsonArray{m_shortHash}},
+              {QStringLiteral("fields"),
+               QJsonArray{QStringLiteral("status"), QStringLiteral("percent_done")}}}));
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.at(0).value(QStringLiteral("percent_done")).toDouble(), 0.5);
+    QCOMPARE(rows.at(0).value(QStringLiteral("status")).toInt(), 0);
+    QTest::qWait(500); // anything the setting's return would rename, given a moment
+    QVERIFY(QFile::exists(ram.filePath(top + QStringLiteral("/0.bin"))));
+    QVERIFY(QFile::exists(ram.filePath(top + QStringLiteral("/1.bin"))));
+    QVERIFY(!QFile::exists(ram.filePath(top + QStringLiteral("/1.bin.part"))));
+
+    QVERIFY(await(this, m_engine->remove({m_shortHash}, false), 20000).isValid());
+    m_shortHash.clear();
 }
 
 QTEST_GUILESS_MAIN(TestTransmissionTorrentsImportLive)
