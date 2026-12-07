@@ -173,8 +173,9 @@ launch() {
     # A walk's display (DECISIONS C24 H4: a box is a new install, so rows unless it says).
     [ -n "${OMASEED_DISPLAY:-}" ] && pass+=(--pass OMASEED_DISPLAY)
     # A pinned layout (#288, DECISIONS C49): omarchy's unless the walk names another, so a box
-    # draws the built-in and its edits stay in memory.
-    export OMASEED_LAYOUT="${OMASEED_LAYOUT:-omarchy}"
+    # draws the built-in and its edits stay in memory. Set and empty (the layouts walk): no pin,
+    # the box's own choice and files.
+    export OMASEED_LAYOUT="${OMASEED_LAYOUT-omarchy}"
     pass+=(--pass OMASEED_LAYOUT)
     # A pinned skin (#171): OMASEED_SKIN wins over Settings › Appearance's choice.
     [ -n "${OMASEED_SKIN:-}" ] && pass+=(--pass OMASEED_SKIN)
