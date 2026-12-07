@@ -260,7 +260,7 @@ void TorrentFilterModel::setDay(LocalDay *day)
         connect(m_day, &LocalDay::dayChanged, this, [this]() {
             // A new day: what landed yesterday is giving back or resting now.
             regroupAll();
-            if (m_question == AnyQuestion)
+            if (!filtersByQuestion())
                 return;
             refilter();
             Q_EMIT countChanged();
@@ -429,7 +429,7 @@ void TorrentFilterModel::setSourceModel(QAbstractItemModel *model)
                 &TorrentModel::problemsChanged,
                 this,
                 [this]() {
-                    if (m_question == AnyQuestion)
+                    if (!filtersByQuestion())
                         return;
                     refilter();
                     Q_EMIT countChanged();
@@ -886,7 +886,12 @@ bool TorrentFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sour
         !m_seedsHealths.contains(SpaceSums::healthOf(t.progress, t.numComplete, kSpaceThinBelow)))
         return false;
 
-    if (!inScope(t, *source, dayStartMSecs()))
+    const qint64 dayStart = dayStartMSecs();
+    if (!inScope(t, *source, dayStart))
+        return false;
+    // C49 LY4 a: a group the layout hides leaves the rows display, never the scope's facts.
+    if (hidesGroups() &&
+        m_hiddenQuestions.contains(questionOf(t, source->hasLoggedTrouble(t.hash), dayStart)))
         return false;
 
     if (!m_queryText.isEmpty() && !t.hash.startsWith(m_queryText, Qt::CaseInsensitive)) {
@@ -1122,11 +1127,77 @@ QString TorrentFilterModel::questionKey(int question)
     }
 }
 
+TorrentFilterModel::Question TorrentFilterModel::questionOfGroup(const QString &name)
+{
+    // #288 build call 2: a layout says the board's `landed`, the model LandedToday.
+    if (name == QLatin1String("landed"))
+        return LandedToday;
+    for (int question = NeedsYou; question <= Resting; ++question)
+        if (question != LandedToday && questionKey(question) == name)
+            return Question(question);
+    return AnyQuestion;
+}
+
+int TorrentFilterModel::groupRank(Question question) const
+{
+    return m_questionRanks.isEmpty() ? int(question) : m_questionRanks.value(int(question));
+}
+
+void TorrentFilterModel::setGroupOrder(const QStringList &order)
+{
+    if (m_groupOrder == order)
+        return;
+    m_groupOrder = order;
+    // DECISIONS C49 LY5 a: the named groups first, in the file's order, then the rest in the
+    // questions' own; needs you first whatever the list says (LY4 a's guard).
+    QList<Question> placed{NeedsYou};
+    for (const QString &name : order) {
+        const Question question = questionOfGroup(name);
+        if (question != AnyQuestion && !placed.contains(question))
+            placed << question;
+    }
+    for (int question = NeedsYou; question <= Resting; ++question)
+        if (!placed.contains(Question(question)))
+            placed << Question(question);
+    m_questionRanks = QList<int>(Resting + 1, 0);
+    for (qsizetype rank = 0; rank < placed.size(); ++rank)
+        m_questionRanks[placed[rank]] = int(rank) + 1;
+    Q_EMIT groupOrderChanged();
+    if (m_groupBy != ByQuestion)
+        return;
+    dropHeldOrder();
+    sortNow();
+    if (m_holdOrder)
+        freezeOrder();
+    rebuildGroups();
+}
+
+void TorrentFilterModel::setHiddenGroups(const QStringList &hidden)
+{
+    if (m_hiddenGroups == hidden)
+        return;
+    m_hiddenGroups = hidden;
+    const bool hiding = hidesGroups();
+    m_hiddenQuestions.clear();
+    for (const QString &name : hidden) {
+        const Question question = questionOfGroup(name);
+        if (question != AnyQuestion && question != NeedsYou) // LY4 a: needs you stays shown
+            m_hiddenQuestions.insert(int(question));
+    }
+    Q_EMIT hiddenGroupsChanged();
+    if (!hiding && !hidesGroups())
+        return;
+    applyFilterChange(); // the rows leaving or coming back regroup and recount
+}
+
 void TorrentFilterModel::setGroupBy(GroupBy groupBy)
 {
     if (m_groupBy == groupBy)
         return;
+    const bool hiding = hidesGroups();
     m_groupBy = groupBy;
+    if (hiding != hidesGroups())
+        refilter();
     // #314: the folders' sizes before the first sort, so space sorts once, not twice (each
     // sort a layoutChanged that every view of the rows answers).
     if (groupBy == BySpace) {
@@ -1258,8 +1329,8 @@ int TorrentFilterModel::compareGroups(const QModelIndex &left, const QModelIndex
     const Torrent &r = source->torrentAt(right.row());
     if (m_groupBy == ByQuestion) {
         const qint64 dayStart = dayStartMSecs();
-        return int(questionOf(l, source->hasLoggedTrouble(l.hash), dayStart)) -
-               int(questionOf(r, source->hasLoggedTrouble(r.hash), dayStart));
+        return groupRank(questionOf(l, source->hasLoggedTrouble(l.hash), dayStart)) -
+               groupRank(questionOf(r, source->hasLoggedTrouble(r.hash), dayStart));
     }
     // Space (C32 D12 a, C58 SB2): the largest group first, then by key.
     const QString lk = spaceKeyOf(l);

@@ -276,6 +276,8 @@ private slots:
     void isWordsNameStates_data();
     void isWordsNameStates();
     void groupsRunUnderTheQuestions();
+    void groupOrder();
+    void hiddenGroupOnlyUnderQuestions();
     void spaceGroupsByFolderTheLargestFirst();
     void spaceGroupsCarryDrawnAndSmallRows();
     void spaceGroupDrawsItsEightLargest();
@@ -1460,6 +1462,108 @@ void TestFilterModel::groupsRunUnderTheQuestions()
     proxy.setGroupBy(TorrentFilterModel::NoGroups);
     QVERIFY(proxy.groups().isEmpty());
     QCOMPARE(proxy.data(proxy.index(0, 0), TorrentFilterModel::GroupRole).toString(), QString());
+}
+
+// DECISIONS C49 LY5 a: the layout's rows.order puts the groups in its order (`landed` is
+// LandedToday, #288 build call 2); needs you stays first (LY4 a), the unnamed follow in theirs.
+void TestFilterModel::groupOrder()
+{
+    LocalDay day;
+    day.setClock(questionNow);
+    TorrentModel source;
+    qbtfeed::full(source, questionLibrary());
+    source.setFailure(QStringLiteral("needs-failed"),
+                      {{QStringLiteral("headline"), QStringLiteral("didn't move")}});
+    TorrentFilterModel proxy;
+    proxy.setSourceModel(&source);
+    proxy.setDay(&day);
+    proxy.setSortByRoleName(QStringLiteral("name"));
+    proxy.setGroupOrder({QStringLiteral("resting"),
+                         QStringLiteral("needsYou"),
+                         QStringLiteral("landed"),
+                         QStringLiteral("nonsense")});
+    // Nothing groups yet: the order waits for the rows display.
+    QVERIFY(proxy.groups().isEmpty());
+    proxy.setGroupBy(TorrentFilterModel::ByQuestion);
+    const QStringList expected{QStringLiteral("needsYou"),
+                               QStringLiteral("resting"),
+                               QStringLiteral("landedToday"),
+                               QStringLiteral("arriving"),
+                               QStringLiteral("givingBack")};
+    for (const Qt::SortOrder order : {Qt::AscendingOrder, Qt::DescendingOrder}) {
+        proxy.setSortOrder(order);
+        QCOMPARE(groupKeys(proxy), expected);
+    }
+
+    // A new order applies at once; an empty one is the questions' own.
+    QSignalSpy groupsChanged(&proxy, &TorrentFilterModel::groupsChanged);
+    proxy.setGroupOrder({QStringLiteral("givingBack")});
+    QVERIFY(groupsChanged.count() >= 1);
+    QCOMPARE(groupKeys(proxy).mid(0, 2),
+             (QStringList{QStringLiteral("needsYou"), QStringLiteral("givingBack")}));
+    proxy.setGroupOrder({});
+    QCOMPARE(groupKeys(proxy),
+             (QStringList{QStringLiteral("needsYou"),
+                          QStringLiteral("arriving"),
+                          QStringLiteral("landedToday"),
+                          QStringLiteral("givingBack"),
+                          QStringLiteral("resting")}));
+}
+
+// C49 LY4 a: rows.hidden leaves a group's rows out of the rows display only: the table (no
+// groups) and a picked question still show them, the scope's facts still count them, and
+// needs you is never hidden.
+void TestFilterModel::hiddenGroupOnlyUnderQuestions()
+{
+    LocalDay day;
+    day.setClock(questionNow);
+    TorrentModel source;
+    qbtfeed::full(source, questionLibrary());
+    source.setFailure(QStringLiteral("needs-failed"),
+                      {{QStringLiteral("headline"), QStringLiteral("didn't move")}});
+    TorrentFilterModel proxy;
+    proxy.setSourceModel(&source);
+    proxy.setDay(&day);
+    const int all = proxy.count();
+    const ScopeFacts before = proxy.scopeFacts();
+
+    proxy.setHiddenGroups({QStringLiteral("resting"), QStringLiteral("needsYou")});
+    QCOMPARE(proxy.count(), all); // the table: every row
+
+    proxy.setGroupBy(TorrentFilterModel::ByQuestion);
+    QCOMPARE(groupKeys(proxy),
+             (QStringList{QStringLiteral("needsYou"),
+                          QStringLiteral("arriving"),
+                          QStringLiteral("landedToday"),
+                          QStringLiteral("givingBack")}));
+    const QList<int> shown = questionsShown(proxy);
+    QVERIFY(!shown.contains(int(TorrentFilterModel::Resting)));
+    QVERIFY(proxy.count() < all);
+    QCOMPARE(proxy.scopeFacts().resting, before.resting);
+    QVERIFY(before.resting > 0);
+
+    // The rail's question picks resting: its rows show.
+    proxy.setQuestion(TorrentFilterModel::Resting);
+    QCOMPARE(groupKeys(proxy), QStringList{QStringLiteral("resting")});
+    QVERIFY(proxy.count() > 0);
+    proxy.setQuestion(TorrentFilterModel::AnyQuestion);
+    QVERIFY(!groupKeys(proxy).contains(QStringLiteral("resting")));
+
+    // `landed` is LandedToday; shown again when the layout lets go.
+    proxy.setHiddenGroups({QStringLiteral("landed")});
+    QCOMPARE(groupKeys(proxy),
+             (QStringList{QStringLiteral("needsYou"),
+                          QStringLiteral("arriving"),
+                          QStringLiteral("givingBack"),
+                          QStringLiteral("resting")}));
+    proxy.setHiddenGroups({});
+    QCOMPARE(groupKeys(proxy).size(), 5);
+
+    // Back to the table with a group hidden: every row again.
+    proxy.setHiddenGroups({QStringLiteral("arriving")});
+    QVERIFY(proxy.count() < all);
+    proxy.setGroupBy(TorrentFilterModel::NoGroups);
+    QCOMPARE(proxy.count(), all);
 }
 
 // Board 51 D12 a (C32): space groups by save path, the largest folder first, and inside each

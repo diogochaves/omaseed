@@ -124,6 +124,10 @@ class TorrentFilterModel : public QSortFilterProxyModel
     Q_PROPERTY(bool holdOrder READ holdOrder WRITE setHoldOrder NOTIFY holdOrderChanged)
     Q_PROPERTY(GroupBy groupBy READ groupBy WRITE setGroupBy NOTIFY groupByChanged)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
+    Q_PROPERTY(
+        QStringList groupOrder READ groupOrder WRITE setGroupOrder NOTIFY groupOrderChanged)
+    Q_PROPERTY(
+        QStringList hiddenGroups READ hiddenGroups WRITE setHiddenGroups NOTIFY hiddenGroupsChanged)
     Q_PROPERTY(SpaceBy spaceBy READ spaceBy WRITE setSpaceBy NOTIFY spaceByChanged)
     Q_PROPERTY(int spaceThinBelow READ spaceThinBelow CONSTANT)
 
@@ -270,6 +274,21 @@ public:
     GroupBy groupBy() const { return m_groupBy; }
     void setGroupBy(GroupBy groupBy);
 
+    /// DECISIONS C49 LY5 a: the rows display's groups in the layout's order (`rows.order`,
+    /// LayoutBlocks::rowsGroups()' names: `landed` is LandedToday, #288 build call 2). Only
+    /// ByQuestion reads it; a group it leaves out keeps the questions' order after those
+    /// named, and an empty list is that order.
+    QStringList groupOrder() const { return m_groupOrder; }
+    void setGroupOrder(const QStringList &order);
+    /// C49 LY4 a: the groups the layout hides (`rows.hidden`, the same names). Under
+    /// ByQuestion, while no question is picked, their rows are left out of the rows display
+    /// only: the table never groups, and the counts, the scope's facts and the rail read the
+    /// library, not this. Needs you is never hidden (the guard).
+    QStringList hiddenGroups() const { return m_hiddenGroups; }
+    void setHiddenGroups(const QStringList &hidden);
+    /// The Question a layout's group name stands for, AnyQuestion for none.
+    static Question questionOfGroup(const QString &name);
+
     SpaceBy spaceBy() const { return m_spaceBy; }
     void setSpaceBy(SpaceBy spaceBy);
     /// C58 SB8, C52 S2: each folder's drive (its mount point), by the folder as
@@ -360,6 +379,8 @@ Q_SIGNALS:
     void holdOrderChanged();
     void groupByChanged();
     void groupsChanged();
+    void groupOrderChanged();
+    void hiddenGroupsChanged();
     void spaceByChanged();
 
 private:
@@ -429,8 +450,23 @@ private:
         m_matchRanks.clear();
     }
 
+    /// Whether a row's question decides whether it shows: a picked question, or groups the
+    /// layout hides (setHiddenGroups()).
+    bool filtersByQuestion() const { return m_question != AnyQuestion || hidesGroups(); }
+    bool hidesGroups() const
+    {
+        return m_groupBy == ByQuestion && m_question == AnyQuestion && !m_hiddenQuestions.isEmpty();
+    }
+    /// A question's place among the groups (setGroupOrder()).
+    int groupRank(Question question) const;
+
     StatusFilter m_statusFilter = All;
     Question m_question = AnyQuestion;
+    QStringList m_groupOrder;
+    QStringList m_hiddenGroups;
+    /// m_groupOrder as each Question's place, by the Question's value; empty is the enum's.
+    QList<int> m_questionRanks;
+    QSet<int> m_hiddenQuestions;
     QPointer<LocalDay> m_day;
     /// The text's `is:` words, as groups a row must all be in.
     StatusGroups m_isGroups;

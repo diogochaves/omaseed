@@ -135,6 +135,44 @@ TestCase {
         compare(App.filtered.groups.length, 0);
     }
 
+    // DECISIONS C49 LY5 a (#288): the rows display's groups in the layout's order (`landed` is
+    // the model's landedToday, build call 2), its hidden ones left out of the rows display only:
+    // the table and the rail's own question still show them.
+    function test_rows_follow_the_layouts_groups() {
+        const names = ["needsYou", "arriving", "landed", "givingBack", "resting"];
+        const keyOf = name => name === "landed" ? "landedToday" : name;
+        testCase.rowsShown();
+        const before = App.filtered.groups.map(group => group.key);
+        verify(before.length >= 3, "the demo answers fewer than 3 questions");
+        const all = App.filtered.count;
+        // Reversed, needs you aside: it stays first (LY4 a).
+        const reversed = names.slice(1).reverse();
+        verify(App.layout.edit("rows.order", reversed));
+        try {
+            const expected = ["needsYou"].concat(reversed).map(keyOf).filter(key => before.indexOf(key) >= 0);
+            compare(App.filtered.groups.map(group => group.key), expected);
+            compare(findChild(view.libraryRows, "groupTitle").text, App.filtered.groups[0].title);
+
+            // The last group shown, hidden: gone from the rows, not from the table.
+            const hidden = expected[expected.length - 1];
+            const hiddenName = names.find(name => keyOf(name) === hidden);
+            const hiddenCount = App.filtered.groups[expected.length - 1].count;
+            verify(App.layout.edit("rows.hidden", [hiddenName]));
+            compare(App.filtered.groups.map(group => group.key), expected.slice(0, -1));
+            compare(App.filtered.count, all - hiddenCount);
+            App.setDisplay("table");
+            compare(App.filtered.count, all);
+            testCase.rowsShown();
+            compare(App.filtered.count, all - hiddenCount);
+        } finally {
+            App.layout.edit("rows.order", names);
+            App.layout.edit("rows.hidden", []);
+        }
+        compare(App.filtered.groups.map(group => group.key), before);
+        compare(App.filtered.count, all);
+        App.setDisplay("table");
+    }
+
     // The keys are the table's: j and k cross from one group into the next, space selects
     // across groups, the cursor stays in view.
     function test_keys_and_selection_cross_the_groups() {

@@ -68,6 +68,11 @@ void App::setUpLayout()
     connect(m_userLayouts, &UserLayouts::changed, this, &App::userLayoutsChanged);
     // C49 (as C37 U1): a save of the drawn file redraws, live.
     connect(m_userLayouts, &UserLayouts::drawnChanged, this, &App::redrawLayout);
+    // C49 LY5 a: the rows display's groups in the layout's order, its hidden ones left out.
+    connect(m_layout, &LayoutInForce::changed, this, [this]() {
+        m_filtered->setGroupOrder(m_layout->rowsOrder());
+        m_filtered->setHiddenGroups(m_layout->rowsHidden());
+    });
     readLayoutChoice();
     redrawLayout();
 }
