@@ -28,6 +28,10 @@ namespace {
 const bool homeInsideBuild = [] {
     if (!qgetenv("HOME").startsWith(QByteArrayLiteral(OMASEED_TEST_BUILD_DIR)))
         qputenv("HOME", QByteArrayLiteral(OMASEED_TEST_XDG_DIR "/home"));
+    // #288 (DECISIONS C49): the built-in layout, its edits in memory, as ctest pins it; a run
+    // outside ctest too.
+    if (!qEnvironmentVariableIsSet("OMASEED_LAYOUT"))
+        qputenv("OMASEED_LAYOUT", "omarchy");
     return true;
 }();
 

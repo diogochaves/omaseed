@@ -172,6 +172,10 @@ launch() {
     [ -n "${OMASEED_LOOKUP_CLOCK_SCALE:-}" ] && pass+=(--pass OMASEED_LOOKUP_CLOCK_SCALE)
     # A walk's display (DECISIONS C24 H4: a box is a new install, so rows unless it says).
     [ -n "${OMASEED_DISPLAY:-}" ] && pass+=(--pass OMASEED_DISPLAY)
+    # A pinned layout (#288, DECISIONS C49): omarchy's unless the walk names another, so a box
+    # draws the built-in and its edits stay in memory.
+    export OMASEED_LAYOUT="${OMASEED_LAYOUT:-omarchy}"
+    pass+=(--pass OMASEED_LAYOUT)
     # A pinned skin (#171): OMASEED_SKIN wins over Settings › Appearance's choice.
     [ -n "${OMASEED_SKIN:-}" ] && pass+=(--pass OMASEED_SKIN)
     # The ask's two minutes, shortened for a walk that lets one run out (#293, C45 V17).

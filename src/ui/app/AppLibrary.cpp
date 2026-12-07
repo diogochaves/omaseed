@@ -219,6 +219,11 @@ void App::setDisplay(const QString &display)
 {
     if (!m_filtered->onlyHashes().isEmpty() || !m_displays.set(m_displayScope, display))
         return;
+    // DECISIONS C49: the library's display is the layout's (`library.display`); each other
+    // scope's stays in state.json's `displays` (LY6 a), which still says the library's too
+    // during v0.27.x (#288 build call 6).
+    if (m_displayScope == LibraryDisplays::libraryKey())
+        m_layout->set(QStringLiteral("library.display"), m_displays.library());
     saveDisplays();
     updateDisplay();
 }
@@ -231,6 +236,7 @@ QString App::displayFor(const QString &scopeKey) const
 void App::resetDisplays(bool existingInstall)
 {
     m_displays = LibraryDisplays(LibraryDisplays::initialLibrary(existingInstall));
+    m_layout->set(QStringLiteral("library.display"), m_displays.library());
     saveDisplays();
     updateDisplay();
     applySpaceBy();

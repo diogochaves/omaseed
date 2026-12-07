@@ -36,6 +36,7 @@
 #include "core/FilterCounts.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/GlobalState.hpp"
+#include "core/LayoutFile.hpp"
 #include "core/LibraryDisplays.hpp"
 #include "core/LogFilterModel.hpp"
 #include "core/MadeHere.hpp"
@@ -67,6 +68,7 @@
 #include "core/TorrentModel.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "core/TrackerModel.hpp"
+#include "core/UserLayouts.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/qbt/CreateJob.hpp"
 #include "core/engines/qbt/QbtSettingsExport.hpp"
@@ -83,6 +85,7 @@
 #include "ui/app/AddRoute.hpp"
 #include "ui/app/AgentAsk.hpp"
 #include "ui/app/DriveRead.hpp"
+#include "ui/app/LayoutInForce.hpp"
 #include "ui/app/MoveController.hpp"
 #include "ui/app/SpaceDrives.hpp"
 
@@ -887,7 +890,6 @@ private:
         new omaseed::core::ServerListModel(m_servers, m_secrets, this);
     QPointer<omaseed::integration::ThemeReader> m_themeReader;
 
-    bool m_showServersGroup = true;
     bool m_pathMapEnabled = true;
     bool m_followOmarchyTheme = true;
     int m_baseSizeOverride = 0;
@@ -902,13 +904,9 @@ private:
     bool m_pulseRows = false;
     bool m_reducedMotion = false;
     QString m_railScrollHint = QStringLiteral("chevrons");
-    QString m_detailsPlacement = QStringLiteral("auto");
-    QString m_addWindowLayout = QStringLiteral("two");
     int m_surfaceTint = 0;
     QString m_trackerHostStyle = QStringLiteral("prefix");
-    QString m_speedsPlace = QStringLiteral("title");
     bool m_railHidden = false;
-    int m_railWidth = 0;
     bool m_settingsLoaded = false;
     // --- end T4.5 --------------------------------------------------------------------------
     // --- T4.3: torrent actions ---
@@ -3388,6 +3386,61 @@ private:
     DriveRead *m_driveRead = nullptr;
     QString m_drivesServerId; ///< the server the drives were read for
     // --- end #328 ------------------------------------------------------------------------------
+
+    // --- #288: the layout in force (AppLayout.cpp; DECISIONS C49, board 66) --------------------
+    /// The layout the window is drawn with, every key resolved; `App.layout.edit(key, value)`
+    /// changes one key of it (LayoutInForce).
+    Q_PROPERTY(omaseed::app::LayoutInForce *layout READ layout CONSTANT)
+    /// The layout chosen (state.json's `appearance.layout`, C49 design point 4): "omarchy", a
+    /// user layout's name (kept while its folder is gone, as a skin's), or the name the
+    /// migration will write. OMASEED_LAYOUT wins over it for a run without changing it.
+    Q_PROPERTY(QString layoutChoice READ layoutChoice WRITE setLayoutChoice NOTIFY settingsChanged)
+    /// The person's layouts (`layouts/` in omaseed's config folder, C49 LY1 a), sorted, the
+    /// built-in not among them: each `{name, description, reads, reason, dropped}`.
+    Q_PROPERTY(QVariantList userLayouts READ userLayoutsList NOTIFY userLayoutsChanged)
+
+public:
+    LayoutInForce *layout() const { return m_layout; }
+    QString layoutChoice() const;
+    void setLayoutChoice(const QString &name);
+    QVariantList userLayoutsList() const;
+    core::UserLayouts *userLayouts() const { return m_userLayouts; }
+    /// Makes the layouts folder and opens it in the file manager.
+    Q_INVOKABLE void openLayoutsFolder() const;
+    /// Opens the drawn layout's layout.json; the folder for omarchy, which is never on disk.
+    Q_INVOKABLE void openLayoutFile() const;
+    /// One key of the layout in force set (LayoutInForce::set): the file's, after cloning
+    /// omarchy into `mine` on the first edit (LY3 a); in memory only while pinned or a demo.
+    core::LayoutWrite editLayout(const QString &key, const QJsonValue &value);
+
+Q_SIGNALS:
+    void userLayoutsChanged();
+
+private:
+    void setUpLayout();
+    /// The choice read again from state.json, the migration readied when it has none (C49
+    /// LY12 a; a restore of a backup from before layouts too, #288 build call 7).
+    void readLayoutChoice();
+    /// The layout drawn read again: the pinned one, the migration's, or the choice's.
+    void redrawLayout();
+    /// The layout the choice draws, the pin aside: what the old keys mirror (build call 6).
+    core::Layout chosenLayout() const;
+    /// Writes the migration's layout and chooses it, once, on a real run's first write
+    /// (start(), writeStateSection(), the first edit); never for a demo or a pinned run.
+    void writeMigratedLayout();
+    /// The library's display (`library.display`) into the displays, unless OMASEED_DISPLAY
+    /// pins them for the run.
+    void applyLayoutDisplay();
+    /// Edits held in memory: OMASEED_LAYOUT set, or a demo (APP-16).
+    bool layoutHeld() const { return !m_layoutPin.isEmpty() || m_demoMode; }
+    core::UserLayouts *m_userLayouts = nullptr;
+    LayoutInForce *m_layout = nullptr;
+    QString m_layoutChoice; ///< appearance.layout; "" while none is saved
+    QString m_layoutPin;    ///< OMASEED_LAYOUT
+    /// The migration's keys while they are not written yet (fileKeys), and the name they take.
+    QJsonObject m_layoutMigrated;
+    QString m_layoutMigratedName;
+    // --- end #288 ------------------------------------------------------------------------------
 };
 
 } // namespace omaseed::app

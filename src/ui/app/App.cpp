@@ -391,6 +391,8 @@ App::App(QObject *parent)
     setUpSkipped();
     setUpScope();
     setUpLibraryDisplays();
+    // #288: after the displays, so the layout's library display is the library's (C49).
+    setUpLayout();
     setUpSearch();
     setUpCreate();
 }
@@ -504,6 +506,8 @@ void App::start()
     });
     // DECISIONS C24 H4: a real run writes the display it decided (or was told) at once.
     saveDisplaysFirst();
+    // C49 LY12 a: and the layout the migration made of what state.json arranged.
+    writeMigratedLayout();
     // DECISIONS C50 GT6: what an agent removed is kept 30 days to add back, then goes.
     if (const int pruned = RemovedKeep::prune(QDateTime::currentDateTimeUtc()); pruned > 0)
         qInfo().noquote() << QStringLiteral("removed: %1 kept for over %2 days deleted")
@@ -5651,20 +5655,22 @@ void App::testDelugeDaemons(DelugeEngine *deluge,
 
 // --- the persisted flags ---------------------------------------------------------------
 
+// DECISIONS C49: the Servers switch is the layout's `rail.hidden` holding "servers".
 bool App::showServersGroup() const
 {
-    const_cast<App *>(this)->loadSettings();
-    return m_showServersGroup;
+    return !m_layout->layout().rail.hidden.contains(QLatin1String("servers"));
 }
 
 void App::setShowServersGroup(bool show)
 {
-    loadSettings();
-    if (m_showServersGroup == show)
+    if (showServersGroup() == show)
         return;
-    m_showServersGroup = show;
-    saveSettings();
-    Q_EMIT settingsChanged();
+    QStringList hidden = m_layout->layout().rail.hidden;
+    if (show)
+        hidden.removeAll(QStringLiteral("servers"));
+    else
+        hidden << QStringLiteral("servers");
+    m_layout->set(QStringLiteral("rail.hidden"), QJsonArray::fromStringList(hidden));
 }
 
 bool App::pathMapEnabled() const
@@ -5931,38 +5937,30 @@ void App::setRailScrollHint(const QString &hint)
     Q_EMIT settingsChanged();
 }
 
+// DECISIONS C49: the layout's `details.placement` (`I` too, #288 build call 4).
 QString App::detailsPlacement() const
 {
-    const_cast<App *>(this)->loadSettings();
-    return m_detailsPlacement;
+    return m_layout->detailsPlacement();
 }
 
 void App::setDetailsPlacement(const QString &placement)
 {
-    loadSettings();
     const QString wanted = oneOf(placement, kDetailsPlacements);
-    if (m_detailsPlacement == wanted)
-        return;
-    m_detailsPlacement = wanted;
-    saveSettings();
-    Q_EMIT settingsChanged();
+    if (detailsPlacement() != wanted)
+        m_layout->set(QStringLiteral("details.placement"), wanted);
 }
 
+// DECISIONS C49: the layout's `addWindow`.
 QString App::addWindowLayout() const
 {
-    const_cast<App *>(this)->loadSettings();
-    return m_addWindowLayout;
+    return m_layout->addWindow();
 }
 
 void App::setAddWindowLayout(const QString &layout)
 {
-    loadSettings();
     const QString wanted = oneOf(layout, kAddWindowLayouts);
-    if (m_addWindowLayout == wanted)
-        return;
-    m_addWindowLayout = wanted;
-    saveSettings();
-    Q_EMIT settingsChanged();
+    if (addWindowLayout() != wanted)
+        m_layout->set(QStringLiteral("addWindow"), wanted);
 }
 
 int App::surfaceTint() const
@@ -5982,21 +5980,17 @@ void App::setSurfaceTint(int percent)
     Q_EMIT settingsChanged();
 }
 
+// DECISIONS C49: the layout's `speeds`.
 QString App::speedsPlace() const
 {
-    const_cast<App *>(this)->loadSettings();
-    return m_speedsPlace;
+    return m_layout->speeds();
 }
 
 void App::setSpeedsPlace(const QString &place)
 {
-    loadSettings();
     const QString wanted = oneOf(place, kSpeedsPlaces);
-    if (m_speedsPlace == wanted)
-        return;
-    m_speedsPlace = wanted;
-    saveSettings();
-    Q_EMIT settingsChanged();
+    if (speedsPlace() != wanted)
+        m_layout->set(QStringLiteral("speeds"), wanted);
 }
 
 QString App::trackerHostStyle() const
@@ -6032,21 +6026,19 @@ void App::setRailHidden(bool hidden)
     Q_EMIT settingsChanged();
 }
 
+// DECISIONS C49 LY8 a: the layout's `rail.width`, null for the skin's; a width a layout
+// can't hold (32–1200 units) is brought to the nearest it can.
 int App::railWidth() const
 {
-    const_cast<App *>(this)->loadSettings();
-    return m_railWidth;
+    return m_layout->railWidth();
 }
 
 void App::setRailWidth(int units)
 {
-    loadSettings();
-    const int wanted = qMax(0, units);
-    if (m_railWidth == wanted)
-        return;
-    m_railWidth = wanted;
-    saveSettings();
-    Q_EMIT settingsChanged();
+    const int wanted = units <= 0 ? 0 : qBound(32, units, 1200);
+    if (railWidth() != wanted)
+        m_layout->set(QStringLiteral("rail.width"),
+                      wanted == 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(wanted));
 }
 
 void App::setLaunchHidden(bool hidden)
@@ -6128,6 +6120,8 @@ void App::writeStateSection(const QString &key, const QJsonObject &value)
     // DECISIONS C24 H4: the display this run decided goes with its first write (AppLibrary).
     if (key != QLatin1String("displays"))
         saveDisplaysFirst();
+    // C49 LY12 a: and the migration's layout with the first write, as the displays.
+    writeMigratedLayout();
     StateFile::writeSection(key, value);
 }
 
@@ -6138,7 +6132,6 @@ void App::loadSettings()
     m_settingsLoaded = true;
 
     const QJsonObject general = stateSection(QStringLiteral("general"));
-    m_showServersGroup = general.value(QStringLiteral("showServersGroup")).toBool(true);
     m_pathMapEnabled = general.value(QStringLiteral("pathMapEnabled")).toBool(true);
     // docs/33 D17: the rail's servers block, open the first time.
     m_serversFolded = general.value(QStringLiteral("serversFolded")).toBool(false);
@@ -6171,22 +6164,21 @@ void App::loadSettings()
     m_railScrollHint =
         oneOf(appearance.value(QStringLiteral("railScrollHint")).toString(), kRailScrollHints);
     m_surfaceTint = tintStep(appearance.value(QStringLiteral("surfaceTint")).toInt(0));
-    m_speedsPlace =
-        oneOf(appearance.value(QStringLiteral("speedsPlace")).toString(), kSpeedsPlaces);
     m_trackerHostStyle =
         oneOf(appearance.value(QStringLiteral("trackerHostStyle")).toString(), kTrackerHostStyles);
     m_railHidden = appearance.value(QStringLiteral("railHidden")).toBool(false);
-    m_railWidth = qMax(0, appearance.value(QStringLiteral("railWidth")).toInt(0));
-    m_detailsPlacement =
-        oneOf(appearance.value(QStringLiteral("detailsPlacement")).toString(), kDetailsPlacements);
-    m_addWindowLayout =
-        oneOf(appearance.value(QStringLiteral("addWindow")).toString(), kAddWindowLayouts);
 }
 
 void App::saveSettings()
 {
+    // #288 build call 6: during v0.27.x the keys layouts replaced are still written, from the
+    // layout the choice draws, so an older omaseed reads the same arrangement. The pin's
+    // layout is never written (design point 4), so they mirror the choice's.
+    const core::Layout chosen = chosenLayout();
+
     QJsonObject general;
-    general[QStringLiteral("showServersGroup")] = m_showServersGroup;
+    general[QStringLiteral("showServersGroup")] =
+        !chosen.rail.hidden.contains(QLatin1String("servers"));
     general[QStringLiteral("pathMapEnabled")] = m_pathMapEnabled;
     general[QStringLiteral("serversFolded")] = m_serversFolded;
     writeStateSection(QStringLiteral("general"), general);
@@ -6204,12 +6196,16 @@ void App::saveSettings()
     appearance[QStringLiteral("pulseRows")] = m_pulseRows;
     appearance[QStringLiteral("railScrollHint")] = m_railScrollHint;
     appearance[QStringLiteral("surfaceTint")] = m_surfaceTint;
-    appearance[QStringLiteral("speedsPlace")] = m_speedsPlace;
+    appearance[QStringLiteral("speedsPlace")] = chosen.speeds;
     appearance[QStringLiteral("trackerHostStyle")] = m_trackerHostStyle;
     appearance[QStringLiteral("railHidden")] = m_railHidden;
-    appearance[QStringLiteral("railWidth")] = m_railWidth;
-    appearance[QStringLiteral("detailsPlacement")] = m_detailsPlacement;
-    appearance[QStringLiteral("addWindow")] = m_addWindowLayout;
+    appearance[QStringLiteral("railWidth")] = chosen.railWidth.value_or(0);
+    appearance[QStringLiteral("detailsPlacement")] = chosen.detailsPlacement;
+    appearance[QStringLiteral("addWindow")] = chosen.addWindow;
+    // C49 design point 4: the choice; none until this run has one (the migration's is
+    // written with its file, writeMigratedLayout()).
+    if (!m_layoutChoice.isEmpty())
+        appearance[QStringLiteral("layout")] = m_layoutChoice;
     writeStateSection(QStringLiteral("appearance"), appearance);
 }
 
@@ -7377,6 +7373,9 @@ void App::reloadAfterRestore()
 {
     m_settingsLoaded = false;
     loadSettings();
+    // #288 build call 7: the restored choice, or the migration of a backup from before it.
+    readLayoutChoice();
+    redrawLayout();
     m_notificationTogglesLoaded = false;
     loadNotificationToggles();
     m_autoBackup->setMode(

@@ -135,6 +135,7 @@ private:
     QTemporaryDir m_config;
     QByteArray m_savedConfigHome;
     QByteArray m_savedDisplay;
+    QByteArray m_savedLayout;
     QByteArray m_savedSkin;
 };
 
@@ -146,6 +147,9 @@ void TestApp::init()
     // ctest pins every App to the table (tests/CMakeLists.txt); these cases test the default.
     m_savedDisplay = qgetenv("OMASEED_DISPLAY");
     qunsetenv("OMASEED_DISPLAY");
+    // And to omarchy's layout, edits in memory (#288): these cases keep what they set.
+    m_savedLayout = qgetenv("OMASEED_LAYOUT");
+    qunsetenv("OMASEED_LAYOUT");
     m_savedSkin = qgetenv("OMASEED_SKIN");
     clearServerEnvironment();
 }
@@ -155,6 +159,8 @@ void TestApp::cleanup()
     clearServerEnvironment();
     if (!m_savedDisplay.isEmpty())
         qputenv("OMASEED_DISPLAY", m_savedDisplay);
+    if (!m_savedLayout.isEmpty())
+        qputenv("OMASEED_LAYOUT", m_savedLayout);
     if (m_savedSkin.isEmpty())
         qunsetenv("OMASEED_SKIN");
     else

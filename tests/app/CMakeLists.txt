@@ -187,6 +187,12 @@ omaseed_add_test(tst_app_notifications
     LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::DBus
 )
 
+# #288 step 3 (DECISIONS C49): the layout in force, its choice, migration and edits.
+omaseed_add_test(tst_app_layout
+    SOURCES tst_app_layout.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration
+)
+
 # T4.4 — state.json round trip and the palettes' demo-mode helpers.
 omaseed_add_test(tst_app_tablestate
     SOURCES tst_app_tablestate.cpp

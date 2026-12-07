@@ -7,6 +7,7 @@ qt_add_library(omaseed-app STATIC
     App.hpp
     AppAgents.cpp
     AppBarMenu.cpp
+    AppLayout.cpp
     AppLibrary.cpp
     AppCreate.cpp
     AppMove.cpp

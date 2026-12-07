@@ -22,6 +22,7 @@
 #include "integration/ThemeReader.hpp"
 #include "ui/app/App.hpp"
 
+#include <QDir>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSignalSpy>
@@ -107,6 +108,9 @@ void TestAppServers::initTestCase()
     qputenv("OMASEED_SECRET_SERVICE", kSecretService.toUtf8());
     // App falls back to the environment when no server is stored; these tests want the store.
     qunsetenv("OMASEED_SERVER_URL");
+    // The Appearance rows that are the layout's (#288, DECISIONS C49) keep what they set across
+    // a reopen: the choice's layout, not ctest's pinned omarchy.
+    qunsetenv("OMASEED_LAYOUT");
     clearTestSecretService(); // whatever a crashed earlier run left
 }
 
@@ -119,6 +123,7 @@ void TestAppServers::init()
 {
     QFile::remove(m_config.path() + QStringLiteral("/omaseed/servers.json"));
     QFile::remove(m_config.path() + QStringLiteral("/omaseed/state.json"));
+    QDir(m_config.path() + QStringLiteral("/omaseed/layouts")).removeRecursively();
 }
 
 void TestAppServers::testServerReportsVersionAndCount()

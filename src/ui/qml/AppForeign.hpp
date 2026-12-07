@@ -31,3 +31,12 @@ struct MoveControllerForeign
     QML_NAMED_ELEMENT(MoveController)
     QML_UNCREATABLE("MoveController is App.move; it is not created from QML.")
 };
+
+/// #288 (DECISIONS C49): `App.layout`, the layout in force, every key resolved.
+struct LayoutInForceForeign
+{
+    Q_GADGET
+    QML_FOREIGN(omaseed::app::LayoutInForce)
+    QML_NAMED_ELEMENT(LayoutInForce)
+    QML_UNCREATABLE("LayoutInForce is App.layout; it is not created from QML.")
+};

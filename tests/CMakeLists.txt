@@ -11,13 +11,16 @@
 # OMASEED_DISPLAY: every App starts on the table (DECISIONS C24 H4 would give a new
 # install's state.json the rows), so a test sees the table's one sorted list unless it
 # picks another display; tst_app unsets it to test the default itself.
+# OMASEED_LAYOUT: every App draws the built-in omarchy layout and keeps a layout edit in memory
+# (DECISIONS C49, #288 design point 4), so no test writes a layouts/ folder or migrates a
+# state.json unless it unsets it (tst_app_layout, tst_app).
 # OMARCHY_PATH: an App reads Omarchy's menu file under the real $HOME (#216); pointed at a
 # folder with no Omarchy, it finds no menu and never writes there. A test that wants the
 # file points App at its own (setOmarchyMenuPaths).
 # QT_IM_MODULE(S): no input-method plugin, so a test never joins the desktop's fcitx5 and
 # takes its input focus (#261; tests/OffscreenDefault.cpp says the same for a direct run).
 set(omaseed_test_env
-    "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=;QT_IM_MODULES=;QT_LOGGING_RULES=qt.qml.*=false;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home;OMASEED_DISPLAY=table;OMARCHY_PATH=${CMAKE_BINARY_DIR}/tests/no-omarchy")
+    "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=;QT_IM_MODULES=;QT_LOGGING_RULES=qt.qml.*=false;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home;OMASEED_DISPLAY=table;OMASEED_LAYOUT=omarchy;OMARCHY_PATH=${CMAKE_BINARY_DIR}/tests/no-omarchy")
 function(omaseed_add_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "LIVE;NO_TEST" "XDG_DIR" "SOURCES;LIBRARIES;DEFINES")
 
