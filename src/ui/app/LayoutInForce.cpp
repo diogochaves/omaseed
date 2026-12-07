@@ -2,6 +2,7 @@
 
 #include "core/LayoutReader.hpp"
 
+#include <QDebug>
 #include <QJsonArray>
 #include <QJsonObject>
 
@@ -140,6 +141,15 @@ void LayoutInForce::draw(const Layout &layout, const QString &requested, bool wr
     m_requested = requested;
     m_writable = writable;
     m_pinned = pinned;
+    // A line per redraw, as the skin's (C37 U1): what a walk and a person reading the log see
+    // of an agent's save, a `layout use` and a file that stopped reading (C49 LY4 a).
+    QString line = QStringLiteral("layout: %1%2")
+                       .arg(requested, pinned ? QStringLiteral(" (pinned)") : QString());
+    if (!layout.drawn())
+        line += QStringLiteral(" · not drawn: %1").arg(layout.reason);
+    else if (!layout.drops.isEmpty())
+        line += QStringLiteral(" · dropped %1").arg(layout.drops.size());
+    qInfo().noquote() << line;
     Q_EMIT changed();
 }
 
