@@ -4,17 +4,21 @@
 // `createCategory()`/`applyCategory()`/`createTag()`/`applyTags()` (they must not crash or
 // reach a client with no server configured).
 
+#include "core/LayoutBlocks.hpp"
 #include "core/OmaseedBackup.hpp"
+#include "core/ServerStore.hpp"
 #include "core/StateFile.hpp"
 #include "ui/app/App.hpp"
 
 #include <QDateTime>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 #include <QVariantMap>
 
 using omaseed::app::App;
@@ -35,6 +39,7 @@ private slots:
     void tagsOfSplitsTheJoinedText();
     void demoModeCategoryAndTagCallsDoNotCrash();
     void restoringSettingsAppliesTheLayoutsAtOnce();
+    void restoringAnOlderBackupMigratesItsTable();
     void recentCommandsKeepTheLastFiveNewestFirst();
 
 private:
@@ -82,8 +87,13 @@ void TestAppTableState::saveThenLoadRoundTrips()
     const QVariantMap loaded = app.tableState(key);
     QCOMPARE(loaded.value(QStringLiteral("sortRole")).toString(), QStringLiteral("name"));
     QCOMPARE(loaded.value(QStringLiteral("sortOrder")).toInt(), int(Qt::AscendingOrder));
+    // #288 build call 6: the columns beside it are the chosen layout's (omarchy's here), for
+    // an older omaseed; the window reads them from the layout (DECISIONS C49 LY7 a).
     const QStringList columns = loaded.value(QStringLiteral("columns")).toStringList();
-    QCOMPARE(columns, (QStringList{QStringLiteral("name"), QStringLiteral("size")}));
+    QCOMPARE(columns, omaseed::core::LayoutBlocks::defaultColumns());
+    QCOMPARE(loaded.value(QStringLiteral("columnOrder")).toStringList(),
+             omaseed::core::LayoutBlocks::columns());
+    QCOMPARE(loaded.value(QStringLiteral("detailsWidth")).toInt(), 0);
 
     // APP-16: a demo keeps it in memory only. A second App, same XDG_CONFIG_HOME, does not
     // see it, and state.json was never written.
@@ -285,6 +295,85 @@ void TestAppTableState::restoringSettingsAppliesTheLayoutsAtOnce()
     QVERIFY2(result.value(QStringLiteral("ok")).toBool(),
              qPrintable(result.value(QStringLiteral("text")).toString()));
     QCOMPARE(restored.count(), 1);
+}
+
+void TestAppTableState::restoringAnOlderBackupMigratesItsTable()
+{
+    // #288 build call 7: a backup from before layouts has no `appearance.layout`; restoring
+    // its settings runs the migration (DECISIONS C49 LY12 a) on its default server's table,
+    // so its columns come back as the layout `mine`, its sort as the server's own.
+    using omaseed::core::OmaseedBackup;
+    using omaseed::core::Server;
+    using omaseed::core::ServerStore;
+    using omaseed::core::StateFile;
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    const QByteArray previousData = qgetenv("XDG_DATA_HOME");
+    const QByteArray previousLayout = qgetenv("OMASEED_LAYOUT");
+    qputenv("XDG_CONFIG_HOME", home.filePath(QStringLiteral("config")).toUtf8());
+    qputenv("XDG_DATA_HOME", home.filePath(QStringLiteral("data")).toUtf8());
+    qunsetenv("OMASEED_LAYOUT"); // ctest pins omarchy; this case tests the choice
+    const auto restoreEnv = qScopeGuard([&] {
+        const auto put = [](const char *name, const QByteArray &value) {
+            if (value.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, value);
+        };
+        put("XDG_DATA_HOME", previousData);
+        put("OMASEED_LAYOUT", previousLayout);
+    });
+
+    const QString id = QStringLiteral("server-one");
+    {
+        ServerStore store;
+        Server server;
+        server.id = id;
+        server.name = QStringLiteral("one");
+        server.url = QUrl(QStringLiteral("http://127.0.0.1:9")); // nothing listens there
+        store.add(server);
+        store.setDefault(id);
+    }
+    const QJsonArray shown{QStringLiteral("name"), QStringLiteral("eta"), QStringLiteral("size")};
+    StateFile::writeSection(
+        QStringLiteral("tables"),
+        QJsonObject{
+            {id,
+             QJsonObject{{QStringLiteral("columns"), shown},
+                         {QStringLiteral("columnOrder"), shown},
+                         {QStringLiteral("columnWidths"), QJsonObject{{QStringLiteral("eta"), 90}}},
+                         {QStringLiteral("sortRole"), QStringLiteral("size")}}}});
+    const QString path = home.filePath(QStringLiteral("older.omaseed"));
+    QString error;
+    QVERIFY2(OmaseedBackup::createFile(
+                 OmaseedBackup::defaultSources(), path, QDateTime::currentSecsSinceEpoch(), &error),
+             qPrintable(error));
+
+    // Since then the install chose omarchy and its table went back to the defaults.
+    StateFile::writeSection(QStringLiteral("tables"), QJsonObject());
+    StateFile::writeSection(QStringLiteral("appearance"),
+                            QJsonObject{{QStringLiteral("layout"), QStringLiteral("omarchy")}});
+
+    App app;
+    QCOMPARE(app.layoutChoice(), QStringLiteral("omarchy"));
+    QVERIFY(app.readBackup(path).value(QStringLiteral("ok")).toBool());
+    const QVariantMap result =
+        app.restoreBackup({{QStringLiteral("settings"), true}, {QStringLiteral("servers"), true}});
+    QVERIFY2(result.value(QStringLiteral("ok")).toBool(),
+             qPrintable(result.value(QStringLiteral("text")).toString()));
+
+    QCOMPARE(app.layoutChoice(), QStringLiteral("mine"));
+    const omaseed::core::Layout &layout = app.layout()->layout();
+    QStringList drawn;
+    for (const QString &column : layout.table.order)
+        if (!layout.table.hidden.contains(column))
+            drawn << column;
+    QCOMPARE(drawn,
+             (QStringList{QStringLiteral("name"), QStringLiteral("eta"), QStringLiteral("size")}));
+    QVERIFY(layout.table.hidden.contains(QStringLiteral("progress")));
+    QCOMPARE(layout.tableWidths.value(QStringLiteral("eta")), 90);
+    QCOMPARE(app.tableState(id).value(QStringLiteral("sortRole")).toString(),
+             QStringLiteral("size"));
 }
 
 QTEST_MAIN(TestAppTableState)

@@ -2728,7 +2728,7 @@ Item {
             // docs/11 J1: wide enough for the Files tab's four columns and a name that can be
             // told apart (it was 340, which cut every list in the pane).
             defaultSideWidth: Theme.space(400)
-            // docs/10 §5: Settings -> Appearance, or `I`; the sizes are the table state's.
+            // docs/10 §5: Settings -> Appearance, or `I`; the sizes are the layout's (C49 LY7 a).
             placement: App.detailsPlacement
             // docs/17 M10.1: folded at the bottom, the pane leaves this one line.
             foldedBar: detailsStrip
@@ -2739,7 +2739,8 @@ Item {
 
             onFoldToggled: root.saveTableState()
             onFoldedChanged: root._detailsFoldChanged()
-            onResized: root.saveTableState()
+            // C49 LY7 a: the sizes are the layout's.
+            onResized: root._writeDetailsSize()
         }
 
         // #24: the seed console, in the table's and details' place.
@@ -4319,64 +4320,57 @@ Item {
     }
 
     Connections {
+        // DECISIONS C49 LY7 a: each is one key of the layout in force.
         function onVisibleColumnsChanged() {
-            root.saveTableState();
+            root._writeTableHidden();
         }
 
         function onColumnOrderChanged() {
-            root.saveTableState();
+            root._writeTableOrder();
         }
 
         // #52: once per drag or fit; a drag in progress is the table's own.
         function onColumnWidthsChanged() {
-            root.saveTableState();
+            root._writeTableWidths();
         }
 
         target: table
     }
 
-    // The columns palette toggles `table.visibleColumns` and moves `table.columnOrder` live
-    // (a header drag moves it too; a grip drag sets `table.columnWidths`, #52), and the header
-    // (and every other sort trigger, including
-    // a click) can change `App.filtered`'s sort at any time; all of it round-trips through `state.json`, keyed by the chosen server (or "demo").
+    // The sort (the header, a click, every other sort trigger) and the folds are the server's
+    // own and round-trip through `state.json` under its key (or "demo"). The columns, their
+    // order and widths and the details' sizes are the layout's, one for every server
+    // (DECISIONS C49 LY7 a): the columns palette, a header drag, a grip's release and the
+    // split's release each write their one key to `App.layout` (`_writeTable*`), once.
     function saveTableState(): void {
         const key = App.tableStateKey();
-        // Not halfway through a restore, and never the layout of another server under this
+        // Not halfway through a restore, and never the state of another server under this
         // one's key: after a switch nothing is saved until the new key has been read.
         if (key.length === 0 || root._restoringState || key !== root._stateKey)
             return;
         App.saveTableState(key, {
-                               "columns": table.visibleColumns,
-                               "columnOrder": table.columnOrder,
-                               // #52: base-12 units, like `columns[].width`; only the changed.
-                               "columnWidths": table.columnWidths,
                                "sortRole": App.filtered.sortRoleName,
                                "sortOrder": App.filtered.sortOrder,
                                "railFolded": root.railFolded,
                                // Board 42 F2: the folders group's folds.
                                "foldedFolders": App.move.folders.folded,
-                               // In base-12 units, so a base size change keeps the proportion.
-                               // 0 while it is the default, so a later default reaches it.
-                               "detailsWidth": split.sideWidth === split.defaultSideWidth ? 0
-                                                                                          : Math.round(
-                                                                                                split.sideWidth
-                                                                                                * 12
-                                                                                                / Theme.font.baseSize),
-                               "detailsHeight": Math.round(split.sideHeight * 12
-                                                           / Theme.font.baseSize),
                                // docs/17 M10.5: a restart reopens it as it was left.
                                "detailsFolded": split.folded
                            });
     }
 
-    /// The key `restoreTableState` last read: the server whose layout the table shows.
+    /// The key `restoreTableState` last read: the server whose sort and folds the table shows.
     property string _stateKey: ""
     property bool _restoringState: false
+    /// True once the layout's columns and sizes are on screen: nothing the table does before
+    /// (its own start) is written over them.
+    property bool _layoutShown: false
 
-    /// Read the chosen server's layout, unless it is the one already shown. Runs at startup,
-    /// on every server switch (the rail's SERVERS group, Settings › Servers `d`) and when
-    /// first run hands over.
+    /// Read the chosen server's sort and folds, unless it is the one already shown, and the
+    /// layout's columns. Runs at startup, on every server switch (the rail's SERVERS group,
+    /// Settings › Servers `d`) and when first run hands over; a switch keeps the columns.
     function restoreTableState(): void {
+        root._showLayout();
         const key = App.tableStateKey();
         if (key.length === 0 || key === root._stateKey)
             return;
@@ -4386,8 +4380,8 @@ Item {
         root._restoringState = false;
     }
 
-    /// Read the chosen server's layout again even when it is the one shown: after a restore
-    /// (#34) state.json holds another layout for the same server.
+    /// Read the chosen server's state again even when it is the one shown: after a restore
+    /// (#34) state.json holds another for the same server, and the layout may be another.
     function reloadTableState(): void {
         root._stateKey = "";
         root.restoreTableState();
@@ -4396,25 +4390,107 @@ Item {
     function _applyTableState(state: var): void {
         root.railFolded = state.railFolded !== undefined ? state.railFolded : [];
         App.move.folders.folded = state.foldedFolders !== undefined ? state.foldedFolders : [];
-        // 340 was the default before docs/11 J1, saved by every earlier version whether or
-        // not anybody dragged it; it reads as "the default" so the wider one arrives.
-        split.sideWidth = state.detailsWidth > 0 && state.detailsWidth !== 340
-                ? Theme.space(state.detailsWidth) : split.defaultSideWidth;
-        // Likewise 220 for the height, the default before docs/13's band.
-        split.sideHeight = state.detailsHeight > 0 && state.detailsHeight !== 220
-                ? Theme.space(state.detailsHeight) : split.defaultSideHeight;
         // Absent before docs/17 (an older state file): open, as every earlier version started.
         split.folded = state.detailsFolded === true;
-        if (state.columns !== undefined && state.columns.length > 0)
-            table.visibleColumns = state.columns;
-        table.setColumnOrder(state.columnOrder !== undefined ? state.columnOrder
-                                                             : table.defaultColumnOrder);
-        // Absent before #52, and for a server whose columns were never dragged: the defaults.
-        table.setColumnWidths(state.columnWidths);
         if (state.sortRole !== undefined && String(state.sortRole).length > 0) {
             App.filtered.setSortByRoleName(state.sortRole);
             App.filtered.sortOrder = state.sortOrder !== undefined ? state.sortOrder : Qt.DescendingOrder;
         }
+    }
+
+    /// The details' size on `axis` ("width" or "height") in base-12 units, 0 at the default
+    /// (C49 LY7 a: a later default reaches it).
+    function _detailsUnits(axis: string): int {
+        const size = axis === "width" ? split.sideWidth : split.sideHeight;
+        const fallback = axis === "width" ? split.defaultSideWidth : split.defaultSideHeight;
+        return size === fallback ? 0 : Math.round(size * 12 / Theme.font.baseSize);
+    }
+
+    /// The layout's table and details sizes on screen (DECISIONS C49 LY7 a): at startup, and
+    /// whenever the layout in force changes (an edit, another layout chosen, its file saved).
+    /// Only what differs is set, so a layout's own edit comes back as nothing.
+    function _showLayout(): void {
+        const restoring = root._restoringState;
+        root._restoringState = true;
+        const layout = App.layout;
+        table.setColumnOrder(layout.tableOrder);
+        const hidden = layout.tableHidden;
+        const shown = table.columnOrder.filter(key => hidden.indexOf(key) < 0);
+        if (shown.slice().sort().join(",") !== table.visibleColumns.slice().sort().join(","))
+            table.visibleColumns = shown;
+        table.setColumnWidths(layout.tableWidths);
+        if (layout.detailsWidth !== root._detailsUnits("width"))
+            split.sideWidth = layout.detailsWidth > 0 ? Theme.space(layout.detailsWidth)
+                                                      : split.defaultSideWidth;
+        if (layout.detailsHeight !== root._detailsUnits("height"))
+            split.sideHeight = layout.detailsHeight > 0 ? Theme.space(layout.detailsHeight)
+                                                        : split.defaultSideHeight;
+        root._restoringState = restoring;
+        root._layoutShown = true;
+    }
+
+    /// Whether the table's own change is the person's, to be written to the layout.
+    function _tableEdited(): bool {
+        return root._layoutShown && !root._restoringState;
+    }
+
+    /// The columns palette's ticks: `table.hidden`, in the table's order.
+    function _writeTableHidden(): void {
+        if (!root._tableEdited())
+            return;
+        const hidden = table.columnOrder.filter(key => table.visibleColumns.indexOf(key) < 0);
+        if (hidden.slice().sort().join(",") !== App.layout.tableHidden.slice().sort().join(","))
+            App.layout.edit("table.hidden", hidden);
+        root.saveTableState();
+    }
+
+    /// A header drag or the palette's alt+arrows: `table.order`.
+    function _writeTableOrder(): void {
+        if (!root._tableEdited())
+            return;
+        const order = table.columnOrder;
+        if (order.join(",") !== table.normalizedColumnOrder(App.layout.tableOrder).join(","))
+            App.layout.edit("table.order", order);
+        root.saveTableState();
+    }
+
+    /// A grip's release or a fit: that column's `table.widths.<key>`; the whole map when more
+    /// than one changed (the palette's "default order" takes them all out).
+    function _writeTableWidths(): void {
+        if (!root._tableEdited())
+            return;
+        const now = table.columnWidths;
+        const was = App.layout.tableWidths;
+        const keys = Object.keys(now).concat(Object.keys(was).filter(key => now[key] === undefined));
+        const changed = keys.filter(key => now[key] !== was[key]);
+        if (changed.length === 1)
+            App.layout.edit("table.widths." + changed[0], now[changed[0]]);
+        else if (changed.length > 1)
+            App.layout.edit("table.widths", Object.keys(now).length > 0 ? now : undefined);
+        root.saveTableState();
+    }
+
+    /// The split's release (a drag, `<` `>`): `details.width` or `.height`, null at the default.
+    function _writeDetailsSize(): void {
+        if (!root._tableEdited())
+            return;
+        const width = root._detailsUnits("width");
+        if (width !== App.layout.detailsWidth)
+            App.layout.edit("details.width", width > 0 ? width : null);
+        const height = root._detailsUnits("height");
+        if (height !== App.layout.detailsHeight)
+            App.layout.edit("details.height", height > 0 ? height : null);
+        root.saveTableState();
+    }
+
+    Connections {
+        // Another layout drawn, its file saved, or an edit: the table follows (C49 LY3 a).
+        function onChanged(): void {
+            if (root._layoutShown)
+                root._showLayout();
+        }
+
+        target: App.layout
     }
 
     /// `OMASEED_DEMO_PALETTE=jump|category|tags|sort|columns|commands` opens one palette on top of

@@ -523,6 +523,35 @@ TestCase {
         compare(columnsPalette.items.find(item => item.key === "tags").title, "Tags");
     }
 
+    // #288 step 4 (DECISIONS C49 LY7 a): MainView writes `table.hidden` and `table.order` on
+    // each change, so a tick and an alt+arrow change the table once each.
+    function test_columns_tick_and_move_change_the_table_once() {
+        const shown = createTemporaryObject(tableSpy, testCase, {
+                                                "signalName": "visibleColumnsChanged"
+                                            });
+        const moved = createTemporaryObject(tableSpy, testCase, {
+                                                "signalName": "columnOrderChanged"
+                                            });
+        columnsPalette.open();
+        const etaRow = columnsPalette.items.find(item => item.key === "eta");
+        columnsPalette.toggled(columnsPalette.items.indexOf(etaRow), etaRow);
+        compare(shown.count, 1);
+        compare(moved.count, 0);
+
+        columnsPalette.cursorToKey("eta");
+        keyClick(Qt.Key_Up, Qt.AltModifier);
+        compare(moved.count, 1);
+        compare(shown.count, 1);
+    }
+
+    Component {
+        id: tableSpy
+
+        SignalSpy {
+            target: table
+        }
+    }
+
     function test_columns_name_cannot_be_hidden() {
         columnsPalette.open();
         const nameRow = columnsPalette.items.find(item => item.key === "name");

@@ -2203,8 +2203,26 @@ void App::saveTableState(const QString &key, const QVariantMap &state)
 {
     if (key.isEmpty())
         return;
+    // DECISIONS C49 LY7 a: the columns, their order and widths and the details' sizes are the
+    // layout's now, one for every server; a server keeps its sort and its folds. #288 build
+    // call 6: during v0.27.x the keys the layout replaced are still written here, from the
+    // layout the choice draws, so an older omaseed shows the same table.
+    QJsonObject entry = QJsonObject::fromVariantMap(state);
+    const core::Layout chosen = chosenLayout();
+    QStringList shown;
+    for (const QString &column : chosen.table.order)
+        if (!chosen.table.hidden.contains(column))
+            shown << column;
+    entry.insert(QStringLiteral("columns"), QJsonArray::fromStringList(shown));
+    entry.insert(QStringLiteral("columnOrder"), QJsonArray::fromStringList(chosen.table.order));
+    QJsonObject widths;
+    for (auto it = chosen.tableWidths.constBegin(); it != chosen.tableWidths.constEnd(); ++it)
+        widths.insert(it.key(), it.value());
+    entry.insert(QStringLiteral("columnWidths"), widths);
+    entry.insert(QStringLiteral("detailsWidth"), chosen.detailsWidth.value_or(0));
+    entry.insert(QStringLiteral("detailsHeight"), chosen.detailsHeight.value_or(0));
     QJsonObject section = stateSection(QStringLiteral("tables"));
-    section.insert(key, QJsonObject::fromVariantMap(state));
+    section.insert(key, entry);
     writeStateSection(QStringLiteral("tables"), section);
 }
 

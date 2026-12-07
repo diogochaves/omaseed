@@ -1191,8 +1191,10 @@ public:
     /// The key `saveTableState()`/`tableState()` persist under: the chosen server's id, or
     /// `"demo"` under `--demo`, or an empty string with no server (nothing persists then).
     Q_INVOKABLE QString tableStateKey() const;
-    /// Writes `{"columns": [...], "sortRole": "...", "sortOrder": int}` under
-    /// `"tables"."<key>"` of `state.json`. A no-op when `tableStateKey()` is empty.
+    /// Writes a server's own table state (`sortRole`, `sortOrder`, the folds) under
+    /// `"tables"."<key>"` of `state.json`, with the columns and the details' sizes of the
+    /// chosen layout beside them for an older omaseed (#288 build call 6; the layout is what
+    /// the window reads, DECISIONS C49 LY7 a). A no-op when `tableStateKey()` is empty.
     Q_INVOKABLE void saveTableState(const QString &key, const QVariantMap &state);
     /// The map `saveTableState()` wrote for `key`, or an empty map.
     Q_INVOKABLE QVariantMap tableState(const QString &key) const;

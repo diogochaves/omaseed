@@ -754,6 +754,25 @@ TestCase {
         verify(!table.columnLayoutIsDefault);
     }
 
+    // #288 step 4 (DECISIONS C49 LY7 a): MainView writes `table.widths` on each change, so a
+    // drag changes the widths once, on its release, never on every move.
+    function test_a_grip_drag_changes_the_widths_once() {
+        const spy = createTemporaryObject(widthsSpy, testCase);
+        dragGrip("size", 40);
+        compare(spy.count, 1);
+        dragGrip("eta", -20);
+        compare(spy.count, 2);
+    }
+
+    Component {
+        id: widthsSpy
+
+        SignalSpy {
+            signalName: "columnWidthsChanged"
+            target: table
+        }
+    }
+
     // A press that does not travel changes nothing, and a click on the grip does not sort.
     function test_a_click_on_a_grip_changes_nothing() {
         const handle = grip("size");
