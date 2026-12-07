@@ -55,6 +55,10 @@ public:
     /// C37 U6: a built-in or a listed user skin that reads is drawn (App::setSkinChoice,
     /// which saves it); a bad name, an unknown skin or one that doesn't read changes nothing.
     void useSkin(const QString &options, Reply reply) override;
+    /// C49 LY10 a: a built-in or a listed user layout that reads arranges the window
+    /// (App::setLayoutChoice, which saves it); a bad name, an unknown layout or one that
+    /// doesn't read changes nothing. Outside C50's gate, as useSkin (#288 build call 10).
+    void useLayout(const QString &options, Reply reply) override;
     /// C45 V15, C50 GT3, GT5: `do`.
     void doAction(const QString &options, uint callerPid, Reply reply) override;
     /// `do`'s side, for the tests (its /proc root).

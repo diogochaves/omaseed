@@ -21,15 +21,18 @@
 #include "core/TorrentModel.hpp"
 #include "core/TorrentProblem.hpp"
 #include "core/TrackerModel.hpp"
+#include "core/UserLayouts.hpp"
 #include "core/Version.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/LogEntry.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
 #include "integration/BarMenu.hpp"
+#include "integration/LayoutWords.hpp"
 #include "integration/SkinWords.hpp"
 #include "ui/app/AgentDo.hpp"
 #include "ui/app/App.hpp"
 #include "ui/app/DriveRead.hpp"
+#include "ui/app/LayoutInForce.hpp"
 #include "ui/app/MoveController.hpp"
 
 #include <QDateTime>
@@ -110,6 +113,33 @@ void AgentService::useSkin(const QString &options, Reply reply)
     m_app->setSkinChoice(name);
     reply(QString::fromUtf8(integration::SkinWords::use(
         name, picked.skin, true, QDateTime::currentDateTimeUtc(), core::version())));
+}
+
+void AgentService::useLayout(const QString &options, Reply reply)
+{
+    const QString command = QStringLiteral("layout use");
+    const QJsonObject parsed = QJsonDocument::fromJson(options.toUtf8()).object();
+    const QString name = parsed.value(QStringLiteral("name")).toString();
+    if (name.isEmpty() || parsed.size() != 1) {
+        reply(failure(command,
+                      QStringLiteral("usage"),
+                      QStringLiteral("omaseed: layout use takes a layout's name: omaseed layout "
+                                     "use mine. omaseed help layout says how.")));
+        return;
+    }
+    const integration::LayoutWords::Pick picked =
+        integration::LayoutWords::pick(m_app->userLayouts()->dir(), name);
+    if (!picked.code.isEmpty()) {
+        reply(failure(command, picked.code, picked.message));
+        return;
+    }
+    m_app->setLayoutChoice(name);
+    // OMASEED_LAYOUT pins the run (C49 design point 4): saved, but not what the window shows.
+    reply(QString::fromUtf8(integration::LayoutWords::use(name,
+                                                          picked.layout,
+                                                          !m_app->layout()->pinned(),
+                                                          QDateTime::currentDateTimeUtc(),
+                                                          core::version())));
 }
 
 void AgentService::doAction(const QString &options, uint callerPid, Reply reply)

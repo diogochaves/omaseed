@@ -32,6 +32,12 @@ private slots:
     void positionalsCounted();
     void exitForSkinCodes();
     void helpPageHasTheSkinsBlock();
+    void layoutSubwords();
+    void layoutUsage_data();
+    void layoutUsage();
+    void exitForLayoutCodes();
+    void helpPageHasTheLayoutsBlock();
+    void layoutHasAWordPage();
     void optionsBothForms();
     void unknownOptionIsUsage_data();
     void unknownOptionIsUsage();
@@ -449,6 +455,108 @@ void TestAgentWords::helpPageHasTheSkinsBlock()
     QCOMPARE(lines.at(skins + 5), QString());
 }
 
+void TestAgentWords::layoutSubwords()
+{
+    // C49 LY10 a: layout list | clone FROM NAME | use NAME, as skin's.
+    QVERIFY(AgentWords::isWord(QStringLiteral("layout")));
+    QCOMPARE(AgentWords::parse({QStringLiteral("help"), QStringLiteral("layout")}).kind,
+             Kind::Page);
+    auto request = AgentWords::parse({QStringLiteral("layout"), QStringLiteral("list")});
+    QCOMPARE(request.kind, Kind::Local);
+    QCOMPARE(request.word, QStringLiteral("layout"));
+    QCOMPARE(request.command(), QStringLiteral("layout list"));
+    QVERIFY(request.positionals.isEmpty());
+
+    request = AgentWords::parse({QStringLiteral("layout"),
+                                 QStringLiteral("clone"),
+                                 QStringLiteral("omarchy"),
+                                 QStringLiteral("wide"),
+                                 QStringLiteral("--json")});
+    QCOMPARE(request.kind, Kind::Local);
+    QVERIFY(request.json);
+    QCOMPARE(request.command(), QStringLiteral("layout clone"));
+    QCOMPARE(request.positionals, (QStringList{QStringLiteral("omarchy"), QStringLiteral("wide")}));
+
+    // use asks the running omaseed, with the name as its option.
+    request = AgentWords::parse(
+        {QStringLiteral("layout"), QStringLiteral("use"), QStringLiteral("wide")});
+    QCOMPARE(request.kind, Kind::Call);
+    QCOMPARE(request.command(), QStringLiteral("layout use"));
+    QCOMPARE(AgentWords::method(request.command()), QStringLiteral("UseLayout"));
+    QCOMPARE(request.options, (QJsonObject{{QStringLiteral("name"), QStringLiteral("wide")}}));
+}
+
+void TestAgentWords::layoutUsage_data()
+{
+    QTest::addColumn<QStringList>("arguments");
+    QTest::addColumn<QString>("message");
+    const QString takes =
+        QStringLiteral("omaseed: layout takes list, clone or use. omaseed help layout says how.");
+    QTest::newRow("alone") << QStringList{"layout"} << takes;
+    QTest::newRow("no such subword") << QStringList{"layout", "remove", "wide"} << takes;
+    QTest::newRow("json only") << QStringList{"layout", "--json"} << takes;
+    QTest::newRow("clone one") << QStringList{"layout", "clone", "omarchy"} << takes;
+    QTest::newRow("use none") << QStringList{"layout", "use"} << takes;
+    QTest::newRow("list one") << QStringList{"layout", "list", "wide"}
+                              << QStringLiteral("omaseed: layout list doesn't take \"wide\". "
+                                                "omaseed help layout says what it takes.");
+    QTest::newRow("use two") << QStringList{"layout", "use", "wide", "tall"}
+                             << QStringLiteral("omaseed: layout use doesn't take \"tall\". "
+                                               "omaseed help layout says what it takes.");
+    QTest::newRow("an option") << QStringList{"layout", "list", "--theme", "x"}
+                               << QStringLiteral("omaseed: layout doesn't take \"--theme\". "
+                                                 "omaseed help layout says what it takes.");
+}
+
+void TestAgentWords::layoutUsage()
+{
+    QFETCH(QStringList, arguments);
+    QFETCH(QString, message);
+    const auto request = AgentWords::parse(arguments);
+    QCOMPARE(request.kind, Kind::Usage);
+    QCOMPARE(request.message, message);
+}
+
+void TestAgentWords::exitForLayoutCodes()
+{
+    // C49 LY11 a: unknown-layout, bad-name, layout-exists 2; unreadable 1; not-written 5.
+    for (const char *code : {"unknown-layout", "bad-name", "layout-exists"})
+        QCOMPARE(AgentWords::exitFor(QString::fromLatin1(code)), 2);
+    QCOMPARE(AgentWords::exitFor(QStringLiteral("unreadable")), 1);
+    QCOMPARE(AgentWords::exitFor(QStringLiteral("not-written")), 5);
+}
+
+void TestAgentWords::helpPageHasTheLayoutsBlock()
+{
+    const QString page = AgentWords::helpPage(
+        QStringLiteral("Usage: omaseed [options]\nomaseed — torrents.\n\nOptions:\n  -h\n"));
+    const QStringList lines = page.split(QLatin1Char('\n'));
+    const qsizetype skins =
+        lines.indexOf(QStringLiteral("Your skins, in ~/.config/omaseed/skins/:"));
+    const qsizetype layouts =
+        lines.indexOf(QStringLiteral("Your layouts, in ~/.config/omaseed/layouts/:"));
+    QVERIFY(layouts > skins);
+    QCOMPARE(lines.mid(layouts + 1, 4),
+             (QStringList{
+                 QStringLiteral("  layout list    every layout, where it lives, whether it reads"),
+                 QStringLiteral("  layout clone   start one from a copy: omaseed layout clone "
+                                "omarchy mine"),
+                 QStringLiteral("  layout use     arrange the open window with it, and keep it"),
+                 QString()}));
+    for (const QString &line : lines)
+        QVERIFY2(line.size() <= 80, qPrintable(line));
+}
+
+void TestAgentWords::layoutHasAWordPage()
+{
+    const QString page = AgentWords::wordPage(QStringLiteral("layout"));
+    QVERIFY(page.startsWith(QStringLiteral("Usage: omaseed layout list [--json]\n")));
+    for (const char *w : {"list", "clone", "use", "--json"})
+        QVERIFY2(page.contains(QStringLiteral("  %1 ").arg(QString::fromLatin1(w))), w);
+    QVERIFY(page.contains(QStringLiteral("~/.config/omaseed/layouts/")));
+    QVERIFY(page.contains(QStringLiteral("Exit: 0 done · 1 the layout doesn't read")));
+}
+
 void TestAgentWords::optionsBothForms()
 {
     const auto spaced = AgentWords::parse({QStringLiteral("log"),
@@ -645,7 +753,7 @@ void TestAgentWords::helpPageSplicesAboveOptions()
 void TestAgentWords::wordPagesHaveUsageAndExit()
 {
     for (const char *w :
-         {"help", "status", "errors", "log", "moves", "check", "skin", "skill", "do"}) {
+         {"help", "status", "errors", "log", "moves", "check", "skin", "layout", "skill", "do"}) {
         const QString word = QString::fromLatin1(w);
         const QString page = AgentWords::wordPage(word);
         QVERIFY2(page.startsWith(QStringLiteral("Usage: omaseed %1").arg(word)), w);

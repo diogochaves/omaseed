@@ -7,14 +7,14 @@
 // - Only the first argument can be a word (C37 U10): `omaseed ./status`, a magnet or
 //   `--hidden status` are links and options, as they always were.
 // - `help`, `status`, `errors`, `log`, `moves`, `space`, `files` (C56 RF1), `check`, `skin`,
-//   `skill` (C48) and `do`
-//   (C45 V15, C50 GT5; #292) are built; nothing is reserved now.
+//   `layout` (C49 LY10 a), `skill` (C48) and `do` (C45 V15, C50 GT5; #292) are built;
+//   nothing is reserved now.
 // - `do <action> <hash…>` takes the action and its torrents as positionals, `--to`,
 //   `--dry-run`, `--list`, `--server`; `--delete-files` is usage (C50 GT1), `--plan FILE|-` (GT4)
 //   the CLI reads.
 // - `check <skin>` and `skin list | clone <from> <name> | use <name>` take positionals
-//   (C37 U3, U5, U6), `skill [page | link | unlink | status]` one (C48); every other word
-//   takes options only.
+//   (C37 U3, U5, U6), `layout` the same three (C49 LY10 a), `skill [page | link | unlink |
+//   status]` one (C48); every other word takes options only.
 // - The parser turns a word's arguments into the options JSON the Agent interface takes
 //   (C45 V3): only what was given; the running omaseed fills in the defaults.
 // - Every answer and failure is one JSON object led by v, command, at (and omaseed when the
@@ -72,16 +72,16 @@ struct Request
         Call,  ///< ask the running omaseed: `method` with `options`
         Page,  ///< print `page` (empty: the help page) and exit 0
         Usage, ///< print `message` as a usage failure and exit 2
-        Local, ///< the CLI answers itself (check, skin list, skin clone, skill; C37 U3, U5, C48)
+        Local, ///< the CLI answers itself (check, skin and layout list and clone, skill)
     };
     Kind kind = Kind::Usage;
-    QString word;            ///< the word ("skin" for every skin subword)
-    bool json = false;       ///< `--json` was given (anywhere, so a usage failure is JSON too)
-    QString page;            ///< Page: the word whose page, or "" for the help page
-    QJsonObject options;     ///< Call, Local: server, level, … theme, name, as given
-    QString message;         ///< Usage: the words
-    QString subword;         ///< skin's: list, clone or use; skill's page or link, unlink,
-                             ///< status; "" for every other word
+    QString word;        ///< the word ("skin", "layout" for each subword)
+    bool json = false;   ///< `--json` was given (anywhere, so a usage failure is JSON too)
+    QString page;        ///< Page: the word whose page, or "" for the help page
+    QJsonObject options; ///< Call, Local: server, level, … theme, name, as given
+    QString message;     ///< Usage: the words
+    QString subword;     ///< skin's, layout's: list, clone or use; skill's page or link, unlink,
+                         ///< status; "" for every other word
     QStringList positionals; ///< check's skin; clone's from and name; use's name
 
     /// The envelope's "command": the word, then its subword ("skin list").
@@ -100,7 +100,7 @@ bool isSkillPrint(const Request &request);
 QStringList optionsOf(const QString &word);
 
 /// The Agent interface's method for a command: "Status", "Errors", "Log", "Moves",
-/// "UseSkin" (`skin use`), "Do"; "" else.
+/// "UseSkin" (`skin use`), "UseLayout" (`layout use`), "Do"; "" else.
 QString method(const QString &command);
 
 /// The help page: Qt's `helpText()` with its first line replaced by omaseed's two usage
@@ -119,7 +119,8 @@ bool isNeverWord(const QString &action);
 QString deleteFilesWords();
 
 /// The exit for an error code (C45 V13): 2 usage, unknown-server, ambiguous, and the skins'
-/// unknown-skin, bad-name, skin-exists, no-theme; 3 not-running, too-old, no-bus, no-reply;
+/// unknown-skin, bad-name, skin-exists, no-theme, and the layouts' unknown-layout,
+/// layout-exists (C49 LY11 a); 3 not-running, too-old, no-bus, no-reply;
 /// 4 not-current, unreachable, no-log, unknown-torrent, first-sync; 5 the actions' (with
 /// C50's not-removable and not-found) and not-written; 6 failed. 0 for "" (answered), 1 for
 /// unreadable and a code it doesn't know.

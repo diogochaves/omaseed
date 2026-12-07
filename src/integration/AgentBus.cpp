@@ -73,6 +73,12 @@ public Q_SLOTS:
         return QString();
     }
 
+    QString UseLayout(const QString &options, const QDBusMessage &message)
+    {
+        m_handler->useLayout(options, delayedReply(message));
+        return QString();
+    }
+
     QString Do(const QString &options, const QDBusMessage &message)
     {
         // C45 V17: who asked, as the bus daemon knows the caller (the omaseed word's process,

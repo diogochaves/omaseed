@@ -158,6 +158,12 @@ private slots:
     void skinUseOnARunningOmaseed();
     void skinUseOnAnOldOneIs3();
     void skinUseOddNames();
+    // The layouts' words (DECISIONS C49 LY10 a, LY11 a; #288).
+    void layoutListWithNoDisplayOrBus();
+    void layoutCloneThenList();
+    void layoutUseWithNoneRunningSavesTheChoice();
+    void layoutUseCodes();
+    void layoutUseOnARunningOmaseed();
     void skillPrintsTheMap();
     void skillPagePrintsIt();
     void skillJson();
@@ -189,6 +195,8 @@ private:
     void writeState(const QByteArray &bytes);
 
     std::unique_ptr<QTemporaryDir> m_home;
+    /// The layouts' tests run without ctest's OMASEED_LAYOUT pin (tests/CMakeLists.txt).
+    bool m_unpinLayout = false;
     std::unique_ptr<QProcess> m_bus;
     std::unique_ptr<OldOmaseed> m_old;
     QString m_ownerConnection;
@@ -202,6 +210,7 @@ void TestWords::init()
 {
     m_home = std::make_unique<QTemporaryDir>();
     QVERIFY(m_home->isValid());
+    m_unpinLayout = false;
     QDir(m_home->path()).mkpath(QStringLiteral("runtime"));
 }
 
@@ -234,6 +243,8 @@ QProcessEnvironment TestWords::environment(const QString &bus) const
     env.insert(QStringLiteral("XDG_DATA_DIRS"), home + QStringLiteral("/usr-share"));
     env.insert(QStringLiteral("OMASEED_SKILL_DIR"), QStringLiteral(OMASEED_SOURCE_SKILL_DIR));
     env.remove(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"));
+    if (m_unpinLayout)
+        env.remove(QStringLiteral("OMASEED_LAYOUT"));
     if (!bus.isEmpty())
         env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), bus);
     for (const char *name : {"QT_QPA_PLATFORM",
@@ -357,7 +368,7 @@ void TestWords::helpWordAndWordHelpMatch_data()
 {
     QTest::addColumn<QString>("word");
     for (const char *word :
-         {"status", "errors", "log", "moves", "help", "check", "skin", "skill", "do"})
+         {"status", "errors", "log", "moves", "help", "check", "skin", "layout", "skill", "do"})
         QTest::newRow(word) << QString::fromLatin1(word);
 }
 
@@ -1009,6 +1020,267 @@ void TestWords::skinUseOddNames()
         json().value(QLatin1String("error")).toObject().value(QLatin1String("code")).toString(),
         QStringLiteral("unknown-skin"));
     QCOMPARE(state(), before);
+}
+
+void TestWords::layoutListWithNoDisplayOrBus()
+{
+    // C49 LY10 a: the CLI answers itself, writes nothing; the pin is said.
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("list"), QStringLiteral("--json")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_err));
+    QCOMPARE(m_out.count(QLatin1Char('\n')), 1);
+    QJsonObject object = json();
+    QCOMPARE(object.value(QLatin1String("command")).toString(), QStringLiteral("layout list"));
+    QCOMPARE(object.value(QLatin1String("choice")).toString(), QStringLiteral("omarchy"));
+    QCOMPARE(object.value(QLatin1String("pinned")).toString(), QStringLiteral("omarchy"));
+    const QJsonArray layouts = object.value(QLatin1String("layouts")).toArray();
+    QCOMPARE(layouts.size(), 1);
+    const QJsonObject omarchy = layouts.at(0).toObject();
+    QCOMPARE(omarchy.value(QLatin1String("name")).toString(), QStringLiteral("omarchy"));
+    QCOMPARE(omarchy.value(QLatin1String("builtIn")).toBool(), true);
+    QCOMPARE(omarchy.value(QLatin1String("reads")).toBool(), true);
+    QVERIFY(!QFileInfo::exists(m_home->filePath(QStringLiteral("config/omaseed"))));
+
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("list")}, QString()));
+    QCOMPARE(m_out,
+             QStringLiteral("* omarchy   built in\n"
+                            "OMASEED_LAYOUT=omarchy arranges the window whatever is chosen.\n"));
+    m_unpinLayout = true;
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("list")}, QString()));
+    QCOMPARE(m_out, QStringLiteral("* omarchy   built in\n"));
+}
+
+void TestWords::layoutCloneThenList()
+{
+    m_unpinLayout = true;
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("clone"),
+                 QStringLiteral("omarchy"),
+                 QStringLiteral("wide")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_err));
+    QCOMPARE(m_out,
+             QStringLiteral("wide: a copy of omarchy in ~/config/omaseed/layouts/wide/layout.json. "
+                            "omaseed check --layout wide draws it.\n"));
+    const QString path =
+        m_home->filePath(QStringLiteral("config/omaseed/layouts/wide/layout.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray before = file.readAll();
+    file.close();
+    const QJsonObject written = QJsonDocument::fromJson(before).object();
+    QCOMPARE(written.value(QLatin1String("cloned_from")).toObject(),
+             (QJsonObject{{QStringLiteral("layout"), QStringLiteral("omarchy")},
+                          {QStringLiteral("version"), 1}}));
+    QVERIFY(written.contains(QLatin1String("table")));
+
+    // A clone of a clone; then the name taken, in any case: the folder untouched.
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("clone"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("wide.v2"),
+                 QStringLiteral("--json")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_err));
+    QCOMPARE(json().value(QLatin1String("from")).toString(), QStringLiteral("wide"));
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("clone"),
+                 QStringLiteral("omarchy"),
+                 QStringLiteral("WIDE"),
+                 QStringLiteral("--json")},
+                QString()));
+    QCOMPARE(m_exitCode, 2);
+    QCOMPARE(
+        json().value(QLatin1String("error")).toObject().value(QLatin1String("code")).toString(),
+        QStringLiteral("layout-exists"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), before);
+    file.close();
+
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("list"), QStringLiteral("--json")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_err));
+    QStringList names;
+    for (const QJsonValue &layout : json().value(QLatin1String("layouts")).toArray())
+        names << layout.toObject().value(QLatin1String("name")).toString();
+    QCOMPARE(names,
+             (QStringList{
+                 QStringLiteral("omarchy"), QStringLiteral("wide"), QStringLiteral("wide.v2")}));
+    QVERIFY(json().value(QLatin1String("pinned")).isNull());
+}
+
+void TestWords::layoutUseWithNoneRunningSavesTheChoice()
+{
+    m_unpinLayout = true;
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("clone"),
+                 QStringLiteral("omarchy"),
+                 QStringLiteral("wide")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_err));
+    writeState(R"({"version": 1, "appearance": {"skin": "console"}})");
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("use"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("--json")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_out + m_err));
+    const QJsonObject object = json();
+    QCOMPARE(object.value(QLatin1String("command")).toString(), QStringLiteral("layout use"));
+    QCOMPARE(object.value(QLatin1String("live")).toBool(true), false);
+    QCOMPARE(object.value(QLatin1String("layout")).toObject(),
+             (QJsonObject{{QStringLiteral("name"), QStringLiteral("wide")},
+                          {QStringLiteral("drawn"), true},
+                          {QStringLiteral("reason"), QJsonValue::Null},
+                          {QStringLiteral("dropped"), 0}}));
+    QCOMPARE(
+        QJsonDocument::fromJson(state()).object().value(QLatin1String("appearance")).toObject(),
+        (QJsonObject{{QStringLiteral("skin"), QStringLiteral("console")},
+                     {QStringLiteral("layout"), QStringLiteral("wide")}}));
+
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("list")}, QString()));
+    QVERIFY(m_out.contains(QLatin1String("\n* wide ")));
+    QVERIFY(m_out.startsWith(QLatin1String("  omarchy ")));
+
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("use"), QStringLiteral("omarchy")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_err));
+    QCOMPARE(m_out,
+             QStringLiteral("omarchy is saved: omaseed is arranged by it when it next starts.\n"));
+}
+
+void TestWords::layoutUseCodes()
+{
+    // C49 LY11 a: bad-name, unknown-layout 2; unreadable 1; not-written 5. Nothing saved.
+    m_unpinLayout = true;
+    writeState(R"({"version": 1})");
+    const QByteArray before = state();
+    const auto code = [this]() {
+        return json()
+            .value(QLatin1String("error"))
+            .toObject()
+            .value(QLatin1String("code"))
+            .toString();
+    };
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("use"), QStringLiteral("Console")},
+                QString()));
+    QCOMPARE(m_exitCode, 2);
+    QCOMPARE(m_err.trimmed(),
+             QStringLiteral("Console can't be a layout's name: console is reserved."));
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("use"),
+                 QStringLiteral("neon"),
+                 QStringLiteral("--json")},
+                QString()));
+    QCOMPARE(m_exitCode, 2);
+    QCOMPARE(code(), QStringLiteral("unknown-layout"));
+
+    const QString broken = m_home->filePath(QStringLiteral("config/omaseed/layouts/broken"));
+    QVERIFY(QDir().mkpath(broken));
+    QFile file(broken + QStringLiteral("/layout.json"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("{ \"version\": 1, ");
+    file.close();
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("use"), QStringLiteral("broken")},
+                QString()));
+    QCOMPARE(m_exitCode, 1);
+    QCOMPARE(m_err.trimmed(),
+             QStringLiteral("broken doesn't read (its layout.json doesn't parse): omaseed check "
+                            "--layout broken says why."));
+    // A broken source is no clone's.
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("clone"),
+                 QStringLiteral("broken"),
+                 QStringLiteral("fixed"),
+                 QStringLiteral("--json")},
+                QString()));
+    QCOMPARE(m_exitCode, 1);
+    QCOMPARE(code(), QStringLiteral("unreadable"));
+    QVERIFY(!QFileInfo::exists(m_home->filePath(QStringLiteral("config/omaseed/layouts/fixed"))));
+    QCOMPARE(state(), before);
+
+    const QByteArray brokenState = "{ \"version\": 1, \"appearance\": ";
+    writeState(brokenState);
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("use"),
+                 QStringLiteral("omarchy"),
+                 QStringLiteral("--json")},
+                QString()));
+    QCOMPARE(m_exitCode, 5);
+    QCOMPARE(code(), QStringLiteral("not-written"));
+    QCOMPARE(state(), brokenState);
+}
+
+void TestWords::layoutUseOnARunningOmaseed()
+{
+    // C49 LY10 a: UseLayout on the bus; the app arranges the window by it and saves it.
+    const QString bus = startBus();
+    if (bus.isEmpty())
+        QSKIP("dbus-daemon did not start");
+    m_unpinLayout = true;
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("clone"),
+                 QStringLiteral("omarchy"),
+                 QStringLiteral("wide")},
+                QString()));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_err));
+    SeedServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+
+    QProcess app;
+    QProcessEnvironment env = environment(bus);
+    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    env.insert(QStringLiteral("OMASEED_SERVER_URL"),
+               QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+    app.setProcessEnvironment(env);
+    app.setProcessChannelMode(QProcess::MergedChannels);
+    app.start(QStringLiteral(OMASEED_BINARY), QStringList());
+    QVERIFY(app.waitForStarted(5000));
+    struct Stop
+    {
+        QProcess &app;
+        ~Stop()
+        {
+            app.terminate();
+            if (!app.waitForFinished(10000))
+                app.kill();
+            app.waitForFinished(2000);
+        }
+    } stop{app};
+
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 30000) {
+        QVERIFY(run({QStringLiteral("status"), QStringLiteral("--json")}, bus));
+        if (m_exitCode == 0)
+            break;
+        QTest::qWait(300);
+    }
+    QVERIFY2(m_exitCode == 0, qPrintable(m_out + m_err));
+
+    QVERIFY(run({QStringLiteral("layout"),
+                 QStringLiteral("use"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("--json")},
+                bus));
+    QVERIFY2(m_exitCode == 0, qPrintable(m_out + m_err));
+    const QJsonObject object = json();
+    QCOMPARE(object.value(QLatin1String("command")).toString(), QStringLiteral("layout use"));
+    QCOMPARE(object.value(QLatin1String("live")).toBool(), true);
+    QCOMPARE(
+        object.value(QLatin1String("layout")).toObject().value(QLatin1String("name")).toString(),
+        QStringLiteral("wide"));
+    QCOMPARE(QJsonDocument::fromJson(state())
+                 .object()
+                 .value(QLatin1String("appearance"))
+                 .toObject()
+                 .value(QLatin1String("layout"))
+                 .toString(),
+             QStringLiteral("wide"));
+
+    // One that doesn't exist is refused before anything is asked.
+    QVERIFY(run({QStringLiteral("layout"), QStringLiteral("use"), QStringLiteral("neon")}, bus));
+    QCOMPARE(m_exitCode, 2);
 }
 
 // DECISIONS C48 (docs/65 §4, §5): the word skill prints the guide with no display, bus or

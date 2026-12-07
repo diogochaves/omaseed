@@ -78,6 +78,12 @@ public:
         reply(QStringLiteral(R"({"v":1,"command":"skin use"})"));
     }
 
+    void useLayout(const QString &options, Reply reply) override
+    {
+        calls << QStringLiteral("useLayout ") + options;
+        reply(QStringLiteral(R"({"v":1,"command":"layout use"})"));
+    }
+
     uint doPid = 0;
     void doAction(const QString &options, uint callerPid, Reply reply) override
     {
@@ -230,15 +236,15 @@ void TestAgentBus::agentBesideStatusAndApplication()
         xml.contains(QStringLiteral("interface name=\"io.github.diogochaves.omaseed.Status\"")));
     const QString agent = block(xml, AgentBus::interfaceName());
     QVERIFY2(!agent.isEmpty(), qPrintable(xml));
-    // Status, Errors, Log, Moves, Space, Files, UseSkin and Do, each (s) → s (C45 V3, V15, C37 U6,
-    // C52, C56 RF1).
-    QCOMPARE(agent.count(QStringLiteral("<method ")), 8);
+    // Status, Errors, Log, Moves, Space, Files, UseSkin, UseLayout and Do, each (s) → s (C45 V3,
+    // V15, C37 U6, C52, C56 RF1, C49 LY10 a).
+    QCOMPARE(agent.count(QStringLiteral("<method ")), 9);
     for (const char *method :
-         {"Status", "Errors", "Log", "Moves", "Space", "Files", "UseSkin", "Do"})
+         {"Status", "Errors", "Log", "Moves", "Space", "Files", "UseSkin", "UseLayout", "Do"})
         QVERIFY(agent.contains(QStringLiteral("method name=\"%1\"").arg(QLatin1String(method))));
-    QCOMPARE(agent.count(QStringLiteral("direction=\"in\"")), 8);
-    QCOMPARE(agent.count(QStringLiteral("direction=\"out\"")), 8);
-    QCOMPARE(agent.count(QStringLiteral("type=\"s\"")), 16);
+    QCOMPARE(agent.count(QStringLiteral("direction=\"in\"")), 9);
+    QCOMPARE(agent.count(QStringLiteral("direction=\"out\"")), 9);
+    QCOMPARE(agent.count(QStringLiteral("type=\"s\"")), 18);
     QVERIFY(!agent.contains(QStringLiteral("<property")));
     QVERIFY(!agent.contains(QStringLiteral("<signal")));
 }
@@ -287,6 +293,13 @@ void TestAgentBus::delayedReplyArrives()
     QCOMPARE(call(QStringLiteral("Space"), {QStringLiteral("{}")}).arguments().value(0).toString(),
              QStringLiteral(R"({"v":1,"command":"space"})"));
     QCOMPARE(m_agent.calls.last(), QStringLiteral("space {}"));
+    // And UseLayout to its own (C49 LY10 a).
+    QCOMPARE(call(QStringLiteral("UseLayout"), {QStringLiteral(R"({"name":"mine"})")})
+                 .arguments()
+                 .value(0)
+                 .toString(),
+             QStringLiteral(R"({"v":1,"command":"layout use"})"));
+    QCOMPARE(m_agent.calls.last(), QStringLiteral(R"(useLayout {"name":"mine"})"));
 
     // Do answers later too, and knows the caller's pid (C45 V15, V17): here, this process.
     timer.restart();

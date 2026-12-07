@@ -22,6 +22,8 @@ qt_add_library(omaseed-integration STATIC
     DesktopSkin.hpp
     HyprlandEvents.cpp
     HyprlandEvents.hpp
+    LayoutWords.cpp
+    LayoutWords.hpp
     MotionPreference.cpp
     MotionPreference.hpp
     Notifier.cpp

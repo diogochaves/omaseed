@@ -13,6 +13,8 @@
 //   Files(s options) → s       each torrent's files, its sharers and what no torrent owns in
 //                              its folders, or under a folder (DECISIONS C56 RF1)
 //   UseSkin(s options) → s     draw the skin {"name": NAME} and keep it (DECISIONS C37 U6)
+//   UseLayout(s options) → s   arrange the window by the layout {"name": NAME} and keep it
+//                              (DECISIONS C49 LY10 a; outside C50's gate, as UseSkin)
 //   Do(s options) → s          an action, if the Agents row lets agents act (C45 V14, V15;
 //                              C50 GT3): {action, torrents, to, move, dryRun, list, server}
 //   signal Asking(u pid, s words)  a Do is now waiting on the person in omaseed's window;
@@ -56,6 +58,9 @@ public:
     /// C37 U6: `options` is {"name": NAME}; a skin that reads is drawn and saved as the
     /// choice, anything else is a failure and changes nothing.
     virtual void useSkin(const QString &options, Reply reply) = 0;
+    /// C49 LY10 a: `options` is {"name": NAME}; a layout that reads arranges the window and is
+    /// saved as the choice, anything else is a failure and changes nothing.
+    virtual void useLayout(const QString &options, Reply reply) = 0;
     /// C45 V15, C50 GT3, GT5: `do`. Answers once the server has answered (and, from the ask
     /// window on, the person). `callerPid` is the calling process's pid as the bus daemon
     /// knows it (0 when unknown): who asked, for the ask window and the journal (V17, V18).

@@ -12,7 +12,8 @@ namespace omaseed::core::AgentWords {
 
 namespace {
 
-/// The reads, the help (C45 V1, V2) and the skins' words (C37 U3, U5, U6).
+/// The reads, the help (C45 V1, V2), the skins' words (C37 U3, U5, U6) and the layouts' (C49
+/// LY10 a).
 const QStringList &builtWords()
 {
     static const QStringList words{QStringLiteral("help"),
@@ -24,6 +25,7 @@ const QStringList &builtWords()
                                    QStringLiteral("files"),
                                    QStringLiteral("check"),
                                    QStringLiteral("skin"),
+                                   QStringLiteral("layout"),
                                    QStringLiteral("skill"),
                                    QStringLiteral("do")};
     return words;
@@ -37,7 +39,8 @@ const QStringList &reservedWords()
     return words;
 }
 
-/// skin's subwords and how many positionals each takes after it (C37 U3, U6).
+/// skin's and layout's subwords and how many positionals each takes after it (C37 U3, U6;
+/// C49 LY10 a: the same three).
 int positionalsOf(const QString &subword)
 {
     if (subword == QLatin1String("list"))
@@ -64,9 +67,10 @@ QString skillTakes(const QStringList &pages)
         .arg(pages.join(QStringLiteral(", ")));
 }
 
-QString skinTakes()
+QString skinTakes(const QString &word = QStringLiteral("skin"))
 {
-    return QStringLiteral("omaseed: skin takes list, clone or use. omaseed help skin says how.");
+    return QStringLiteral("omaseed: %1 takes list, clone or use. omaseed help %1 says how.")
+        .arg(word);
 }
 
 /// The options each read takes besides --json and --help (C45 design 3). status takes no
@@ -621,10 +625,10 @@ Request parse(const QStringList &arguments, const QStringList &skillPages)
     if (word == QLatin1String("files"))
         return parseFiles(rest, json);
 
-    // C37 U3, U5, U6: check and skin take positionals, and skill its page or link words (C48);
-    // any other word, none.
+    // C37 U3, U5, U6: check and skin take positionals, layout as skin (C49 LY10 a), and skill
+    // its page or link words (C48); any other word, none.
     const bool takesPositionals = word == QLatin1String("check") || word == QLatin1String("skin") ||
-                                  word == QLatin1String("skill");
+                                  word == QLatin1String("layout") || word == QLatin1String("skill");
     const QStringList takes = optionsOf(word);
     QJsonObject options;
     QStringList positionals;
@@ -671,23 +675,24 @@ Request parse(const QStringList &arguments, const QStringList &skillPages)
             return usage(word, json, doesNotTake(word, positionals.at(1)));
         request.kind = Request::Kind::Local;
         request.positionals = positionals;
-    } else if (word == QLatin1String("skin")) {
+    } else if (word == QLatin1String("skin") || word == QLatin1String("layout")) {
         const QString subword = positionals.value(0);
         const int count = positionalsOf(subword);
         if (count < 0)
-            return usage(word, json, skinTakes());
+            return usage(word, json, skinTakes(word));
         request.subword = subword;
         request.positionals = positionals.mid(1);
         if (request.positionals.size() < count)
-            return usage(request.command(), json, skinTakes());
+            return usage(request.command(), json, skinTakes(word));
         if (request.positionals.size() > count)
             return usage(request.command(),
                          json,
-                         QStringLiteral("omaseed: %1 doesn't take \"%2\". omaseed help skin says "
+                         QStringLiteral("omaseed: %1 doesn't take \"%2\". omaseed help %3 says "
                                         "what it takes.")
-                             .arg(request.command(), request.positionals.at(count)));
+                             .arg(request.command(), request.positionals.at(count), word));
         if (subword == QLatin1String("use")) {
-            // C37 U6: the running omaseed draws it; Words saves it when none is running.
+            // C37 U6, C49 LY10 a: the running omaseed draws it; Words saves it when none is
+            // running.
             request.options.insert(QStringLiteral("name"), request.positionals.first());
         } else {
             request.kind = Request::Kind::Local;
@@ -716,6 +721,8 @@ QString method(const QString &word)
 {
     if (word == QLatin1String("skin use"))
         return QStringLiteral("UseSkin");
+    if (word == QLatin1String("layout use"))
+        return QStringLiteral("UseLayout");
     if (word == QLatin1String("status"))
         return QStringLiteral("Status");
     if (word == QLatin1String("errors"))
@@ -762,7 +769,15 @@ QString helpPage(const QString &qtHelp)
          << QStringLiteral("  skin clone   start one from a copy: omaseed skin clone console warm")
          << QStringLiteral("  check        what a skin reads and drops, light and dark pictures, "
                            "no display")
-         << QStringLiteral("  skin use     draw it in the open window, and keep it") << QString()
+         << QStringLiteral("  skin use     draw it in the open window, and keep it")
+         << QString()
+         // C49 LY10 a: the layouts' after the skins'.
+         << QStringLiteral("Your layouts, in ~/.config/omaseed/layouts/:")
+         << QStringLiteral("  layout list    every layout, where it lives, whether it reads")
+         << QStringLiteral("  layout clone   start one from a copy: omaseed layout clone omarchy "
+                           "mine")
+         << QStringLiteral("  layout use     arrange the open window with it, and keep it")
+         << QString()
          << QStringLiteral("Every word takes --json. omaseed help <word> says more.")
          // DECISIONS C48 AS8: the link first, the reading second.
          << QStringLiteral("Coding agents: omaseed skill link, or omaseed skill to read the "
@@ -984,6 +999,28 @@ QString wordPage(const QString &word)
                               "a bad name or\n"
                               "      one taken · 3 an omaseed that can't answer · 5 not "
                               "written\n");
+    if (word == QLatin1String("layout"))
+        // C49 LY10 a, LY11 a: the skin page's shape; use stays outside C50's gate, as skin use.
+        return QStringLiteral(
+                   "Usage: omaseed layout list [--json]\n"
+                   "       omaseed layout clone <from> <name> [--json]\n"
+                   "       omaseed layout use <name> [--json]\n"
+                   "How omaseed's window is arranged: the columns, the rows' groups, the rail, "
+                   "the\n"
+                   "details, the console. One folder each in ~/.config/omaseed/layouts/.\n"
+                   "  list            every layout, built in first: where it lives, whether it "
+                   "reads\n"
+                   "  clone           a new layout, <name>, from a copy of <from> with every "
+                   "key\n"
+                   "                  written out; never over a folder that is there\n"
+                   "  use             the open omaseed is arranged by it and keeps it; with "
+                   "none\n"
+                   "                  running, it is saved for the next start\n") +
+               json +
+               QStringLiteral("Exit: 0 done · 1 the layout doesn't read · 2 usage, no such "
+                              "layout, a bad name\n"
+                              "      or one taken · 3 an omaseed that can't answer · 5 not "
+                              "written\n");
     if (word == QLatin1String("skill"))
         return QStringLiteral(
                    "Usage: omaseed skill [page] [--json]\n"
@@ -1072,7 +1109,10 @@ int exitFor(const QString &code)
     static const QStringList skinUsage{QStringLiteral("unknown-skin"),
                                        QStringLiteral("bad-name"),
                                        QStringLiteral("skin-exists"),
-                                       QStringLiteral("no-theme")};
+                                       QStringLiteral("no-theme"),
+                                       // C49 LY11 a: the layouts' words.
+                                       QStringLiteral("unknown-layout"),
+                                       QStringLiteral("layout-exists")};
     if (usage.contains(code) || skinUsage.contains(code))
         return 2;
     if (code == QLatin1String("not-written"))

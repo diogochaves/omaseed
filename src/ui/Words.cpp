@@ -8,6 +8,7 @@
 #include "integration/AgentClient.hpp"
 #include "integration/AgentGuide.hpp"
 #include "integration/AppIdentity.hpp"
+#include "integration/LayoutWords.hpp"
 #include "integration/SkillLinker.hpp"
 #include "integration/SkillWords.hpp"
 #include "integration/SkinReader.hpp"
@@ -36,11 +37,18 @@ namespace {
 namespace AgentWords = core::AgentWords;
 namespace AgentText = core::AgentText;
 namespace SkinWords = integration::SkinWords;
+namespace LayoutWords = integration::LayoutWords;
 
 /// The person's skins folder, as the app reads it (C37 U1).
 QString skinsDir()
 {
     return integration::ThemeReader::Paths::fromEnvironment().skinsDir;
+}
+
+/// The person's layouts folder, as the app reads it (C49 LY1 a).
+QString layoutsDir()
+{
+    return core::paths::configDir() + QStringLiteral("/layouts");
 }
 
 /// C45 V12: colour only on a terminal and without NO_COLOR; the terminal's width, else 80.
@@ -166,6 +174,8 @@ int answer(const QString &command, bool json, const QByteArray &bytes)
     QString lines = AgentText::lines(object, styleFor(STDOUT_FILENO));
     if (lines.isEmpty())
         lines = SkinWords::lines(object, QDir::homePath());
+    if (lines.isEmpty())
+        lines = LayoutWords::lines(object, QDir::homePath());
     write(stdout, lines.isEmpty() ? bytes : lines.toUtf8());
     return exit;
 }
@@ -207,6 +217,41 @@ int local(const AgentWords::Request &request)
     if (!outcome.code.isEmpty())
         return fail(command, request.json, outcome.code, outcome.message);
     return answer(command, request.json, outcome.json);
+}
+
+/// The words the CLI answers itself for layouts (C49 LY10 a): layout list and layout clone.
+int localLayout(const AgentWords::Request &request)
+{
+    const QString command = request.command();
+    const QDateTime at = QDateTime::currentDateTimeUtc();
+    if (request.subword == QLatin1String("list"))
+        return answer(command,
+                      request.json,
+                      LayoutWords::list(layoutsDir(),
+                                        LayoutWords::savedChoice(),
+                                        qEnvironmentVariable("OMASEED_LAYOUT").trimmed(),
+                                        at,
+                                        core::version()));
+    const LayoutWords::Outcome outcome = LayoutWords::clone(
+        layoutsDir(), request.positionals.at(0), request.positionals.at(1), at, core::version());
+    if (!outcome.code.isEmpty())
+        return fail(command, request.json, outcome.code, outcome.message);
+    return answer(command, request.json, outcome.json);
+}
+
+/// `layout use` with no omaseed to arrange (C49 LY10 a, as skin use): the choice saved for the
+/// next start, never over a state.json that doesn't parse.
+int savedLayout(const AgentWords::Request &request, const core::Layout &layout)
+{
+    const QString command = request.command();
+    const QString name = request.positionals.first();
+    const LayoutWords::Outcome outcome = LayoutWords::saveChoice(name);
+    if (!outcome.code.isEmpty())
+        return fail(command, request.json, outcome.code, outcome.message);
+    return answer(
+        command,
+        request.json,
+        LayoutWords::use(name, layout, false, QDateTime::currentDateTimeUtc(), core::version()));
 }
 
 /// `skin use` with no omaseed to draw it (C37 U6, #283): the choice saved for the next start,
@@ -339,18 +384,33 @@ int runWord(int argc, char *argv[], const std::function<QString()> &qtHelp)
             return skill(request);
         if (request.word == QLatin1String("help"))
             return helpAgents(request);
+        if (request.word == QLatin1String("layout"))
+            return localLayout(request);
         return local(request);
     case AgentWords::Request::Kind::Call:
         break;
     }
 
     const QString command = request.command();
-    // C37 U6: `skin use` names a skin that reads, checked before anything is asked or saved.
+    // C37 U6: `skin use` names a skin that reads, checked before anything is asked or saved;
+    // `layout use` a layout that reads (C49 LY10 a).
+    const bool layoutUse = request.word == QLatin1String("layout");
     integration::SkinWords::Pick picked;
+    LayoutWords::Pick pickedLayout;
     if (request.subword == QLatin1String("use")) {
-        picked = SkinWords::pick(skinsDir(), request.positionals.first());
-        if (!picked.code.isEmpty())
-            return fail(command, request.json, picked.code, picked.message);
+        QString code;
+        QString message;
+        if (layoutUse) {
+            pickedLayout = LayoutWords::pick(layoutsDir(), request.positionals.first());
+            code = pickedLayout.code;
+            message = pickedLayout.message;
+        } else {
+            picked = SkinWords::pick(skinsDir(), request.positionals.first());
+            code = picked.code;
+            message = picked.message;
+        }
+        if (!code.isEmpty())
+            return fail(command, request.json, code, message);
     }
     QJsonObject options = request.options;
     if (options.contains(QStringLiteral("planFile"))) {
@@ -376,7 +436,7 @@ int runWord(int argc, char *argv[], const std::function<QString()> &qtHelp)
             : integration::AgentClient::Asking());
     if (request.subword == QLatin1String("use") &&
         (reply.code == QLatin1String("not-running") || reply.code == QLatin1String("no-bus")))
-        return saved(request, picked.skin);
+        return layoutUse ? savedLayout(request, pickedLayout.layout) : saved(request, picked.skin);
     if (!reply.code.isEmpty())
         return fail(command, request.json, reply.code, reply.message);
     return answer(command, request.json, reply.answer);
