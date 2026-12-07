@@ -25,6 +25,7 @@
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
 
+#include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
@@ -83,13 +84,20 @@ public:
         /// do once they arrive, kept here as the file may be gone by then. They outlive the
         /// run and its `key`. Only an importer that finishes links later writes any.
         QHash<QString, QJsonObject> links = {};
+        /// When omaseed turned a Transmission's "Add .part to unfinished files"
+        /// (`rename_partial_files`) off for an import, so it is put back on later (DECISIONS
+        /// C64); invalid when it holds nothing off. Written `"partialNames": {"was": true,
+        /// "at": ISO-8601 UTC}` before the import's first add, and it outlives a run that was
+        /// cut off while files were still being checked.
+        QDateTime partialNamesOff = {};
 
         static QString keyFor(const TorrentsManifest &manifest);
         /// `$XDG_DATA_HOME/omaseed/imports/<server id>.json`.
         static QString pathFor(const QString &serverId);
         /// An empty journal when there is none (or it is damaged).
         static Journal load(const QString &path);
-        /// Writes it, or removes the file when nothing is left in it.
+        /// Writes it, or removes the file when nothing is left in it (a held
+        /// `partialNamesOff` alone is something).
         bool save(const QString &path) const;
     };
 
@@ -161,6 +169,18 @@ public:
         std::function<QString(const QString &)> localPathFor;
         int batch = kBatch;
         int pollMs = 2000;
+        /// DECISIONS C64: a Transmission's "Add .part to unfinished files" is turned off
+        /// before the first add and back on once none of the import's torrents is checking,
+        /// so the files of those that end short keep the names the source engine knows.
+        bool keepNames = false;
+    };
+    /// What became of a Transmission's "Add .part to unfinished files" (DECISIONS C64).
+    enum class PartialNames {
+        Untouched,        ///< not asked, already off, or not a Transmission
+        OffAndBack,       ///< off during the import, on again
+        StillOff,         ///< the import stopped while files were checked: the journal keeps it
+        ChangedMeanwhile, ///< turned on again by someone else during the import: left so
+        NotTurnedOff,     ///< the daemon refused to turn it off (`partialNamesWhy`); went on
     };
     struct Outcome
     {
@@ -189,6 +209,12 @@ public:
         int labelsNotSet = 0;
         /// What the target can't keep of the torrents sent (C40 X5), for the result to repeat.
         QList<LibraryCrossing::Loss> losses;
+        /// DECISIONS C64: the setting, and the torrents this run sent that end their check
+        /// short and so would be named .part (unfinished at export, not saved without their
+        /// top folder, or short of their padding; never a link), counted whatever the setting.
+        PartialNames partialNames = PartialNames::Untouched;
+        int shortNamed = 0;
+        QString partialNamesWhy; ///< the daemon's answer, for NotTurnedOff
         QStringList errors;
         bool cancelled = false;
         bool complete = false; ///< every step ran

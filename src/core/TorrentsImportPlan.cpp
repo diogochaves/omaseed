@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QTimeZone>
 
 #include <algorithm>
 
@@ -186,6 +187,14 @@ TorrentsImportPlan::Journal TorrentsImportPlan::Journal::load(const QString &pat
         if (TorrentsBackup::isTorrentId(it.key()) && it.value().isObject())
             journal.links.insert(it.key(), it.value().toObject());
     }
+    // DECISIONS C64: held off by an import; an unreadable time still holds it.
+    const QJsonObject partial = o.value(QStringLiteral("partialNames")).toObject();
+    if (partial.value(QStringLiteral("was")).toBool()) {
+        journal.partialNamesOff = QDateTime::fromString(
+            partial.value(QStringLiteral("at")).toString(), Qt::ISODateWithMs);
+        if (!journal.partialNamesOff.isValid())
+            journal.partialNamesOff = QDateTime::fromSecsSinceEpoch(0, QTimeZone::UTC);
+    }
     return journal;
 }
 
@@ -193,7 +202,7 @@ bool TorrentsImportPlan::Journal::save(const QString &path) const
 {
     if (path.isEmpty())
         return true;
-    if (stages.isEmpty() && links.isEmpty())
+    if (stages.isEmpty() && links.isEmpty() && !partialNamesOff.isValid())
         return !QFile::exists(path) || QFile::remove(path);
     QJsonObject torrents;
     for (auto it = stages.constBegin(); it != stages.constEnd(); ++it)
@@ -210,6 +219,11 @@ bool TorrentsImportPlan::Journal::save(const QString &path) const
             waiting.insert(it.key(), it.value());
         journal.insert(QStringLiteral("links"), waiting);
     }
+    if (partialNamesOff.isValid())
+        journal.insert(QStringLiteral("partialNames"),
+                       QJsonObject{{QStringLiteral("was"), true},
+                                   {QStringLiteral("at"),
+                                    partialNamesOff.toUTC().toString(Qt::ISODateWithMs)}});
     file.write(QJsonDocument(journal).toJson(QJsonDocument::Compact));
     return file.commit();
 }

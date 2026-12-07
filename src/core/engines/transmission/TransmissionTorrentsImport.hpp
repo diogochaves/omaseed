@@ -10,7 +10,9 @@
 // once a torrent carries it, so the plan's `categories` and `tags` stay empty.
 //
 // `start` then runs, one step at a time:
-//   1. the session, for the unit its speed limits are in;
+//   1. the session, for the unit its speed limits are in, and "Add .part to unfinished files"
+//      (`rename_partial_files`): with `keepNames`, one that is on is turned off and the
+//      journal says so before the first add (DECISIONS C64);
 //   2. the torrents, `batch` (20) at a time and in the exported queue order: one torrent_add
 //      each (it takes one), up to `kInFlight` on their way. Each is added paused with its
 //      .torrent (`metainfo`, its piece layers put right first), its folder through the path
@@ -24,7 +26,12 @@
 //      once it is no longer checking and was seen checking, or is complete, or after a few
 //      polls with none of the import's torrents checking. It starts (torrent_start) when it
 //      is complete and was started at export, and stays paused otherwise. "leave them
-//      stopped" asks for no check, waits for none and starts nothing.
+//      stopped" asks for no check and starts nothing; it waits only while the setting is
+//      held off, for the checks Transmission runs by itself to end;
+//   5. C64: the setting held off goes back on once none of the run's torrents is checking
+//      (left as it is when someone turned it on meanwhile). A run stopped or failed while
+//      one is still checking leaves it off, and the journal keeps it: a later run, or
+//      putBackPartialNames(), puts it back.
 //
 // Names (C40 X6). Transmission adds a torrent under the .torrent's own names, and
 // torrent_rename_path gives one part of a path a new name: the top folder first, then
@@ -178,14 +185,26 @@ public:
     /// daemon leave it. `finished` is emitted as for a run, `Outcome::finished` counting the
     /// links done. Uses `options`' journalPath, localPathFor, check and pollMs.
     void finishLinks(const Options &options);
+    /// DECISIONS C64: whether `journalPath`'s journal holds the daemon's "Add .part to
+    /// unfinished files" off for an import that was cut off.
+    static bool holdsPartialNames(const QString &journalPath);
+    /// DECISIONS C64: puts back the setting `journalPath`'s journal holds off, once no torrent
+    /// on the daemon is checking: on again (OffAndBack), or left when it is on already
+    /// (ChangedMeanwhile); either way the journal lets it go. Still checking, or the daemon
+    /// not answering: StillOff, the journal keeps it. `partialNamesPutBack` says which, after
+    /// the call returns. Does nothing while a run is on or when the journal holds nothing.
+    void putBackPartialNames(const QString &journalPath);
     /// Stops after the requests on their way. What was added stays; the journal keeps the rest.
+    /// A held setting is put back first when none of the run's torrents is checking (C64).
     void cancel();
-    bool isBusy() const { return m_busy; }
+    bool isBusy() const { return m_busy || m_closing; }
 
 Q_SIGNALS:
     /// `phase` "adding" or "checking"; `done` of `total`.
     void progress(const QString &phase, int done, int total);
     void finished(const omaseed::core::TorrentsImportPlan::Outcome &outcome);
+    /// putBackPartialNames()'s answer: only `outcome.partialNames` is set.
+    void partialNamesPutBack(const omaseed::core::TorrentsImportPlan::Outcome &outcome);
 
 private:
     /// One torrent between its add and its last step.
@@ -229,6 +248,14 @@ private:
     void moveQueue();
     void startCheck();
     void poll();
+    /// C64: "leave them stopped" with the setting held: waits for `m_settling`'s checks.
+    void settle();
+    /// The run's end (done, cancel, fail): the held setting put back first when it can be.
+    void finish();
+    using PartialNames = TorrentsImportPlan::PartialNames;
+    /// C64: `hashes` (or every torrent, with `all`) not checking, then the setting back on.
+    void putBack(const QStringList &hashes, bool all, std::function<void(PartialNames)> then);
+    bool closing(int generation) const { return m_closing && generation == m_generation; }
     void done();
     void fail(const QString &error);
     /// A failed call: the daemon gone ends the run (true); anything else is `what`'s error.
@@ -255,6 +282,8 @@ private:
     QHash<QString, Tracked> m_byHash;
     QStringList m_checking; ///< hashes the check waits for
     QSet<QString> m_seenChecking;
+    QStringList m_runHashes; ///< every torrent this run added or finished (not links)
+    QStringList m_settling;  ///< C64: unchecked ones whose own check is waited for
     QTimer m_pollTimer;
     qint64 m_speedBytes = 1000;
     int m_step = 0;
@@ -265,7 +294,11 @@ private:
     int m_generation = 0;
     bool m_busy = false;
     bool m_adding = false;
-    bool m_linksOnly = false; ///< a finishLinks() run
+    bool m_linksOnly = false;  ///< a finishLinks() run
+    bool m_holding = false;    ///< C64: the journal holds the setting off, this run puts it back
+    bool m_holdAll = false;    ///< an earlier run's hold: waits for every torrent on the daemon
+    bool m_settleOnly = false; ///< the poll timer runs settle()
+    bool m_closing = false;    ///< putting the setting back, the run's own steps over
 };
 
 } // namespace omaseed::core

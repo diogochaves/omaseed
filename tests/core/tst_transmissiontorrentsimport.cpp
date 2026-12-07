@@ -31,6 +31,8 @@
 #include <QTest>
 #include <QTimeZone>
 
+#include <optional>
+
 using namespace fakehttp;
 using namespace faketransmission;
 using namespace omaseed::core;
@@ -231,6 +233,17 @@ private Q_SLOTS:
     void unseenHybridStaysShort();
     void renamedTopFolderGetsThePads();
 
+    // DECISIONS C64: "Add .part to unfinished files" off during a crossing
+    void partialNamesOffBeforeTheFirstAddAndBackAfterTheLastCheck();
+    void untouchedWhenAlreadyOffOrNotAsked();
+    void leaveThemStoppedStillWaitsForTheAddsOwnCheck();
+    void cancelledWhileCheckingLeavesItOffInTheJournal();
+    void cancelledAfterTheChecksPutsItBack();
+    void aResumedRunKeepsTheJournalsWas();
+    void turnedOnMeanwhileIsLeftAndSaid();
+    void aRefusedSessionSetGoesOn();
+    void putBackLaterOnceNothingChecks();
+
 private:
     QJsonObject answer(const QString &method, const QJsonObject &params);
     /// Writes the file and reads it back; `torrents` are fixture names by record id.
@@ -245,6 +258,13 @@ private:
     Import::Outcome finishLinks(const Import::Options &options);
     QList<Call> callsOf(const QString &method) const;
     QStringList methodsFor(const QString &hash) const;
+    /// The session calls and adds, in order: "session_get", "session_set false|true", "add".
+    QStringList sessionAndAdds() const;
+    /// A file from a qBittorrent: `short` unfinished at export (its check ends 500 bytes
+    /// short), `whole` complete.
+    TorrentsBackup::Contents crossing(TorrentRecord *shortOne, TorrentRecord *whole);
+    /// putBackPartialNames() on `journalPath`; nullopt when it said nothing.
+    std::optional<Import::Outcome> putBackLater(const QString &journalPath);
     /// This machine's view of /remote/data, for `localPathFor`.
     Import::Options seeing(const QString &local) const;
 
@@ -260,6 +280,12 @@ private:
     QHash<QString, QByteArray> m_raw; ///< built .torrents by record id, beside the fixtures
     QString m_padsWatch;              ///< a top folder whose .pad/ each torrent_add notes
     QStringList m_padsAtAdd;          ///< what was in it at the last torrent_add
+    bool m_partial = false;           ///< the daemon's rename_partial_files
+    bool m_refusePartial = false;     ///< a session_set of it answers an error
+    int m_checksOnAdd = 1;            ///< Held::checks of each torrent_add
+    QList<bool> m_heldAtAdd;          ///< whether the journal held it off at each torrent_add
+    bool m_checkingAtPutBack = false; ///< something was checking when it went back on
+    QString m_journalWatch;           ///< the journal m_heldAtAdd reads
 };
 
 void TestTransmissionTorrentsImport::init()
@@ -276,6 +302,12 @@ void TestTransmissionTorrentsImport::init()
     m_raw.clear();
     m_padsWatch.clear();
     m_padsAtAdd.clear();
+    m_partial = false;
+    m_refusePartial = false;
+    m_checksOnAdd = 1;
+    m_heldAtAdd.clear();
+    m_checkingAtPutBack = false;
+    m_journalWatch = options().journalPath;
     m_server = std::make_unique<FakeServer>();
     m_daemon = std::make_unique<FakeTransmission>();
     m_daemon->answer = [this](const QString &method, const QJsonObject &params) {
@@ -304,8 +336,22 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
 {
     const QStringList ids = strings(params.value(QStringLiteral("ids")));
     if (method == QLatin1String("session_get"))
-        return {{QStringLiteral("units"), QJsonObject{{QStringLiteral("speed_bytes"), 1000}}}};
+        return {{QStringLiteral("units"), QJsonObject{{QStringLiteral("speed_bytes"), 1000}}},
+                {QStringLiteral("rename_partial_files"), m_partial}};
+    if (method == QLatin1String("session_set") &&
+        params.contains(QStringLiteral("rename_partial_files"))) {
+        const bool on = params.value(QStringLiteral("rename_partial_files")).toBool();
+        if (m_refusePartial)
+            return {{QStringLiteral("__error"),
+                     fixture("error_not_absolute.json").value(QStringLiteral("error"))}};
+        if (on)
+            m_checkingAtPutBack = std::any_of(
+                m_held.cbegin(), m_held.cend(), [](const Held &h) { return h.checks > 0; });
+        m_partial = on;
+        return {};
+    }
     if (method == QLatin1String("torrent_add")) {
+        m_heldAtAdd.append(Import::Journal::load(m_journalWatch).partialNamesOff.isValid());
         if (!m_padsWatch.isEmpty())
             m_padsAtAdd = padsIn(m_padsWatch);
         Held held;
@@ -335,6 +381,8 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
         held.labels = strings(params.value(QStringLiteral("labels")));
         held.left = m_leftOf.value(hash, 0);
         held.params = params;
+        if (held.metadata)
+            held.checks = m_checksOnAdd;
         m_held.insert(hash, held);
         m_order.append(hash);
         return {{QStringLiteral("torrent_added"), said}};
@@ -495,6 +543,48 @@ QStringList TestTransmissionTorrentsImport::methodsFor(const QString &hash) cons
             out.append(call.method);
     }
     return out;
+}
+
+QStringList TestTransmissionTorrentsImport::sessionAndAdds() const
+{
+    QStringList out;
+    for (const Call &call : m_daemon->calls) {
+        if (call.method == QLatin1String("session_set") &&
+            call.params.contains(QStringLiteral("rename_partial_files")))
+            out.append(call.params.value(QStringLiteral("rename_partial_files")).toBool()
+                           ? QStringLiteral("session_set true")
+                           : QStringLiteral("session_set false"));
+        else if (call.method == QLatin1String("session_get"))
+            out.append(call.method);
+        else if (call.method == QLatin1String("torrent_add"))
+            out.append(QStringLiteral("add"));
+    }
+    return out;
+}
+
+TorrentsBackup::Contents TestTransmissionTorrentsImport::crossing(TorrentRecord *shortOne,
+                                                                  TorrentRecord *whole)
+{
+    *shortOne = recordOf(kSingle);
+    shortOne->progress = 0.5;
+    m_leftOf.insert(shortOne->infohashV1, 500);
+    *whole = recordOf(kPack);
+    return write({*shortOne, *whole},
+                 {{shortOne->id, kSingle}, {whole->id, kPack}},
+                 EngineKind::Qbittorrent);
+}
+
+std::optional<Import::Outcome>
+TestTransmissionTorrentsImport::putBackLater(const QString &journalPath)
+{
+    Import import(m_engine.get());
+    QSignalSpy said(&import, &Import::partialNamesPutBack);
+    import.putBackPartialNames(journalPath);
+    if (!said.isEmpty())
+        qFatal("putBackPartialNames answered inside the call");
+    if (!said.wait(Import::holdsPartialNames(journalPath) ? 20000 : 200))
+        return std::nullopt;
+    return said.at(0).at(0).value<Import::Outcome>();
 }
 
 // ---- the pure half --------------------------------------------------------------------------
@@ -1357,6 +1447,240 @@ void TestTransmissionTorrentsImport::renamedTopFolderGetsThePads()
              QStringList({QStringLiteral("Other/0.bin"), QStringLiteral("Other/1.bin")}));
     QCOMPARE(methodsFor(r.infohashV1),
              QStringList({"torrent_rename_path", "torrent_verify", "torrent_start"}));
+}
+
+// ---- C64: "Add .part to unfinished files" off during a crossing -----------------------------
+
+void TestTransmissionTorrentsImport::partialNamesOffBeforeTheFirstAddAndBackAfterTheLastCheck()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    Import::Options o = options();
+    o.keepNames = true;
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QCOMPARE(outcome.shortNamed, 1);
+    QCOMPARE(outcome.started, 1);
+    QCOMPARE(outcome.leftStopped, 1);
+    // Off before the first add, back on after the last check.
+    QCOMPARE(
+        sessionAndAdds(),
+        QStringList(
+            {"session_get", "session_set false", "add", "add", "session_get", "session_set true"}));
+    QCOMPARE(m_heldAtAdd, QList<bool>({true, true}));
+    QVERIFY(!m_checkingAtPutBack);
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestTransmissionTorrentsImport::untouchedWhenAlreadyOffOrNotAsked()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    Import::Options o = options();
+    o.keepNames = true;
+    // Already off: nothing to turn off, nothing to put back; the short one is still counted.
+    Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY(outcome.complete);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::Untouched);
+    QCOMPARE(outcome.shortNamed, 1);
+    QVERIFY(callsOf(QStringLiteral("session_set")).isEmpty());
+    QVERIFY(!m_partial);
+
+    // On, and not asked: left on, and not even read.
+    init();
+    contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    o.keepNames = false;
+    outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY(outcome.complete);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::Untouched);
+    QVERIFY(callsOf(QStringLiteral("session_set")).isEmpty());
+    QVERIFY(
+        !strings(
+             callsOf(QStringLiteral("session_get")).at(0).params.value(QStringLiteral("fields")))
+             .contains(QStringLiteral("rename_partial_files")));
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestTransmissionTorrentsImport::leaveThemStoppedStillWaitsForTheAddsOwnCheck()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    m_checksOnAdd = 3; // Transmission's own check of a paused add, three polls long
+    Import::Options o = options();
+    o.keepNames = true;
+    o.check = false;
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QCOMPARE(outcome.leftStopped, 2);
+    QCOMPARE(outcome.started, 0);
+    // It waited for those checks to end, and asked for none, started none.
+    QVERIFY(!m_checkingAtPutBack);
+    QVERIFY(callsOf(QStringLiteral("torrent_verify")).isEmpty());
+    QVERIFY(callsOf(QStringLiteral("torrent_start")).isEmpty());
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestTransmissionTorrentsImport::cancelledWhileCheckingLeavesItOffInTheJournal()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    m_checksOnAdd = 20;
+    Import::Options o = options();
+    o.keepNames = true;
+    const Import::Outcome outcome =
+        run(contents, Import::plan(contents, {}), o, [](Import &import, const QString &phase, int) {
+            if (phase == QLatin1String("checking"))
+                import.cancel();
+        });
+    QVERIFY(outcome.cancelled);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::StillOff);
+    QVERIFY(!m_partial);
+    QVERIFY(callsOf(QStringLiteral("session_set")).size() == 1);
+    // The journal keeps it, for a later run or putBackPartialNames().
+    QVERIFY(Import::holdsPartialNames(o.journalPath));
+    QVERIFY(Import::Journal::load(o.journalPath).partialNamesOff.isValid());
+}
+
+void TestTransmissionTorrentsImport::cancelledAfterTheChecksPutsItBack()
+{
+    TorrentRecord shortOne = recordOf(kSingle);
+    shortOne.progress = 0.5;
+    m_leftOf.insert(shortOne.infohashV1, 500);
+    const TorrentsBackup::Contents contents =
+        write({shortOne}, {{shortOne.id, kSingle}}, EngineKind::Qbittorrent);
+    m_partial = true;
+    Import::Options o = options();
+    o.keepNames = true;
+    const Import::Outcome outcome = run(contents,
+                                        Import::plan(contents, {}),
+                                        o,
+                                        [](Import &import, const QString &phase, int done) {
+                                            if (phase == QLatin1String("checking") && done == 1)
+                                                import.cancel();
+                                        });
+    QVERIFY(outcome.cancelled);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QVERIFY(m_partial);
+    QVERIFY(!m_checkingAtPutBack);
+    QVERIFY(!Import::holdsPartialNames(o.journalPath));
+}
+
+void TestTransmissionTorrentsImport::aResumedRunKeepsTheJournalsWas()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    Import::Options o = options();
+    o.keepNames = true;
+    // An earlier run turned it off and was cut off; the daemon says off now.
+    const QDateTime at(QDate(2026, 12, 1), QTime(9, 30), QTimeZone::UTC);
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.partialNamesOff = at;
+    QVERIFY(journal.save(o.journalPath));
+    QVERIFY(Import::holdsPartialNames(o.journalPath));
+    QCOMPARE(Import::Journal::load(o.journalPath).partialNamesOff, at);
+    QDateTime during;
+    const Import::Outcome outcome =
+        run(contents,
+            Import::plan(contents, {}, journal),
+            o,
+            [&during, &o](Import &, const QString &phase, int) {
+                if (phase == QLatin1String("adding") && !during.isValid())
+                    during = Import::Journal::load(o.journalPath).partialNamesOff;
+            });
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(during, at);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QCOMPARE(sessionAndAdds(),
+             QStringList({"session_get", "add", "add", "session_get", "session_set true"}));
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestTransmissionTorrentsImport::turnedOnMeanwhileIsLeftAndSaid()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    Import::Options o = options();
+    o.keepNames = true;
+    const Import::Outcome outcome =
+        run(contents, Import::plan(contents, {}), o, [this](Import &, const QString &phase, int) {
+            if (phase == QLatin1String("checking"))
+                m_partial = true; // someone, in Settings
+        });
+    QVERIFY(outcome.complete);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::ChangedMeanwhile);
+    QCOMPARE(outcome.shortNamed, 1);
+    QCOMPARE(callsOf(QStringLiteral("session_set")).size(), 1); // only the turn off
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestTransmissionTorrentsImport::aRefusedSessionSetGoesOn()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    m_refusePartial = true;
+    Import::Options o = options();
+    o.keepNames = true;
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::NotTurnedOff);
+    QVERIFY(!outcome.partialNamesWhy.isEmpty());
+    QCOMPARE(outcome.added, 2);
+    QCOMPARE(outcome.shortNamed, 1);
+    QCOMPARE(m_heldAtAdd, QList<bool>({false, false}));
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestTransmissionTorrentsImport::putBackLaterOnceNothingChecks()
+{
+    const QString path = options().journalPath;
+    // Nothing held: nothing said.
+    QVERIFY(!putBackLater(path).has_value());
+    QVERIFY(m_daemon->calls.isEmpty());
+
+    // Held off by a run cut off while something was checking, and one still is.
+    Import::Journal journal{QStringLiteral("some export"), {}};
+    journal.partialNamesOff = QDateTime::currentDateTimeUtc();
+    QVERIFY(journal.save(path)); // the hold alone keeps the file
+    QVERIFY(QFile::exists(path));
+    Held checking;
+    checking.name = QStringLiteral("checking");
+    checking.checks = 1;
+    m_held.insert(kLinkHash, checking);
+    m_order.append(kLinkHash);
+    std::optional<Import::Outcome> said = putBackLater(path);
+    QVERIFY(said.has_value());
+    QCOMPARE(said->partialNames, TorrentsImportPlan::PartialNames::StillOff);
+    QVERIFY(!m_partial);
+    QVERIFY(Import::holdsPartialNames(path));
+
+    // Its check is over: on again, and the journal lets it go.
+    said = putBackLater(path);
+    QVERIFY(said.has_value());
+    QCOMPARE(said->partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QVERIFY(m_partial);
+    QVERIFY(!m_checkingAtPutBack);
+    QVERIFY(!QFile::exists(path));
 }
 
 QTEST_GUILESS_MAIN(TestTransmissionTorrentsImport)
