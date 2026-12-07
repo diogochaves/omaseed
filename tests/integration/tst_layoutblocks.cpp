@@ -97,13 +97,17 @@ private slots:
 
     void railGroups()
     {
-        // Rail.qml's groupAt names each group after now (its views and questions).
-        const QString text = between(qml(QStringLiteral("Views/Rail.qml")),
-                                     QStringLiteral("function groupAt("),
-                                     QStringLiteral("\n    }\n"));
+        // Rail.qml's groupOrder default names every group in the built-in order
+        // (DECISIONS C49 LY5 a), the one drawnGroups falls back on.
+        const QString rail = qml(QStringLiteral("Views/Rail.qml"));
+        const QString text = between(
+            rail, QStringLiteral("property list<string> groupOrder: ["), QStringLiteral("]"));
         QVERIFY(!text.isEmpty());
-        for (const QString &group : LayoutBlocks::railGroups().mid(1))
-            QVERIFY2(text.contains(QLatin1Char('"') + group + QLatin1Char('"')), qPrintable(group));
+        QStringList named;
+        static const QRegularExpression word(QStringLiteral("\"(\\w+)\""));
+        for (auto it = word.globalMatch(text); it.hasNext();)
+            named << it.next().captured(1);
+        QCOMPARE(named, LayoutBlocks::railGroups());
         QCOMPARE(LayoutBlocks::railGroups().constFirst(), QStringLiteral("now"));
         QCOMPARE(LayoutBlocks::railGroups().constLast(), QStringLiteral("servers"));
     }
