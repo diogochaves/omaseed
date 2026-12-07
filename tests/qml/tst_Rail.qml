@@ -1080,4 +1080,109 @@ TestCase {
         rail.tint = 0;
         compare(question.ground, Theme.on.selected);
     }
+
+    // ---- DECISIONS C49 LY5 a: the layout's rail.order and rail.hidden -----------------------
+    function test_orderDrawn() {
+        const rail = createTemporaryObject(railComponent, testCase, {
+                                               "groupOrder": ["trackers", "now", "tags", "categories", "folders",
+                                                   "servers"]
+                                           });
+        compare(rail.drawnGroups, ["trackers", "now", "tags", "categories", "folders"]);
+        const trackers = findChild(rail, "trackers");
+        const now = findChild(rail, "now");
+        const tags = findChild(rail, "tags");
+        const categories = findChild(rail, "categories");
+        tryVerify(() => trackers.y < now.y && now.y < tags.y && tags.y < categories.y, 2000,
+                  "the groups are drawn in the layout's order");
+        // The cursor bases follow: trackers right under the views.
+        compare(rail.trackersBase, rail.viewRowCount);
+        compare(rail.statusBase, rail.trackersBase + rail.trackersSpan);
+        compare(rail.tagsBase, rail.statusBase + rail.statusSpan);
+        compare(rail.categoriesBase, rail.tagsBase + rail.tagsSpan);
+        compare(rail._rowMap[rail.trackersBase].item.text, "all");
+        compare(rail._rowMap[rail.statusBase].item.text, "needs you");
+
+        // A new order rearranges what is drawn and its stops.
+        rail.groupOrder = ["now", "categories", "folders", "tags", "trackers", "servers"];
+        tryVerify(() => now.y < categories.y && categories.y < tags.y && tags.y < trackers.y, 2000);
+        compare(rail.statusBase, rail.viewRowCount);
+    }
+
+    function test_cursorWalksOrder() {
+        const rail = createTemporaryObject(railComponent, testCase, {
+                                               "groupOrder": ["tags", "now", "categories", "folders", "trackers",
+                                                   "servers"]
+                                           });
+        rail.groupToggled.connect(group => {
+            rail.collapsedGroups = rail.collapsedGroups.indexOf(group) >= 0
+                    ? rail.collapsedGroups.filter(g => g !== group)
+                    : rail.collapsedGroups.concat([group]);
+        });
+        rail.forceActiveFocus();
+        // j from the last view lands on the tags' first row, then walks them, then now.
+        rail.cursorIndex = rail.viewRowCount - 1;
+        keyClick(Qt.Key_J);
+        compare(rail.cursorIndex, rail.tagsBase);
+        compare(rail.groupAt(rail.cursorIndex), "tags");
+        for (let i = 0; i < rail.tagsSpan; ++i)
+            keyClick(Qt.Key_J);
+        compare(rail.cursorIndex, rail.statusBase);
+        compare(rail.groupAt(rail.cursorIndex), "status");
+        keyClick(Qt.Key_K);
+        compare(rail.groupAt(rail.cursorIndex), "tags");
+
+        // z on a tag folds the tags, and the cursor stays on their heading, first.
+        keyClick(Qt.Key_Z);
+        compare(rail.collapsedGroups, ["tags"]);
+        compare(rail.cursorIndex, rail.tagsBase);
+        compare(rail.tagsBase, rail.viewRowCount);
+        compare(rail.statusBase, rail.tagsBase + 1);
+        verify(rail._rowMap[rail.tagsBase].item.collapsed);
+        // G goes to the last row, the trackers' now.
+        keyClick(Qt.Key_G, Qt.ShiftModifier);
+        compare(rail.groupAt(rail.cursorIndex), "trackers");
+        keyClick(Qt.Key_G);
+        compare(rail.cursorIndex, 0);
+    }
+
+    function test_hiddenGroupSkipped() {
+        const rail = createTemporaryObject(railComponent, testCase, {
+                                               "hiddenGroups": ["categories", "now"]
+                                           });
+        // now can't be hidden (#288 build call 3).
+        verify(findChild(rail, "now").visible);
+        compare(rail.statusSpan, 5);
+        verify(!findChild(rail, "categories").visible);
+        compare(rail.categoriesSpan, 0);
+        compare(rail.tagsBase, rail.statusBase + rail.statusSpan);
+        rail.forceActiveFocus();
+        rail.cursorIndex = rail.statusBase + rail.statusSpan - 1;
+        keyClick(Qt.Key_J);
+        compare(rail.groupAt(rail.cursorIndex), "tags");
+        for (let i = 0; i < rail.totalRowCount; ++i)
+            verify(rail.groupAt(i) !== "categories", "a stop in the hidden group at " + i);
+        // The folded rail's one row leaves it out too.
+        rail.compact = true;
+        compare(findChild(rail, "railGroupsRow").text, "folders, tags, trackers");
+    }
+
+    function test_serversHiddenIsOldSwitch() {
+        const rail = railWithServers(["public", "private"], {
+                                         "groupOrder": ["servers", "now", "categories", "folders", "tags",
+                                             "trackers"]
+                                     });
+        // Wherever the order puts it, servers stays pinned above the foot.
+        compare(rail.serversRowCount, 2);
+        compare(rail.serversBase, rail.trackersBase + rail.trackersSpan);
+        const block = findChild(rail, "serversBlock");
+        verify(block.visible);
+        compare(block.y + block.height, findChild(rail, "railFoot").y);
+        // Hidden, it is what the old switch off drew: no block, no stops.
+        rail.hiddenGroups = ["servers"];
+        compare(rail.serversRowCount, 0);
+        compare(rail.serversSpan, 0);
+        verify(!block.visible);
+        compare(rail.totalRowCount, rail.serversBase);
+        compare(App.serverCount, 2);
+    }
 }

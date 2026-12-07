@@ -126,6 +126,14 @@ Item {
     property string tagsLabelId: "tags"
     /// #167 assumed 4: folded to its glyphs (ctrl+b).
     property bool compact: false
+    /// DECISIONS C49 LY5 a: the layout's `rail.order` and `rail.hidden` (the host passes
+    /// `App.layout`'s, resolved: every group named once). The scroll draws its groups in that
+    /// order, and the cursor, `j`/`k`, `g`/`G` and the fold keys walk them as drawn. Two pins
+    /// whatever the lists say (#288 build call 3): `now` can move but is always shown (it holds
+    /// needs you's row), and `servers` stays above the foot, so its place in the order is never
+    /// read; hiding it is the old "Show the Servers group" switch.
+    property list<string> groupOrder: ["now", "categories", "folders", "tags", "trackers", "servers"]
+    property list<string> hiddenGroups: []
     /// DECISIONS C32 D3 a: the width open, as the edge was last dragged (the host keeps it).
     property int openWidth: Theme.railWidth
     /// D3 a: the drag's bounds (board 51 at its 13 px type: 160–360, folding under 120).
@@ -313,6 +321,89 @@ Item {
         root._rowsRevision++;
     }
 
+    // ---- the layout's order (DECISIONS C49 LY5 a) --------------------------------------
+    /// The scroll's groups in the order drawn, every one once: the order's, then any it left
+    /// out in the built-in order. A hidden group keeps its place with no span.
+    readonly property list<string> drawnGroups: {
+        const scroll = ["now", "categories", "folders", "tags", "trackers"];
+        const out = root.groupOrder.filter((name, i, all) => scroll.indexOf(name) >= 0 && all.indexOf(name) === i);
+        for (const name of scroll)
+            if (out.indexOf(name) < 0)
+                out.push(name);
+        return out;
+    }
+    function _groupShown(name: string): bool {
+        return name === "now" || root.hiddenGroups.indexOf(name) < 0;
+    }
+    readonly property bool categoriesShown: root._groupShown("categories")
+    readonly property bool foldersShown: root._groupShown("folders")
+    readonly property bool tagsShown: root._groupShown("tags")
+    readonly property bool trackersShown: root._groupShown("trackers")
+    readonly property bool serversShown: root._groupShown("servers")
+    /// The folded rail's one row names the groups it stands for, the hidden ones left out.
+    readonly property string _groupsRowText: [root.categoriesOffered && root.categoriesShown ? root.categoriesWord : "",
+                                              root.foldersShown ? qsTr("folders") : "", root.tagsOffered
+                                              && root.tagsShown ? root.tagsWord : "", root.trackersShown ? qsTr(
+                                                                                                               "trackers")
+                                                                                                         : ""].filter(
+                                                  word => word.length > 0).join(", ")
+
+    function _spanOf(name: string): int {
+        switch (name) {
+        case "now":
+            return root.statusSpan;
+        case "categories":
+            return root.categoriesSpan;
+        case "folders":
+            return root.foldersSpan;
+        case "tags":
+            return root.tagsSpan;
+        case "trackers":
+            return root.trackersSpan;
+        }
+        return 0;
+    }
+    /// Each group's first cursor stop, walking `drawnGroups`; the folded rail's one row for
+    /// the other groups follows the questions wherever they are. `end` is the servers'.
+    readonly property var _groupBases: {
+        let base = root.viewsBase + root.viewsSpan;
+        const bases = {};
+        for (const name of root.drawnGroups) {
+            bases[name] = base;
+            base += root._spanOf(name);
+            if (name === "now") {
+                bases.groupsRow = base;
+                base += root.groupsRowSpan;
+            }
+        }
+        bases.end = base;
+        return bases;
+    }
+
+    /// The Column draws its children in their order: give it the groups in the drawn one
+    /// (stackBefore/stackAfter are not callable from QML).
+    function _stackGroups(): void {
+        const items = {
+            "now": [statusGroup, groupsRow],
+            "categories": [categoriesGroup],
+            "folders": [foldersGroup],
+            "tags": [tagsGroup],
+            "trackers": [trackersGroup]
+        };
+        let ordered = [];
+        for (const name of root.drawnGroups)
+            ordered = ordered.concat(items[name]);
+        const now = [];
+        for (let i = 0; i < content.children.length; ++i)
+            now.push(content.children[i]);
+        if (now.length === ordered.length && now.every((item, i) => item === ordered[i]))
+            return;
+        content.children = ordered;
+        ++root._rowsRevision;
+    }
+    onDrawnGroupsChanged: root._stackGroups()
+    Component.onCompleted: root._stackGroups()
+
     // ---- folding -------------------------------------------------------------------
     readonly property bool statusFolded: root.collapsedGroups.indexOf("status") >= 0
     readonly property bool categoriesFolded: root.collapsedGroups.indexOf("categories") >= 0
@@ -333,18 +424,16 @@ Item {
 
     /// The group the cursor position `index` falls in.
     function groupAt(index: int): string {
-        if (index < root.statusBase)
+        if (index < root.viewsBase + root.viewsSpan)
             return "views";
         if (index >= root.serversBase && root.serversSpan > 0)
             return "servers";
-        if (index >= root.trackersBase)
-            return "trackers";
-        if (index >= root.tagsBase)
-            return "tags";
-        if (index >= root.foldersBase && root.foldersSpan > 0)
-            return "folders";
-        if (index >= root.categoriesBase)
-            return "categories";
+        // C49 LY5 a: the groups as drawn; the folded rail's groups row counts as the questions'.
+        for (const name of root.drawnGroups) {
+            const base = root._groupBases[name];
+            if (index >= base && index < base + root._spanOf(name))
+                return name === "now" ? "status" : name;
+        }
         return "status";
     }
 
@@ -480,7 +569,7 @@ Item {
     readonly property int tagsRowCount: 1 + root.tagsNamedCount + (root.tagsUntaggedVisible ? 1 : 0)
     readonly property int trackersNamedCount: root.trackers ? root.trackers.count : 0
     readonly property int trackersRowCount: 1 + root.trackersNamedCount
-    readonly property int serversRowCount: root.serverCount > 1
+    readonly property int serversRowCount: root.serversShown && root.serverCount > 1
                                            && root.serverList ? root.serverList.count : 0
     /// The rows the open block lists (D18), and whether "… N more" follows them.
     readonly property int serversListed: Math.min(root.serversRowCount, root.serversShownMax)
@@ -491,14 +580,14 @@ Item {
     readonly property int viewsSpan: root.viewRowCount
     readonly property int statusSpan: root.serversOnly ? 0 : root.statusFolded && !root.compact ? 1 :
                                                                                                   root.statusRowCount
-    readonly property int groupsRowSpan: root.compact && !root.serversOnly ? 1 : 0
+    readonly property int groupsRowSpan: root.compact && !root.serversOnly && root._groupsRowText.length > 0 ? 1 : 0
     readonly property bool _groupsHidden: root.serversOnly || root.compact
-    readonly property int categoriesSpan: root._groupsHidden || !root.categoriesOffered ? 0 : root.categoriesFolded ? 1 :
+    readonly property int categoriesSpan: root._groupsHidden || !root.categoriesOffered || !root.categoriesShown ? 0 : root.categoriesFolded ? 1 :
                                                                                            root.categoriesRowCount
-    readonly property int foldersSpan: root._groupsHidden || root.foldersRowCount === 0 ? 0 : root.foldersFolded
+    readonly property int foldersSpan: root._groupsHidden || !root.foldersShown || root.foldersRowCount === 0 ? 0 : root.foldersFolded
                                                                                            ? 1 : root.foldersRowCount
-    readonly property int tagsSpan: root._groupsHidden || !root.tagsOffered ? 0 : root.tagsFolded ? 1 : root.tagsRowCount
-    readonly property int trackersSpan: root._groupsHidden ? 0 : root.trackersFolded ? 1 :
+    readonly property int tagsSpan: root._groupsHidden || !root.tagsOffered || !root.tagsShown ? 0 : root.tagsFolded ? 1 : root.tagsRowCount
+    readonly property int trackersSpan: root._groupsHidden || !root.trackersShown ? 0 : root.trackersFolded ? 1 :
                                                                                        root.trackersRowCount
     // Folded, the block is its one line; open, its rows and "… N more".
     readonly property int serversSpan: root.serversRowCount === 0 ? 0 : root.serversShownFolded ? 1 :
@@ -506,13 +595,14 @@ Item {
                                                                                                 + (root.serversMore ? 1 : 0)
 
     readonly property int viewsBase: 0
-    readonly property int statusBase: root.viewsBase + root.viewsSpan
-    readonly property int groupsRowBase: root.statusBase + root.statusSpan
-    readonly property int categoriesBase: root.groupsRowBase + root.groupsRowSpan
-    readonly property int foldersBase: root.categoriesBase + root.categoriesSpan
-    readonly property int tagsBase: root.foldersBase + root.foldersSpan
-    readonly property int trackersBase: root.tagsBase + root.tagsSpan
-    readonly property int serversBase: root.trackersBase + root.trackersSpan
+    // C49 LY5 a: in the order drawn (`_groupBases`), the servers after every one.
+    readonly property int statusBase: root._groupBases.now
+    readonly property int groupsRowBase: root._groupBases.groupsRow
+    readonly property int categoriesBase: root._groupBases.categories
+    readonly property int foldersBase: root._groupBases.folders
+    readonly property int tagsBase: root._groupBases.tags
+    readonly property int trackersBase: root._groupBases.trackers
+    readonly property int serversBase: root._groupBases.end
     readonly property int totalRowCount: root.serversBase + root.serversSpan
 
     onTotalRowCountChanged: if (root.cursorIndex >= root.totalRowCount)
@@ -1110,10 +1200,8 @@ Item {
                 objectName: "railGroupsRow"
                 selected: root.filtered.category !== undefined || root.filtered.tag !== undefined
                           || root.filtered.tracker !== undefined || root.filtered.folder.length > 0
-                text: [root.categoriesOffered ? root.categoriesWord : "", qsTr("folders"), root.tagsOffered
-                                                                                        ? root.tagsWord : "", qsTr(
-                           "trackers")].filter(word => word.length > 0).join(", ")
-                visible: root.compact
+                text: root._groupsRowText
+                visible: root.groupsRowSpan > 0
                 width: content.width
 
                 onClicked: root.clickRow(groupsRow.globalIndex)
@@ -1135,7 +1223,7 @@ Item {
                 hasCursor: root.cursorOn(categoriesGroup.globalIndex)
                 label: root.categoriesWord
                 labelId: root.categoriesLabelId
-                visible: !root.compact && root.categoriesOffered
+                visible: !root.compact && root.categoriesOffered && root.categoriesShown
                 width: content.width
 
                 onToggled: root.toggleGroup("categories")
@@ -1242,7 +1330,7 @@ Item {
                 hasCursor: root.cursorOn(foldersGroup.globalIndex)
                 label: qsTr("folders")
                 labelId: "folders"
-                visible: root.foldersRowCount > 0 && !root.compact
+                visible: root.foldersRowCount > 0 && !root.compact && root.foldersShown
                 width: content.width
 
                 onToggled: root.toggleGroup("folders")
@@ -1330,7 +1418,7 @@ Item {
                 hasCursor: root.cursorOn(tagsGroup.globalIndex)
                 label: root.tagsWord
                 labelId: root.tagsLabelId
-                visible: !root.compact && root.tagsOffered
+                visible: !root.compact && root.tagsOffered && root.tagsShown
                 width: content.width
 
                 onToggled: root.toggleGroup("tags")
@@ -1429,7 +1517,7 @@ Item {
                 hasCursor: root.cursorOn(trackersGroup.globalIndex)
                 label: qsTr("trackers")
                 labelId: "trackers"
-                visible: !root.compact
+                visible: !root.compact && root.trackersShown
                 width: content.width
 
                 onToggled: root.toggleGroup("trackers")

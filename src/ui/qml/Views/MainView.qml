@@ -2345,7 +2345,11 @@ Item {
         markAlert: App.hasServer && root.serverLost && !root.firstSync
         markLit: appMenu.opened
         servers: App.servers
-        // T4.5: the SERVERS group is off unless the General pane asks for it.
+        // DECISIONS C49 LY5 a: the groups in the layout's order; servers hidden there is the
+        // old "Show the Servers group" switch (App.showServersGroup reads the same key).
+        groupOrder: App.layout.railOrder
+        hiddenGroups: App.layout.railHidden
+        // T4.5: the SERVERS group is off unless the layout shows it.
         serverCount: App.showServersGroup ? App.serverCount : 0
         // T4.8: the group draws the real names, and picking one switches server.
         serverList: App.serverList
