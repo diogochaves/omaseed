@@ -2629,6 +2629,9 @@ The measurements behind it (Transmission 4.1.3, Deluge 2.2.0) are board 57 §2; 
 orders the block by weight; an import into Transmission may write the zero-filled padding files a
 hybrid names.*
 
+*Amended by C64 (2026-12-07): an import into Transmission may turn the daemon's "Add .part to
+unfinished files" off for its length (X6's checks then name nothing .part), and puts it back.*
+
 ## C41 — Plurals through Qt Linguist (ruled 2026-11-12)
 
 #197. A `qsTr("%n servers", "", n)` read "1 servers": `%n` only picks a form when a translation
@@ -4037,6 +4040,9 @@ makes no row: the file's default when any record's save path is under it (at a f
 read exactly (trailing `/` aside), not a parent several share; a tie goes to the first in file
 order. A file with no record keeps the default.
 
+*Amended by C64 (2026-12-07): XC3's order gains the ".part" line after the stay-stopped and
+padding lines, before names left behind.*
+
 ## C63 — Tests never wear a drive for nothing (ruled 2026-12-04)
 
 The maintainer's ruling, from #328's B1: a builder made a drive look saturated by running synced
@@ -4053,3 +4059,63 @@ writers on this machine's NVMe for minutes, and board 71's walk would have done 
   state, the week every 5 min at most, the bar's status file in `$XDG_RUNTIME_DIR`); a new
   periodic write needs the same care.
 
+## C64 — A crossing keeps the library's file names (#354, ruled 2026-12-07)
+
+The maintainer's ruling on #354: option (b) with (a)'s line as its reason, and the build's six
+questions as recommended. **Amends** C62 (a new line in XC3's order) and C40 X6 (an import into
+Transmission may turn one session setting off for its length). Measured on Transmission 4.1.4:
+`rename-partial-files` renames a file `NAME.part` at a check, by the setting at that moment (the
+check a paused add gets by itself included); a switch, a start, a restart or a move renames
+nothing; a check with the setting off names them back; the setting is the daemon's only (no
+per-torrent key) and persists.
+
+- **PN1.** Into a Transmission from another engine's file, when its `rename-partial-files` is
+  on and N of the torrents will stay short of 100 %, the sheet says, yellow, after the
+  stay-stopped lines: "N will stay short of 100 %: Transmission names their unfinished files
+  .part, and SOURCE would then no longer find them", with a switch **keep their names**, **on**
+  by default. Counted: torrents unfinished at export, and hybrids whose padding can't be written
+  (folder out of sight). Not counted: a torrent saved without its top folder (Transmission finds
+  none of its files, so renames none), links, padded hybrids (complete once padded) and skipped
+  files; the switch, once on, covers the whole run, so a padding conflict or a partly-present
+  skipped file keeps its name too.
+- **PN2.** On, the run turns the setting off before its first add, records that in the import
+  journal, and turns it back on once none of its torrents is checking, only if it is still
+  off. Cut off before that, it stays off, the journal says so, and omaseed turns it back on at
+  its next look once nothing on the daemon is checking. Never left changed without a line.
+  Off, the line stays as a warning and the run doesn't touch the setting.
+- **PN3.** The result says which happened: back on (and that a recheck while it is on names
+  them .part again, Settings › Transmission › Downloads and files), still off and why, turned
+  on by someone else meanwhile, or couldn't be turned off. None is a Not done. The Settings row
+  shows the daemon's value as it is, with nothing extra while an import holds it off.
+- **PN4.** Not covered: links (checked later, with the setting on), another client's
+  downloads during the import (written without .part), and a later recheck of a short torrent
+  with the setting on. A library already renamed by an earlier crossing (off + a recheck names
+  the files back) is #361, not this build.
+
+**Built (#354).** `LibraryCrossing::LossKind::PartialNames` counts PN1's torrents after
+`NoTopFolder`, only into a Transmission from another engine and only when the caller reads the
+setting on. What the build settled:
+
+- The sheet's read of the server gains a fourth read on a Transmission,
+  `rename_partial_files`; a journal of ours holding it off counts as on, and so does an unread
+  setting (the run reads it again before it turns anything off). The line's map carries
+  `toggle: "keepNames"`; the sheet draws the switch (`keepNamesSwitch`) at its end, in its tab
+  cycle, and the choice sends `keepNames` only when the line is shown.
+- `TransmissionTorrentsImport` asks `rename_partial_files` with step 0's `session_get`, turns
+  it off and saves the journal's `partialNames {was, at}` before the first add; a resumed run
+  keeps the journal's `was`. With "leave them stopped" it still waits out the checks
+  Transmission runs by itself before putting the setting back. A refused `session_set` goes on
+  (NotTurnedOff); someone turning it on meanwhile is left alone (ChangedMeanwhile). A cut-off
+  run asks once whether any of its torrents still checks; none, it puts the setting back.
+- A journal holding only `partialNames` is kept; `putBackPartialNames()` runs at the next look
+  at the journal once nothing on the daemon checks, and one outcome strip says "Transmission's
+  Add .part to unfinished files is on again (it was off for an import)".
+- The result's N is the torrents the run added that end short (`Outcome::shortNamed`), a
+  padding conflict included, so it can be more than the sheet's count (the walk: 1 on the sheet,
+  2 in the result, Hybrid Held's conflict the second).
+- Checked live on the Transmission playground (`tst_transmissiontorrentsimport_live`, KiB data in
+  `/dev/shm`) and in `backup-walk.sh` FROM=hybrids, whose sixth torrent is exported at 50 %.
+  The walk found that Transmission 4.1's own check on a paused add takes files last written
+  more than a few seconds before as whole, so an unfinished torrent reads 100 % there until
+  omaseed asks a check of its own (#363); the walk's short torrent that keeps its names is
+  Hybrid Held.
