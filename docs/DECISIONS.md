@@ -3154,6 +3154,55 @@ state.json differs from `omarchy`.
 *Amended by C59 (PL8, 2026-12-03): LY4's rail on the right and status line on top become the keys
 `rail.side` and `statusLine`; other new placements stay out.*
 
+**Built for v0.27.0 (#288).** LY1–LY12 as ruled. Thirteen calls the board left open were ruled
+as recommended by the maintainer on 2026-12-07:
+
+1. Details tab keys: `story`, `files`, `swarm`, `trackers`, `facts`, `webSeeds` (the board's
+   list left out facts). Hiding every tab drops the last hide: one tab always shows.
+2. Rows keys use the board's names (`landed`); the model keeps `LandedToday`.
+3. The rail: `servers` stays pinned above the foot (an `order` that moves it is a drop with
+   why); `now` can be moved but not hidden, as it holds needs you's row. Extends LY4's guard.
+4. `I` writes the layout: its first press on omarchy makes `mine`, as a row does.
+5. Space's grouping and paint (C58) stay in state.json, as clicks.
+6. The old keys (the Arrangement rows, the per-server table) are written from the layout in
+   force during v0.27.x, so going back a version loses nothing; they go in v0.28.0 with
+   `speedsAlignment` and the two trend switches.
+7. Backup: `layouts/` is not in "Back up omaseed" (skins aren't either); backing it up is
+   a follow-up of its own. A restore of a pre-0.27 backup runs the migration on its `tables`.
+8. Names: the skins' rule and reserved words (`omarchy`, `console`, `desktop`), so `console`
+   stays free for LY2 b.
+9. The skill: SKILL.md stays within AS11's 1,000 tokens by trimming the map; `layout list`
+   joins `allowed-tools`.
+10. `layout use` stays outside C50's gate, like `skin use`.
+11. Settings ids are kept; `general.serversGroup` becomes `appearance.serversGroup`, and a
+    recent palette entry that no longer exists is skipped.
+12. Releases: v0.27.0 (#288) and v0.28.0 (#289), both minor.
+13. `check --layout`'s picture is the real Main window on demo data at 1440×960 spec px, the
+    size of the CheckSheet picture.
+
+What the build settled:
+
+- **The lists** are `core/LayoutBlocks`: the table's 30 columns with 10 shown by default, the
+  console's eleven blocks in three columns. `tst_layoutblocks` reads every QML copy.
+- **`console.hidden`** hides a block in the seed console only. The console is drawn as **one
+  flow ordered by `console.columns`**, read column by column, not as three columns: the console
+  has never drawn three, and LY4 a keys only what omaseed draws. Wide, two half blocks that
+  follow each other share a band with their old shares; narrow, one column. omarchy's order
+  draws today's console exactly; a three-column console is a board of its own.
+- **The migration** is drawn at the first start that finds no `appearance.layout` and written
+  (`layouts/mine`, or `mine-2`) with the run's first state.json write, not before: a run that
+  writes nothing leaves the disk as it was.
+- **Edits stay in memory** under `OMASEED_LAYOUT` and in a demo (APP-16): the window follows
+  them, nothing is written. ctest, the QML harness, `app-box.sh` and every walk pin `omarchy`;
+  the layouts walk sets it empty.
+- **`layout use` while the run is pinned** saves the choice and answers `live: false`: the
+  window keeps the pinned layout.
+- **Exit codes** are on the skill's layouts page: `unknown-layout`, `bad-name`,
+  `layout-exists` 2; `unreadable` 1; `not-written` 5; `check --layout` 0 drawn, 1 drawn as
+  omarchy, 2 usage.
+- **A log line per redraw,** `layout: NAME` with ` (pinned)`, ` · dropped N` or ` · not drawn:
+  WHY`, as the skin's: what the layouts walk reads of an agent's save and a `layout use`.
+
 ## C50 — What an agent may do (board 67, ruled 2026-11-21)
 
 Board [67](67-what-an-agent-may-do.html), #163's acting part, GT1–GT8 all as recommended. It

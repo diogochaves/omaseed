@@ -7,6 +7,33 @@ before it will tag a release.
 
 ## Unreleased
 
+### Added
+
+- **Your own layout.** Where things sit in the window is now a layout of its own, apart from
+  the skin: the library's display, the order of the rows display's groups, the table's columns
+  and widths, the rail's groups, the details' tabs, place and size, the seed console's blocks,
+  where the speeds are drawn and the add window's columns. The window as it comes is the
+  built-in **omarchy**; your first change in Settings › Appearance › Arrangement (or a column
+  dragged, a grip, `I`) saves it as your layout `mine` and says so. A layout is a
+  `layout.json` in `~/.config/omaseed/layouts/<name>/`; a save to it redraws the window at
+  once, a key omaseed can't use is left at omarchy's and named, and a file that doesn't read
+  is drawn as omarchy until it is fixed, never written over. (#288)
+- **Layout words for you and your agent:** `omaseed layout list`, `layout clone FROM NAME`,
+  `layout use NAME` (live in the open window, or kept for the next start), and `omaseed check
+  --layout NAME [SKIN] [--display rows|table|space|console]`, a picture of the real window in
+  that layout on invented torrents. The skill gains a layouts page. (#288)
+
+### Changed
+
+- **Settings › Appearance** is in three parts: Look, Arrangement (the rows that write your
+  layout, with the Layout row and the Servers group switch, moved from General) and In the
+  desktop. (#288)
+- **Updating keeps your arrangement:** on the first start of this version, whatever you had
+  changed from the defaults (the speeds, the details, the add window, the Servers group, the
+  rail's width, the library's display, the table of the server you use) becomes your layout
+  `mine`; if you changed nothing you stay on omarchy. One table arrangement now serves every
+  server; the sort and the folds stay each server's own. (#288)
+
 ## v0.26.6 — 2026-12-07
 
 ### Fixed

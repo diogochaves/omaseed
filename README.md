@@ -214,7 +214,8 @@ starts it, and says so with exit 3 when it isn't. Exit 4 means that server can't
 (not the one omaseed is on, unreachable, or no log to read).
 
 omaseed's guide for agents is a skill: a short map of the words, their JSON and exit codes,
-and how to make a skin, with pages an agent reads when the task needs them.
+how to make a skin and how to arrange the window, with pages an agent reads when the task needs
+them.
 
 ```
 omaseed skill link     # link it where coding agents look for skills
@@ -333,6 +334,31 @@ omaseed skin use warm           # draw it in the open window, and keep it
 `check` draws a fixed sheet on invented torrents in your theme, so your library never goes to
 the agent's model. The way back: `omaseed skin use omarchy`. To share one, publish its folder
 with the topic `omaseed-skin`; to add someone's, read every file and `omaseed check` it first.
+
+### Your own layout
+
+Where things sit is a layout, apart from the skin: the library's display, the order of the rows
+display's groups, the table's columns and their widths, the rail's groups, the details' tabs and
+size, the seed console's blocks, where the speeds are drawn and the add window's columns. The
+built-in **omarchy** is the window as it comes. Change any of them in Settings › Appearance ›
+Arrangement (or drag a column, a grip, or press `I`) and omaseed saves your arrangement as the
+layout `mine` the first time, and says so under the Layout row. A layout is data too: a
+`layout.json` in `~/.config/omaseed/layouts/<name>/`, where every key is optional and a missing
+one is omarchy's. Ask your agent ("put the speeds in the status line and hide the ratio
+column") or use the same words:
+
+```
+omaseed layout list                    # every layout, where it lives, whether it reads
+omaseed layout clone omarchy roomy     # start one from a copy (of omarchy or one of yours)
+omaseed check --layout roomy           # what it reads and drops, and a picture of the window
+omaseed layout use roomy               # arrange the open window with it, and keep it
+```
+
+A save to the file redraws the window at once. A key omaseed can't use is left at omarchy's and
+named, a file that doesn't read is drawn as omarchy until you fix it, and Settings never writes
+over either. Needs you stays first wherever it is shown. Updating from a version before layouts
+keeps your arrangement: what you had changed becomes your layout `mine`. The way back:
+`omaseed layout use omarchy`.
 
 ## More
 

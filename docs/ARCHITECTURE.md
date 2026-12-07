@@ -340,6 +340,52 @@ equal to the fallbacks.
   `omabox check run`: `omaseed --demo table` with each skin under each theme, checkpoints
   `SKIN.THEME`.
 
+## Layouts
+
+A layout is where things sit, never how they look (DECISIONS C49, board 66): the library's
+display, the rows display's groups, the table's columns and widths, the rail's groups and
+width, the details' placement, tabs and sizes, the seed console's blocks, the speeds and the
+add window's columns. It is `layouts/<name>/layout.json` under `$XDG_CONFIG_HOME/omaseed/`,
+data only, every key optional (a missing one is the built-in `omarchy`'s), with a skin's
+folder, name and version rules; `omarchy` is written out in C++ and never on disk.
+
+- `core/LayoutBlocks`: every list a layout may arrange (the rail's groups, the rows groups in
+  the board's names, the table's 30 columns with 10 shown, the details tabs, the console's
+  eleven blocks in three columns, the placements offered), written once for the reader, the
+  schema and the window. `tst_layoutblocks` reads the QML copies (TorrentTable's columns,
+  Details' tab numbers and `shownTabs`, LibraryRows' labels, Rail's `groupOrder`, Console's
+  `blockComponents` and `halfWeights`) so they can't drift.
+- `core/LayoutReader`: the file read whole or not at all (unparseable, no version or newer:
+  drawn as omarchy with the reason, the choice kept); a key it can't use is a `LayoutDrop {key,
+  value, why}` (an unknown key or block, a block named twice, a width outside 32–1200, a value
+  not offered, a guard: needs you, Name, attention and now shown, needs you and attention
+  first, servers last, one details tab). `resolved()` lays a file over omarchy; `schema()` is
+  `layout.schema.json`, written by `AgentGuide` beside `skin.schema.json`.
+- `core/LayoutFile`: one key edited in the file's own text (every other byte kept), `clone`
+  (every key out, `cloned_from`), `create` (the migration's keys), `freeName` (`mine`,
+  `mine-2`); atomic writes, never into a file that doesn't read or is newer.
+- `core/UserLayouts`: the folder, the list and the watch (UserSkins' debounce, compared by what
+  reads). `core/LayoutMigration`: a state.json without `appearance.layout` read for what it
+  arranged (the three Arrangement rows, the Servers switch, the rail's width, the library's
+  display, the default server's table); only what differs from omarchy is kept.
+- **In force:** `App.layout` (`ui/app/LayoutInForce`, set up in `AppLayout.cpp`) is the layout
+  drawn, every key resolved, with what was asked for, why it isn't drawn, its drops and whether
+  an edit can be kept. The choice is state.json's `appearance.layout`; `OMASEED_LAYOUT` pins a
+  run and, like the demo, keeps edits in memory. Each Arrangement row, the columns palette, a
+  header drag, a grip, the split's release and `I` call `App.layout.edit(key, value)`: the
+  first on omarchy clones it into `mine` and chooses it (`savedAs`), a file that doesn't read
+  is never written. A save of the drawn file redraws; each redraw logs `layout: NAME` with
+  ` (pinned)`, ` · dropped N` or ` · not drawn: WHY`. The migration is drawn at the first start
+  and written with the run's first state.json write. During v0.27.x the old keys (the
+  Arrangement rows, the per-server table) are still written from the chosen layout, so an
+  older omaseed shows the same window.
+- `integration/LayoutWords`: `layout list|clone|use` and `check --layout`'s answers. `list` and
+  `clone` need no display or bus; `layout use` calls `UseLayout` on the Agent interface
+  (`live: false` while the run is pinned) and with none running saves the choice itself.
+  `check --layout NAME [SKIN] [--display D]` (`src/ui/Check.cpp`) draws the real Main window on
+  demo data at 1440×960 spec px, offscreen, into `~/.cache/omaseed/check/NAME.layout.png`.
+- The skill's `ref/layouts.md` (`omaseed skill layouts`) is the agent's half.
+
 ## Design
 
 [`05-ui-spec-v2.html`](05-ui-spec-v2.html) is the approved design; the numbered boards after it
