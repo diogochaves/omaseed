@@ -2018,6 +2018,10 @@ Item {
                                 // LY3 a: said once, under the row, after the first edit on
                                 // omarchy saved it as the person's own.
                                 Label {
+                                    // Read out as the line it is (#79's way), so a screen
+                                    // reader, and a walk, hear it once it shows.
+                                    Accessible.name: text
+                                    Accessible.role: Accessible.StaticText
                                     Layout.fillWidth: true
                                     dim: true
                                     ink: settingRow.ink
