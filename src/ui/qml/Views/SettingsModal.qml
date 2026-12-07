@@ -72,6 +72,9 @@ Item {
     /// The Keybindings pane's `?` was clicked: the help sheet, as `?` opens it outside the
     /// modal. MainView closes the modal and opens it.
     signal helpRequested
+    /// Appearance's Table columns row (DECISIONS C49 LY5 a): the columns palette, which sits
+    /// under the modal. MainView closes the modal and opens it.
+    signal columnsRequested
 
     /// What the server can do (App.features) and its engine's name; a test gives its own.
     property var features: App.features
@@ -827,6 +830,8 @@ Item {
                     "general.handler": () => Xdg.registerAsDefaultHandler(),
                     "general.agents": () => App.agentSkill.linked ? root.openAgentSkillMenu() : App.agentSkill.link(),
                     "appearance.widget": () => root.customizeBarWidget(),
+                    "appearance.tableColumns": () => root.columnsRequested(),
+                    "appearance.layoutFile": () => App.openLayoutFile(),
                     "backup.backUp": () => root.backUp(),
                     "backup.restore": () => root.chooseRestore(),
                     "about.widgetLine": () => root.copyPluginLine()
@@ -1019,6 +1024,69 @@ Item {
     }
     readonly property string _skinWarning: [root._skinDropsLine, root._skinFontsLine]
         .filter(line => line.length > 0).join(" ")
+
+    /// The person's layouts as App lists them (`{name, description, reads, reason, dropped}`).
+    readonly property var _userLayouts: App.userLayouts
+    /// As the Skin row's (board 55 §4): past three, one chip, yours ▾.
+    readonly property bool _userLayoutsFolded: root._userLayouts.length > 3
+    readonly property var _chosenUserLayout: root._userLayouts.find(own => own.name === App.layoutChoice) ?? null
+    /// One layout drop as the yellow line says it: the key, its value, and why in brackets
+    /// (board 66 §4: `rows.hidden "needsYou" (needs you is always shown)`).
+    function _layoutDropText(drop: var): string {
+        return drop.key + (drop.value === null || drop.value === undefined ? "" : " " + JSON.stringify(drop.value))
+            + " (" + drop.why + ")";
+    }
+    /// Why the asked-for layout is drawn as omarchy, as the yellow line ends it (C49 LY9 a).
+    function _layoutNotDrawnWhy(reason: string): string {
+        if (reason === "newer")
+            return qsTr("version %1 is newer than this omaseed.").arg(root.settings.layout.version);
+        if (reason === "unparseable")
+            return qsTr("its layout.json doesn't parse.");
+        if (reason === "no version")
+            return qsTr("it has no version.");
+        if (reason === "missing")
+            return qsTr("its folder is gone.");
+        if (reason === "unknown layout")
+            return qsTr("there is no layout by that name.");
+        return reason + ".";
+    }
+    /// DECISIONS C49 LY3 a, LY9 a: the Layout row's yellow line, shown only while there is
+    /// something to say: the layout left whole or keys at omarchy's, a file the rows can't
+    /// write, an edit refused.
+    readonly property string _layoutWarning: {
+        const layout = root.settings.layout;
+        const name = layout.requested;
+        const lines = [];
+        if (layout.reason.length > 0)
+            lines.push(qsTr("%1 isn't drawn: %2").arg(name).arg(root._layoutNotDrawnWhy(layout.reason)));
+        const drops = layout.drops;
+        if (drops.length === 1)
+            lines.push(qsTr("%1: 1 key left at omarchy's: %2.").arg(name).arg(root._layoutDropText(drops[0])));
+        else if (drops.length > 1)
+            lines.push(qsTr("%1: %n key(s) left at omarchy's: %2 and %3 more. omaseed check --layout %1 names them.", "",
+                            drops.length).arg(name).arg(drops[0].key).arg(drops.length - 1));
+        if (!layout.writable)
+            lines.push(qsTr("Fix the file first: the rows below don't write it until then."));
+        if (layout.problem.length > 0)
+            lines.push(qsTr("Not saved: %1.").arg(layout.problem));
+        return lines.join(" ");
+    }
+
+    /// The Layout row's yours ▾: the person's layouts in a menu under it, a check on the
+    /// chosen one.
+    function openUserLayoutPick(anchor: Item): void {
+        const names = root._userLayouts.map(own => own.name);
+        if (names.length === 0)
+            return;
+        layoutMenu.items = names.map(name => ({
+                                                  "text": name,
+                                                  "glyph": name === App.layoutChoice ? Glyphs.check : "",
+                                                  "action": name
+                                              }));
+        const at = anchor.mapToItem(root, 0, anchor.height + Theme.space(4));
+        layoutMenu.openAt(Math.round(at.x), Math.round(at.y));
+        layoutMenu.cursorIndex = Math.max(0, names.indexOf(App.layoutChoice));
+    }
 
     /// The Skin row's yours ▾: the person's skins in a menu under it, a check on the drawn one.
     function openUserSkinPick(anchor: Item): void {
@@ -1597,6 +1665,7 @@ Item {
                     objectName: settingRow.own.objectName ?? ""
                     title: settingRow.own.title
                     warning: settingRow.own.look === "skin" ? root._skinWarning
+                                                            : settingRow.own.look === "layout" ? root._layoutWarning
                                                             : settingRow.own.warning ? settingRow.own.warning() : ""
 
                     onClicked: root.clickOwn(settingRow.own.id)
@@ -1607,6 +1676,7 @@ Item {
                         readonly property var button: settingRow.own.button ?? null
 
                         sourceComponent: settingRow.own.look === "skin" ? skinControl
+                                         : settingRow.own.look === "layout" ? layoutControl
                                          : settingRow.own.control === "switch" ? switchControl
                                          : settingRow.own.control === "choice" ? choiceControl
                                          : settingRow.own.control === "number" ? numberControl
@@ -1846,6 +1916,116 @@ Item {
 
                                         onClicked: App.openSkinsFolder()
                                     }
+                                }
+                            }
+                        }
+
+                        // DECISIONS C49 LY3 a: the layout, the Skin row's twin (C37 U1): the
+                        // built-in, the person's layouts (yours ▾ past three), open folder,
+                        // and once, after the first edit on omarchy, the layout it saved.
+                        Component {
+                            id: layoutControl
+
+                            ColumnLayout {
+                                spacing: Theme.space(6)
+
+                                RowLayout {
+                                    spacing: Theme.space(6)
+
+                                    Repeater {
+                                        model: root.settings.builtInLayouts
+
+                                        Chip {
+                                            id: layoutChip
+
+                                            required property var modelData
+
+                                            block: settingRow.ground
+                                            checkable: true
+                                            objectName: "layoutChip-" + layoutChip.modelData[0]
+                                            selected: App.layoutChoice === layoutChip.modelData[0]
+                                            text: layoutChip.modelData[1]
+
+                                            onClicked: App.layoutChoice = layoutChip.modelData[0]
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    objectName: "layoutYoursLine"
+                                    spacing: Theme.space(6)
+
+                                    Label {
+                                        dim: true
+                                        ink: settingRow.ink
+                                        size: "small"
+                                        text: qsTr("yours")
+                                    }
+
+                                    Label {
+                                        dim: true
+                                        ink: settingRow.ink
+                                        objectName: "layoutNoneYet"
+                                        size: "small"
+                                        text: qsTr("none yet")
+                                        visible: root._userLayouts.length === 0
+                                    }
+
+                                    Repeater {
+                                        model: root._userLayoutsFolded ? [] : root._userLayouts
+
+                                        Chip {
+                                            id: userLayoutChip
+
+                                            required property var modelData
+
+                                            block: settingRow.ground
+                                            checkable: true
+                                            objectName: "layoutChip-" + userLayoutChip.modelData.name
+                                            selected: App.layoutChoice === userLayoutChip.modelData.name
+                                            text: userLayoutChip.modelData.name
+
+                                            onClicked: App.layoutChoice = userLayoutChip.modelData.name
+                                        }
+                                    }
+
+                                    Chip {
+                                        id: layoutYoursChip
+
+                                        block: settingRow.ground
+                                        checkable: true
+                                        objectName: "layoutYours"
+                                        selected: root._chosenUserLayout !== null
+                                        text: (root._chosenUserLayout !== null ? root._chosenUserLayout.name : qsTr("yours"))
+                                              + "  " + Glyphs.chevronDown
+                                        visible: root._userLayoutsFolded
+
+                                        onClicked: {
+                                            root.paneCursor = root.settings.cursorOf("appearance.layout");
+                                            root.openUserLayoutPick(layoutYoursChip);
+                                        }
+                                    }
+
+                                    Button {
+                                        block: settingRow.ground
+                                        objectName: "layoutOpenFolder"
+                                        text: qsTr("open folder")
+
+                                        onClicked: App.openLayoutsFolder()
+                                    }
+                                }
+
+                                // LY3 a: said once, under the row, after the first edit on
+                                // omarchy saved it as the person's own.
+                                Label {
+                                    Layout.fillWidth: true
+                                    dim: true
+                                    ink: settingRow.ink
+                                    objectName: "layoutSavedAs"
+                                    size: "small"
+                                    text: qsTr("Saved as your layout %1.").arg(root.settings.layout.savedAs)
+                                    visible: root.settings.layout.savedAs.length > 0
+                                    wrapMode: Text.Wrap
                                 }
                             }
                         }
@@ -2865,9 +3045,50 @@ Item {
                             spacing: Theme.space(8)
                             visible: root.paneIndex === 4
 
+                            // DECISIONS C49 LY5 a (board 66 §4): three groups, each under its
+                            // head; Arrangement's line names the file its rows edit.
                             Repeater {
-                                delegate: ownRowDelegate
-                                model: root.settings.paneRows("appearance")
+                                model: root.settings.appearanceGroups
+
+                                ColumnLayout {
+                                    id: appearanceGroup
+
+                                    required property var modelData
+                                    required property int index
+
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: appearanceGroup.index > 0 ? Theme.space(8) : 0
+                                    objectName: "appearanceGroup-" + appearanceGroup.modelData.id
+                                    spacing: Theme.space(8)
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: Theme.space(4)
+                                        spacing: Theme.space(8)
+
+                                        Label {
+                                            Accessible.role: Accessible.Heading
+                                            objectName: "appearanceGroupHead-" + appearanceGroup.modelData.id
+                                            text: appearanceGroup.modelData.text
+                                            tracked: true
+                                        }
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            dim: true
+                                            elide: Text.ElideMiddle
+                                            objectName: appearanceGroup.modelData.id === "arrangement" ? "arrangementLine" : ""
+                                            size: "caption"
+                                            text: root.settings.arrangementLine()
+                                            visible: appearanceGroup.modelData.id === "arrangement"
+                                        }
+                                    }
+
+                                    Repeater {
+                                        delegate: ownRowDelegate
+                                        model: root.settings.groupRows("appearance", appearanceGroup.modelData.id)
+                                    }
+                                }
                             }
 
                             Item {
@@ -3590,6 +3811,24 @@ Item {
 
         onActivated: action => {
             App.skinChoice = action;
+            bodyItem.forceActiveFocus();
+        }
+        onRejected: bodyItem.forceActiveFocus()
+    }
+
+    // DECISIONS C49 LY3 a: the Layout row's yours ▾, the person's layouts.
+    Menu {
+        id: layoutMenu
+
+        anchors.fill: parent
+        dimmed: false
+        heading: qsTr("your layouts")
+        menuWidth: Theme.space(220)
+        objectName: "layoutMenu"
+        z: 1
+
+        onActivated: action => {
+            App.layoutChoice = action;
             bodyItem.forceActiveFocus();
         }
         onRejected: bodyItem.forceActiveFocus()

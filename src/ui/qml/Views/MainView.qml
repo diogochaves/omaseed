@@ -4608,6 +4608,11 @@ Item {
             settingsModal.dismiss();
             root.helpOpen = true;
         }
+        // DECISIONS C49 LY5 a: Appearance's Table columns row; the palette sits under it too.
+        onColumnsRequested: {
+            settingsModal.dismiss();
+            columnsPalette.open();
+        }
     }
 
     // DECISIONS C24 H13: the ground is opaque unless Appearance says translucent; then the

@@ -64,6 +64,12 @@ TestCase {
     }
 
     Component {
+        id: signalSpyComponent
+
+        SignalSpy {}
+    }
+
+    Component {
         id: probeComponent
 
         Item {
@@ -1323,15 +1329,14 @@ TestCase {
         const mapping = App.pathMapEnabled;
         const completed = App.notificationsEnabled["completed"] === true;
 
-        // General: tab into the pane, `enter` on the first row.
+        // General: tab into the pane, `enter` on the first row, space on it again.
         keyClick(Qt.Key_1);
         keyClick(Qt.Key_Tab);
         compare(modal.paneCursor, 0);
         keyClick(Qt.Key_Return);
-        compare(App.showServersGroup, !servers);
-        keyClick(Qt.Key_J);
-        keyClick(Qt.Key_Space);
         compare(App.pathMapEnabled, !mapping);
+        keyClick(Qt.Key_Space);
+        compare(App.pathMapEnabled, mapping);
 
         // Notifications: five toggle rows (Q16 dropped the tracker one, docs/28 added the
         // errored one, docs/54 W5 the added one) bound to App.notificationsEnabled, the
@@ -1346,11 +1351,12 @@ TestCase {
         // Appearance: "In the bar" (docs/33 D25) steps through the choices it can have:
         // without the shell, tray icon and none.
         keyClick(Qt.Key_5);
-        compare(modal.paneRowCount, 14);
+        compare(modal.paneRowCount, 18);
         const tray = App.trayIconMode;
         App.trayIconMode = "auto";
         compare(App.inTheBar, "tray");
-        modal.paneCursor = 5;
+        const cursor = id => modal.settings.cursorOf(id);
+        modal.paneCursor = cursor("appearance.inTheBar");
         modal.area = "pane";
         modal.activateRow();
         compare(App.inTheBar, "none");
@@ -1364,28 +1370,33 @@ TestCase {
         verify(findChild(modal, "downloadTrendChip") === null);
         verify(findChild(modal, "uploadTrendChip") === null);
 
-        // ...and the next three cycle the rail's looks (docs/08 §5, C32 D16 a).
+        // ...three of Look's rows cycle the rail's looks (docs/08 §5, C32 D16 a).
         const hint = App.railScrollHint;
         const tint = App.surfaceTint;
         const hosts = App.trackerHostStyle;
-        modal.paneCursor = 8;
+        modal.paneCursor = cursor("appearance.scrollHint");
         modal.activateRow();
         verify(App.railScrollHint !== hint);
-        modal.paneCursor = 9;
+        modal.paneCursor = cursor("appearance.surfaceTint");
         modal.activateRow();
         verify(App.surfaceTint !== tint);
-        modal.paneCursor = 10;
+        modal.paneCursor = cursor("appearance.trackerHosts");
         modal.activateRow();
         verify(App.trackerHostStyle !== hosts);
 
-        // ...and the next places Details (docs/10 §5): auto, right, bottom.
+        // ...and Arrangement places Details (docs/10 §5): auto, right, bottom; and holds the
+        // Servers switch, which was General's first row (C49: the layout's rail.hidden).
         const placement = App.detailsPlacement;
         compare(placement, "auto");
-        modal.paneCursor = 11;
+        modal.paneCursor = cursor("appearance.detailsPlacement");
         modal.activateRow();
         compare(App.detailsPlacement, "right");
         modal.activateRow();
         compare(App.detailsPlacement, "bottom");
+        modal.paneCursor = cursor("appearance.serversGroup");
+        modal.activateRow();
+        compare(App.showServersGroup, !servers);
+        compare(App.layout.railHidden.indexOf("servers") >= 0, servers);
 
         // Put everything back: App persists these to state.json.
         App.showServersGroup = servers;
@@ -1676,7 +1687,7 @@ TestCase {
         const row = testCase.childNamed(modal, "surfaceTintRow");
         verify(row !== null && row.visible);
         compare(row.title, "Surface tint");
-        modal.paneCursor = 9;
+        modal.paneCursor = modal.settings.cursorOf("appearance.surfaceTint");
         modal.area = "pane";
         compare(row.hasCursor, true);
         modal.activateRow();
@@ -1703,7 +1714,7 @@ TestCase {
         const row = testCase.childNamed(modal, "speedsPlaceRow");
         verify(row !== null && row.visible);
         compare(row.title, "Speeds");
-        modal.paneCursor = modal.paneRowCount - 1;
+        modal.paneCursor = modal.settings.cursorOf("appearance.speedsPlace");
         modal.area = "pane";
         compare(row.hasCursor, true);
         modal.activateRow();
@@ -1726,13 +1737,155 @@ TestCase {
         const row = testCase.childNamed(modal, "pulseRowsRow");
         verify(row, "the Appearance pane has no pulse row");
         compare(row.title, "Pulse sending rows");
-        modal.paneCursor = 12;
+        modal.paneCursor = modal.settings.cursorOf("appearance.pulseRows");
         modal.area = "pane";
         compare(row.hasCursor, true);
         modal.activateRow();
         compare(App.pulseRows, true);
         modal.activateRow();
         compare(App.pulseRows, false);
+    }
+
+    /// A layout in force as App.layout gives it, for the rows to read (DECISIONS C49): the
+    /// tests' App is pinned to omarchy and keeps edits in memory, so a file's states are
+    /// played here; App's own side is tst_app_layout's.
+    function stubLayout(changes) {
+        const layout = {
+            "name": "mine",
+            "requested": "mine",
+            "version": 1,
+            "reason": "",
+            "drops": [],
+            "description": "Table first, details below.",
+            "writable": true,
+            "pinned": false,
+            "savedAs": "",
+            "problem": "",
+            "tableOrder": ["name", "size", "status"],
+            "tableHidden": ["status"]
+        };
+        for (const key in changes)
+            layout[key] = changes[key];
+        return layout;
+    }
+
+    function openAppearance() {
+        const modal = createTemporaryObject(modalComponent, testCase);
+        modal.open();
+        keyClick(Qt.Key_5);
+        compare(modal.paneIndex, 4);
+        return modal;
+    }
+
+    // DECISIONS C49 LY5 a (board 66 §4): Appearance in three groups, Look, Arrangement and In
+    // the desktop, each under its head; Arrangement's line names the file its rows edit.
+    function test_appearance_groups() {
+        const modal = testCase.openAppearance();
+        const y = name => testCase.childNamed(modal, name).mapToItem(modal, 0, 0).y;
+        compare(["look", "arrangement", "desktop"].map(id => testCase.childNamed(modal, "appearanceGroupHead-" + id).text),
+                ["look", "arrangement", "in the desktop"]);
+        const order = ["appearanceGroupHead-look", "skinRow", "surfaceTintRow", "pulseRowsRow",
+                       "appearanceGroupHead-arrangement", "layoutRow", "addWindowRow", "speedsPlaceRow",
+                       "serversGroupRow", "tableColumnsRow", "layoutFileRow", "appearanceGroupHead-desktop",
+                       "inTheBarRow", "omarchyMenuRow"];
+        for (let i = 1; i < order.length; ++i)
+            verify(y(order[i]) > y(order[i - 1]), order[i] + " after " + order[i - 1]);
+        // The tests' run pins omarchy (OMASEED_LAYOUT).
+        const line = testCase.childNamed(modal, "arrangementLine");
+        verify(line.visible);
+        compare(line.text, "OMASEED_LAYOUT pins omarchy for this run: changes last until omaseed quits.");
+        modal.settings.layout = testCase.stubLayout({});
+        compare(line.text, "these rows edit layouts/mine/layout.json");
+        modal.settings.layout = testCase.stubLayout({
+                                                        "name": "omarchy",
+                                                        "requested": "omarchy"
+                                                    });
+        compare(line.text, "these rows edit the layout in force; the first change saves it as your own layout.");
+    }
+
+    // C49 LY3 a: the Layout row, the Skin row's twin: omarchy, the person's (none yet), open
+    // folder, its description; the yellow line for a drop.
+    function test_the_layout_row() {
+        const modal = testCase.openAppearance();
+        const row = testCase.childNamed(modal, "layoutRow");
+        verify(row !== null && row.visible);
+        compare(row.title, "Layout");
+        verify(testCase.childNamed(row, "layoutChip-omarchy").selected);
+        verify(testCase.childNamed(row, "layoutNoneYet").visible);
+        verify(testCase.childNamed(row, "layoutOpenFolder") !== null);
+        verify(!testCase.childNamed(row, "layoutYours").visible);
+        verify(!testCase.childNamed(row, "layoutSavedAs").visible);
+        compare(row.description, "Today's window: the rows display, details auto, speeds in the title bar. The default.");
+        compare(row.warning, "");
+        modal.settings.layout = testCase.stubLayout({
+                                                        "drops": [{
+                                                                "key": "rows.hidden",
+                                                                "value": "needsYou",
+                                                                "why": "needs you is always shown"
+                                                            }]
+                                                    });
+        compare(row.description, "Table first, details below.");
+        compare(row.warning, "mine: 1 key left at omarchy's: rows.hidden \"needsYou\" (needs you is always shown).");
+        // The table's columns, counted from the layout; the row opens the palette.
+        const columns = testCase.childNamed(modal, "tableColumnsRow");
+        compare(columns.description, "2 shown. The columns palette and the grips edit them too.");
+        const asked = createTemporaryObject(signalSpyComponent, testCase, {
+                                                "target": modal,
+                                                "signalName": "columnsRequested"
+                                            });
+        modal.area = "pane";
+        modal.paneCursor = modal.settings.cursorOf("appearance.tableColumns");
+        modal.activateRow();
+        compare(asked.count, 1);
+    }
+
+    // C49 LY3 a: the first edit on omarchy saves it as the person's layout, said once under
+    // the Layout row.
+    function test_firstEditSaysMine() {
+        const modal = testCase.openAppearance();
+        const saved = testCase.childNamed(modal, "layoutSavedAs");
+        verify(!saved.visible);
+        modal.settings.layout = testCase.stubLayout({
+                                                        "savedAs": "mine"
+                                                    });
+        verify(saved.visible);
+        compare(saved.text, "Saved as your layout mine.");
+    }
+
+    // C49 LY3 a: a file that doesn't parse is never written: the rows that edit it are off,
+    // and the yellow line says to fix it first.
+    function test_rowsDisabledOnBrokenFile() {
+        const modal = testCase.openAppearance();
+        const before = App.speedsPlace;
+        modal.settings.layout = testCase.stubLayout({
+                                                        "name": "omarchy",
+                                                        "reason": "unparseable",
+                                                        "writable": false
+                                                    });
+        const row = testCase.childNamed(modal, "layoutRow");
+        compare(row.warning, "mine isn't drawn: its layout.json doesn't parse. Fix the file first: the rows below don't write it until then.");
+        verify(!testCase.childNamed(modal, "speedsChip-status").enabled);
+        verify(!testCase.childNamed(modal, "tableColumnsButton").enabled);
+        modal.area = "pane";
+        modal.paneCursor = modal.settings.cursorOf("appearance.speedsPlace");
+        modal.activateRow();
+        compare(App.speedsPlace, before);
+        // The layout row itself stays: another layout can be chosen.
+        verify(testCase.childNamed(row, "layoutChip-omarchy").enabled);
+        modal.settings.layout = testCase.stubLayout({
+                                                        "problem": "rail.width: not a width from 32 to 1200, nor null"
+                                                    });
+        compare(row.warning, "Not saved: rail.width: not a width from 32 to 1200, nor null.");
+    }
+
+    // #288 build call 11: the Servers switch left General for Arrangement, its id with it.
+    function test_serversGroupMoved() {
+        const modal = createTemporaryObject(modalComponent, testCase);
+        verify(!modal.openOn("general.serversGroup"));
+        verify(modal.openOn("appearance.serversGroup"));
+        compare(modal.paneIndex, 4);
+        compare(modal.paneCursor, modal.settings.cursorOf("appearance.serversGroup"));
+        verify(testCase.childNamed(modal, "serversGroupRow").hasCursor);
     }
 
     // Board 54 W5 (DECISIONS C35): "Torrent added" is the second row, on until turned off.
@@ -1783,7 +1936,7 @@ TestCase {
         const modal = createTemporaryObject(modalComponent, testCase);
         modal.open();
         compare(modal.paneIndex, 0);
-        compare(modal.paneRowCount, 12);
+        compare(modal.paneRowCount, 11);
 
         const row = testCase.childNamed(modal, "deleteFilesRow");
         verify(row, "the General pane has no delete-files row");
@@ -1791,7 +1944,7 @@ TestCase {
 
         const was = App.deleteFilesDefault;
         modal.area = "pane";
-        modal.paneCursor = 2;
+        modal.paneCursor = 1;
         compare(row.hasCursor, true);
         modal.activateRow();
         compare(App.deleteFilesDefault, !was);
@@ -1808,7 +1961,7 @@ TestCase {
         verify(row, "the General pane has no start-at-login row");
         compare(App.startAtLogin, "off");
         modal.area = "pane";
-        modal.paneCursor = 4;
+        modal.paneCursor = 3;
         compare(row.hasCursor, true);
         for (const want of ["tray", "window", "off"]) {
             modal.activateRow();
@@ -1906,7 +2059,7 @@ TestCase {
         const reveal = cursor => {
             modal.area = "pane";
             modal.paneCursor = cursor;
-            const target = ["agentReads", "agentFixes", "agentMoves", "agentRemove", "agentDelete", "agentQueueing"][cursor - 6];
+            const target = ["agentReads", "agentFixes", "agentMoves", "agentRemove", "agentDelete", "agentQueueing"][cursor - 5];
             verify(line(target).hasCursor, target);
             tryVerify(() => {
                           const top = line(target).mapToItem(scroller, 0, 0).y;
@@ -1921,14 +2074,14 @@ TestCase {
         verify(!testCase.childNamed(modal, "agentLastLine").visible);
         verify(chip("agentFixes", "off").selected);
 
-        reveal(7);
+        reveal(6);
         mouseClick(chip("agentFixes", "allow"));
         compare(App.agentFixes, "allow");
         verify(chip("agentFixes", "allow").selected);
         compare(row.description, "Agents can read your library and do what the lines below allow. Renaming and settings stay yours.");
 
         // allow is struck on moves and remove, and is never taken.
-        for (const [name, cursor] of [["agentMoves", 8], ["agentRemove", 9], ["agentDelete", 10], ["agentQueueing", 11]]) {
+        for (const [name, cursor] of [["agentMoves", 7], ["agentRemove", 8], ["agentDelete", 9], ["agentQueueing", 10]]) {
             reveal(cursor);
             const never = chip(name, "allow");
             verify(never.struck, name);
@@ -1937,17 +2090,17 @@ TestCase {
             mouseClick(never);
         }
         compare([App.agentMoves, App.agentRemove, App.agentDelete, App.agentQueueing], ["off", "off", "off", "off"]);
-        reveal(8);
+        reveal(7);
         mouseClick(chip("agentMoves", "ask"));
         compare(App.agentMoves, "ask");
 
         // enter on a line's cursor moves its level on.
-        reveal(9);
+        reveal(8);
         modal.activateRow();
         compare(App.agentRemove, "ask");
 
         // Reads off: the acting lines grey out, keep their levels, and their chips don't click.
-        reveal(6);
+        reveal(5);
         mouseClick(chip("agentReads", "off"));
         compare(App.agentReads, "off");
         compare(row.description, "Agents get nothing from omaseed's commands. That's omaseed's side only: your agent's own settings are the wall (omaseed help agents).");
@@ -1957,18 +2110,18 @@ TestCase {
             verify(!chip(name, "off").enabled, name);
         }
         verify(!line("agentReads").greyed);
-        reveal(7);
+        reveal(6);
         mouseClick(chip("agentFixes", "off"));
         compare([App.agentFixes, App.agentMoves, App.agentRemove], ["allow", "ask", "ask"]);
         // A click on a greyed line is the line's, never the row's (which links the skill).
-        modal.paneCursor = 9;
-        reveal(7);
-        modal.paneCursor = 9;
+        modal.paneCursor = 8;
+        reveal(6);
+        modal.paneCursor = 8;
         mouseClick(line("agentFixes"), 4, 4);
-        compare(modal.paneCursor, 7);
+        compare(modal.paneCursor, 6);
         verify(!App.agentSkill.busy && !App.agentSkill.linked);
 
-        reveal(6);
+        reveal(5);
         mouseClick(chip("agentReads", "on"));
         verify(!line("agentFixes").greyed);
         App.agentFixes = "off";
@@ -1983,7 +2136,7 @@ TestCase {
         const modal = createTemporaryObject(modalComponent, testCase);
         verify(modal.openOn("general.agents"));
         compare(modal.paneIndex, 0);
-        compare(modal.paneCursor, 5);
+        compare(modal.paneCursor, 4);
         const row = testCase.agentsRowSettled(modal);
         verify(row.hasCursor);
         verify(!App.agentSkill.linked);
@@ -2037,7 +2190,7 @@ TestCase {
         compare(row.title, "Window");
         const alphaRow = testCase.childNamed(modal, "windowAlphaRow");
         compare(alphaRow.visible, false);
-        compare(modal.paneRowCount, 14);
+        compare(modal.paneRowCount, 18);
 
         modal.area = "pane";
         modal.paneCursor = 3;
@@ -2045,18 +2198,18 @@ TestCase {
         modal.activateRow();
         compare(App.windowGround, "translucent");
         compare(alphaRow.visible, true);
-        compare(modal.paneRowCount, 15);
-        // "In the bar" moved down one.
-        modal.paneCursor = 6;
-        compare(testCase.childNamed(modal, "inTheBarRow").hasCursor, true);
+        compare(modal.paneRowCount, 19);
+        // Surface tint moved down one.
+        modal.paneCursor = 5;
+        compare(testCase.childNamed(modal, "surfaceTintRow").hasCursor, true);
 
         mouseClick(testCase.childNamed(modal, "groundChip-opaque"));
         compare(App.windowGround, "opaque");
         compare(alphaRow.visible, false);
     }
 
-    // DECISIONS C47 I14: Appearance › Add window, after Window: enter steps it, a chip picks
-    // it, and App keeps it.
+    // DECISIONS C47 I14: Appearance › Add window, in Arrangement (C49): enter steps it, a chip
+    // picks it, and App keeps it.
     function test_addWindowRowWritesAndReads() {
         const modal = createTemporaryObject(modalComponent, testCase);
         const before = App.addWindowLayout;
@@ -2069,12 +2222,12 @@ TestCase {
         compare(row.title, "Add window");
         verify(testCase.childNamed(row, "addWindowChip-two").selected);
         modal.area = "pane";
-        modal.paneCursor = 4;
+        modal.paneCursor = modal.settings.cursorOf("appearance.addWindow");
         compare(row.hasCursor, true);
         modal.activateRow();
         compare(App.addWindowLayout, "one");
         verify(testCase.childNamed(row, "addWindowChip-one").selected);
-        mouseClick(testCase.childNamed(row, "addWindowChip-two"));
+        testCase.childNamed(row, "addWindowChip-two").clicked();
         compare(App.addWindowLayout, "two");
         App.addWindowLayout = before;
     }
@@ -2230,6 +2383,10 @@ TestCase {
         App.trayIconMode = "auto";
         const row = testCase.childNamed(modal, "inTheBarRow");
         verify(row !== null);
+        // In the desktop is the pane's last group (C49): scrolled to, under the fold.
+        const scroller = testCase.childNamed(modal, "paneScroller");
+        scroller.contentY = Math.min(row.mapToItem(scroller.contentItem, 0, 0).y,
+                                     Math.max(0, scroller.contentHeight - scroller.height));
         verify(row.description.indexOf("Both carry the same menu") >= 0, row.description);
         const widget = testCase.childNamed(modal, "inTheBar_widget");
         const both = testCase.childNamed(modal, "inTheBar_both");
@@ -2321,7 +2478,7 @@ TestCase {
         mouseClick(row);
         verify(!App.inOmarchyMenu);
         compare(files.read(user), mine);
-        compare(modal.paneCursor, 7);
+        compare(modal.paneCursor, modal.settings.cursorOf("appearance.omarchyMenu"));
         modal.activateRow();
         verify(App.inOmarchyMenu);
         modal.activateRow();
@@ -2542,8 +2699,8 @@ TestCase {
     function test_open_on_puts_the_cursor_on_an_own_row() {
         const modal = createTemporaryObject(modalComponent, testCase);
         const scroller = testCase.childNamed(modal, "paneScroller");
-        const rows = [["general.startAtLogin", 0, 4, "startAtLoginRow"], ["notifications.weekly", 2, 6, "notifyRow-weekly"],
-                      ["appearance.speedsPlace", 4, 13, "speedsPlaceRow"], ["backup.auto", 5, 2, ""],
+        const rows = [["general.startAtLogin", 0, 3, "startAtLoginRow"], ["notifications.weekly", 2, 6, "notifyRow-weekly"],
+                      ["appearance.speedsPlace", 4, 11, "speedsPlaceRow"], ["backup.auto", 5, 2, ""],
                       ["about.widgetLine", 6, 0, ""]];
         for (const [id, pane, cursor, name] of rows) {
             verify(modal.openOn(id), id);

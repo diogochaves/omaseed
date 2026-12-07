@@ -123,7 +123,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+878"/>
+        <location line="+877"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
             <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
@@ -179,7 +179,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+7057"/>
+        <location filename="../src/ui/app/App.cpp" line="+7071"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -228,7 +228,7 @@
 <context>
     <name>Console</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/Console.qml" line="+85"/>
+        <location filename="../src/ui/qml/Views/Console.qml" line="+144"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -274,7 +274,7 @@
 <context>
     <name>Details</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/Details.qml" line="+1757"/>
+        <location filename="../src/ui/qml/Views/Details.qml" line="+1771"/>
         <source>priority of %n selected…</source>
         <translation>
             <numerusform>priority of %n selected…</numerusform>
@@ -1011,7 +1011,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+223"/>
+        <location line="+227"/>
         <source>%n downloading on a busy hard disk · s stops the selected</source>
         <translation>
             <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
@@ -1019,7 +1019,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+991"/>
+        <location line="+992"/>
         <source>%n of them are</source>
         <translation>
             <numerusform>%n of them is</numerusform>
@@ -1098,7 +1098,7 @@
 <context>
     <name>Rail</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/Rail.qml" line="+1765"/>
+        <location filename="../src/ui/qml/Views/Rail.qml" line="+1853"/>
         <source>%n server(s)</source>
         <translation>
             <numerusform>%n server</numerusform>
@@ -1334,7 +1334,7 @@
 <context>
     <name>SettingsModal</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1016"/>
+        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1021"/>
         <source>%1: %n token(s) left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</source>
         <translation>
             <numerusform>%1: %n token left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</numerusform>
@@ -1342,7 +1342,15 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1623"/>
+        <location line="+45"/>
+        <source>%1: %n key(s) left at omarchy&apos;s: %2 and %3 more. omaseed check --layout %1 names them.</source>
+        <translation>
+            <numerusform>%1: %n key left at omarchy&apos;s: %2 and %3 more. omaseed check --layout %1 names it.</numerusform>
+            <numerusform>%1: %n keys left at omarchy&apos;s: %2 and %3 more. omaseed check --layout %1 names them.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1753"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -1355,6 +1363,17 @@
         <translation>
             <numerusform>%n torrent last time</numerusform>
             <numerusform>%n torrents last time</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SettingsTable</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/SettingsTable.qml" line="+573"/>
+        <source>%n shown. The columns palette and the grips edit them too.</source>
+        <translation>
+            <numerusform>%n shown. The columns palette and the grips edit them too.</numerusform>
+            <numerusform>%n shown. The columns palette and the grips edit them too.</numerusform>
         </translation>
     </message>
 </context>
@@ -1427,8 +1446,8 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-6171"/>
-        <location line="+3029"/>
+        <location filename="../src/ui/app/App.cpp" line="-6181"/>
+        <location line="+3047"/>
         <location line="+35"/>
         <location line="+31"/>
         <location filename="../src/ui/app/AppServers.cpp" line="+406"/>
@@ -1447,7 +1466,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1849"/>
+        <location line="+1841"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1487,7 +1506,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-808"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-807"/>
         <source>%n torrents with their folders, labels, limits and renames, in one private file.</source>
         <translation>
             <numerusform>%n torrent with its folder, labels, limits and renames, in one private file.</numerusform>
@@ -1511,7 +1530,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+596"/>
+        <location line="+595"/>
         <source>Import %n torrents into %1</source>
         <translation>
             <numerusform>Import %n torrent into %1</numerusform>

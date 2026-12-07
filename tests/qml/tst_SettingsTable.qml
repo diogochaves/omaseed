@@ -128,20 +128,20 @@ TestCase {
                                      });
     }
 
-    // The plan's inventory (C53 adds Agents · Delete, C54 Agents · Queueing): 32 rows, 12 switches, 11 choices, 3 numbers, 6 actions (the Agents
-    // row, #286, is the sixth).
+    // The plan's inventory (C53 adds Agents · Delete, C54 Agents · Queueing; C49 adds Layout,
+    // Table columns and The rest is in the file, and moves the Servers switch to Appearance).
     function test_the_own_rows_per_pane_and_control() {
         const table = createTemporaryObject(tableComponent, testCase);
         const count = (pane, control) => table.ownRows.filter(row => row.pane === pane && row.control === control).length;
-        compare(table.ownRows.length, 38);
+        compare(table.ownRows.length, 41);
         compare(table.panes.map(pane => pane.id), ["general", "servers", "notifications", "keybindings", "appearance",
                                                    "backup", "about"]);
         const expected = {
-            "general": [3, 7, 0, 2],
+            "general": [2, 7, 0, 2],
             "servers": [0, 0, 0, 0],
             "notifications": [6, 0, 1, 0],
             "keybindings": [0, 0, 0, 0],
-            "appearance": [3, 9, 2, 1],
+            "appearance": [4, 10, 2, 3],
             "backup": [0, 1, 0, 2],
             "about": [0, 0, 0, 1]
         };
@@ -150,7 +150,7 @@ TestCase {
                     expected[pane], pane);
         }
         const all = control => table.ownRows.filter(row => row.control === control).length;
-        compare([all("switch"), all("choice"), all("number"), all("action")], [12, 17, 3, 6]);
+        compare([all("switch"), all("choice"), all("number"), all("action")], [12, 18, 3, 8]);
         // Every row is in a pane there is, and titled.
         for (const row of table.ownRows) {
             verify(table.panes.some(pane => pane.id === row.pane), row.id);
@@ -165,7 +165,7 @@ TestCase {
     function test_the_rows_a_pane_draws() {
         const table = createTemporaryObject(tableComponent, testCase);
         compare(["general", "notifications", "appearance", "backup", "about"].map(pane => table.paneRows(pane).length),
-                [6, 7, 15, 3, 1]);
+                [5, 7, 19, 3, 1]);
         compare(table.paneRows("general").map(row => row.id).indexOf("general.agents.reads"), -1);
         compare(table.ownRows.filter(row => row.within === "general.agents").length, 6);
         for (const row of table.ownRows) {
@@ -194,6 +194,40 @@ TestCase {
         verify(table.ownRows === rows);
     }
 
+    // DECISIONS C49 LY5 a (board 66 §4): Appearance in three groups, each a run of rows, the
+    // Servers switch in Arrangement under its new id; the rows that edit the layout follow
+    // whether its file can be written.
+    function test_appearance_groups() {
+        const table = createTemporaryObject(tableComponent, testCase);
+        compare(table.appearanceGroups.map(group => group.id), ["look", "arrangement", "desktop"]);
+        const grouped = table.appearanceGroups.reduce((ids, group) => ids.concat(table.groupRows("appearance",
+                                                                                                 group.id).map(row => row.id)), []);
+        compare(grouped, table.paneRows("appearance").map(row => row.id));
+        compare(table.groupRows("appearance", "arrangement").map(row => row.id), ["appearance.layout",
+                                                                                  "appearance.addWindow",
+                                                                                  "appearance.detailsPlacement",
+                                                                                  "appearance.speedsPlace",
+                                                                                  "appearance.serversGroup",
+                                                                                  "appearance.tableColumns",
+                                                                                  "appearance.layoutFile"]);
+        compare(table.groupRows("appearance", "desktop").map(row => row.id), ["appearance.inTheBar", "appearance.widget",
+                                                                              "appearance.omarchyMenu"]);
+        verify(table.own("general.serversGroup") === null);
+        compare(table.allOptions("appearance.layout")[0][0], "omarchy");
+        verify(table.isEnabled("appearance.speedsPlace"));
+        table.layout = {
+            "writable": false,
+            "tableOrder": [],
+            "tableHidden": []
+        };
+        for (const id of ["appearance.addWindow", "appearance.detailsPlacement", "appearance.speedsPlace",
+                          "appearance.serversGroup", "appearance.tableColumns"])
+            verify(!table.isEnabled(id), id);
+        verify(!table.offers("appearance.speedsPlace", "status"));
+        verify(table.isEnabled("appearance.layout"));
+        verify(table.isEnabled("appearance.layoutFile"));
+    }
+
     function test_every_id_is_unique() {
         for (const engine of ["", "Transmission", "Deluge"]) {
             const ids = testCase.fullTable(engine).rows().map(row => row.id);
@@ -211,26 +245,26 @@ TestCase {
     function test_the_cursor_counts_follow_what_a_pane_shows() {
         const table = createTemporaryObject(tableComponent, testCase);
         compare(["general", "servers", "notifications", "keybindings", "backup", "about"].map(pane => table.count(pane)),
-                [12, 0, 7, 0, 3, 1]);
-        compare(table.count("appearance"), 14);
+                [11, 0, 7, 0, 3, 1]);
+        compare(table.count("appearance"), 18);
         compare(table.cursorOf("appearance.window"), 3);
         compare(table.cursorOf("appearance.windowAlpha"), -1);
-        compare(table.cursorOf("appearance.addWindow"), 4);
-        compare(table.cursorOf("appearance.inTheBar"), 5);
-        compare(table.cursorOf("appearance.speedsPlace"), 13);
-        compare(table.rowAt("appearance", 5), "appearance.inTheBar");
+        compare(table.cursorOf("appearance.addWindow"), 9);
+        compare(table.cursorOf("appearance.inTheBar"), 15);
+        compare(table.cursorOf("appearance.speedsPlace"), 11);
+        compare(table.rowAt("appearance", 15), "appearance.inTheBar");
         verify(table.row("appearance.windowAlpha") === null);
-        compare(table.rows().filter(row => !row.server).length, 37);
+        compare(table.rows().filter(row => !row.server).length, 40);
 
         App.windowGround = "translucent";
-        compare(table.count("appearance"), 15);
+        compare(table.count("appearance"), 19);
         compare(table.cursorOf("appearance.windowAlpha"), 4);
-        compare(table.cursorOf("appearance.addWindow"), 5);
-        compare(table.cursorOf("appearance.inTheBar"), 6);
-        compare(table.cursorOf("appearance.speedsPlace"), 14);
+        compare(table.cursorOf("appearance.addWindow"), 10);
+        compare(table.cursorOf("appearance.inTheBar"), 16);
+        compare(table.cursorOf("appearance.speedsPlace"), 12);
         compare(table.rowAt("appearance", 4), "appearance.windowAlpha");
         compare(table.row("appearance.windowAlpha").kind, "go");
-        compare(table.rows().filter(row => !row.server).length, 38);
+        compare(table.rows().filter(row => !row.server).length, 41);
 
         // Each pane's places are 0…count-1, in the table's order.
         for (const pane of table.panes) {
@@ -290,7 +324,7 @@ TestCase {
     function test_the_agents_gate_lines() {
         const table = createTemporaryObject(tableComponent, testCase);
         const ids = ["general.agents.reads", "general.agents.fixes", "general.agents.moves", "general.agents.remove"];
-        compare(ids.map(id => table.cursorOf(id)), [6, 7, 8, 9]);
+        compare(ids.map(id => table.cursorOf(id)), [5, 6, 7, 8]);
         const listed = table.rows().map(row => row.id);
         for (const id of ids) {
             verify(listed.indexOf(id) >= 0, id);
@@ -469,7 +503,7 @@ TestCase {
                                                 "connected": false
                                             });
         compare(table.serverRows().length, 0);
-        compare(table.rows().length, 37);
+        compare(table.rows().length, 40);
         verify(table.row("server.speed.dl_limit") === null);
         table.connected = true;
         verify(table.serverRows().length > 0);

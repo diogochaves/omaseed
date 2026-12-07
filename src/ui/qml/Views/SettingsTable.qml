@@ -29,8 +29,10 @@ import Omaseed.Kit
 //   button    an action's (or a choice's leading) button: {text, primary, bordered, chip
 //             (drawn as a chip), enabled (), objectName, setsCursor, run (); none: the row's
 //             action}
-//   look      a row drawn its own way: "skin", "agents" (its lines under it), "form" (a
-//             labelled field, About's)
+//   look      a row drawn its own way: "skin", "layout" (its twin, C49), "agents" (its lines
+//             under it), "form" (a labelled field, About's)
+//   group     Appearance's group: "look", "arrangement" (the rows that edit the layout in
+//             force, DECISIONS C49 LY5 a), "desktop"; a group's rows are next to each other
 //   within    the row whose lines it is drawn among (the gate's lines in Agents): a cursor
 //             stop of its own, drawn by that row
 //
@@ -133,20 +135,28 @@ QtObject {
     readonly property var builtInSkins: [["omarchy", qsTr("Omarchy")], ["console", qsTr("Console")],
         ["desktop", qsTr("follow the desktop")]]
 
+    /// The layout in force (App.layout: `name`, `requested`, `reason`, `drops`, `description`,
+    /// `writable`, `pinned`, `savedAs`, `problem` and the keys); a test gives its own.
+    property var layout: App.layout
+
+    /// DECISIONS C49 LY2 a: the one built-in layout, as `[[choice, chip text]]`: the Layout
+    /// row's first line; the person's layouts follow it in `appearance.layout`.
+    readonly property var builtInLayouts: [["omarchy", qsTr("Omarchy")]]
+
+    /// Appearance's groups in order (DECISIONS C49 LY5 a, board 66 §4), each `{id, text}`.
+    readonly property var appearanceGroups: [{
+            "id": "look",
+            "text": qsTr("look")
+        }, {
+            "id": "arrangement",
+            "text": qsTr("arrangement")
+        }, {
+            "id": "desktop",
+            "text": qsTr("in the desktop")
+        }]
+
     /// omaseed's own settings, pane by pane, each pane's in its rows' order.
     readonly property var ownRows: [
-        {
-            "id": "general.serversGroup",
-            "pane": "general",
-            "title": qsTr("Show the Servers group in the rail"),
-            // Batch-2 J8: plain words, and true to Rail.qml, which draws the group only from two
-            // servers and never while this is off.
-            "glyph": "mark",
-            "description": qsTr("It appears once you add a second server. Off keeps it hidden even then."),
-            "control": "switch",
-            "read": () => App.showServersGroup,
-            "write": on => App.showServersGroup = on
-        },
         {
             "id": "general.pathMap",
             "pane": "general",
@@ -330,6 +340,7 @@ QtObject {
             // palette and space reach them too.
             "id": "appearance.skin",
             "pane": "appearance",
+            "group": "look",
             "title": qsTr("Skin"),
             "glyph": "appearance",
             "description": () => root.skinDescription(),
@@ -344,6 +355,7 @@ QtObject {
         {
             "id": "appearance.followTheme",
             "pane": "appearance",
+            "group": "look",
             "title": qsTr("Follow the Omarchy theme"),
             "glyph": "appearance",
             "description": qsTr("Off keeps the bundled Tokyo Night whatever the desktop does."),
@@ -355,6 +367,7 @@ QtObject {
             // 0 is no override: the shell's size.
             "id": "appearance.baseSize",
             "pane": "appearance",
+            "group": "look",
             "title": qsTr("Base size"),
             "glyph": "mark",
             "description": qsTr("Everything scales from it. Empty follows shell.toml."),
@@ -375,6 +388,7 @@ QtObject {
             // The window's ground (C24 H13).
             "id": "appearance.window",
             "pane": "appearance",
+            "group": "look",
             "title": qsTr("Window"),
             // Opaque by default, like every Omarchy 4.5 app; translucent takes the launcher's
             // alpha (Q1), or the transparency the next row sets.
@@ -391,6 +405,7 @@ QtObject {
             // C24 H13: a row only while the ground is translucent; 0 is the shell's value.
             "id": "appearance.windowAlpha",
             "pane": "appearance",
+            "group": "look",
             "title": qsTr("Window transparency"),
             "glyph": "altSpeed",
             "description": qsTr("How much wallpaper shows through the window, 50–100. Empty follows shell.toml."),
@@ -409,9 +424,84 @@ QtObject {
             "write": value => App.windowAlphaOverride = value
         },
         {
+            // C32 D16 a: the rail's tint, in percent.
+            "id": "appearance.surfaceTint",
+            "pane": "appearance",
+            "group": "look",
+            "title": qsTr("Surface tint"),
+            "glyph": "sidebar",
+            "description": qsTr("a light fill behind the rail."),
+            "objectName": "surfaceTintRow",
+            "chipName": "tintChip-",
+            "control": "choice",
+            "options": [[0, qsTr("off")], [4, qsTr("4 %")], [8, qsTr("8 %")]],
+            "read": () => App.surfaceTint,
+            "write": value => App.surfaceTint = value
+        },
+        {
+            // docs/08 §5: the three scroll-hint looks. Rail's first, and since N3 every
+            // palette's too; the stored key keeps its `railScrollHint` name.
+            "id": "appearance.scrollHint",
+            "pane": "appearance",
+            "group": "look",
+            "title": qsTr("Scroll hint"),
+            "glyph": "scrollHint",
+            "description": qsTr("how lists say there is more above or below: the rail and every palette."),
+            "control": "choice",
+            "options": [["chevrons", qsTr("counted")], ["fade", qsTr("fade")], ["scrollbar", qsTr("scrollbar")]],
+            "read": () => App.railScrollHint,
+            "write": value => App.railScrollHint = value
+        },
+        {
+            // #24 T5.
+            "id": "appearance.pulseRows",
+            "pane": "appearance",
+            "group": "look",
+            "title": qsTr("Pulse sending rows"),
+            // Off by default (docs/22 §6, DECISIONS C7).
+            "glyph": "statusSeeding",
+            "description": qsTr("a green tick at the left of each row that is uploading, breathing faster the more it sends. Still when the desktop asks for less motion."),
+            "objectName": "pulseRowsRow",
+            "control": "switch",
+            "read": () => App.pulseRows,
+            "write": on => App.pulseRows = on
+        },
+        {
+            // docs/08 §5.
+            "id": "appearance.trackerHosts",
+            "pane": "appearance",
+            "group": "look",
+            "title": qsTr("Tracker hosts"),
+            "glyph": "host",
+            "description": qsTr("how a long tracker host fits the rail."),
+            "control": "choice",
+            "options": [["prefix", qsTr("drop prefix")], ["left", qsTr("cut start")], ["right", qsTr("cut end")]],
+            "read": () => App.trackerHostStyle,
+            "write": value => App.trackerHostStyle = value
+        },
+        {
+            // DECISIONS C49 LY3 a, LY5 a: the layout in force, the Skin row's twin (C37 U1):
+            // omarchy, then the person's layouts by folder name, so enter, the everything
+            // palette and space reach them too.
+            "id": "appearance.layout",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("Layout"),
+            "glyph": "displayTable",
+            "description": () => root.layoutDescription(),
+            "objectName": "layoutRow",
+            "chipName": "layoutChip-",
+            "look": "layout",
+            "control": "choice",
+            "options": () => root.builtInLayouts.concat(App.userLayouts.map(own => [own.name, own.name])),
+            "read": () => App.layoutChoice,
+            "write": value => App.layoutChoice = value
+        },
+        {
             // DECISIONS C47 I14: the add window's layout, two columns by default.
             "id": "appearance.addWindow",
             "pane": "appearance",
+            "group": "arrangement",
             "title": qsTr("Add window"),
             "glyph": "add",
             "description": qsTr("two columns puts the torrent's files and About beside its options when the screen has the room; one column keeps them under."),
@@ -419,12 +509,99 @@ QtObject {
             "chipName": "addWindowChip-",
             "control": "choice",
             "options": [["two", qsTr("two columns")], ["one", qsTr("one column")]],
+            "offered": () => root.layout.writable,
+            "enabled": () => root.layout.writable,
             "read": () => App.addWindowLayout,
             "write": value => App.addWindowLayout = value
         },
         {
+            // docs/10 §5: where Details sits.
+            "id": "appearance.detailsPlacement",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("Details panel"),
+            "glyph": "sidebar",
+            "description": qsTr("auto puts it right when the window is 16:10 or wider, else at the bottom. I cycles it."),
+            "control": "choice",
+            "options": [["auto", qsTr("auto")], ["right", qsTr("right")], ["bottom", qsTr("bottom")]],
+            "offered": () => root.layout.writable,
+            "enabled": () => root.layout.writable,
+            "read": () => App.detailsPlacement,
+            "write": value => App.detailsPlacement = value
+        },
+        {
+            // C32 D2 a: where ↓ and ↑ are drawn.
+            "id": "appearance.speedsPlace",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("Speeds"),
+            // The title bar by default, a line under each; the status line keeps the count, the
+            // free space and the sync either way.
+            "glyph": "arrowDown",
+            "description": qsTr("where ↓ and ↑ are shown. The title bar draws the last minute under each."),
+            "objectName": "speedsPlaceRow",
+            "chipName": "speedsChip-",
+            "control": "choice",
+            "options": [["title", qsTr("title bar")], ["status", qsTr("status line")]],
+            "offered": () => root.layout.writable,
+            "enabled": () => root.layout.writable,
+            "read": () => App.speedsPlace,
+            "write": value => App.speedsPlace = value
+        },
+        {
+            "id": "appearance.serversGroup",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("Show the Servers group in the rail"),
+            // Batch-2 J8: plain words, and true to Rail.qml, which draws the group only from two
+            // servers and never while this is off.
+            "glyph": "mark",
+            "description": qsTr("It appears once you add a second server. Off keeps it hidden even then."),
+            "objectName": "serversGroupRow",
+            "control": "switch",
+            "enabled": () => root.layout.writable,
+            "read": () => App.showServersGroup,
+            "write": on => App.showServersGroup = on
+        },
+        {
+            // DECISIONS C49 LY5 a: the table's columns are the layout's; the palette edits them.
+            "id": "appearance.tableColumns",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("Table columns"),
+            "glyph": "columns",
+            "description": () => qsTr("%n shown. The columns palette and the grips edit them too.", "",
+                                      root.layout.tableOrder.filter(key => root.layout.tableHidden.indexOf(key) < 0).length),
+            "objectName": "tableColumnsRow",
+            "button": {
+                "text": qsTr("columns…"),
+                "chip": true,
+                "objectName": "tableColumnsButton",
+                "enabled": () => root.layout.writable
+            },
+            "control": "action",
+            "enabled": () => root.layout.writable
+        },
+        {
+            // DECISIONS C49 LY5 a: the lists with no control here are the file's.
+            "id": "appearance.layoutFile",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("The rest is in the file"),
+            "glyph": "rename",
+            "description": qsTr("The rail's groups, the rows' groups, the details tabs, the console's blocks: ask your agent, or edit it."),
+            "objectName": "layoutFileRow",
+            "button": {
+                "text": qsTr("open file"),
+                "chip": true,
+                "objectName": "layoutOpenFile"
+            },
+            "control": "action"
+        },
+        {
             "id": "appearance.inTheBar",
             "pane": "appearance",
+            "group": "desktop",
             "title": qsTr("In the bar"),
             // docs/33 D25 (W3): one choice, since both carry the same menu (D24).
             "glyph": "mark",
@@ -443,6 +620,7 @@ QtObject {
             // docs/21: the widget's own settings live in its popup (#17).
             "id": "appearance.widget",
             "pane": "appearance",
+            "group": "desktop",
             "title": qsTr("Widget"),
             "glyph": "settings",
             "description": () => App.barWidget.inBar ? qsTr("what it shows and what its clicks do: the gear in its popup.")
@@ -461,6 +639,7 @@ QtObject {
             // C36 M12.
             "id": "appearance.omarchyMenu",
             "pane": "appearance",
+            "group": "desktop",
             "title": qsTr("In the Omarchy menu"),
             // Board 53 §6 (C36 M12–M15): off until asked; dimmed, saying why, where omaseed
             // can't write its block.
@@ -473,86 +652,6 @@ QtObject {
             "enabled": () => App.omarchyMenuOffered,
             "read": () => App.inOmarchyMenu,
             "write": on => App.inOmarchyMenu = on
-        },
-        {
-            // docs/08 §5: the three scroll-hint looks. Rail's first, and since N3 every
-            // palette's too; the stored key keeps its `railScrollHint` name.
-            "id": "appearance.scrollHint",
-            "pane": "appearance",
-            "title": qsTr("Scroll hint"),
-            "glyph": "scrollHint",
-            "description": qsTr("how lists say there is more above or below: the rail and every palette."),
-            "control": "choice",
-            "options": [["chevrons", qsTr("counted")], ["fade", qsTr("fade")], ["scrollbar", qsTr("scrollbar")]],
-            "read": () => App.railScrollHint,
-            "write": value => App.railScrollHint = value
-        },
-        {
-            // C32 D16 a: the rail's tint, in percent.
-            "id": "appearance.surfaceTint",
-            "pane": "appearance",
-            "title": qsTr("Surface tint"),
-            "glyph": "sidebar",
-            "description": qsTr("a light fill behind the rail."),
-            "objectName": "surfaceTintRow",
-            "chipName": "tintChip-",
-            "control": "choice",
-            "options": [[0, qsTr("off")], [4, qsTr("4 %")], [8, qsTr("8 %")]],
-            "read": () => App.surfaceTint,
-            "write": value => App.surfaceTint = value
-        },
-        {
-            // docs/08 §5.
-            "id": "appearance.trackerHosts",
-            "pane": "appearance",
-            "title": qsTr("Tracker hosts"),
-            "glyph": "host",
-            "description": qsTr("how a long tracker host fits the rail."),
-            "control": "choice",
-            "options": [["prefix", qsTr("drop prefix")], ["left", qsTr("cut start")], ["right", qsTr("cut end")]],
-            "read": () => App.trackerHostStyle,
-            "write": value => App.trackerHostStyle = value
-        },
-        {
-            // docs/10 §5: where Details sits.
-            "id": "appearance.detailsPlacement",
-            "pane": "appearance",
-            "title": qsTr("Details panel"),
-            "glyph": "sidebar",
-            "description": qsTr("auto puts it right when the window is 16:10 or wider, else at the bottom. I cycles it."),
-            "control": "choice",
-            "options": [["auto", qsTr("auto")], ["right", qsTr("right")], ["bottom", qsTr("bottom")]],
-            "read": () => App.detailsPlacement,
-            "write": value => App.detailsPlacement = value
-        },
-        {
-            // #24 T5.
-            "id": "appearance.pulseRows",
-            "pane": "appearance",
-            "title": qsTr("Pulse sending rows"),
-            // Off by default (docs/22 §6, DECISIONS C7).
-            "glyph": "statusSeeding",
-            "description": qsTr("a green tick at the left of each row that is uploading, breathing faster the more it sends. Still when the desktop asks for less motion."),
-            "objectName": "pulseRowsRow",
-            "control": "switch",
-            "read": () => App.pulseRows,
-            "write": on => App.pulseRows = on
-        },
-        {
-            // C32 D2 a: where ↓ and ↑ are drawn.
-            "id": "appearance.speedsPlace",
-            "pane": "appearance",
-            "title": qsTr("Speeds"),
-            // The title bar by default, a line under each; the status line keeps the count, the
-            // free space and the sync either way.
-            "glyph": "arrowDown",
-            "description": qsTr("where ↓ and ↑ are shown. The title bar draws the last minute under each."),
-            "objectName": "speedsPlaceRow",
-            "chipName": "speedsChip-",
-            "control": "choice",
-            "options": [["title", qsTr("title bar")], ["status", qsTr("status line")]],
-            "read": () => App.speedsPlace,
-            "write": value => App.speedsPlace = value
         },
         {
             "id": "backup.backUp",
@@ -636,6 +735,11 @@ QtObject {
         return root.ownRows.filter(row => row.pane === pane && row.within === undefined);
     }
 
+    /// The rows of own pane `pane` in group `group`, in order (as paneRows).
+    function groupRows(pane: string, group: string): var {
+        return root.paneRows(pane).filter(row => row.group === group);
+    }
+
     /// Whether own row `id` is in its pane now.
     function isShown(id: string): bool {
         const row = root.own(id);
@@ -675,6 +779,28 @@ QtObject {
             return mine && mine.description.length > 0 ? mine.description : choice;
         }
         return qsTr("Quiet and monospace, in any theme. The default.");
+    }
+
+    /// The Layout row's caption: the layout's own description, else omarchy's words, or the
+    /// folder's name (DECISIONS C49, as C37 U1 for skins).
+    function layoutDescription(): string {
+        const layout = root.layout;
+        if (layout.reason.length === 0 && layout.description.length > 0)
+            return layout.description;
+        if (root.builtInLayouts.some(option => option[0] === layout.requested))
+            return qsTr("Today's window: the rows display, details auto, speeds in the title bar. The default.");
+        return layout.requested;
+    }
+
+    /// The Arrangement group's line: which file its rows edit (board 66 §4).
+    function arrangementLine(): string {
+        const layout = root.layout;
+        if (layout.pinned)
+            return qsTr("OMASEED_LAYOUT pins %1 for this run: changes last until omaseed quits.").arg(layout.requested);
+        if (root.builtInLayouts.some(option => option[0] === layout.requested) || layout.reason === "missing"
+                || layout.reason === "unknown layout")
+            return qsTr("these rows edit the layout in force; the first change saves it as your own layout.");
+        return qsTr("these rows edit layouts/%1/layout.json").arg(layout.requested);
     }
 
     /// docs/33 D25: In the bar's words, or what the widget is doing now.
