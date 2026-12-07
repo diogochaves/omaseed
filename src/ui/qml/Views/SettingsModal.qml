@@ -3067,6 +3067,7 @@ Item {
                                         spacing: Theme.space(8)
 
                                         Label {
+                                            Layout.alignment: Qt.AlignTop
                                             Accessible.role: Accessible.Heading
                                             objectName: "appearanceGroupHead-" + appearanceGroup.modelData.id
                                             text: appearanceGroup.modelData.text
@@ -3074,13 +3075,14 @@ Item {
                                         }
 
                                         Label {
+                                            Layout.alignment: Qt.AlignTop
                                             Layout.fillWidth: true
                                             dim: true
-                                            elide: Text.ElideMiddle
                                             objectName: appearanceGroup.modelData.id === "arrangement" ? "arrangementLine" : ""
                                             size: "caption"
                                             text: root.settings.arrangementLine()
                                             visible: appearanceGroup.modelData.id === "arrangement"
+                                            wrapMode: Text.Wrap
                                         }
                                     }
 
