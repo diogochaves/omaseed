@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Omaseed
@@ -28,6 +29,64 @@ Flickable {
 
     readonly property real gutter: Theme.space(22)
     readonly property bool wide: root.width >= Theme.space(900)
+
+    /// DECISIONS C49 LY5 a: the blocks shown, in the layout's order (`console.columns`, column
+    /// by column; `console.hidden` left out). Attention stays first (LY4 a, the reader's guard).
+    readonly property var blocks: {
+        const columns = App.layout ? App.layout.consoleColumns : [];
+        const hidden = App.layout ? App.layout.consoleHidden : [];
+        const shown = [];
+        for (const list of columns)
+            for (const name of list)
+                if (hidden.indexOf(name) < 0 && root.blockComponents[name] !== undefined && shown.indexOf(name) < 0)
+                    shown.push(name);
+        return shown;
+    }
+    /// The half blocks: wide, two of them side by side share a band, each its share of the
+    /// width (the shares the console has always given them).
+    readonly property var halfWeights: ({
+                                            "year": 1.45,
+                                            "keepingAlive": 1,
+                                            "earning": 1,
+                                            "holding": 1,
+                                            "onAir": 1.2,
+                                            "lately": 1
+                                        })
+    /// The bands top to bottom, each one block or (wide) two half blocks.
+    readonly property var bands: {
+        const out = [];
+        for (let i = 0; i < root.blocks.length; ++i) {
+            const name = root.blocks[i];
+            const next = root.blocks[i + 1];
+            if (root.wide && root.halfWeights[name] !== undefined && next !== undefined
+                    && root.halfWeights[next] !== undefined) {
+                out.push([name, next]);
+                ++i;
+            } else {
+                out.push([name]);
+            }
+        }
+        return out;
+    }
+    readonly property var blockComponents: ({
+                                                "attention": attentionBlock,
+                                                "totals": totalsBlock,
+                                                "tide": tideBlock,
+                                                "year": yearBlock,
+                                                "keepingAlive": keepingAliveBlock,
+                                                "ratioLadder": ratioLadderBlock,
+                                                "trackers": trackersBlock,
+                                                "earning": earningBlock_,
+                                                "holding": holdingBlock_,
+                                                "onAir": onAirBlock_,
+                                                "lately": latelyBlock_
+                                            })
+
+    /// Whether block `name` has anything to show: attention only while there is something.
+    function blockShows(name: string): bool {
+        return name !== "attention" || root.seed.attention.visible === true;
+    }
+
 
     boundsBehavior: Flickable.StopAtBounds
     clip: true
@@ -140,328 +199,381 @@ Flickable {
             }
         }
 
-        // --- attention -----------------------------------------------------------------------
-        Rectangle {
-            id: attentionBand
+        // DECISIONS C49 LY5 a: the blocks in the layout's order (`console.columns`, read column
+        // by column), its hidden ones (`console.hidden`) left out. Wide, two half blocks next to
+        // each other share a band, as the console has always drawn them; narrow, one column in
+        // the same order. omarchy's order draws today's console exactly (LY4 a: only what
+        // omaseed already draws; a three-column console would be a board of its own).
+        Repeater {
+            model: root.bands
 
-            readonly property bool showsThem: (root.seed.attention.errors ?? 0) > 0
+            delegate: GridLayout {
+                id: band
 
-            // #77: an alert, its detail the description; with errored torrents to show, a
-            // button whose press is the click ("show them").
-            Accessible.description: root.seed.attention.detail ?? ""
-            Accessible.name: root.seed.attention.title ?? ""
-            Accessible.role: attentionBand.showsThem ? Accessible.Button : Accessible.AlertMessage
-            Accessible.onPressAction: if (attentionBand.enabled && attentionBand.showsThem)
-                                          root.attentionRequested(root.seed.attention.host ?? "")
-            // The attention tint, its words lifted against it (docs/DECISIONS.md C30 F5).
-            color: Theme.on.attention.fill
-            objectName: "consoleAttention"
-            height: attentionRow.implicitHeight + Theme.space(14)
-            visible: root.seed.attention.visible === true
-            width: parent.width
+                required property var modelData
 
-            Rectangle {
-                color: Theme.stateError
-                height: parent.height
-                width: Theme.space(2)
-            }
-
-            RowLayout {
-                id: attentionRow
-
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.space(12)
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.space(12)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.space(14)
-
-                Text {
-                    color: Theme.on.attention.stateError
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.font.small
-                    font.weight: Font.Medium
-                    text: root.seed.attention.title ?? ""
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    color: Theme.on.attention.foreground
-                    elide: Text.ElideRight
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.font.small
-                    text: root.seed.attention.detail ?? ""
-                }
-
-                Text {
-                    color: Theme.on.attention.dimForeground
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.font.caption
-                    text: qsTr("show them")
-                    visible: (root.seed.attention.errors ?? 0) > 0
-                }
-            }
-
-            HoverHandler {
-                cursorShape: (root.seed.attention.errors ?? 0) > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
-            }
-
-            TapHandler {
-                enabled: (root.seed.attention.errors ?? 0) > 0
-                onTapped: root.attentionRequested(root.seed.attention.host ?? "")
-            }
-        }
-
-        // --- totals --------------------------------------------------------------------------
-        Item {
-            implicitHeight: totalsRow.implicitHeight
-            width: parent.width
-
-            Hairline {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-            }
-
-            Hairline {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-            }
-
-            Row {
-                id: totalsRow
-
-                readonly property real cell: width / 6
-                readonly property var cells: [
-                    { caption: qsTr("given"), value: root.seed.totals.givenText, note: root.seed.totals.todayText ? qsTr("%1 today").arg(root.seed.totals.todayText) : "", good: true },
-                    { caption: qsTr("taken"), value: root.seed.totals.takenText, note: root.seed.totals.takenNote },
-                    { caption: qsTr("ratio"), value: root.seed.totals.ratioText, note: root.seed.totals.ratioNote },
-                    { caption: qsTr("buffer"), value: root.seed.totals.bufferText, note: qsTr("given − taken"), bad: root.seed.totals.bufferNegative === true },
-                    { caption: qsTr("on offer"), value: root.seed.totals.offerText, note: root.seed.totals.offerNote },
-                    { caption: qsTr("streak"), value: (root.seed.totals.streakText ?? "0") + " " + (root.seed.totals.streakUnit ?? qsTr("days")), note: root.seed.totals.streakNote ?? "" }
-                ]
-                width: parent.width
-
-                // Counted, not handed the cells: a Repeater makes its delegates again for every
-                // new array, and the totals change on nearly every refresh while you seed (#50).
-                // Each cell reads its entry, so a new value only updates its texts. The other
-                // lists below do the same.
-                Repeater {
-                    model: totalsRow.cells.length
-
-                    delegate: Item {
-                        id: totalCell
-
-                        required property int index
-                        readonly property var modelData: totalsRow.cells[totalCell.index]
-
-                        height: total.implicitHeight
-                        width: totalsRow.cell
-
-                        Hairline {
-                            anchors.bottom: parent.bottom
-                            anchors.top: parent.top
-                            vertical: true
-                            visible: totalCell.index > 0
-                        }
-
-                        ConsoleTotal {
-                            id: total
-
-                            readonly property var parts: String(totalCell.modelData.value ?? "").split(" ")
-
-                            anchors.left: parent.left
-                            anchors.leftMargin: totalCell.index === 0 ? -Theme.space(14) : 0
-                            anchors.right: parent.right
-                            caption: totalCell.modelData.caption
-                            note: totalCell.modelData.note ?? ""
-                            noteColor: totalCell.modelData.good ? Theme.stateSeeding : Theme.dimForeground
-                            unit: total.parts.length > 1 ? total.parts.slice(1).join(" ") : ""
-                            value: total.parts[0] ?? ""
-                            valueColor: totalCell.modelData.bad ? Theme.stateError : Theme.brightForeground
-                        }
-                    }
-                }
-            }
-        }
-
-        // C25 K34 (board 47 §K): an engine with no all-time totals (Deluge) counts from when
-        // omaseed began watching the server; one dim line under the totals says so.
-        Label {
-            dim: true
-            objectName: "consoleSinceLine"
-            size: "small"
-            text: root.seed.totals.sinceLine ?? ""
-            visible: text.length > 0
-            width: parent.width
-            wrapMode: Text.Wrap
-        }
-
-        // --- the tide ------------------------------------------------------------------------
-        Column {
-            spacing: Theme.space(10)
-            width: parent.width
-
-            ConsoleHead {
-                summary: root.seed.tide.any ? qsTr("↑ %1 given · ↓ %2 taken in the last %3%4").arg(root.seed.tide.upText).arg(
-                                                  root.seed.tide.downText).arg(root.seed.range).arg(
-                                                  root.seed.tide.wholeServer ? qsTr(" · whole server: hours are not kept per torrent") : "")
-                                            : qsTr("nothing yet in this range")
-                title: qsTr("the tide")
-                width: parent.width
+                columnSpacing: Theme.space(28)
+                columns: band.modelData.length
+                objectName: "consoleBand"
+                rowSpacing: 0
+                visible: band.modelData.some(name => root.blockShows(name))
+                width: column.width
 
                 Repeater {
-                    model: root.seed.ranges
+                    model: band.modelData
 
-                    delegate: Rectangle {
-                        id: rangeChip
+                    delegate: Loader {
+                        id: block
 
                         required property string modelData
-                        readonly property bool on: rangeChip.modelData === root.seed.range
-                        /// The chip's ground, selected or under the pointer (docs/DECISIONS.md
-                        /// C30 F1); its word takes that ground's colour.
-                        readonly property ThemeInk ground: Theme.ground(rangeChip.on, false,
-                                                                        rangeHover.hovered, false)
 
-                        /// Show this range: a click, or a screen reader's press or toggle.
-                        function pick(): void {
-                            if (rangeChip.enabled)
-                                root.seed.range = rangeChip.modelData;
-                        }
-
-                        // #77: the ranges are radio buttons, the one shown checked.
-                        Accessible.checkable: true
-                        Accessible.checked: rangeChip.on
-                        Accessible.name: rangeChip.modelData
-                        Accessible.role: Accessible.RadioButton
-                        Accessible.onPressAction: rangeChip.pick()
-                        Accessible.onToggleAction: rangeChip.pick()
-                        objectName: "rangeChip_" + rangeChip.modelData
-
-                        border.color: rangeChip.on ? "transparent" : rangeHover.hovered ? Theme.fill(Theme.borderHover)
-                                                                                        : Theme.fill(Theme.hairlineAlpha)
-                        border.width: Theme.hairWidth
-                        // Kit Chip's hover fill, so the pointer says it is a choice.
-                        color: rangeChip.on || rangeHover.hovered ? rangeChip.ground.fill : "transparent"
-                        implicitHeight: chipText.implicitHeight + Theme.space(4)
-                        implicitWidth: chipText.implicitWidth + Theme.space(16)
-
-                        Text {
-                            id: chipText
-
-                            anchors.centerIn: parent
-                            color: rangeChip.on ? rangeChip.ground.brightForeground : rangeChip.ground.foreground
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.font.caption
-                            text: rangeChip.modelData
-                        }
-
-                        HoverHandler {
-                            id: rangeHover
-
-                            cursorShape: Qt.PointingHandCursor
-                        }
-
-                        TapHandler {
-                            onTapped: rangeChip.pick()
-                        }
-                    }
-                }
-            }
-
-            Item {
-                height: Theme.space(190)
-                width: parent.width
-
-                AreaChart {
-                    id: tide
-
-                    anchors.fill: parent
-                    // The halo's pulse repaints the whole window every frame: only while the
-                    // window is in use, not behind another one or hidden to the tray (#49),
-                    // and never when the desktop asks for less motion (docs/22 §6).
-                    animate: tide.Window.active && !App.reducedMotion
-                    formatValue: v => App.sizeText(v)
-                    gapCaption: (first, last) => {
-                        const pts = root.seed.tide.points;
-                        let bytes = 0;
-                        for (let i = first; i <= last; ++i)
-                            bytes += (pts[i].up ?? 0) * root.seed.tide.step;
-                        const hours = Math.round((last - first + 1) * root.seed.tide.step / 3600);
-                        return qsTr("omaseed closed · %1 over %2 h").arg(App.sizeText(bytes)).arg(hours);
-                    }
-                    labels: root.seed.tide.labels ?? []
-                    points: root.seed.tide.points ?? []
-                }
-
-                Rectangle {
-                    readonly property var point: tide.hoveredIndex >= 0 ? (root.seed.tide.points[tide.hoveredIndex] ?? null) : null
-
-                    border.color: Theme.fill(Theme.hairlineAlpha)
-                    border.width: Theme.hairWidth
-                    color: Theme.background
-                    height: readout.implicitHeight + Theme.space(10)
-                    visible: point !== null
-                    width: readout.implicitWidth + Theme.space(18)
-                    x: Math.max(0, Math.min(parent.width - width, tide.xAt(Math.max(0, tide.hoveredIndex)) + Theme.space(12)))
-                    y: 0
-
-                    Column {
-                        id: readout
-
-                        anchors.centerIn: parent
-                        spacing: Theme.space(1)
-
-                        Text {
-                            color: Theme.dimForeground
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.font.caption
-                            text: {
-                                const p = parent.parent.point;
-                                return p ? p.whenText + (p.gap ? qsTr(" · omaseed closed, spread evenly") : "") : "";
-                            }
-                        }
-
-                        Text {
-                            color: Theme.foreground
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.font.small
-                            text: {
-                                const p = parent.parent.point;
-                                if (!p)
-                                    return "";
-                                return p.up === undefined || p.up === null ? qsTr("before the ledger")
-                                                                           : qsTr("↑ %1 · ↓ %2").arg(p.upText).arg(p.downText);
-                            }
-                        }
-
-                        Text {
-                            color: Theme.dimForeground
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.font.caption
-                            text: {
-                                const p = parent.parent.point;
-                                return p && p.volumeText ? qsTr("%1 given in this bucket").arg(p.volumeText) : "";
-                            }
-                            visible: text.length > 0
-                        }
+                        Layout.alignment: Qt.AlignTop
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: root.halfWeights[block.modelData] ?? 1
+                        objectName: "consoleBlock_" + block.modelData
+                        sourceComponent: root.blockComponents[block.modelData] ?? null
+                        visible: root.blockShows(block.modelData)
                     }
                 }
             }
         }
+    }
 
-        // --- the year | keeping alive ------------------------------------------------------
-        GridLayout {
-            columnSpacing: Theme.space(28)
-            columns: root.wide ? 2 : 1
-            rowSpacing: Theme.space(22)
-            width: parent.width
+    // The blocks (DECISIONS C49 LY5 a, LayoutBlocks::consoleBlocks()), each drawn where the
+    // layout puts it by the bands below.
+    // --- attention ------------------------------------------------------------------------------
+    Component {
+        id: attentionBlock
+
+            Rectangle {
+                id: attentionBand
+
+                readonly property bool showsThem: (root.seed.attention.errors ?? 0) > 0
+
+                // #77: an alert, its detail the description; with errored torrents to show, a
+                // button whose press is the click ("show them").
+                Accessible.description: root.seed.attention.detail ?? ""
+                Accessible.name: root.seed.attention.title ?? ""
+                Accessible.role: attentionBand.showsThem ? Accessible.Button : Accessible.AlertMessage
+                Accessible.onPressAction: if (attentionBand.enabled && attentionBand.showsThem)
+                                              root.attentionRequested(root.seed.attention.host ?? "")
+                // The attention tint, its words lifted against it (docs/DECISIONS.md C30 F5).
+                color: Theme.on.attention.fill
+                objectName: "consoleAttention"
+                implicitHeight: attentionRow.implicitHeight + Theme.space(14)
+                visible: root.seed.attention.visible === true
+                width: parent.width
+
+                Rectangle {
+                    color: Theme.stateError
+                    height: parent.height
+                    width: Theme.space(2)
+                }
+
+                RowLayout {
+                    id: attentionRow
+
+                    anchors.left: parent.left
+                    anchors.leftMargin: Theme.space(12)
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.space(12)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.space(14)
+
+                    Text {
+                        color: Theme.on.attention.stateError
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.font.small
+                        font.weight: Font.Medium
+                        text: root.seed.attention.title ?? ""
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        color: Theme.on.attention.foreground
+                        elide: Text.ElideRight
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.font.small
+                        text: root.seed.attention.detail ?? ""
+                    }
+
+                    Text {
+                        color: Theme.on.attention.dimForeground
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.font.caption
+                        text: qsTr("show them")
+                        visible: (root.seed.attention.errors ?? 0) > 0
+                    }
+                }
+
+                HoverHandler {
+                    cursorShape: (root.seed.attention.errors ?? 0) > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
+
+                TapHandler {
+                    enabled: (root.seed.attention.errors ?? 0) > 0
+                    onTapped: root.attentionRequested(root.seed.attention.host ?? "")
+                }
+            }
+    }
+
+    // --- totals ---------------------------------------------------------------------------------
+    Component {
+        id: totalsBlock
 
             Column {
-                Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1.45
+                spacing: Theme.space(22)
+                width: parent.width
+
+                Item {
+                    implicitHeight: totalsRow.implicitHeight
+                    width: parent.width
+
+                    Hairline {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                    }
+
+                    Hairline {
+                        anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                    }
+
+                    Row {
+                        id: totalsRow
+
+                        readonly property real cell: width / 6
+                        readonly property var cells: [
+                            { caption: qsTr("given"), value: root.seed.totals.givenText, note: root.seed.totals.todayText ? qsTr("%1 today").arg(root.seed.totals.todayText) : "", good: true },
+                            { caption: qsTr("taken"), value: root.seed.totals.takenText, note: root.seed.totals.takenNote },
+                            { caption: qsTr("ratio"), value: root.seed.totals.ratioText, note: root.seed.totals.ratioNote },
+                            { caption: qsTr("buffer"), value: root.seed.totals.bufferText, note: qsTr("given − taken"), bad: root.seed.totals.bufferNegative === true },
+                            { caption: qsTr("on offer"), value: root.seed.totals.offerText, note: root.seed.totals.offerNote },
+                            { caption: qsTr("streak"), value: (root.seed.totals.streakText ?? "0") + " " + (root.seed.totals.streakUnit ?? qsTr("days")), note: root.seed.totals.streakNote ?? "" }
+                        ]
+                        width: parent.width
+
+                        // Counted, not handed the cells: a Repeater makes its delegates again for every
+                        // new array, and the totals change on nearly every refresh while you seed (#50).
+                        // Each cell reads its entry, so a new value only updates its texts. The other
+                        // lists below do the same.
+                        Repeater {
+                            model: totalsRow.cells.length
+
+                            delegate: Item {
+                                id: totalCell
+
+                                required property int index
+                                readonly property var modelData: totalsRow.cells[totalCell.index]
+
+                                height: total.implicitHeight
+                                width: totalsRow.cell
+
+                                Hairline {
+                                    anchors.bottom: parent.bottom
+                                    anchors.top: parent.top
+                                    vertical: true
+                                    visible: totalCell.index > 0
+                                }
+
+                                ConsoleTotal {
+                                    id: total
+
+                                    readonly property var parts: String(totalCell.modelData.value ?? "").split(" ")
+
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: totalCell.index === 0 ? -Theme.space(14) : 0
+                                    anchors.right: parent.right
+                                    caption: totalCell.modelData.caption
+                                    note: totalCell.modelData.note ?? ""
+                                    noteColor: totalCell.modelData.good ? Theme.stateSeeding : Theme.dimForeground
+                                    unit: total.parts.length > 1 ? total.parts.slice(1).join(" ") : ""
+                                    value: total.parts[0] ?? ""
+                                    valueColor: totalCell.modelData.bad ? Theme.stateError : Theme.brightForeground
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // C25 K34 (board 47 §K): an engine with no all-time totals (Deluge) counts from when
+                // omaseed began watching the server; one dim line under the totals says so.
+                Label {
+                    dim: true
+                    objectName: "consoleSinceLine"
+                    size: "small"
+                    text: root.seed.totals.sinceLine ?? ""
+                    visible: text.length > 0
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                }
+            }
+    }
+
+    // --- the tide -------------------------------------------------------------------------------
+    Component {
+        id: tideBlock
+
+            Column {
+                spacing: Theme.space(10)
+                width: parent.width
+
+                ConsoleHead {
+                    summary: root.seed.tide.any ? qsTr("↑ %1 given · ↓ %2 taken in the last %3%4").arg(root.seed.tide.upText).arg(
+                                                      root.seed.tide.downText).arg(root.seed.range).arg(
+                                                      root.seed.tide.wholeServer ? qsTr(" · whole server: hours are not kept per torrent") : "")
+                                                : qsTr("nothing yet in this range")
+                    title: qsTr("the tide")
+                    width: parent.width
+
+                    Repeater {
+                        model: root.seed.ranges
+
+                        delegate: Rectangle {
+                            id: rangeChip
+
+                            required property string modelData
+                            readonly property bool on: rangeChip.modelData === root.seed.range
+                            /// The chip's ground, selected or under the pointer (docs/DECISIONS.md
+                            /// C30 F1); its word takes that ground's colour.
+                            readonly property ThemeInk ground: Theme.ground(rangeChip.on, false,
+                                                                            rangeHover.hovered, false)
+
+                            /// Show this range: a click, or a screen reader's press or toggle.
+                            function pick(): void {
+                                if (rangeChip.enabled)
+                                    root.seed.range = rangeChip.modelData;
+                            }
+
+                            // #77: the ranges are radio buttons, the one shown checked.
+                            Accessible.checkable: true
+                            Accessible.checked: rangeChip.on
+                            Accessible.name: rangeChip.modelData
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.onPressAction: rangeChip.pick()
+                            Accessible.onToggleAction: rangeChip.pick()
+                            objectName: "rangeChip_" + rangeChip.modelData
+
+                            border.color: rangeChip.on ? "transparent" : rangeHover.hovered ? Theme.fill(Theme.borderHover)
+                                                                                            : Theme.fill(Theme.hairlineAlpha)
+                            border.width: Theme.hairWidth
+                            // Kit Chip's hover fill, so the pointer says it is a choice.
+                            color: rangeChip.on || rangeHover.hovered ? rangeChip.ground.fill : "transparent"
+                            implicitHeight: chipText.implicitHeight + Theme.space(4)
+                            implicitWidth: chipText.implicitWidth + Theme.space(16)
+
+                            Text {
+                                id: chipText
+
+                                anchors.centerIn: parent
+                                color: rangeChip.on ? rangeChip.ground.brightForeground : rangeChip.ground.foreground
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.font.caption
+                                text: rangeChip.modelData
+                            }
+
+                            HoverHandler {
+                                id: rangeHover
+
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            TapHandler {
+                                onTapped: rangeChip.pick()
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    height: Theme.space(190)
+                    width: parent.width
+
+                    AreaChart {
+                        id: tide
+
+                        anchors.fill: parent
+                        // The halo's pulse repaints the whole window every frame: only while the
+                        // window is in use, not behind another one or hidden to the tray (#49),
+                        // and never when the desktop asks for less motion (docs/22 §6).
+                        animate: tide.Window.active && !App.reducedMotion
+                        formatValue: v => App.sizeText(v)
+                        gapCaption: (first, last) => {
+                            const pts = root.seed.tide.points;
+                            let bytes = 0;
+                            for (let i = first; i <= last; ++i)
+                                bytes += (pts[i].up ?? 0) * root.seed.tide.step;
+                            const hours = Math.round((last - first + 1) * root.seed.tide.step / 3600);
+                            return qsTr("omaseed closed · %1 over %2 h").arg(App.sizeText(bytes)).arg(hours);
+                        }
+                        labels: root.seed.tide.labels ?? []
+                        points: root.seed.tide.points ?? []
+                    }
+
+                    Rectangle {
+                        readonly property var point: tide.hoveredIndex >= 0 ? (root.seed.tide.points[tide.hoveredIndex] ?? null) : null
+
+                        border.color: Theme.fill(Theme.hairlineAlpha)
+                        border.width: Theme.hairWidth
+                        color: Theme.background
+                        height: readout.implicitHeight + Theme.space(10)
+                        visible: point !== null
+                        width: readout.implicitWidth + Theme.space(18)
+                        x: Math.max(0, Math.min(parent.width - width, tide.xAt(Math.max(0, tide.hoveredIndex)) + Theme.space(12)))
+                        y: 0
+
+                        Column {
+                            id: readout
+
+                            anchors.centerIn: parent
+                            spacing: Theme.space(1)
+
+                            Text {
+                                color: Theme.dimForeground
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.font.caption
+                                text: {
+                                    const p = parent.parent.point;
+                                    return p ? p.whenText + (p.gap ? qsTr(" · omaseed closed, spread evenly") : "") : "";
+                                }
+                            }
+
+                            Text {
+                                color: Theme.foreground
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.font.small
+                                text: {
+                                    const p = parent.parent.point;
+                                    if (!p)
+                                        return "";
+                                    return p.up === undefined || p.up === null ? qsTr("before the ledger")
+                                                                               : qsTr("↑ %1 · ↓ %2").arg(p.upText).arg(p.downText);
+                                }
+                            }
+
+                            Text {
+                                color: Theme.dimForeground
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.font.caption
+                                text: {
+                                    const p = parent.parent.point;
+                                    return p && p.volumeText ? qsTr("%1 given in this bucket").arg(p.volumeText) : "";
+                                }
+                                visible: text.length > 0
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
+    // --- the year -------------------------------------------------------------------------------
+    Component {
+        id: yearBlock
+
+            Column {
                 spacing: Theme.space(10)
 
                 ConsoleHead {
@@ -501,6 +613,11 @@ Flickable {
                     }
                 }
             }
+    }
+
+    // --- keeping alive --------------------------------------------------------------------------
+    Component {
+        id: keepingAliveBlock
 
             Column {
                 id: aliveBlock
@@ -508,9 +625,6 @@ Flickable {
                 readonly property var buckets: root.seed.alive.buckets ?? []
                 readonly property var rows: root.seed.alive.rows ?? []
 
-                Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
                 spacing: Theme.space(10)
 
                 ConsoleHead {
@@ -540,28 +654,29 @@ Flickable {
                         model: aliveBlock.buckets.length
 
                         delegate: Column {
+                            id: bucket
+
                             required property int index
                             readonly property var modelData: aliveBlock.buckets[index] ?? ({})
 
                             // #79: a bucket by its label ("2 seeds"), its count the description.
-                            Accessible.description: String(modelData.count ?? "")
-                            Accessible.name: modelData.label ?? ""
+                            Accessible.description: String(bucket.modelData.count ?? "")
+                            Accessible.name: bucket.modelData.label ?? ""
                             Accessible.role: Accessible.StaticText
-                            Layout.fillWidth: true
 
                             Text {
-                                color: modelData.rare && modelData.count > 0 ? Theme.yellow : Theme.brightForeground
+                                color: bucket.modelData.rare && bucket.modelData.count > 0 ? Theme.yellow : Theme.brightForeground
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.font.body
                                 font.weight: Font.Medium
-                                text: modelData.count
+                                text: bucket.modelData.count
                             }
 
                             Text {
-                                color: modelData.rare && modelData.count > 0 ? Theme.yellow : Theme.dimForeground
+                                color: bucket.modelData.rare && bucket.modelData.count > 0 ? Theme.yellow : Theme.dimForeground
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.font.caption
-                                text: modelData.label
+                                text: bucket.modelData.label
                             }
                         }
                     }
@@ -596,97 +711,99 @@ Flickable {
                     }
                 }
             }
-        }
+    }
 
-        // --- ratio ladder --------------------------------------------------------------------
-        Column {
-            spacing: Theme.space(10)
-            width: parent.width
+    // --- ratio ladder ---------------------------------------------------------------------------
+    Component {
+        id: ratioLadderBlock
 
-            ConsoleHead {
-                summary: (root.seed.ladder.summary ?? "") + qsTr(" · dot size is torrent size")
-                title: qsTr("ratio ladder")
-                width: parent.width
-            }
-
-            Item {
-                height: Theme.space(150)
+            Column {
+                spacing: Theme.space(10)
                 width: parent.width
 
-                RatioLadder {
-                    id: ladder
-
-                    anchors.fill: parent
-                    paidText: qsTr("paid back")
-                    points: root.seed.ladderPoints
-
-                    // A dot shows its torrent, as a row does.
-                    onActivated: index => {
-                        const point = root.seed.ladderPoints[index];
-                        if (point && point.hash)
-                            root.showTorrent(point.hash);
-                    }
+                ConsoleHead {
+                    summary: (root.seed.ladder.summary ?? "") + qsTr(" · dot size is torrent size")
+                    title: qsTr("ratio ladder")
+                    width: parent.width
                 }
 
-                Rectangle {
-                    readonly property var point: ladder.hoveredIndex >= 0 ? (root.seed.ladderPoints[ladder.hoveredIndex] ?? null) : null
+                Item {
+                    height: Theme.space(150)
+                    width: parent.width
 
-                    border.color: Theme.fill(Theme.hairlineAlpha)
-                    border.width: Theme.hairWidth
-                    color: Theme.background
-                    height: ladderTip.implicitHeight + Theme.space(10)
-                    visible: point !== null
-                    width: ladderTip.implicitWidth + Theme.space(18)
-                    x: Math.min(parent.width - width, Math.max(0, ladder._x(point ? point.ratio : 1) + Theme.space(10)))
-                    y: 0
+                    RatioLadder {
+                        id: ladder
 
-                    Text {
-                        id: ladderTip
+                        anchors.fill: parent
+                        paidText: qsTr("paid back")
+                        points: root.seed.ladderPoints
 
-                        anchors.centerIn: parent
-                        color: Theme.foreground
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.font.small
-                        text: parent.point ? qsTr("%1 · ratio %2 · %3").arg(parent.point.name).arg(parent.point.ratioText).arg(parent.point.sizeText) : ""
+                        // A dot shows its torrent, as a row does.
+                        onActivated: index => {
+                            const point = root.seed.ladderPoints[index];
+                            if (point && point.hash)
+                                root.showTorrent(point.hash);
+                        }
+                    }
+
+                    Rectangle {
+                        readonly property var point: ladder.hoveredIndex >= 0 ? (root.seed.ladderPoints[ladder.hoveredIndex] ?? null) : null
+
+                        border.color: Theme.fill(Theme.hairlineAlpha)
+                        border.width: Theme.hairWidth
+                        color: Theme.background
+                        height: ladderTip.implicitHeight + Theme.space(10)
+                        visible: point !== null
+                        width: ladderTip.implicitWidth + Theme.space(18)
+                        x: Math.min(parent.width - width, Math.max(0, ladder._x(point ? point.ratio : 1) + Theme.space(10)))
+                        y: 0
+
+                        Text {
+                            id: ladderTip
+
+                            anchors.centerIn: parent
+                            color: Theme.foreground
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.font.small
+                            text: parent.point ? qsTr("%1 · ratio %2 · %3").arg(parent.point.name).arg(parent.point.ratioText).arg(parent.point.sizeText) : ""
+                        }
                     }
                 }
             }
-        }
+    }
 
-        // --- trackers ------------------------------------------------------------------------
-        Column {
-            spacing: Theme.space(6)
-            width: parent.width
+    // --- trackers -------------------------------------------------------------------------------
+    Component {
+        id: trackersBlock
 
-            ConsoleHead {
-                summary: (root.seed.trackers.summary ?? "") + qsTr(" · a click scopes the console")
-                title: qsTr("trackers")
-                width: parent.width
-            }
-
-            ConsoleTrackers {
-                rows: root.seed.trackers.rows ?? []
+            Column {
+                spacing: Theme.space(6)
                 width: parent.width
 
-                onActivated: host => root.scopeTracker(host)
-            }
-        }
+                ConsoleHead {
+                    summary: (root.seed.trackers.summary ?? "") + qsTr(" · a click scopes the console")
+                    title: qsTr("trackers")
+                    width: parent.width
+                }
 
-        // --- earning | holding ---------------------------------------------------------------
-        GridLayout {
-            columnSpacing: Theme.space(28)
-            columns: root.wide ? 2 : 1
-            rowSpacing: Theme.space(22)
-            width: parent.width
+                ConsoleTrackers {
+                    rows: root.seed.trackers.rows ?? []
+                    width: parent.width
+
+                    onActivated: host => root.scopeTracker(host)
+                }
+            }
+    }
+
+    // --- earning --------------------------------------------------------------------------------
+    Component {
+        id: earningBlock_
 
             Column {
                 id: earningBlock
 
                 readonly property var rows: root.seed.earning.rows ?? []
 
-                Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
                 spacing: Theme.space(6)
 
                 ConsoleHead {
@@ -720,15 +837,17 @@ Flickable {
                     width: parent.width
                 }
             }
+    }
+
+    // --- holding --------------------------------------------------------------------------------
+    Component {
+        id: holdingBlock_
 
             Column {
                 id: holdingBlock
 
                 readonly property var rows: root.seed.holding.rows ?? []
 
-                Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
                 spacing: Theme.space(6)
 
                 ConsoleHead {
@@ -753,23 +872,17 @@ Flickable {
                     }
                 }
             }
-        }
+    }
 
-        // --- on air | lately -----------------------------------------------------------------
-        GridLayout {
-            columnSpacing: Theme.space(28)
-            columns: root.wide ? 2 : 1
-            rowSpacing: Theme.space(22)
-            width: parent.width
+    // --- on air ---------------------------------------------------------------------------------
+    Component {
+        id: onAirBlock_
 
             Column {
                 id: onAirBlock
 
                 readonly property var rows: root.seed.onAir.rows ?? []
 
-                Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1.2
                 spacing: Theme.space(6)
 
                 ConsoleHead {
@@ -807,15 +920,17 @@ Flickable {
                     width: parent.width
                 }
             }
+    }
+
+    // --- lately ---------------------------------------------------------------------------------
+    Component {
+        id: latelyBlock_
 
             Column {
                 id: latelyBlock
 
                 readonly property var rows: root.seed.lately
 
-                Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
                 spacing: Theme.space(6)
 
                 ConsoleHead {
@@ -849,6 +964,5 @@ Flickable {
                     width: parent.width
                 }
             }
-        }
     }
 }
