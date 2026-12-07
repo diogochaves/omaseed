@@ -21,6 +21,8 @@ qt_add_library(omaseed-app STATIC
     AppTorrentsBackup.cpp
     DemoData.cpp
     DemoData.hpp
+    LayoutInForce.cpp
+    LayoutInForce.hpp
     MoveController.cpp
     MoveControllerSheet.cpp
     MoveWords.hpp
