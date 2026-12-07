@@ -1,0 +1,123 @@
+// LayoutBlocks' lists against the QML that draws them (DECISIONS C49 LY4 a, docs/66 §1), as
+// tst_skintokens reads the QML for the skin's tokens: a column, a tab or a group added to a view
+// and not to the lists (or the other way round) fails here, so a layout can always name it.
+
+#include "core/LayoutBlocks.hpp"
+
+#include <QFile>
+#include <QRegularExpression>
+#include <QTest>
+
+using omaseed::core::LayoutBlocks;
+
+namespace {
+
+QString qml(const QString &relative)
+{
+    QFile file(QStringLiteral(OMASEED_SOURCE_QML_DIR "/") + relative);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(file.readAll());
+}
+
+/// The text from `start` to the first line that is exactly `end`.
+QString between(const QString &text, const QString &start, const QString &end)
+{
+    const qsizetype from = text.indexOf(start);
+    if (from < 0)
+        return {};
+    const qsizetype to = text.indexOf(end, from);
+    return text.mid(from, to < 0 ? -1 : to - from);
+}
+
+} // namespace
+
+class TestLayoutBlocks : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void tableColumns()
+    {
+        // TorrentTable.qml's `columns`: each entry's key, and whether it says `default: false`.
+        const QString columns = between(qml(QStringLiteral("Views/TorrentTable.qml")),
+                                        QStringLiteral("property var columns: ["),
+                                        QStringLiteral("\n    ]\n"));
+        QVERIFY(!columns.isEmpty());
+        QStringList keys;
+        QStringList shown;
+        static const QRegularExpression entry(QStringLiteral("\n        \\{"));
+        static const QRegularExpression key(QStringLiteral("\"key\": \"(\\w+)\""));
+        static const QRegularExpression off(QStringLiteral("\"default\": false"));
+        const QStringList entries = columns.split(entry).mid(1);
+        for (const QString &text : entries) {
+            const auto match = key.match(text);
+            QVERIFY2(match.hasMatch(), qPrintable(text.left(80)));
+            keys << match.captured(1);
+            if (!off.match(text).hasMatch())
+                shown << match.captured(1);
+        }
+        QCOMPARE(keys, LayoutBlocks::columns());
+        QCOMPARE(shown, LayoutBlocks::defaultColumns());
+    }
+
+    void detailsTabs()
+    {
+        // Details.qml's `readonly property int tabStory: 0`…, in their numbers' order.
+        static const QRegularExpression tab(
+            QStringLiteral("readonly property int tab([A-Z]\\w*): (\\d+)"));
+        QMap<int, QString> byIndex;
+        const QString text = qml(QStringLiteral("Views/Details.qml"));
+        for (auto it = tab.globalMatch(text); it.hasNext();) {
+            const auto match = it.next();
+            QString name = match.captured(1);
+            name[0] = name.at(0).toLower();
+            byIndex.insert(match.captured(2).toInt(), name);
+        }
+        QCOMPARE(QStringList(byIndex.values()), LayoutBlocks::detailsTabs());
+        // The last is the one shown only while a torrent has any.
+        QCOMPARE(LayoutBlocks::permanentTabs().size(), LayoutBlocks::detailsTabs().size() - 1);
+        QVERIFY(!LayoutBlocks::permanentTabs().contains(QStringLiteral("webSeeds")));
+    }
+
+    void rowsGroups()
+    {
+        // LibraryRows.qml's label ids, in the questions' order.
+        const QString labels = between(qml(QStringLiteral("Views/LibraryRows.qml")),
+                                       QStringLiteral("labelId: ({"),
+                                       QStringLiteral("})"));
+        QVERIFY(!labels.isEmpty());
+        static const QRegularExpression id(
+            QStringLiteral("\\[TorrentFilterModel\\.\\w+\\]: \"(\\w+)\""));
+        QStringList ids;
+        for (auto it = id.globalMatch(labels); it.hasNext();)
+            ids << it.next().captured(1);
+        QCOMPARE(ids, LayoutBlocks::rowsGroups());
+    }
+
+    void railGroups()
+    {
+        // Rail.qml's groupAt names each group after now (its views and questions).
+        const QString text = between(qml(QStringLiteral("Views/Rail.qml")),
+                                     QStringLiteral("function groupAt("),
+                                     QStringLiteral("\n    }\n"));
+        QVERIFY(!text.isEmpty());
+        for (const QString &group : LayoutBlocks::railGroups().mid(1))
+            QVERIFY2(text.contains(QLatin1Char('"') + group + QLatin1Char('"')), qPrintable(group));
+        QCOMPARE(LayoutBlocks::railGroups().constFirst(), QStringLiteral("now"));
+        QCOMPARE(LayoutBlocks::railGroups().constLast(), QStringLiteral("servers"));
+    }
+
+    void consoleBlocks()
+    {
+        // Every block once, three columns, attention first.
+        const QStringList &all = LayoutBlocks::consoleBlocks();
+        QCOMPARE(all.size(), 11);
+        QCOMPARE(QSet<QString>(all.cbegin(), all.cend()).size(), all.size());
+        QCOMPARE(LayoutBlocks::consoleColumns().size(), LayoutBlocks::kConsoleColumns);
+        QCOMPARE(all.constFirst(), QStringLiteral("attention"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestLayoutBlocks)
+#include "tst_layoutblocks.moc"

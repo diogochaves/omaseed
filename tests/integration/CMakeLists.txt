@@ -41,6 +41,12 @@ omaseed_add_test(tst_userskins
 )
 
 # #222 (DECISIONS C37 U3): Omarchy's token values in C++ held to the QML's fallbacks.
+omaseed_add_test(tst_layoutblocks
+    SOURCES tst_layoutblocks.cpp
+    LIBRARIES omaseed::core
+    DEFINES OMASEED_SOURCE_QML_DIR="${PROJECT_SOURCE_DIR}/src/ui/qml"
+)
+
 omaseed_add_test(tst_skintokens
     SOURCES tst_skintokens.cpp
     LIBRARIES omaseed::integration
