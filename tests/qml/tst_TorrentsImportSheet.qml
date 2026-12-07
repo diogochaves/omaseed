@@ -417,6 +417,71 @@ TestCase {
         tryVerify(() => findChild(findChild(sheet, "lossRow-1"), "lossText").text.endsWith("short of 100 %"));
     }
 
+    /// A qBittorrent's file on a Transmission that names unfinished files .part (C64), as App
+    /// hands it: one line with the keep-their-names switch.
+    function partialNamesInfo() {
+        const map = crossingInfo();
+        map.lostTitle = "can't be kept on Transmission";
+        map.kept = "";
+        map.losses = [{ "text": "1 will stay short of 100 %: Transmission names its unfinished files .part, and qBittorrent would then no longer find them", "mark": "yellow", "toggle": "keepNames" }];
+        return map;
+    }
+
+    // C64: the line, its yellow mark and its switch, on.
+    function test_partial_names_line_offers_its_switch() {
+        const sheet = createTemporaryObject(sheetComponent, testCase);
+        sheet.openFor(partialNamesInfo());
+        tryVerify(() => findChild(sheet, "lossRow-0") !== null);
+        const row = findChild(sheet, "lossRow-0");
+        verify(findChild(row, "lossText").text.startsWith("1 will stay short of 100 %: Transmission names"));
+        const mark = findChild(row, "lossMark");
+        verify(Qt.colorEqual(mark.color, Theme.yellow));
+        compare(mark.text, "!");
+        const toggle = findChild(row, "keepNamesSwitch");
+        verify(toggle.visible);
+        verify(toggle.checked);
+        compare(toggle.text, "keep their names");
+        compare(sheet.choice().keepNames, true);
+    }
+
+    // C64: off reaches the choice (by the keyboard: tab order, space), and a sheet opened again
+    // has it on.
+    function test_the_switch_reaches_the_choice() {
+        const sheet = createTemporaryObject(sheetComponent, testCase);
+        sheet.openFor(partialNamesInfo());
+        tryVerify(() => findChild(sheet, "lossRow-0") !== null);
+        const toggle = findChild(findChild(sheet, "lossRow-0"), "keepNamesSwitch");
+        // In the sheet's own tab cycle (Sheet takes `activeFocusOnTab` off what it collects).
+        verify(sheet.focusables().indexOf(toggle) >= 0);
+        toggle.forceActiveFocus();
+        keyClick(Qt.Key_Space);
+        verify(!toggle.checked);
+        verify(!sheet.keepNames);
+        compare(sheet.choice().keepNames, false);
+        keyClick(Qt.Key_Space);
+        verify(toggle.checked);
+        compare(sheet.choice().keepNames, true);
+        keyClick(Qt.Key_Space);
+        compare(sheet.choice().keepNames, false);
+        sheet.openFor(partialNamesInfo());
+        verify(sheet.keepNames);
+        tryVerify(() => findChild(findChild(sheet, "lossRow-0"), "keepNamesSwitch").checked);
+    }
+
+    // A line without `toggle` draws no switch, and the choice says nothing of it.
+    function test_no_switch_without_the_line() {
+        const sheet = createTemporaryObject(sheetComponent, testCase);
+        const map = crossingInfo();
+        map.kept = "";
+        map.losses = [{ "text": "1 is a hybrid of several files: It stays stopped short of 100 %", "mark": "yellow" }, "9 have an idle limit"];
+        sheet.openFor(map);
+        tryVerify(() => findChild(sheet, "lossRow-1") !== null);
+        verify(!findChild(findChild(sheet, "lossRow-0"), "keepNamesSwitch").visible);
+        verify(!findChild(findChild(sheet, "lossRow-1"), "keepNamesSwitch").visible);
+        verify(!("keepNames" in sheet.choice()));
+        verify(sheet.focusables().indexOf(findChild(findChild(sheet, "lossRow-0"), "keepNamesSwitch")) < 0);
+    }
+
     Component {
         id: spyComponent
 

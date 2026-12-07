@@ -22,6 +22,8 @@ import Omaseed.Kit
 // counted "!" line per thing or the one line saying everything has a place. On a Deluge whose
 // Label plugin is off, a "!" line under the names says no label will be set
 // (`info.namesWarning`, C40 X6), and the "+" line counts the labels made first.
+// On a Transmission that names unfinished files .part, the line counting those that stay short
+// carries a switch at its end, "keep their names", on whenever the sheet opens (C64).
 //
 //     TorrentsImportSheet { anchors.fill: parent; onApplied: … }
 //
@@ -37,6 +39,10 @@ Sheet {
     property int revision: 0
     /// D6 a: check the files and start the complete ones; false leaves them all stopped.
     property bool check: true
+    /// docs/DECISIONS.md C64: Transmission's .part naming held off while the import's files
+    /// are checked, so the short ones keep their names. On whenever the sheet opens; the line
+    /// that offers it carries `toggle: "keepNames"`.
+    property bool keepNames: true
     /// The "!" line for some rows (App's count of the save paths none of them covers). A test
     /// can put its own here.
     property var notesFor: list => App.torrentsImportPathsNote(list)
@@ -55,6 +61,8 @@ Sheet {
         const fresh = sheet.crossing && sheet.revision >= 0 ? sheet.lossesFor(sheet.rows) : undefined;
         return fresh ?? sheet.info.losses ?? [];
     }
+    /// C64: a line offers the keep-their-names switch.
+    readonly property bool offersKeepNames: sheet.crossing && sheet.losses.some(l => l && l.toggle === "keepNames")
     /// How many names the block lists before "and N more".
     readonly property int namesShown: 8
     readonly property int importCount: sheet.info.importCount ?? 0
@@ -77,6 +85,7 @@ Sheet {
         sheet.rows = [];
         sheet.rows = (map.paths ?? []).map(p => ({ "from": p.from ?? "", "to": p.to ?? "", "source": p.source ?? "" }));
         sheet.check = map.check !== false;
+        sheet.keepNames = true;
         sheet.revision++;
         sheet.open();
     }
@@ -107,11 +116,15 @@ Sheet {
     }
 
     function choice(): var {
-        return {
+        const picked = {
             "rows": sheet.rows.filter(r => r.from.trim().length > 0 && r.to.trim().length > 0)
                               .map(r => ({ "from": r.from.trim(), "to": r.to.trim() })),
             "check": sheet.check
         };
+        // C64: said only when the switch was shown; App takes true when it is left out.
+        if (sheet.offersKeepNames)
+            picked.keepNames = sheet.keepNames;
+        return picked;
     }
 
     actions: [
@@ -453,6 +466,8 @@ Sheet {
             /// string is a yellow line.
             readonly property bool red: lossRow.modelData.mark === "red"
             readonly property string text: typeof lossRow.modelData === "string" ? lossRow.modelData : lossRow.modelData.text ?? ""
+            /// C64: Transmission's .part naming, with its switch at the line's end.
+            readonly property bool keepNamesLine: typeof lossRow.modelData !== "string" && lossRow.modelData.toggle === "keepNames"
 
             Layout.fillWidth: true
             objectName: "lossRow-" + lossRow.index
@@ -475,6 +490,24 @@ Sheet {
                 size: "small"
                 text: lossRow.text
                 wrapMode: Text.WordWrap
+            }
+
+            Toggle {
+                id: keepNamesSwitch
+
+                Accessible.description: qsTr("turn Transmission's Add .part to unfinished files off during the import, then back on")
+                Layout.alignment: Qt.AlignTop
+                checked: sheet.keepNames
+                objectName: "keepNamesSwitch"
+                text: qsTr("keep their names")
+                visible: lossRow.keepNamesLine
+
+                onToggled: {
+                    const on = keepNamesSwitch.checked;
+                    // The sheet says what the switch shows: keep it bound to `keepNames`.
+                    keepNamesSwitch.checked = Qt.binding(() => sheet.keepNames);
+                    sheet.keepNames = on;
+                }
             }
         }
     }
