@@ -30,6 +30,16 @@ QString between(const QString &text, const QString &start, const QString &end)
     return text.mid(from, to < 0 ? -1 : to - from);
 }
 
+/// Every "word" in `text`, in order.
+QStringList quoted(const QString &text)
+{
+    static const QRegularExpression word(QStringLiteral("\"(\\w+)\""));
+    QStringList out;
+    for (auto it = word.globalMatch(text); it.hasNext();)
+        out << it.next().captured(1);
+    return out;
+}
+
 } // namespace
 
 class TestLayoutBlocks : public QObject
@@ -75,6 +85,12 @@ private slots:
             byIndex.insert(match.captured(2).toInt(), name);
         }
         QCOMPARE(QStringList(byIndex.values()), LayoutBlocks::detailsTabs());
+        // shownTabs' own list of names, the one the layout's order and hidden are read against.
+        const QString shown = between(text,
+                                      QStringLiteral("readonly property var shownTabs: {"),
+                                      QStringLiteral("];"));
+        QVERIFY(!shown.isEmpty());
+        QCOMPARE(quoted(shown.mid(shown.indexOf(QLatin1Char('[')))), LayoutBlocks::detailsTabs());
         // The last is the one shown only while a torrent has any.
         QCOMPARE(LayoutBlocks::permanentTabs().size(), LayoutBlocks::detailsTabs().size() - 1);
         QVERIFY(!LayoutBlocks::permanentTabs().contains(QStringLiteral("webSeeds")));
@@ -103,11 +119,7 @@ private slots:
         const QString text = between(
             rail, QStringLiteral("property list<string> groupOrder: ["), QStringLiteral("]"));
         QVERIFY(!text.isEmpty());
-        QStringList named;
-        static const QRegularExpression word(QStringLiteral("\"(\\w+)\""));
-        for (auto it = word.globalMatch(text); it.hasNext();)
-            named << it.next().captured(1);
-        QCOMPARE(named, LayoutBlocks::railGroups());
+        QCOMPARE(quoted(text), LayoutBlocks::railGroups());
         QCOMPARE(LayoutBlocks::railGroups().constFirst(), QStringLiteral("now"));
         QCOMPARE(LayoutBlocks::railGroups().constLast(), QStringLiteral("servers"));
     }
@@ -120,6 +132,22 @@ private slots:
         QCOMPARE(QSet<QString>(all.cbegin(), all.cend()).size(), all.size());
         QCOMPARE(LayoutBlocks::consoleColumns().size(), LayoutBlocks::kConsoleColumns);
         QCOMPARE(all.constFirst(), QStringLiteral("attention"));
+        // Console.qml's blockComponents: a component for every block, in the built-in order.
+        const QString console = qml(QStringLiteral("Views/Console.qml"));
+        const QString components = between(
+            console, QStringLiteral("readonly property var blockComponents: ({"), QStringLiteral("})"));
+        QVERIFY(!components.isEmpty());
+        static const QRegularExpression name(QStringLiteral("\"(\\w+)\": \\w+Block"));
+        QStringList named;
+        for (auto it = name.globalMatch(components); it.hasNext();)
+            named << it.next().captured(1);
+        QCOMPARE(named, all);
+        // The half blocks are blocks too.
+        const QString halves = between(
+            console, QStringLiteral("readonly property var halfWeights: ({"), QStringLiteral("})"));
+        QVERIFY(!halves.isEmpty());
+        for (const QString &half : quoted(halves))
+            QVERIFY2(all.contains(half), qPrintable(half));
     }
 };
 
