@@ -117,6 +117,19 @@ void TestAgentWords::checkAndSkinAreWordsNow()
     QCOMPARE(check.positionals, QStringList{QStringLiteral("warm")});
     QCOMPARE(check.options.value(QStringLiteral("theme")).toString(),
              QStringLiteral("paper-light"));
+    // C49 LY10 a: check --layout NAME, a skin and --display optional.
+    const auto layout = AgentWords::parse({QStringLiteral("check"),
+                                           QStringLiteral("--layout"),
+                                           QStringLiteral("wide"),
+                                           QStringLiteral("--display=console")});
+    QCOMPARE(layout.kind, Kind::Local);
+    QVERIFY(layout.positionals.isEmpty());
+    QCOMPARE(layout.options.value(QStringLiteral("layout")).toString(), QStringLiteral("wide"));
+    QCOMPARE(layout.options.value(QStringLiteral("display")).toString(), QStringLiteral("console"));
+    const auto skinned = AgentWords::parse(
+        {QStringLiteral("check"), QStringLiteral("--layout=wide"), QStringLiteral("console")});
+    QCOMPARE(skinned.kind, Kind::Local);
+    QCOMPARE(skinned.positionals, QStringList{QStringLiteral("console")});
 }
 
 void TestAgentWords::doIsAWordNow()
@@ -397,6 +410,23 @@ void TestAgentWords::positionalsCounted_data()
         << QStringList{"check", "warm", "paper"}
         << QStringLiteral(
                "omaseed: check doesn't take \"paper\". omaseed help check says what it takes.");
+    // C49 LY10 a: check --layout NAME [SKIN] [--display D].
+    QTest::newRow("check --layout two skins")
+        << QStringList{"check", "--layout", "wide", "warm", "paper"}
+        << QStringLiteral(
+               "omaseed: check doesn't take \"paper\". omaseed help check says what it takes.");
+    QTest::newRow("check --layout --theme")
+        << QStringList{"check", "--layout", "wide", "--theme", "paper"}
+        << QStringLiteral("omaseed: check --layout doesn't take --theme: it draws under your "
+                          "theme. omaseed help check says how.");
+    QTest::newRow("check --display alone")
+        << QStringList{"check", "warm", "--display", "table"}
+        << QStringLiteral("omaseed: --display goes with --layout: omaseed check --layout NAME "
+                          "--display table. omaseed help check says how.");
+    QTest::newRow("check --display grid")
+        << QStringList{"check", "--layout", "wide", "--display", "grid"}
+        << QStringLiteral("omaseed: check doesn't take \"--display grid\". omaseed help check "
+                          "says what it takes.");
     QTest::newRow("list one") << QStringList{"skin", "list", "warm"}
                               << QStringLiteral("omaseed: skin list doesn't take \"warm\". "
                                                 "omaseed help skin says what it takes.");
@@ -536,12 +566,14 @@ void TestAgentWords::helpPageHasTheLayoutsBlock()
     const qsizetype layouts =
         lines.indexOf(QStringLiteral("Your layouts, in ~/.config/omaseed/layouts/:"));
     QVERIFY(layouts > skins);
-    QCOMPARE(lines.mid(layouts + 1, 4),
+    QCOMPARE(lines.mid(layouts + 1, 5),
              (QStringList{
                  QStringLiteral("  layout list    every layout, where it lives, whether it reads"),
                  QStringLiteral("  layout clone   start one from a copy: omaseed layout clone "
                                 "omarchy mine"),
                  QStringLiteral("  layout use     arrange the open window with it, and keep it"),
+                 QStringLiteral("  check --layout what a layout reads and drops, a picture of "
+                                "the window"),
                  QString()}));
     for (const QString &line : lines)
         QVERIFY2(line.size() <= 80, qPrintable(line));

@@ -148,6 +148,17 @@ bool accept(const QString &name, const QString &value, QJsonObject *options)
         options->insert(name, static_cast<int>(n));
         return true;
     }
+    if (name == QLatin1String("display")) {
+        // C49 LY10 a: check --layout's display, the seed console's too.
+        static const QStringList displays{QStringLiteral("rows"),
+                                          QStringLiteral("table"),
+                                          QStringLiteral("space"),
+                                          QStringLiteral("console")};
+        if (!displays.contains(value))
+            return false;
+        options->insert(name, value);
+        return true;
+    }
     if (name == QLatin1String("since")) {
         // Ids are JSON numbers: whole, and exact in a double up to 2^53.
         if (!number(value, 0, (qint64(1) << 53), &n))
@@ -569,7 +580,7 @@ QStringList optionsOf(const QString &word)
     if (word == QLatin1String("files"))
         return {QStringLiteral("torrents"), QStringLiteral("under"), QStringLiteral("server")};
     if (word == QLatin1String("check"))
-        return {QStringLiteral("theme")};
+        return {QStringLiteral("theme"), QStringLiteral("layout"), QStringLiteral("display")};
     return {};
 }
 
@@ -666,7 +677,21 @@ Request parse(const QStringList &arguments, const QStringList &skillPages)
     request.json = json;
     request.options = options;
     if (word == QLatin1String("check")) {
-        if (positionals.isEmpty())
+        // C49 LY10 a: `check --layout NAME [SKIN] [--display D]`, the skin optional there;
+        // --theme stays the skin check's, --display the layout check's.
+        const bool layout = options.contains(QStringLiteral("layout"));
+        if (layout && options.contains(QStringLiteral("theme")))
+            return usage(word,
+                         json,
+                         QStringLiteral("omaseed: check --layout doesn't take --theme: it draws "
+                                        "under your theme. omaseed help check says how."));
+        if (!layout && options.contains(QStringLiteral("display")))
+            return usage(word,
+                         json,
+                         QStringLiteral("omaseed: --display goes with --layout: omaseed check "
+                                        "--layout NAME --display table. omaseed help check says "
+                                        "how."));
+        if (positionals.isEmpty() && !layout)
             return usage(word,
                          json,
                          QStringLiteral("omaseed: check takes a skin's name: omaseed check warm. "
@@ -777,6 +802,8 @@ QString helpPage(const QString &qtHelp)
          << QStringLiteral("  layout clone   start one from a copy: omaseed layout clone omarchy "
                            "mine")
          << QStringLiteral("  layout use     arrange the open window with it, and keep it")
+         << QStringLiteral("  check --layout what a layout reads and drops, a picture of the "
+                           "window")
          << QString()
          << QStringLiteral("Every word takes --json. omaseed help <word> says more.")
          // DECISIONS C48 AS8: the link first, the reading second.
@@ -968,6 +995,7 @@ QString wordPage(const QString &word)
     if (word == QLatin1String("check"))
         return QStringLiteral(
                    "Usage: omaseed check <skin> [--theme NAME] [--json]\n"
+                   "       omaseed check --layout NAME [skin] [--display D] [--json]\n"
                    "What a skin reads and what it drops, and why; the fonts it lacks; where "
                    "text\n"
                    "had to be lifted to stay readable; and a light and a dark picture of it, "
@@ -976,10 +1004,18 @@ QString wordPage(const QString &word)
                    "other,\n"
                    "in ~/.cache/omaseed/check/. No display, no running omaseed: it draws "
                    "offscreen.\n"
-                   "  --theme NAME    one picture, under that installed Omarchy theme\n") +
+                   "  --theme NAME    one picture, under that installed Omarchy theme\n"
+                   // C49 LY10 a: the layout's check, one picture of the window.
+                   "  --layout NAME   what a layout reads and drops, and a picture of the "
+                   "window\n"
+                   "                  arranged by it, under the skin in force or [skin], in\n"
+                   "                  ~/.cache/omaseed/check/NAME.layout.png\n"
+                   "  --display D     with --layout: rows, table, space or console (the seed\n"
+                   "                  console); the layout's own display when left out\n") +
                json +
-               QStringLiteral("Exit: 0 drawn · 1 drawn whole as Omarchy's (it doesn't read) · "
-                              "2 usage\n");
+               QStringLiteral("Exit: 0 drawn · 1 drawn whole as Omarchy's (or as omarchy, a "
+                              "layout that\n"
+                              "      doesn't read) · 2 usage, no such skin or layout\n");
     if (word == QLatin1String("skin"))
         return QStringLiteral(
                    "Usage: omaseed skin list [--json]\n"
