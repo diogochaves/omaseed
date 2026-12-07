@@ -983,3 +983,9 @@ omaseed_add_test(tst_layoutfile
     SOURCES tst_layoutfile.cpp
     LIBRARIES omaseed::core
 )
+
+# #288 (DECISIONS C49 LY12 a): an install's arrangement before layouts, as a layout's keys.
+omaseed_add_test(tst_layoutmigration
+    SOURCES tst_layoutmigration.cpp
+    LIBRARIES omaseed::core
+)
