@@ -7,6 +7,8 @@ before it will tag a release.
 
 ## Unreleased
 
+## v0.26.6 — 2026-12-07
+
 ### Fixed
 
 - **An unfinished torrent moved into Transmission no longer reads 100 %.** Transmission's own
