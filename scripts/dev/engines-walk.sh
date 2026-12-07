@@ -50,6 +50,8 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # DECISIONS C24 H4: a box is a new install; the remote stage reads the table's rows.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
+# The built-in layout (#288, DECISIONS C49): edits stay in memory, the walk draws omarchy's.
+export OMASEED_LAYOUT=omarchy
 cd "$repo"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
@@ -227,7 +229,7 @@ launch() {
     omabox wait -b "$BOX" --timeout 15s window omaseed --gone >/dev/null 2>&1 ||
         omabox run -b "$BOX" -- pkill -x omaseed >/dev/null 2>&1 || true
     QT_FORCE_STDERR_LOGGING=1 omabox run -b "$BOX" --pass QT_FORCE_STDERR_LOGGING \
-        --pass OMASEED_DISPLAY -d -- "$repo/build/omaseed" >/dev/null
+        --pass OMASEED_DISPLAY --pass OMASEED_LAYOUT -d -- "$repo/build/omaseed" >/dev/null
     omabox wait -b "$BOX" --timeout 20s window omaseed >/dev/null 2>&1 || true
     omabox wait -b "$BOX" --timeout 10s still >/dev/null 2>&1 || true
 }

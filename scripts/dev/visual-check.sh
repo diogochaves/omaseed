@@ -31,6 +31,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # walk reads the table (its columns, its rows' order), so it pins the table: every scope starts
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
+# The built-in layout (#288, DECISIONS C49): edits stay in memory, the walk draws omarchy's.
+export OMASEED_LAYOUT=omarchy
 # Text drawn as distance fields is antialiased in subpixel where the GPU has desktop OpenGL (the
 # AMD iGPU's Mesa; NVIDIA's EGL gives OpenGL ES, gray), but Qt 6.12 hands a Text that is redrawn
 # (its words or colour changed after its first frame) a recycled glyph node, reset to gray: a
@@ -93,7 +95,7 @@ chmod 600 "$home/.config/omaseed/servers.json"
 
 # ---- the app ----------------------------------------------------------------------------------
 # A pinned skin (#171) wins over Settings › Appearance's choice for the run.
-pass=(--pass OMASEED_DISPLAY --pass QSG_DISTANCEFIELD_ANTIALIASING)
+pass=(--pass OMASEED_DISPLAY --pass OMASEED_LAYOUT --pass QSG_DISTANCEFIELD_ANTIALIASING)
 [ -n "${OMASEED_SKIN:-}" ] && pass+=(--pass OMASEED_SKIN)
 omabox run "${pass[@]}" -d --wait -- "$BUILD/omaseed"
 omabox wait --timeout 20s window "$APP"

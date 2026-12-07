@@ -47,6 +47,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # walk reads the table (its columns, its rows' order), so it pins the table: every scope starts
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
+# The built-in layout (#288, DECISIONS C49): edits stay in memory, the walk draws omarchy's.
+export OMASEED_LAYOUT=omarchy
 cd "$repo"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
@@ -438,7 +440,7 @@ mkdir -p "$home/.config/omaseed" && chmod 700 "$home/.config/omaseed"
 printf '{"version":1,"defaultId":"stuck","servers":[{"id":"stuck","name":"stuck","url":"http://127.0.0.1:%s","authMode":"none","username":"","pathMap":[],"isDefault":true,"addedAt":"2026-10-22T00:00:00Z"}]}' "$PORT" \
     >"$home/.config/omaseed/servers.json"
 chmod 600 "$home/.config/omaseed/servers.json"
-omabox run -b "$BOX" --pass OMASEED_DISPLAY -d --wait -- ./build/omaseed >/dev/null
+omabox run -b "$BOX" --pass OMASEED_DISPLAY --pass OMASEED_LAYOUT -d --wait -- ./build/omaseed >/dev/null
 omabox wait -b "$BOX" window "$APP_ID" >/dev/null
 check "the app shows the torrent" wait_for "the torrent in the table" 30 in_tree "$NAME"
 

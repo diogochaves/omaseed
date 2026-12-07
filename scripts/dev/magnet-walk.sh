@@ -55,6 +55,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # walk reads the table (its columns, its rows' order), so it pins the table: every scope starts
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
+# The built-in layout (#288, DECISIONS C49): edits stay in memory, the walk draws omarchy's.
+export OMASEED_LAYOUT=omarchy
 cd "$repo"
 SWARM="$repo/scripts/dev/swarm.sh"
 # shellcheck source=scripts/dev/home-guard.sh
@@ -1164,7 +1166,7 @@ step "An add before the list" "The sheet is gone; Public Domain Sampler was a ro
 # 5c. #181: the Sampler's .torrent added from the add window with sampler.mkv unticked, then
 # taken off again; the main window back and the Sampler off its list before step 6.
 unticked_step
-omabox run -b "$BOX" -d -- "$repo/build/omaseed" >/dev/null 2>&1
+omabox run -b "$BOX" --pass OMASEED_LAYOUT -d -- "$repo/build/omaseed" >/dev/null 2>&1
 check "a plain launch brought the main window back" main_focused
 check "the Sampler is off the app's list again" gone_from_app
 
@@ -1206,7 +1208,7 @@ check "sampler.srt was" has_srt
 check "the add window closed with the sheet" add_gone
 # The main window back for the rest (a plain launch is an activation, which still raises it):
 # step 8 reads its table. The private magnet of step 7 then opens in its sheet (W2).
-omabox run -b "$BOX" -d -- "$repo/build/omaseed" >/dev/null 2>&1
+omabox run -b "$BOX" --pass OMASEED_LAYOUT -d -- "$repo/build/omaseed" >/dev/null 2>&1
 check "a plain launch brought the main window back" main_focused
 step "The Sampler added" "The main window back: Public Domain Sampler is a row, 43 KB, 100 %, seeding."
 

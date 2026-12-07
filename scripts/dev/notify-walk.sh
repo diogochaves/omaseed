@@ -25,6 +25,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # walk reads the table (its columns, its rows' order), so it pins the table: every scope starts
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
+# The built-in layout (#288, DECISIONS C49): edits stay in memory, the walk draws omarchy's.
+export OMASEED_LAYOUT=omarchy
 cd "$repo"
 SWARM="$repo/scripts/dev/swarm.sh"
 # shellcheck source=scripts/dev/home-guard.sh
@@ -69,7 +71,7 @@ for t in json.load(sys.stdin):
 launch() {
     omabox run -b "$BOX" -- pkill -x omaseed >/dev/null 2>&1 || true
     sleep 0.5
-    omabox run -b "$BOX" --pass OMASEED_DISPLAY -d -- ./build/omaseed >/dev/null
+    omabox run -b "$BOX" --pass OMASEED_DISPLAY --pass OMASEED_LAYOUT -d -- ./build/omaseed >/dev/null
     for _ in $(seq 1 40); do
         window_shown && break
         sleep 0.25
