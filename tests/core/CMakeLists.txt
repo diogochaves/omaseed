@@ -977,3 +977,9 @@ omaseed_add_test(tst_userlayouts
     SOURCES tst_userlayouts.cpp
     LIBRARIES omaseed::core
 )
+
+# #288 (DECISIONS C49 LY3 a): one key edited in a layout file's own text, a clone, a free name.
+omaseed_add_test(tst_layoutfile
+    SOURCES tst_layoutfile.cpp
+    LIBRARIES omaseed::core
+)
