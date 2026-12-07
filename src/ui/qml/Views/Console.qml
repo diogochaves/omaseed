@@ -657,6 +657,9 @@ Flickable {
                             id: bucket
 
                             required property int index
+                            // Each block's model is its count, so a delegate past a list that just
+                            // shrank reads {} until the Repeater drops it: every typed value below
+                            // falls back rather than assign undefined (a warning per value).
                             readonly property var modelData: aliveBlock.buckets[index] ?? ({})
 
                             // #79: a bucket by its label ("2 seeds"), its count the description.
@@ -669,7 +672,7 @@ Flickable {
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.font.body
                                 font.weight: Font.Medium
-                                text: bucket.modelData.count
+                                text: bucket.modelData.count ?? ""
                             }
 
                             Text {
@@ -693,10 +696,10 @@ Flickable {
                             readonly property var modelData: aliveBlock.rows[index] ?? ({})
 
                             current: index === 0
-                            name: modelData.name
-                            note: modelData.seedsText
+                            name: modelData.name ?? ""
+                            note: modelData.seedsText ?? ""
                             noteColor: modelData.rare ? Theme.yellow : Theme.dimForeground
-                            trailing: modelData.waitingText
+                            trailing: modelData.waitingText ?? ""
                             width: parent.width
 
                             onClicked: root.showTorrent(modelData.hash)
@@ -819,9 +822,9 @@ Flickable {
                         required property int index
                         readonly property var modelData: earningBlock.rows[index] ?? ({})
 
-                        fraction: modelData.fraction
-                        name: modelData.name
-                        note: modelData.yieldText
+                        fraction: modelData.fraction ?? -1
+                        name: modelData.name ?? ""
+                        note: modelData.yieldText ?? ""
                         noteColor: Theme.stateSeeding
                         noteWidth: Theme.space(130)
                         width: parent.width
@@ -863,9 +866,9 @@ Flickable {
                         required property int index
                         readonly property var modelData: holdingBlock.rows[index] ?? ({})
 
-                        name: modelData.name
-                        note: modelData.sizeText
-                        trailing: modelData.quietText
+                        name: modelData.name ?? ""
+                        note: modelData.sizeText ?? ""
+                        trailing: modelData.quietText ?? ""
                         width: parent.width
 
                         onClicked: root.showTorrent(modelData.hash)
@@ -901,11 +904,11 @@ Flickable {
                         readonly property var modelData: onAirBlock.rows[index] ?? ({})
 
                         barWidth: Theme.space(110)
-                        fraction: modelData.fraction
-                        name: modelData.name
-                        note: modelData.speedText
+                        fraction: modelData.fraction ?? -1
+                        name: modelData.name ?? ""
+                        note: modelData.speedText ?? ""
                         noteColor: Theme.stateSeeding
-                        trailing: modelData.peersText
+                        trailing: modelData.peersText ?? ""
                         trailingWidth: Theme.space(64)
                         width: parent.width
 
@@ -946,10 +949,10 @@ Flickable {
                         required property int index
                         readonly property var modelData: latelyBlock.rows[index] ?? ({})
 
-                        glyph: modelData.glyph
+                        glyph: modelData.glyph ?? ""
                         glyphColor: modelData.role === "down" ? Theme.stateDownloading : Theme.stateSeeding
                         name: modelData.name + "  ·  " + modelData.what
-                        trailing: modelData.when
+                        trailing: modelData.when ?? ""
                         trailingWidth: Theme.space(70)
                         width: parent.width
 
