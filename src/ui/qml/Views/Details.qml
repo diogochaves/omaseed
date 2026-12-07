@@ -35,6 +35,23 @@ Item {
     readonly property int tabTrackers: 3
     readonly property int tabFacts: 4
     readonly property int tabWebSeeds: 5
+    /// DECISIONS C49 LY5 a: the tabs the strip shows, by the numbers above, in the layout's
+    /// order (`details.order`), its hidden ones (`details.hidden`) left out, web seeds only
+    /// while the torrent has any. The digit keys follow this list; a hidden tab still opens
+    /// from the palette (activateTab() takes any tab). One always shows (#288 build call 1).
+    readonly property var shownTabs: {
+        const names = ["story", "files", "swarm", "trackers", "facts", "webSeeds"];
+        const order = App.layout ? App.layout.detailsOrder : names;
+        const hidden = App.layout ? App.layout.detailsHidden : [];
+        const shown = [];
+        for (const name of order) {
+            const tab = names.indexOf(name);
+            if (tab < 0 || hidden.indexOf(name) >= 0 || (tab === root.tabWebSeeds && !root.hasWebSeeds))
+                continue;
+            shown.push(tab);
+        }
+        return shown.length > 0 ? shown : [root.tabStory];
+    }
     /// `i` in Main: the pane folds away entirely.
     property bool collapsed: false
     /// #201 F16: Main tells its columns apart (h / l move the keys across them): the current
@@ -225,15 +242,27 @@ Item {
         root._setCursor(next);
     }
 
-    /// `1`-`5`, and `6` for web seeds while there are any. Tells App whether swarm is the tab
-    /// on show, so sync/torrentPeers is only polled while somebody is looking at it.
+    /// Tab `index` (tabStory…tabWebSeeds), shown in the strip or not (C49 LY4 a: a hidden tab
+    /// still opens from the palette); web seeds only while there are any. Tells App whether
+    /// swarm is the tab on show, so sync/torrentPeers is only polled while somebody is looking
+    /// at it.
     function activateTab(index: int) {
         if (index < 0 || index > root.tabWebSeeds || (index === root.tabWebSeeds && !root.hasWebSeeds))
             return;
         root.currentTab = index;
-        // Tabs writes its own currentIndex on a click, so the binding is set from here
-        // rather than declared, and the keys and the mouse cannot drift apart.
-        tabs.currentIndex = index;
+        // Tabs writes its own currentIndex on a click, so the binding is set again from here,
+        // and the keys and the mouse cannot drift apart: the strip's place of the tab, which
+        // moves when web seeds come or go (-1 for a hidden tab: none lit).
+        tabs.currentIndex = Qt.binding(() => root.shownTabs.indexOf(root.currentTab));
+    }
+
+    /// The digit `n` (1-6): the strip's n-th tab, whatever it is (C49 LY5 a). False when the
+    /// strip has fewer, so the key goes on to the window.
+    function activateDigit(n: int): bool {
+        if (n < 1 || n > root.shownTabs.length)
+            return false;
+        root.activateTab(root.shownTabs[n - 1]);
+        return true;
     }
 
     /// docs/32 F2: the Files tab, with the cursor on `path` (a path inside the torrent). The
@@ -950,28 +979,17 @@ Item {
             if (root.rowCount > 0)
                 root._setCursor((event.modifiers & Qt.ShiftModifier) ? root.rowCount - 1 : 0);
             break;
-        // DECISIONS C24 H6: story · files · swarm · trackers · facts.
+        // DECISIONS C24 H6, C49 LY5 a: the digits follow the tabs the strip shows, in its
+        // order. A digit past the last goes on to the window, where it does nothing (#10, S1's
+        // note).
         case Qt.Key_1:
-            root.activateTab(root.tabStory);
-            break;
         case Qt.Key_2:
-            root.activateTab(root.tabFiles);
-            break;
         case Qt.Key_3:
-            root.activateTab(root.tabSwarm);
-            break;
         case Qt.Key_4:
-            root.activateTab(root.tabTrackers);
-            break;
         case Qt.Key_5:
-            root.activateTab(root.tabFacts);
-            break;
-        // #10: `6` is the web seeds tab while the torrent has any; otherwise it goes on to
-        // the window, where it does nothing (S1's note).
         case Qt.Key_6:
-            if (!root.hasWebSeeds)
+            if (!root.activateDigit(event.key - Qt.Key_0))
                 return;
-            root.activateTab(root.tabWebSeeds);
             break;
         case Qt.Key_J:
         case Qt.Key_Down:
@@ -1244,49 +1262,45 @@ Item {
         anchors.right: parent.right
         anchors.top: root.band ? bandRule.bottom : hero.bottom
         badgesShown: root.altKeysShown
-        currentIndex: root.currentTab
+        currentIndex: root.shownTabs.indexOf(root.currentTab)
         keyBadges: root.tabKeyBadges
         keysHere: root.keysHere
         keysShown: root.keysShown
         objectName: "detailsTabs"
-        // activateTab() keeps currentIndex in step. Web seeds come and go with the torrent's
-        // own; the tab is last, so the other tabs keep their indexes.
-        model: root.hasWebSeeds ? root._tabs.concat([
-                                                       {
-                                                           "text": qsTr("web seeds"),
-                                                           "key": "6"
-                                                       }
-                                                   ]) : root._tabs
+        // activateTab() keeps currentIndex in step. The strip's tabs are shownTabs, each with
+        // the digit of its place (C49 LY5 a).
+        model: root.shownTabs.map((tab, place) => Object.assign({
+                                                                    "key": String(place + 1)
+                                                                }, root._tabs[tab]))
 
         onActivated: index => {
             root.takeKeys();
-            root.activateTab(index);
+            root.activateTab(root.shownTabs[index]);
         }
     }
 
-    // The five tabs every torrent has (DECISIONS C24 H6: story · files · swarm · trackers ·
-    // facts), in board 46's words.
+    // Every tab by its number (DECISIONS C24 H6: story · files · swarm · trackers · facts,
+    // and web seeds while the torrent has any), in board 46's words; the strip gives each the
+    // digit of its place.
     readonly property var _tabs: [
         {
-            "text": qsTr("story"),
-            "key": "1"
+            "text": qsTr("story")
         },
         {
-            "text": qsTr("files"),
-            "key": "2"
+            "text": qsTr("files")
         },
         {
-            "text": qsTr("swarm"),
-            "key": "3"
+            "text": qsTr("swarm")
         },
         {
             "text": qsTr("trackers"),
-            "key": "4",
             "badge": root.hasTrackerError
         },
         {
-            "text": qsTr("facts"),
-            "key": "5"
+            "text": qsTr("facts")
+        },
+        {
+            "text": qsTr("web seeds")
         }
     ]
 

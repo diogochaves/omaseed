@@ -642,6 +642,65 @@ TestCase {
         }
     }
 
+    // DECISIONS C49 LY5 a (#288): the tabs in the layout's order, its hidden ones out of the
+    // strip, and the digit keys follow the strip: `2` is the second tab shown, whatever it is.
+    function test_digitsFollowShown() {
+        const allTabs = ["story", "files", "swarm", "trackers", "facts", "webSeeds"];
+        verify(App.layout.edit("details.order", ["story", "trackers", "files", "swarm", "facts", "webSeeds"]));
+        verify(App.layout.edit("details.hidden", ["swarm"]));
+        try {
+            const view = testCase.select(testCase.archName);
+            verify(view.hasWebSeeds);
+            const strip = findChild(view, "detailsTabs");
+            compare(strip.model.map(tab => tab.text), ["story", "trackers", "files", "facts", "web seeds"]);
+            compare(strip.model.map(tab => tab.key), ["1", "2", "3", "4", "5"]);
+            compare(view.shownTabs, [view.tabStory, view.tabTrackers, view.tabFiles, view.tabFacts, view.tabWebSeeds]);
+
+            view.forceActiveFocus();
+            keyClick("2");
+            compare(view.currentTab, view.tabTrackers);
+            compare(strip.currentIndex, 1);
+            keyClick("3");
+            compare(view.currentTab, view.tabFiles);
+            keyClick("5");
+            compare(view.currentTab, view.tabWebSeeds);
+            // A digit past the last tab does nothing here.
+            keyClick("6");
+            compare(view.currentTab, view.tabWebSeeds);
+
+            // A click on the strip's fourth tab is facts.
+            strip.select(3);
+            compare(view.currentTab, view.tabFacts);
+            view.activateTab(view.tabStory);
+        } finally {
+            App.layout.edit("details.order", allTabs);
+            App.layout.edit("details.hidden", []);
+        }
+    }
+
+    // C49 LY4 a: hiding a tab hides it from the strip only: the palette (activateTab) still opens
+    // it, no tab is lit while it shows, and the next digit goes back to the strip.
+    function test_hiddenTabFromPalette() {
+        verify(App.layout.edit("details.hidden", ["trackers"]));
+        try {
+            const view = testCase.select(testCase.archName);
+            const strip = findChild(view, "detailsTabs");
+            verify(strip.model.every(tab => tab.text !== "trackers"));
+            compare(strip.model.length, 5);
+            view.activateTab(view.tabTrackers);
+            compare(view.currentTab, view.tabTrackers);
+            verify(findChild(view, "trackersTab").visible);
+            compare(strip.currentIndex, -1);
+            view.forceActiveFocus();
+            keyClick("4");
+            compare(view.currentTab, view.tabFacts);
+            compare(strip.currentIndex, 3);
+            view.activateTab(view.tabStory);
+        } finally {
+            App.layout.edit("details.hidden", []);
+        }
+    }
+
     function test_the_tracker_badge_follows_the_torrent() {
         const arch = testCase.select(testCase.archName);
         // Spec §2 Fig. 3's middle row times out, so Fig. 1's tab strip badges Trackers.
