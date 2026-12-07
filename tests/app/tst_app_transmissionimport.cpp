@@ -6,7 +6,9 @@
 // couldn't put where the file says, counts the links and ends with the server they are still
 // on; and the links are finished from the journal later: calmly on a poll, and after a
 // connect. With v2 and hybrid torrents (C62 XC1-XC4, #257): the red and yellow lines counted
-// from the .torrents, recounted as a save-path row changes, and the result naming them.
+// from the .torrents, recounted as a save-path row changes, and the result naming them. And
+// Transmission's "Add .part to unfinished files" (C64, #354): the sheet's line and its switch,
+// the setting held off through the run, each result line, and the later put-back's strip.
 
 #include "FakeTransmission.hpp"
 
@@ -205,6 +207,12 @@ private Q_SLOTS:
     void sheetRecountsOnRows();
     void resultNamesCantAdd();
     void firstRowSkipsUnusedDefault();
+    void sheetOffersToKeepNames();
+    void keepNamesHoldsTheSettingThroughTheImport();
+    void keepNamesOffLeavesTheSetting();
+    void resultSaysWhatBecameOfTheSetting_data();
+    void resultSaysWhatBecameOfTheSetting();
+    void cutOffImportPutsTheSettingBackLater();
 
 private:
     QJsonObject answer(const QString &method, const QJsonObject &params);
@@ -230,6 +238,12 @@ private:
     QString import(App &app, const QVariantMap &choice = {});
     /// The importer's own torrent_get calls (the app's polls ask for a table).
     int looks() const;
+    /// C64: a qBittorrent's file of a complete torrent and one exported at half.
+    QString halfDoneFile();
+    /// The daemon's rename_partial_files, as session_get answers it.
+    bool partialOn() const;
+    /// Each session_set of rename_partial_files, in order: "off" or "on".
+    QStringList partialSets() const;
 
     std::unique_ptr<QTemporaryDir> m_home;
     std::unique_ptr<FakeServer> m_server;
@@ -239,6 +253,9 @@ private:
     QStringList m_order;
     QString m_freeLocal;   ///< free_space answered from this folder's drive; "" the fixture's
     QString m_defaultSave; ///< the file's default save path; "" the first record's
+    int m_checks = 1;      ///< polls a torrent shows as checking after its add or torrent_verify
+    bool m_refusePartial = false; ///< session_set of rename_partial_files answers an error
+    bool m_keepPartialOn = false; ///< it answers, but the setting stays on (someone else's)
 };
 
 void TestAppTransmissionImport::initTestCase()
@@ -258,6 +275,9 @@ void TestAppTransmissionImport::init()
     m_order.clear();
     m_freeLocal.clear();
     m_defaultSave.clear();
+    m_checks = 1;
+    m_refusePartial = false;
+    m_keepPartialOn = false;
     m_server = std::make_unique<FakeServer>();
     m_daemon = std::make_unique<FakeTransmission>();
     m_server->setHandler(m_daemon->handler());
@@ -295,6 +315,8 @@ QJsonObject TestAppTransmissionImport::answer(const QString &method, const QJson
             held.checks = 0;
         }
         held.labels = strings(params.value(QStringLiteral("labels")));
+        if (held.metadata)
+            held.checks = m_checks;
         m_held.insert(hash, held);
         m_order.append(hash);
         return {{QStringLiteral("torrent_added"),
@@ -330,7 +352,17 @@ QJsonObject TestAppTransmissionImport::answer(const QString &method, const QJson
     }
     if (method == QLatin1String("torrent_verify")) {
         for (const QString &hash : ids)
-            m_held[hash].checks = 1;
+            m_held[hash].checks = m_checks;
+        return {};
+    }
+    if (method == QLatin1String("session_set") &&
+        params.contains(QStringLiteral("rename_partial_files"))) {
+        if (m_refusePartial)
+            return {{QStringLiteral("__error"),
+                     fixture("error_not_absolute.json").value(QStringLiteral("error"))}};
+        const bool on = params.value(QStringLiteral("rename_partial_files")).toBool();
+        if (on || !m_keepPartialOn)
+            m_poll.sessionGet.insert(QStringLiteral("rename_partial_files"), on);
         return {};
     }
     if (method == QLatin1String("torrent_start")) {
@@ -715,8 +747,11 @@ void TestAppTransmissionImport::sheetRecountsOnRows()
                        "qBittorrent never writes. It stays stopped short of 100 %; started, it "
                        "fetches it from peers");
     QStringList lines = texts(app.torrentsImportLosses(row(QStringLiteral("/elsewhere"))));
-    QCOMPARE(lines.size(), 3);
+    QCOMPARE(lines.size(), 4);
     QCOMPARE(lines.at(1), shortLine);
+    // C64: short, so a Transmission naming unfinished files .part would rename it.
+    QVERIFY2(lines.at(3).startsWith(QStringLiteral("1 will stay short of 100 %")),
+             qPrintable(lines.at(3)));
     lines = texts(app.torrentsImportLosses(row(QStringLiteral("/srv/other"))));
     QVERIFY2(lines.at(1).contains(QStringLiteral("omaseed writes it beside its files")),
              qPrintable(lines.at(1)));
@@ -782,6 +817,194 @@ void TestAppTransmissionImport::firstRowSkipsUnusedDefault()
     QCOMPARE(paths.constFirst().toMap().value(QStringLiteral("from")).toString(),
              QStringLiteral("/mnt/media/music"));
     QCOMPARE(paths.constFirst().toMap().value(QStringLiteral("to")).toString(), QString());
+}
+
+QString TestAppTransmissionImport::halfDoneFile()
+{
+    const TorrentRecord whole = recordOf(kPack);
+    TorrentRecord half = recordOf(kSingle);
+    half.progress = 0.5;
+    half.state = QStringLiteral("stopped");
+    return write({whole, half}, {{whole.id, kPack}, {half.id, kSingle}}, EngineKind::Qbittorrent);
+}
+
+bool TestAppTransmissionImport::partialOn() const
+{
+    return m_poll.sessionGet.value(QStringLiteral("rename_partial_files")).toBool();
+}
+
+QStringList TestAppTransmissionImport::partialSets() const
+{
+    QStringList out;
+    for (const Call &call : m_daemon->calls) {
+        if (call.method == QLatin1String("session_set") &&
+            call.params.contains(QStringLiteral("rename_partial_files")))
+            out.append(call.params.value(QStringLiteral("rename_partial_files")).toBool()
+                           ? QStringLiteral("on")
+                           : QStringLiteral("off"));
+    }
+    return out;
+}
+
+namespace {
+const QString kPartialLine =
+    QStringLiteral("1 will stay short of 100 %: Transmission names its unfinished files .part, "
+                   "and qBittorrent would then no longer find them");
+}
+
+// C64: the line, yellow, with its switch, only while the daemon names unfinished files .part
+// (or a journal of ours holds that off) and something would end short.
+void TestAppTransmissionImport::sheetOffersToKeepNames()
+{
+    const QString path = halfDoneFile();
+    App app;
+    QVERIFY(startOn(app));
+    QVERIFY(partialOn());
+    QVariantMap info = read(app, path);
+    QVERIFY2(info.value(QStringLiteral("ok")).toBool(),
+             qPrintable(info.value(QStringLiteral("error")).toString()));
+    QVariantList lines = info.value(QStringLiteral("losses")).toList();
+    QCOMPARE(texts(lines), QStringList({kPartialLine}));
+    QCOMPARE(marks(lines), QStringList({"yellow"}));
+    QCOMPARE(lines.constFirst().toMap().value(QStringLiteral("toggle")).toString(),
+             QStringLiteral("keepNames"));
+    // Recounted with the rows, the switch with it.
+    lines = app.torrentsImportLosses(info.value(QStringLiteral("paths")).toList()).toList();
+    QCOMPARE(lineField(lines, QStringLiteral("toggle")), QStringList({"keepNames"}));
+
+    // Off on the daemon: nothing to say.
+    m_poll.sessionGet.insert(QStringLiteral("rename_partial_files"), false);
+    info = read(app, path);
+    QVERIFY(info.value(QStringLiteral("losses")).toList().isEmpty());
+    QVERIFY(!info.value(QStringLiteral("kept")).toString().isEmpty());
+
+    // Off, but held so by an import of ours that was cut off: it is on for whoever uses it.
+    Import::Journal journal;
+    journal.key = QStringLiteral("held");
+    journal.partialNamesOff = QDateTime::currentDateTimeUtc();
+    QVERIFY(journal.save(Import::Journal::pathFor(app.servers()->servers().constFirst().id)));
+    info = read(app, path);
+    QCOMPARE(texts(info.value(QStringLiteral("losses"))), QStringList({kPartialLine}));
+    app.engine()->stop();
+}
+
+// C64: the switch on (the default): off before the first add, on again after the check, and
+// the result says so.
+void TestAppTransmissionImport::keepNamesHoldsTheSettingThroughTheImport()
+{
+    const QString path = halfDoneFile();
+    App app;
+    QVERIFY(startOn(app));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    m_daemon->calls.clear();
+    const QString text = import(app);
+    QVERIFY2(text.contains(QStringLiteral(
+                 "Add .part to unfinished files was off during the import and is on again: 1 "
+                 "short of 100 % keeps its files' names. A recheck while it is on names them "
+                 ".part again (Settings › Transmission › Downloads and files).")),
+             qPrintable(text));
+    QCOMPARE(partialSets(), QStringList({"off", "on"}));
+    QVERIFY(partialOn());
+    QVERIFY(!Import::holdsPartialNames(
+        Import::Journal::pathFor(app.servers()->servers().constFirst().id)));
+    app.engine()->stop();
+}
+
+// C64: the switch off: the setting is left alone and the result says nothing of it; with
+// nothing to end short, the run doesn't touch it either.
+void TestAppTransmissionImport::keepNamesOffLeavesTheSetting()
+{
+    App app;
+    QVERIFY(startOn(app));
+    QVERIFY(read(app, halfDoneFile()).value(QStringLiteral("ok")).toBool());
+    m_daemon->calls.clear();
+    QString text = import(app, {{QStringLiteral("keepNames"), false}});
+    QVERIFY2(!text.contains(QStringLiteral("Add .part")), qPrintable(text));
+    QVERIFY(partialSets().isEmpty());
+
+    m_held.clear();
+    m_order.clear();
+    const TorrentRecord whole = recordOf(kPack);
+    QVERIFY(read(app, write({whole}, {{whole.id, kPack}}, EngineKind::Qbittorrent))
+                .value(QStringLiteral("ok"))
+                .toBool());
+    m_daemon->calls.clear();
+    text = import(app);
+    QVERIFY2(!text.contains(QStringLiteral("Add .part")), qPrintable(text));
+    QVERIFY(partialSets().isEmpty());
+    QVERIFY(partialOn());
+    app.engine()->stop();
+}
+
+void TestAppTransmissionImport::resultSaysWhatBecameOfTheSetting_data()
+{
+    QTest::addColumn<QString>("daemon");
+    QTest::addColumn<QString>("line");
+    QTest::newRow("changed meanwhile")
+        << QStringLiteral("keeps it on")
+        << QStringLiteral("Add .part to unfinished files was turned on again during the import, "
+                          "not by omaseed: 1 short of 100 % may have files named .part.");
+    QTest::newRow("not turned off")
+        << QStringLiteral("refuses")
+        << QStringLiteral("Add .part to unfinished files couldn't be turned off (");
+}
+
+// C64: what the daemon did with the setting, said once, never as Not done.
+void TestAppTransmissionImport::resultSaysWhatBecameOfTheSetting()
+{
+    QFETCH(QString, daemon);
+    QFETCH(QString, line);
+    m_keepPartialOn = daemon == QLatin1String("keeps it on");
+    m_refusePartial = daemon == QLatin1String("refuses");
+    App app;
+    QVERIFY(startOn(app));
+    QVERIFY(read(app, halfDoneFile()).value(QStringLiteral("ok")).toBool());
+    const QString text = import(app);
+    QVERIFY2(text.contains(line), qPrintable(text));
+    if (m_refusePartial)
+        QVERIFY2(text.contains(QStringLiteral("): 1 short of 100 % may have files named .part.")),
+                 qPrintable(text));
+    QVERIFY2(!text.contains(QStringLiteral("Not done")), qPrintable(text));
+    QVERIFY(partialOn());
+    app.engine()->stop();
+}
+
+// C64: cut off while its torrents check, the import leaves the setting off and says so; the
+// journal keeps it, and a later look puts it back once nothing checks, with one strip.
+void TestAppTransmissionImport::cutOffImportPutsTheSettingBackLater()
+{
+    m_checks = 1000;
+    App app;
+    QVERIFY(startOn(app));
+    const QString journal = Import::Journal::pathFor(app.servers()->servers().constFirst().id);
+    QVERIFY(read(app, halfDoneFile()).value(QStringLiteral("ok")).toBool());
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    app.applyTorrentsImport({});
+    QVERIFY(QTest::qWaitFor(
+        [&app]() { return app.torrentsBackupProgress().startsWith(QStringLiteral("checking")); },
+        10000));
+    app.cancelTorrentsBackup();
+    QVERIFY(!finished.isEmpty() || finished.wait(10000));
+    const QString text = finished.at(0).at(0).toString();
+    QVERIFY2(text.contains(QStringLiteral(
+                 "Add .part to unfinished files is still off: the import stopped while files "
+                 "were being checked. omaseed turns it back on once they are done; it is in "
+                 "Settings › Transmission › Downloads and files.")),
+             qPrintable(text));
+    QVERIFY(!partialOn());
+    QVERIFY(Import::holdsPartialNames(journal));
+
+    // The checks end; the next look puts it back.
+    for (Held &held : m_held)
+        held.checks = 0;
+    app.setLinksInterval(std::chrono::milliseconds(50));
+    QVERIFY(QTest::qWaitFor([&app]() { return !app.outcomes()->current().isEmpty(); }, 5000));
+    QCOMPARE(app.outcomes()->current().value(QStringLiteral("headline")).toString(),
+             QStringLiteral("Transmission's Add .part to unfinished files is on again (it was off "
+                            "for an import)."));
+    QVERIFY(partialOn());
+    QVERIFY(!Import::holdsPartialNames(journal));
+    app.engine()->stop();
 }
 
 QTEST_MAIN(TestAppTransmissionImport)

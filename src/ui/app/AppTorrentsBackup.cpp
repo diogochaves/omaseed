@@ -45,6 +45,7 @@
 #include <QUrl>
 #include <QWindow>
 
+#include <algorithm>
 #include <memory>
 
 namespace omaseed::app {
@@ -182,7 +183,20 @@ QVariantList lossLines(EngineKind from, EngineKind to, const QList<LibraryCrossi
                     .arg(engine));
             break;
         case LibraryCrossing::LossKind::PartialNames:
-            break; // DECISIONS C64: nothing asks for it yet; its line and switch come with #354
+            // DECISIONS C64: with the switch at its end on, the run holds the setting off.
+            add(QCoreApplication::translate(
+                    "App",
+                    "%n will stay short of 100 %: Transmission names their unfinished files "
+                    ".part, and %1 would then no longer find them",
+                    nullptr,
+                    n)
+                    .arg(source));
+            {
+                QVariantMap withSwitch = out.last().toMap();
+                withSwitch.insert(QStringLiteral("toggle"), QStringLiteral("keepNames"));
+                out.last() = withSwitch;
+            }
+            break;
         case LibraryCrossing::LossKind::GroupingNames:
             add(line(n,
                      "1 has tags or labels %1 can't keep: it keeps one label",
@@ -699,6 +713,16 @@ void App::readServerHere(
         QString error;
     };
     auto read = std::make_shared<Read>();
+    // DECISIONS C64: a Transmission's "Add .part to unfinished files", a fourth read. A
+    // journal of ours holding it off counts as on; an unread setting too (the run reads it
+    // again before it turns anything off).
+    TransmissionEngine *transmission = transmissionEngine();
+    m_torrentsPartialNames = false;
+    if (transmission != nullptr) {
+        ++read->waiting;
+        m_torrentsPartialNames = TransmissionTorrentsImport::holdsPartialNames(
+            TorrentsImport::Journal::pathFor(m_server.id));
+    }
     const auto settle = [read, done] {
         if (--read->waiting == 0)
             done(read->here, read->error);
@@ -727,6 +751,14 @@ void App::readServerHere(
         read->here.tags.append(r.value());
         settle();
     });
+    if (transmission != nullptr) {
+        transmission->sessionPreferences()->then(
+            this, [this, settle](const Result<QVariantMap> &r) {
+                if (r.isError() || r.value().value(QStringLiteral("rename_partial_files")).toBool())
+                    m_torrentsPartialNames = true;
+                settle();
+            });
+    }
 }
 
 TorrentsImport::Plan App::torrentsPlanHere(const TorrentsBackup::Contents &contents,
@@ -932,6 +964,16 @@ QVariant App::torrentsImportLosses(const QVariantList &rows) const
     const EngineKind hereEngine = knownEngine(m_server.engine);
     if (fileEngine == hereEngine)
         return QVariantList();
+    return lossLines(fileEngine, hereEngine, torrentsCrossingLosses(rows));
+}
+
+QList<LibraryCrossing::Loss> App::torrentsCrossingLosses(const QVariantList &rows) const
+{
+    if (!m_torrentsFile)
+        return {};
+    const TorrentsBackup::Contents &file = *m_torrentsFile;
+    const EngineKind fileEngine = knownEngine(file.manifest.engine);
+    const EngineKind hereEngine = knownEngine(m_server.engine);
     // C62 XC2 b: a hybrid's padding is written where this machine sees its folder, through
     // the rows as the run maps it and the path map as the run reads it, so the sheet and
     // the run agree (#349: recounted as the rows change).
@@ -940,10 +982,9 @@ QVariant App::torrentsImportLosses(const QVariantList &rows) const
         return !m_freeSpace.localPathFor(TorrentsImportPlan::mapPath(record.savePath, list))
                     .isEmpty();
     };
-    return lossLines(
-        fileEngine,
-        hereEngine,
-        LibraryCrossing::losses(fileEngine, hereEngine, file.records, m_torrentsShapes, sees));
+    // DECISIONS C64: those it would name .part, counted only while the setting is on.
+    return LibraryCrossing::losses(
+        fileEngine, hereEngine, file.records, m_torrentsShapes, sees, m_torrentsPartialNames);
 }
 
 QList<TorrentsImport::PathRow> App::torrentsRows(const QVariantList &rows) const
@@ -1067,6 +1108,46 @@ QString App::torrentsImportResult(const TorrentsImport::Outcome &o,
         say(tr("%1 are not where the file says and stay stopped: %2.")
                 .arg(misplaced.size())
                 .arg(firstNames(misplaced)));
+    // DECISIONS C64: what became of Transmission's "Add .part to unfinished files".
+    const int named = o.shortNamed;
+    switch (o.partialNames) {
+    case TorrentsImportPlan::PartialNames::Untouched:
+        break;
+    case TorrentsImportPlan::PartialNames::OffAndBack:
+        if (named > 0)
+            say(QCoreApplication::translate(
+                "App",
+                "Add .part to unfinished files was off during the import and is on again: %n "
+                "short of 100 % keep their files' names. A recheck while it is on names them "
+                ".part again (Settings › Transmission › Downloads and files).",
+                nullptr,
+                named));
+        break;
+    case TorrentsImportPlan::PartialNames::StillOff:
+        say(tr("Add .part to unfinished files is still off: the import stopped while files "
+               "were being checked. omaseed turns it back on once they are done; it is in "
+               "Settings › Transmission › Downloads and files."));
+        break;
+    case TorrentsImportPlan::PartialNames::ChangedMeanwhile:
+        if (named > 0)
+            say(QCoreApplication::translate(
+                "App",
+                "Add .part to unfinished files was turned on again during the import, not by "
+                "omaseed: %n short of 100 % may have files named .part.",
+                nullptr,
+                named));
+        break;
+    case TorrentsImportPlan::PartialNames::NotTurnedOff:
+        if (named > 0)
+            say(QCoreApplication::translate(
+                    "App",
+                    "Add .part to unfinished files couldn't be turned off (%1): %n short of "
+                    "100 % may have files named .part.",
+                    nullptr,
+                    named)
+                    .arg(o.partialNamesWhy));
+        break;
+    }
     if (o.keptManual > 0)
         say(count(o.keptManual,
                   "1 torrent kept its folder by hand: automatic management "
@@ -1132,6 +1213,15 @@ void App::applyTorrentsImport(const QVariantMap &choice)
     TorrentsImport::Options options;
     options.rows = torrentsRows(choice.value(QStringLiteral("rows")).toList());
     options.check = choice.value(QStringLiteral("check"), true).toBool();
+    // DECISIONS C64: the switch on the sheet's .part line, on unless turned off; without
+    // that line (nothing would be renamed) the setting is left alone.
+    if (transmission != nullptr && choice.value(QStringLiteral("keepNames"), true).toBool()) {
+        const QList<LibraryCrossing::Loss> losses =
+            torrentsCrossingLosses(choice.value(QStringLiteral("rows")).toList());
+        options.keepNames = std::any_of(losses.cbegin(), losses.cend(), [](const auto &loss) {
+            return loss.kind == LibraryCrossing::LossKind::PartialNames;
+        });
+    }
     options.journalPath = TorrentsImport::Journal::pathFor(m_server.id);
     // #64, #67: the rename guard reads the server's folders where this machine sees them.
     options.localPathFor = [this](const QString &serverPath) {
@@ -1203,6 +1293,43 @@ void App::finishImportedLinks()
         return;
     m_linksAsked.start();
     const QString journal = TorrentsImport::Journal::pathFor(m_server.id);
+    // DECISIONS C64: a cut-off import's held "Add .part to unfinished files" first, once
+    // nothing on the daemon checks; the links then, in the same look (never beside it: the
+    // journal is one run's at a time).
+    if (transmission != nullptr && TransmissionTorrentsImport::holdsPartialNames(journal)) {
+        auto *putBack = new TransmissionTorrentsImport(transmission, this);
+        m_linksFinisher = putBack;
+        connect(putBack,
+                &TransmissionTorrentsImport::partialNamesPutBack,
+                this,
+                [this, putBack, journal](const TorrentsImport::Outcome &o) {
+                    putBack->deleteLater();
+                    if (m_linksFinisher == putBack)
+                        m_linksFinisher.clear();
+                    if (o.partialNames == TorrentsImportPlan::PartialNames::OffAndBack) {
+                        const QString text =
+                            tr("Transmission's Add .part to unfinished files is on again (it "
+                               "was off for an import).");
+                        qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
+                        m_outcomes->reportWords({{QStringLiteral("kind"), QStringLiteral("done")},
+                                                 {QStringLiteral("mark"), QStringLiteral("✓")},
+                                                 {QStringLiteral("headline"), text}});
+                    }
+                    if (m_torrentsRunning.isEmpty() && !m_linksFinisher)
+                        finishLinksIn(journal);
+                });
+        putBack->putBackPartialNames(journal);
+        return;
+    }
+    finishLinksIn(journal);
+}
+
+void App::finishLinksIn(const QString &journal)
+{
+    TransmissionEngine *transmission = transmissionEngine();
+    DelugeEngine *deluge = delugeEngine();
+    if (transmission == nullptr && deluge == nullptr)
+        return;
     // The journal's shape is one (TorrentsImportPlan), so either engine's count reads it.
     if (TransmissionTorrentsImport::linksWaiting(journal) == 0)
         return;

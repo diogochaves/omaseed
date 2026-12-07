@@ -2281,9 +2281,14 @@ public:
     /// The can't-be-kept lines for `rows` ([{from, to}]), `[{text, mark}]` (mark "red" or
     /// "yellow"), recounted as the rows change: a hybrid's padding is written only where
     /// this machine sees its folder (DECISIONS C62 XC2 b; #349). Undefined with no file read.
+    /// A line may also carry `toggle`, the `choice` key a switch at its end sets (on by
+    /// default): `"keepNames"` on the line of the torrents a Transmission with "Add .part to
+    /// unfinished files" on would rename (DECISIONS C64).
     Q_INVOKABLE QVariant torrentsImportLosses(const QVariantList &rows) const;
-    /// Imports what readTorrentsImport last read: `choice` = `{rows: [{from, to}], check}`.
-    /// `torrentsImportFinished` says what it did.
+    /// Imports what readTorrentsImport last read: `choice` = `{rows: [{from, to}], check,
+    /// keepNames}`. `keepNames` (default true) holds a Transmission's "Add .part to unfinished
+    /// files" off while the import checks, only when the sheet showed its line (DECISIONS
+    /// C64). `torrentsImportFinished` says what it did.
     Q_INVOKABLE void applyTorrentsImport(const QVariantMap &choice);
     /// Stops the export or import on its way. What an import added stays; running the same
     /// file again finishes it.
@@ -2292,8 +2297,12 @@ public:
     /// app is on, finished from its journal once their details have arrived (their file choices and
     /// renames, their check). Looked at after a connect and then on a poll, never more often
     /// than `setLinksInterval` (a minute) and never while an export or import runs; one
-    /// outcome strip says how many were finished.
+    /// outcome strip says how many were finished. First, a Transmission's "Add .part to
+    /// unfinished files" a cut-off import left off is put back once nothing checks, and a
+    /// strip says so (DECISIONS C64).
     void finishImportedLinks();
+    /// finishImportedLinks' second half: the links waiting in `journal`, finished.
+    void finishLinksIn(const QString &journal);
     /// How long between two looks at the journal's links; a test shortens it.
     void setLinksInterval(std::chrono::milliseconds interval) { m_linksInterval = interval; }
 
@@ -2398,6 +2407,12 @@ private:
     /// Each .torrent's shape in the file read, by record id (C62 XC1, XC2, XC4): only into a
     /// Transmission from another engine's file.
     omaseed::core::LibraryCrossing::Shapes m_torrentsShapes;
+    /// DECISIONS C64: the Transmission read for the import has "Add .part to unfinished
+    /// files" on, or a journal of ours holds it off (it is on for the people who use it).
+    bool m_torrentsPartialNames = false;
+    /// What the server can't keep of the file read, for `rows` (C62, C64).
+    QList<omaseed::core::LibraryCrossing::Loss>
+    torrentsCrossingLosses(const QVariantList &rows) const;
     QString m_torrentsRunning;
     QString m_torrentsProgress;
     int m_torrentsRead = 0; ///< which read is the latest, so a slow one never opens the sheet

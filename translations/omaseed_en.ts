@@ -83,7 +83,7 @@
 <context>
     <name>App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="+146"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="+147"/>
         <source>%n can&apos;t be added: %1 reads no v2-only torrent, nor a hybrid whose padding repeats a name</source>
         <translation>
             <numerusform>%n can&apos;t be added: %1 reads no v2-only torrent, nor a hybrid whose padding repeats a name</numerusform>
@@ -115,7 +115,15 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+844"/>
+        <location line="+9"/>
+        <source>%n will stay short of 100 %: Transmission names their unfinished files .part, and %1 would then no longer find them</source>
+        <translation>
+            <numerusform>%n will stay short of 100 %: Transmission names its unfinished files .part, and %1 would then no longer find them</numerusform>
+            <numerusform>%n will stay short of 100 %: Transmission names their unfinished files .part, and %1 would then no longer find them</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+878"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
             <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
@@ -147,7 +155,31 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+7026"/>
+        <location line="+20"/>
+        <source>Add .part to unfinished files was off during the import and is on again: %n short of 100 % keep their files&apos; names. A recheck while it is on names them .part again (Settings › Transmission › Downloads and files).</source>
+        <translation>
+            <numerusform>Add .part to unfinished files was off during the import and is on again: %n short of 100 % keeps its files&apos; names. A recheck while it is on names them .part again (Settings › Transmission › Downloads and files).</numerusform>
+            <numerusform>Add .part to unfinished files was off during the import and is on again: %n short of 100 % keep their files&apos; names. A recheck while it is on names them .part again (Settings › Transmission › Downloads and files).</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+15"/>
+        <source>Add .part to unfinished files was turned on again during the import, not by omaseed: %n short of 100 % may have files named .part.</source>
+        <translation>
+            <numerusform>Add .part to unfinished files was turned on again during the import, not by omaseed: %n short of 100 % may have files named .part.</numerusform>
+            <numerusform>Add .part to unfinished files was turned on again during the import, not by omaseed: %n short of 100 % may have files named .part.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+9"/>
+        <source>Add .part to unfinished files couldn&apos;t be turned off (%1): %n short of 100 % may have files named .part.</source>
+        <translation>
+            <numerusform>Add .part to unfinished files couldn&apos;t be turned off (%1): %n short of 100 % may have files named .part.</numerusform>
+            <numerusform>Add .part to unfinished files couldn&apos;t be turned off (%1): %n short of 100 % may have files named .part.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/ui/app/App.cpp" line="+7057"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -829,7 +861,7 @@
 <context>
     <name>Keymap</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Keymap.qml" line="+2727"/>
+        <location filename="../src/ui/qml/Keymap.qml" line="+2755"/>
         <location line="+6"/>
         <source>%n selected</source>
         <translation>
@@ -906,7 +938,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+208"/>
+        <location line="+209"/>
         <source>%n skipped hold %1</source>
         <translation>
             <numerusform>%n skipped holds %1</numerusform>
@@ -955,7 +987,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+527"/>
+        <location line="+537"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -1302,7 +1334,7 @@
 <context>
     <name>SettingsModal</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1051"/>
+        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1016"/>
         <source>%1: %n token(s) left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</source>
         <translation>
             <numerusform>%1: %n token left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</numerusform>
@@ -1310,7 +1342,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1491"/>
+        <location line="+1623"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -1395,7 +1427,7 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-6140"/>
+        <location filename="../src/ui/app/App.cpp" line="-6171"/>
         <location line="+3029"/>
         <location line="+35"/>
         <location line="+31"/>
@@ -1407,7 +1439,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1039"/>
+        <location line="+1061"/>
         <source>%n files</source>
         <translation>
             <numerusform>%n file</numerusform>
@@ -1415,7 +1447,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1840"/>
+        <location line="+1849"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1455,7 +1487,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-736"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-808"/>
         <source>%n torrents with their folders, labels, limits and renames, in one private file.</source>
         <translation>
             <numerusform>%n torrent with its folder, labels, limits and renames, in one private file.</numerusform>
@@ -1479,7 +1511,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+577"/>
+        <location line="+596"/>
         <source>Import %n torrents into %1</source>
         <translation>
             <numerusform>Import %n torrent into %1</numerusform>
@@ -1487,7 +1519,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+60"/>
+        <location line="+69"/>
         <source>%n save paths don&apos;t start with %1 and are kept as they are</source>
         <translation>
             <numerusform>%n save path doesn&apos;t start with %1 and is kept as it is</numerusform>
