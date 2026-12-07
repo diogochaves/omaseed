@@ -47,16 +47,21 @@
 # hybrid of three files of different sizes (it gets padding), a hybrid with two files of one
 # size (two paddings of one name: refused), a v2-only one (refused), a hybrid whose first
 # `.pad/` file is put there first with data (a conflict) and a v1 pack added without its top
-# folder (contentLayout NoSubfolder). Exported, imported into the Transmission playground
-# (whose path map also covers its download folder, so omaseed sees its disks): the sheet's red
-# line counts 2, the yellow padding line says its size, the no-top-folder line, the import
-# count down by 2; on the daemon the padded one at 100 % and seeding, the conflicting one
-# stopped and short, the refused ones absent; the result names them all, no "Not done"; the
-# pad files sparse (0 blocks); the data's sha256 unchanged (Transmission names an unfinished
-# torrent's files *.part, its own setting: the walk says which). With DELUGE_TEST_PASS, the
-# same file into the Deluge playground, once the Transmission has let go of the torrents and
-# their .part names are put back: no new line, all five at 100 %. Both daemons are cleaned of
-# the walk's torrents afterwards, their files left in the box.
+# folder (contentLayout NoSubfolder), and a v1 pack of two files, one of them overwritten after
+# it was complete and rechecked, so it is exported unfinished at 50 % (Half Done). Exported,
+# imported into the Transmission playground (whose path map also covers its download folder, so
+# omaseed sees its disks), with its "Add .part to unfinished files" (rename_partial_files) turned
+# on for the stage and put back to what it was after: the sheet's red line counts 2, the yellow
+# padding line says its size, the no-top-folder line, the yellow .part line (C64 PN1) with its
+# switch "keep their names" on, the import count down by 2; on the daemon the padded one at
+# 100 % and seeding, the conflicting one stopped and short, Half Done stopped (read whole by
+# Transmission's add-time check until #363), the refused ones absent, rename_partial_files on
+# again (PN2); the result names them all and says the setting is on again (PN3), no "Not done";
+# the pad files sparse (0 blocks); no file named *.part in ~/Torrents; the data's sha256
+# unchanged. With DELUGE_TEST_PASS, the same file into the Deluge
+# playground once the Transmission has let go of the torrents (no .part name to put back): no
+# new line, five at 100 % and Half Done left stopped. Both daemons are cleaned of the walk's
+# torrents afterwards, their files left in the box.
 #
 # The Deluge stage needs deluge-web's password (DELUGE_TEST_PASS in the environment or in
 # dev.env, which test-server.sh start --deluge makes). Without it the stage is skipped, said
@@ -114,6 +119,7 @@ DE_STARTED=0
 DE_LABELS=""  # the labels the import made, removed afterwards
 HY_TR_IDS=()  # the hybrids stage's torrents as Transmission knows them (v1 hashes)
 HY_DE_IDS=()  # and as a Deluge may (either hash)
+HY_TR_PARTIAL_WAS=""  # the playground's rename_partial_files before the hybrids stage turned it on
 INTERACTIVE=0
 OUT=""
 case "${1:-}" in
@@ -417,6 +423,8 @@ cleanup() {
     fi
     if [ "$FROM" != qbt ]; then
         off_transmission
+        [ -z "$HY_TR_PARTIAL_WAS" ] ||
+            trpc session_set "{\"rename_partial_files\":$HY_TR_PARTIAL_WAS}" >/dev/null 2>&1 || true
         if [ "$TR_STARTED" = 1 ] && [ "$INTERACTIVE" = 0 ]; then
             "$repo/scripts/dev/test-server.sh" stop --transmission >/dev/null 2>&1 || true
             [ "$TR_MADE" = 0 ] || rm -rf "${TR_PROFILE:?}"
@@ -481,13 +489,12 @@ PY
 # hy_kb BYTES: as omaseed's Format::size prints a few KiB ("40 KB").
 hy_kb() { python3 -c 'import sys; print("%d KB" % round(int(sys.argv[1]) / 1024))' "$1"; }
 
-# hy_sums: the sha256 of every data file under ~/Torrents, the padding left out, by name
-# without the ".part" a Transmission gives an unfinished torrent's files (rename-partial-files,
-# on by default and on the playground): the bytes are what is compared.
+# hy_sums: the sha256 of every data file under ~/Torrents, the padding left out, by name. A
+# file Transmission renamed NAME.part would read as changed (C64: none should be).
 hy_sums() {
     # shellcheck disable=SC2016 # expanded by the box's sh
     omabox run -b "$BOX" -- sh -c 'cd "$1" && find . -type f -not -path "*/.pad/*" -print0 | xargs -0 sha256sum' sh "$SOURCE_DIR" |
-        sed 's/\.part$//' | sort -k 2
+        sort -k 2
 }
 
 # not_shown "WHAT" TEXT: omaseed's window holds no TEXT now.
@@ -499,9 +506,9 @@ not_shown() {
 }
 
 hybrids_walk() {
-    local three twins v2 held flat three_v1 twins_v1 v2_v1 held_v1 flat_v1 pads size held_pad total=0
-    step "Five torrents in the source" "In the box, KiB files in ~/Torrents, each made a torrent of 16 KiB pieces by the source's own creator: Hybrid Three (a hybrid of three files of different sizes: it gets padding), Hybrid Twins (a hybrid with two files of one size: two paddings of one name, refused), V2 Only (refused), Hybrid Held (a hybrid whose first .pad/ file is put there first, with data: a conflict) and Flat Pack (v1, two files, added without its top folder into ~/Torrents/shelf). Added to the source and checked complete."
-    mkdir -p "$home/Torrents"/{"Hybrid Three","Hybrid Twins","V2 Only","Hybrid Held","Flat Pack"} "$home/Torrents/shelf"
+    local three twins v2 held flat half three_v1 twins_v1 v2_v1 held_v1 flat_v1 half_v1 pads size held_pad total=0
+    step "Six torrents in the source" "In the box, KiB files in ~/Torrents, each made a torrent of 16 KiB pieces by the source's own creator: Hybrid Three (a hybrid of three files of different sizes: it gets padding), Hybrid Twins (a hybrid with two files of one size: two paddings of one name, refused), V2 Only (refused), Hybrid Held (a hybrid whose first .pad/ file is put there first, with data: a conflict), Flat Pack (v1, two files, added without its top folder into ~/Torrents/shelf) and Half Done (v1, two files of two pieces each). Added to the source and checked complete; then Half Done's second file is overwritten with other bytes, the torrent stopped and rechecked: 50 %."
+    mkdir -p "$home/Torrents"/{"Hybrid Three","Hybrid Twins","V2 Only","Hybrid Held","Flat Pack","Half Done"} "$home/Torrents/shelf"
     head -c 20000 /dev/urandom >"$home/Torrents/Hybrid Three/a.bin"
     head -c 50000 /dev/urandom >"$home/Torrents/Hybrid Three/b.bin"
     head -c 70000 /dev/urandom >"$home/Torrents/Hybrid Three/c.bin"
@@ -515,11 +522,14 @@ hybrids_walk() {
     head -c 3000 /dev/urandom >"$home/Torrents/Hybrid Held/c.bin"
     head -c 30000 /dev/urandom >"$home/Torrents/Flat Pack/x.bin"
     head -c 40000 /dev/urandom >"$home/Torrents/Flat Pack/y.bin"
+    head -c 32768 /dev/urandom >"$home/Torrents/Half Done/p.bin"
+    head -c 32768 /dev/urandom >"$home/Torrents/Half Done/q.bin"
     hy_torrent "Hybrid Three" hybrid
     hy_torrent "Hybrid Twins" hybrid
     hy_torrent "V2 Only" v2
     hy_torrent "Hybrid Held" hybrid
     hy_torrent "Flat Pack" v1
+    hy_torrent "Half Done" v1
     # The flat one's files straight in ~/Torrents/shelf, as qBittorrent's NoSubfolder keeps them.
     mv "$home/Torrents/Flat Pack"/*.bin "$home/Torrents/shelf/"
     rmdir "$home/Torrents/Flat Pack"
@@ -527,32 +537,48 @@ hybrids_walk() {
         -F "torrents=@$BOX_HOME/Downloads/Hybrid Three.torrent" \
         -F "torrents=@$BOX_HOME/Downloads/Hybrid Twins.torrent" \
         -F "torrents=@$BOX_HOME/Downloads/V2 Only.torrent" \
-        -F "torrents=@$BOX_HOME/Downloads/Hybrid Held.torrent" >/dev/null
+        -F "torrents=@$BOX_HOME/Downloads/Hybrid Held.torrent" \
+        -F "torrents=@$BOX_HOME/Downloads/Half Done.torrent" >/dev/null
     source_api torrents/add -F "savepath=$SOURCE_DIR/shelf" -F contentLayout=NoSubfolder \
         -F "torrents=@$BOX_HOME/Downloads/Flat Pack.torrent" >/dev/null
     # shellcheck disable=SC2329 # wait_for calls it
-    five_complete() {
+    six_complete() {
         source_api torrents/info | python3 -c '
 import json, sys
 done = [t for t in json.load(sys.stdin) if t["progress"] >= 1 and not t["state"].startswith("checking")]
-sys.exit(0 if len(done) == 5 else 1)'
+sys.exit(0 if len(done) == 6 else 1)'
     }
-    wait_for "the source has the five, complete" 120 five_complete
+    wait_for "the source has the six, complete" 120 six_complete
+    # Half Done made unfinished: its second file's bytes are no longer the torrent's.
+    half="$(hash_of "Half Done")"
+    source_api torrents/stop -d "hashes=$half" >/dev/null
+    head -c 32768 /dev/urandom >"$home/Torrents/Half Done/q.bin"
+    source_api torrents/recheck -d "hashes=$half" >/dev/null
+    # shellcheck disable=SC2329 # wait_for calls it
+    half_done() {
+        source_api torrents/info | python3 -c '
+import json, sys
+t = next(t for t in json.load(sys.stdin) if t["hash"] == sys.argv[1])
+sys.exit(0 if t["progress"] == 0.5 and t["state"].startswith("stopped") else 1)' "$half"
+    }
+    wait_for "Half Done: rechecked to 50 %, stopped" 60 half_done
     source_api torrents/info >"$work/hy-source.json"
     # Each torrent's ids: qBittorrent's hash (a hybrid's v2 cut short) and Transmission's v1.
     eval "$(python3 - "$work/hy-source.json" <<'PY'
 import json, sys
-names = {"Hybrid Three": "three", "Hybrid Twins": "twins", "V2 Only": "v2", "Hybrid Held": "held", "Flat Pack": "flat"}
+names = {"Hybrid Three": "three", "Hybrid Twins": "twins", "V2 Only": "v2", "Hybrid Held": "held", "Flat Pack": "flat",
+         "Half Done": "half"}
 for t in json.load(open(sys.argv[1])):
     key = names[t["name"]]
     print("%s=%s; %s_v1=%s" % (key, t["hash"], key, t.get("infohash_v1", "")))
 PY
 )"
-    [ -n "${three_v1:-}" ] && [ -n "${held_v1:-}" ] && [ -n "${flat_v1:-}" ] || fail "no v1 hash for a hybrid or the flat pack"
-    pass "Hybrid Three, Hybrid Held and Flat Pack have v1 hashes; V2 Only has none (${v2_v1:-none})"
-    HY_TR_IDS=("$three_v1" "$held_v1" "$flat_v1")
+    [ -n "${three_v1:-}" ] && [ -n "${held_v1:-}" ] && [ -n "${flat_v1:-}" ] && [ -n "${half_v1:-}" ] ||
+        fail "no v1 hash for a hybrid or a v1 pack"
+    pass "Hybrid Three, Hybrid Held, Flat Pack and Half Done have v1 hashes; V2 Only has none (${v2_v1:-none})"
+    HY_TR_IDS=("$three_v1" "$held_v1" "$flat_v1" "$half_v1")
     [ -z "$twins_v1" ] || HY_TR_IDS+=("$twins_v1")
-    HY_DE_IDS=("$three" "$three_v1" "$twins" "$v2" "$held" "$held_v1" "$flat" "$flat_v1")
+    HY_DE_IDS=("$three" "$three_v1" "$twins" "$v2" "$held" "$held_v1" "$flat" "$flat_v1" "$half" "$half_v1")
     [ -z "$twins_v1" ] || HY_DE_IDS+=("$twins_v1")
     off_transmission  # what an earlier run may have left
     off_deluge
@@ -588,7 +614,14 @@ PY
     choose_save "$BOX"
     wait_for "the file is written" 30 in_box test -s "$EXPORT"
 
-    step "Switch to the Transmission" "omaseed's default server becomes the Transmission playground (its path map also says this machine sees the daemon's download folder, so omaseed sees its disks) and it starts again on it. Settings › Transmission (ctrl+shift+,), 7 for Backup, l to the rows, j to the second."
+    step "Switch to the Transmission" "The playground's Add .part to unfinished files (rename_partial_files) read, and turned on for the stage if it is off (put back at the end). omaseed's default server becomes the Transmission playground (its path map also says this machine sees the daemon's download folder, so omaseed sees its disks) and it starts again on it. Settings › Transmission (ctrl+shift+,), 7 for Backup, l to the rows, j to the second."
+    local was
+    was="$(trpc session_get '{"fields":["rename_partial_files"]}' |
+        python3 -c 'import json, sys; print(str(json.load(sys.stdin)["result"]["rename_partial_files"]).lower())')"
+    case "$was" in true | false) ;; *) fail "the playground's rename_partial_files reads \"$was\"" ;; esac
+    HY_TR_PARTIAL_WAS="$was"
+    trpc session_set '{"rename_partial_files":true}' >/dev/null || fail "rename_partial_files can't be set on"
+    pass "the playground names unfinished files .part (rename_partial_files on; it was $was)"
     write_servers transmission
     "$APP_BOX" restart -b "$BOX" >/dev/null
     keys ctrl+shift+comma
@@ -597,19 +630,25 @@ PY
     keys l
     keys j
 
-    step "Import into the Transmission" "enter on Import torrents; the file's path typed into the portal's open dialog. The sheet: 3 to import, 2 left out; can't be kept on Transmission: 2 can't be added (red ×), 2 hybrids get their padding (yellow, its size), 1 saved without its top folder (yellow). enter imports."
+    step "Import into the Transmission" "enter on Import torrents; the file's path typed into the portal's open dialog. The sheet: 4 to import, 2 left out; can't be kept on Transmission: 2 can't be added (red ×), 2 hybrids get their padding (yellow, its size), 1 saved without its top folder (yellow), 1 will stay short of 100 % with the switch keep their names, on (yellow). enter imports."
     keys Return
     omabox wait -b "$BOX" --timeout 10s window "Import torrents into transmission" >/dev/null 2>&1 || fail "no open dialog"
     choose_file "$BOX" "$EXPORT"
     chooser_keys "$BOX" Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into transmission" >/dev/null 2>&1 || true
-    expect_text "the sheet is for the Transmission" "Import 5 torrents into transmission"
+    expect_text "the sheet is for the Transmission" "Import 6 torrents into transmission"
     expect_text "the red line counts 2 (XC1)" "2 can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a name"
     expect_text "the padding line, with its size (XC2 b)" "2 are hybrids of several files: Transmission counts their padding, which qBittorrent never writes. omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes"
     expect_text "the no-top-folder line (XC4)" "1 is saved without its top folder: Transmission keeps one, so it stays stopped"
+    expect_text "the .part line counts Half Done (C64 PN1)" "1 will stay short of 100 %: Transmission names its unfinished files .part, and qBittorrent would then no longer find them"
+    if omabox tree -b "$BOX" --window omaseed --find 'keep their names [checked]' >/dev/null 2>&1; then
+        pass "its switch keep their names (keepNamesSwitch) is on"
+    else
+        fail "no switch keep their names, on, in the sheet"
+    fi
     expect_text "the plan leaves the two out" "left out, see below"
-    expect_text "the import count is down by 2" "import 3"
-    shot "Import 5 torrents into transmission, From box's export … · qBittorrent 5.x: new 3, left out 2; can't be kept on Transmission: × 2 can't be added (red), ! 2 are hybrids of several files … omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes, ! 1 is saved without its top folder (yellow); import 3." sheet
+    expect_text "the import count is down by 2" "import 4"
+    shot "Import 6 torrents into transmission, From box's export … · qBittorrent 5.x: new 4, left out 2; can't be kept on Transmission: × 2 can't be added (red), ! 2 are hybrids of several files … omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes, ! 1 is saved without its top folder (yellow), ! 1 will stay short of 100 %: Transmission names their unfinished files .part … with the switch keep their names, on (yellow); import 4." sheet
     keys Return
     # shellcheck disable=SC2329 # wait_for calls it
     tr_settled() {
@@ -618,34 +657,40 @@ import json, sys
 ours = [t for t in json.load(sys.stdin)["result"]["torrents"] if t["hash_string"] in sys.argv[1:]]
 busy = [t for t in ours if t["status"] in (1, 2)]
 seeding = [t for t in ours if t["status"] == 6]
-sys.exit(0 if len(ours) == 3 and not busy and len(seeding) == 1 else 1)' "$three_v1" "$held_v1" "$flat_v1"
+sys.exit(0 if len(ours) == 4 and not busy and len(seeding) == 1 else 1)' "$three_v1" "$held_v1" "$flat_v1" "$half_v1"
     }
-    wait_for "the daemon has the three, checked, the padded one seeding" 120 tr_settled
-    expect_text "the result: 3 imported" "Imported into transmission: 3 torrents." 60
+    wait_for "the daemon has the four, checked, the padded one seeding" 120 tr_settled
+    expect_text "the result: 4 imported" "Imported into transmission: 4 torrents." 60
     expect_text "the result names the two not sent" "2 weren't sent: Transmission can't add them (v2-only or a hybrid whose padding repeats a name):"
     expect_text "the padded one, with its padding's size" "1 hybrid got its padding written (zeros, $(hy_kb "$size"), sparse): Hybrid Three."
     expect_text "the held one, stopped short" "1 hybrid stays stopped short of 100 %: its padding isn't on disk. Start it to fetch it from peers: Hybrid Held."
     expect_text "the flat one" "1 is saved without its top folder: Transmission keeps one, so it stays stopped: Flat Pack."
+    expect_text "the .part setting was off and is on again (C64 PN3)" "Add .part to unfinished files was off during the import and is on again: 2 short of 100 % keep their files' names."
     not_shown "nothing reads as Not done" "Not done"
-    shot "The note under the rows: Imported into transmission: 3 torrents. After the check: 1 started, 2 left stopped. 2 weren't sent … 1 hybrid got its padding written … 1 hybrid stays stopped short of 100 % … 1 is saved without its top folder …" note
+    shot "The note under the rows: Imported into transmission: 4 torrents. After the check: 1 started, 3 left stopped. 2 weren't sent … 1 hybrid got its padding written … 1 hybrid stays stopped short of 100 % … 1 is saved without its top folder … Add .part to unfinished files was off during the import and is on again …" note
 
-    step "Check on the daemon and on disk" "Every torrent as Transmission lists it; the pad files written sparse; the data unchanged."
+    step "Check on the daemon and on disk" "Every torrent as Transmission lists it; Add .part to unfinished files on again; the pad files written sparse; no file named .part; the data unchanged."
     trpc torrent_get '{"fields":["hash_string","name","percent_done","left_until_done","status"]}' >"$work/daemon.json"
-    python3 - "$work/daemon.json" "$three_v1" "$held_v1" "$flat_v1" "$twins_v1" <<'PY' >"$work/compare" || true
+    python3 - "$work/daemon.json" "$three_v1" "$held_v1" "$flat_v1" "$twins_v1" "$half_v1" <<'PY' >"$work/compare" || true
 import json, sys
-path, three, held, flat, twins = sys.argv[1:]
+path, three, held, flat, twins, half = sys.argv[1:]
 every = {t["hash_string"]: t for t in json.load(open(path))["result"]["torrents"]}
 def say(ok, what):
     print(("ok " if ok else "NO ") + what)
-for h, name in ((three, "Hybrid Three"), (held, "Hybrid Held"), (flat, "Flat Pack")):
+for h, name in ((three, "Hybrid Three"), (held, "Hybrid Held"), (flat, "Flat Pack"), (half, "Half Done")):
     say(h in every, "%s is on the daemon" % name)
-if not all(h in every for h in (three, held, flat)):
+if not all(h in every for h in (three, held, flat, half)):
     sys.exit(0)
 t = every[three]
 say(t["percent_done"] == 1 and t["status"] == 6, "Hybrid Three: 100 %% and seeding (%s, status %s)" % (t["percent_done"], t["status"]))
 t = every[held]
 say(t["percent_done"] < 1 and t["status"] == 0, "Hybrid Held: stopped, short (%.3f)" % t["percent_done"])
 say(every[flat]["status"] == 0, "Flat Pack: stopped")
+t = every[half]
+# Transmission 4.1's add-time check takes files older than a few seconds as whole, and omaseed
+# asks no check of its own for it (#363): until that is fixed, Half Done is checked stopped and
+# its percent said, not 50 %. C64's .part check still bites on Hybrid Held, short of its padding.
+say(t["status"] == 0, "Half Done: stopped (%.3f done as Transmission reads it; 0.5 once #363 is fixed)" % t["percent_done"])
 say(twins not in every, "Hybrid Twins was never sent")
 say(not any(t["name"] == "V2 Only" for t in every.values()), "V2 Only was never sent")
 PY
@@ -653,6 +698,10 @@ PY
         if [ "$verdict" = ok ]; then pass "$what"; else fail "$what"; fi
     done <"$work/compare"
     [ -s "$work/compare" ] || fail "the daemon's check printed nothing"
+    [ "$(trpc session_get '{"fields":["rename_partial_files"]}' |
+        python3 -c 'import json, sys; print(json.load(sys.stdin)["result"]["rename_partial_files"])')" = True ] ||
+        fail "rename_partial_files is not on again after the import"
+    pass "rename_partial_files is on again on the daemon (C64 PN2)"
     while read -r n rel; do
         local file="$home/Torrents/Hybrid Three/$rel"
         [ "$(stat -c %s "$file" 2>/dev/null)" = "$n" ] || fail "Hybrid Three: $rel is not $n bytes"
@@ -670,22 +719,20 @@ PY
     fi
     local parts
     parts="$(cd "$home/Torrents" && find . -name '*.part' | sort | tr '\n' ' ')"
-    pass "files Transmission renamed *.part (an unfinished torrent's, its own setting): ${parts:-none}"
+    [ -z "$parts" ] || fail "Transmission renamed files *.part: $parts"
+    pass "no file named *.part in ~/Torrents: the short ones keep their names (C64)"
 
     if [ "$DE_ON" != 1 ]; then
         printf '\n\033[33mThe Deluge leg was skipped: no DELUGE_TEST_PASS (or no deluged).\033[0m\n'
         [ "$INTERACTIVE" = 1 ] || printf '\n**The Deluge leg was skipped**: no DELUGE_TEST_PASS (or no deluged).\n' >>"$OUT/index.md"
         return 0
     fi
-    step "Import the same file into the Deluge" "omaseed's default server becomes the Deluge playground. Settings › Deluge, 8, l, j, enter on Import torrents; the qBittorrent's file typed into the dialog. Deluge takes them all (board 73 §1): no new line. enter imports; all five check 100 %."
-    # The Transmission lets the files go (they stay), and its ".part" names are put back, so the
+    step "Import the same file into the Deluge" "omaseed's default server becomes the Deluge playground. Settings › Deluge, 8, l, j, enter on Import torrents; the qBittorrent's file typed into the dialog. Deluge takes them all (board 73 §1): no new line. enter imports; five check 100 %, Half Done 50 %, left stopped."
+    # The Transmission lets the files go (they stay); no .part name to put back (C64), so the
     # Deluge finds them as the qBittorrent left them.
     off_transmission
-    local part
-    while IFS= read -r -d '' part; do
-        mv -n -- "$part" "${part%.part}"
-    done < <(find "$home/Torrents" -name '*.part' -print0)
-    pass "off the Transmission (files left), its .part names put back"
+    [ -z "$(find "$home/Torrents" -name '*.part' -print -quit)" ] || fail "a file named .part in ~/Torrents"
+    pass "off the Transmission (files left), nothing named .part to put back"
     write_servers deluge
     "$APP_BOX" restart -b "$BOX" >/dev/null
     keys ctrl+shift+comma
@@ -698,12 +745,13 @@ PY
     choose_file "$BOX" "$EXPORT"
     chooser_keys "$BOX" Return
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into deluge" >/dev/null 2>&1 || true
-    expect_text "the sheet is for the Deluge" "Import 5 torrents into deluge"
-    expect_text "all five go" "import 5"
+    expect_text "the sheet is for the Deluge" "Import 6 torrents into deluge"
+    expect_text "all six go" "import 6"
     not_shown "no can't-be-added line on a Deluge" "can't be added"
     not_shown "no padding line on a Deluge" "hybrids of several files"
     not_shown "no top-folder line on a Deluge" "without their top folder"
-    shot "Import 5 torrents into deluge, From box's export … · qBittorrent 5.x: new 5; none of board 73's lines; import 5." sheet
+    not_shown "no .part line on a Deluge" "will stay short of 100 %"
+    shot "Import 6 torrents into deluge, From box's export … · qBittorrent 5.x: new 6; none of board 73's lines; import 6." sheet
     keys Return
     # shellcheck disable=SC2329 # wait_for calls it
     de_whole() {
@@ -715,10 +763,10 @@ whole = [t for t in ours if t["progress"] == 100 and t["state"] not in ("Checkin
 print(" ".join("%s:%s" % (t["state"], t["progress"]) for t in ours), file=sys.stderr)
 sys.exit(0 if len(whole) == 5 else 1)' "${HY_DE_IDS[@]}" 2>"$work/deluge-states"
     }
-    expect_text "the result: 5 imported" "Imported into deluge: 5 torrents." 120
-    expect_text "all five checked whole and started" "After the check: 5 started."
+    expect_text "the result: 6 imported" "Imported into deluge: 6 torrents." 120
+    expect_text "five checked whole and started, Half Done left stopped" "After the check: 5 started, 1 left stopped."
     de_whole || sleep 0  # the states it read, for the line below
-    wait_for "the Deluge has all five at 100 % ($(cat "$work/deluge-states"))" 60 de_whole
+    wait_for "the Deluge has five at 100 % ($(cat "$work/deluge-states"))" 60 de_whole
     not_shown "nothing reads as Not done" "Not done"
     shot "The note under the rows: Imported into deluge: 5 torrents. After the check: …" note
     hy_sums >"$work/sums-after"
