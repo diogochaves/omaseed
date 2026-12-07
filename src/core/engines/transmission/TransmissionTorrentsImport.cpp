@@ -686,7 +686,6 @@ void TransmissionTorrentsImport::next()
             const QString id = item.record.id;
             const QString stage = m_journal.stages.value(id);
             item.keepStopped = stage == kStageHold;
-            item.verify = true;
             ++m_outcome.finished;
             m_runHashes.append(item.hash);
             QByteArray metainfo; // C64: read only for a torrent saved without its top folder
@@ -919,10 +918,13 @@ void TransmissionTorrentsImport::followUps(int at)
             }
         }
         steps.append([this, item](std::function<void()> go) { applyNames(item, go); });
-        // C40 X6: Transmission's own check ran over the old names; one more once they are
-        // right. Nothing is asked when all stay stopped.
+        // DECISIONS C65 (amends C40 X6): every torrent added with its .torrent is checked
+        // once its names are right, whatever the Then choice. Transmission's own check on a
+        // paused add hashes nothing when the files were written more than a few seconds
+        // before (#363), so it is never counted. A link's check is asked only with "check
+        // files" (C40 X7). One call, after the renames: a rename needs no second one.
         steps.append([this, item, generation](std::function<void()> go) {
-            if (!item->verify || !m_options.check)
+            if (item->link && !m_options.check)
                 return go();
             m_rpc->call(QStringLiteral("torrent_verify"), forTorrent(item->hash))
                 ->then(this, [this, go, generation](const Result<QJsonObject> &x) {
@@ -1000,8 +1002,6 @@ void TransmissionTorrentsImport::applyNames(const std::shared_ptr<Item> &item,
                             // What follows would name paths the daemon doesn't have.
                             item->refused = true;
                             item->keepStopped = true;
-                        } else {
-                            item->verify = true;
                         }
                         go();
                     });
@@ -1098,7 +1098,6 @@ void TransmissionTorrentsImport::readLinks()
                 item.savePath = text(entry, "savePath");
                 item.link = true;
                 item.namesAsked = !record->renamed.isEmpty() || record->layout != kOriginal;
-                item.verify = true; // C40 X7: its check is asked once its details are there
                 if (stage == kStageCheck || stage == kStageHold) {
                     // An earlier finishLinks got as far as its check.
                     item.keepStopped = stage == kStageHold;
@@ -1166,8 +1165,8 @@ void TransmissionTorrentsImport::moveQueue()
 
 void TransmissionTorrentsImport::startCheck()
 {
-    // 4. C40 X6: Transmission checks a paused add by itself, and those renamed were asked
-    // again; what is left is to wait for them, then the complete ones start.
+    // 4. C40 X6, C65: every torrent was asked to check once its names were right; what is
+    // left is to wait for those checks, then the complete ones start.
     m_checkTotal = int(m_checking.size());
     Q_EMIT progress(QStringLiteral("checking"), 0, m_checkTotal);
     if (m_busy)
@@ -1264,7 +1263,7 @@ void TransmissionTorrentsImport::poll()
 
 void TransmissionTorrentsImport::settle()
 {
-    // C64, "leave them stopped": Transmission checks a paused add by itself. Nothing is
+    // C64, "leave them stopped": every torrent was still asked to check (C65). Nothing is
     // started or counted here; the setting waits for those checks to end, settled as poll()
     // settles them.
     if (m_rpc.isNull())

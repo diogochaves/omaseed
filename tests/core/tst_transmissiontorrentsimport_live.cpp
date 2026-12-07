@@ -10,6 +10,9 @@
 // Last, DECISIONS C64: a qBittorrent's torrent exported unfinished, imported with `keepNames`
 // while "Add .part to unfinished files" is on: its check ends short and no file is named
 // .part; the setting is on again after, and put back as the playground had it whatever happens.
+// Again with its files last written an hour before and exported started (C65, #363):
+// Transmission's own check on the add would take them as whole, so only the import's own check
+// reads it short, and it is not started.
 // QSKIPs when nothing listens on :8085.
 
 #include "LiveServer.hpp"
@@ -87,6 +90,7 @@ private Q_SLOTS:
     void cleanupTestCase();
     void aSeedingTorrentComesBackSeeding();
     void renamedOnTheDaemonComesBackRenamedAndStopped();
+    void aShortCrossingKeepsItsNames_data();
     void aShortCrossingKeepsItsNames();
 
 private:
@@ -425,8 +429,18 @@ void TestTransmissionTorrentsImportLive::renamedOnTheDaemonComesBackRenamedAndSt
     QCOMPARE(QJsonDocument(again.toJson()).toJson(), QJsonDocument(exported.toJson()).toJson());
 }
 
+void TestTransmissionTorrentsImportLive::aShortCrossingKeepsItsNames_data()
+{
+    QTest::addColumn<bool>("aged");
+    QTest::newRow("fresh") << false;
+    // Files an hour old, as a library's are (#363), exported started: no waiting, the
+    // times set back.
+    QTest::newRow("aged") << true;
+}
+
 void TestTransmissionTorrentsImportLive::aShortCrossingKeepsItsNames()
 {
+    QFETCH(bool, aged);
     // Two 16 KiB files, one piece each, in RAM where there is some (C63); the second one's
     // bytes are not the torrent's, so its check ends at 50 %.
     QTemporaryDir ram(QDir(QStringLiteral("/dev/shm")).exists()
@@ -444,6 +458,12 @@ void TestTransmissionTorrentsImportLive::aShortCrossingKeepsItsNames()
         QFile file(ram.filePath(top + QStringLiteral("/%1.bin").arg(i)));
         QVERIFY(file.open(QIODevice::WriteOnly));
         QVERIFY(file.write(i == 0 ? content : QByteArray(piece, 'x')) == piece);
+        file.close();
+        if (aged) {
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-3600),
+                                     QFileDevice::FileModificationTime));
+        }
         list.append(bencode::Value(bencode::Dict{
             {"length", bencode::Value(piece)},
             {"path",
@@ -470,7 +490,7 @@ void TestTransmissionTorrentsImportLive::aShortCrossingKeepsItsNames()
     r.size = parsed.totalSize;
     r.progress = 0.5;
     r.savePath = ram.path();
-    r.state = QStringLiteral("stopped");
+    r.state = aged ? QStringLiteral("downloading") : QStringLiteral("stopped");
     TorrentsManifest manifest;
     manifest.created = QDateTime::currentDateTimeUtc();
     manifest.appVersion = QStringLiteral("test");
@@ -501,6 +521,7 @@ void TestTransmissionTorrentsImportLive::aShortCrossingKeepsItsNames()
     QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
     QCOMPARE(outcome.added, 1);
     QCOMPARE(outcome.leftStopped, 1);
+    QCOMPARE(outcome.started, 0);
     QCOMPARE(outcome.shortNamed, 1);
     QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
     QVERIFY(partialNames());

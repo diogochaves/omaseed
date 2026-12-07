@@ -192,8 +192,11 @@ struct Held
     QStringList labels;
     bool metadata = true;
     bool running = false;
-    int checks = 1;     ///< polls it still shows as checking: one on a paused add
-    qint64 left = 0;    ///< left_until_done once checked
+    int checks = 1;  ///< polls it still shows as checking: one on a paused add
+    qint64 left = 0; ///< left_until_done once checked
+    /// torrent_verify was asked. Until then its add-time check read every piece present, as
+    /// Transmission 4.1's does on files older than a few seconds (#363, DECISIONS C65).
+    bool verified = false;
     QJsonObject params; ///< its torrent_add
 };
 
@@ -221,7 +224,7 @@ private Q_SLOTS:
     void renamesAreSentBeforeAVerify();
     void aRenameThatWouldReplaceAFileIsNotSent();
     void aTorrentWithoutItsTopFolderIsLeftStopped();
-    void leaveThemStoppedChecksNothing();
+    void leaveThemStoppedStillChecks();
     void theQueueIsPutBackInOrder();
     void aLinkWaitsInTheJournalAndIsFinishedLater();
     void stopAndResumeThroughTheJournal();
@@ -236,7 +239,7 @@ private Q_SLOTS:
     // DECISIONS C64: "Add .part to unfinished files" off during a crossing
     void partialNamesOffBeforeTheFirstAddAndBackAfterTheLastCheck();
     void untouchedWhenAlreadyOffOrNotAsked();
-    void leaveThemStoppedStillWaitsForTheAddsOwnCheck();
+    void leaveThemStoppedStillWaitsForTheChecks();
     void cancelledWhileCheckingLeavesItOffInTheJournal();
     void cancelledAfterTheChecksPutsItBack();
     void aResumedRunKeepsTheJournalsWas();
@@ -283,7 +286,9 @@ private:
     bool m_partial = false;           ///< the daemon's rename_partial_files
     bool m_refusePartial = false;     ///< a session_set of it answers an error
     int m_checksOnAdd = 1;            ///< Held::checks of each torrent_add
+    int m_checksOnVerify = 1;         ///< Held::checks of each torrent_verify
     QList<bool> m_heldAtAdd;          ///< whether the journal held it off at each torrent_add
+    QList<bool> m_verifiedHeld;       ///< the same at each torrent_verify
     bool m_checkingAtPutBack = false; ///< something was checking when it went back on
     QString m_journalWatch;           ///< the journal m_heldAtAdd reads
 };
@@ -305,7 +310,9 @@ void TestTransmissionTorrentsImport::init()
     m_partial = false;
     m_refusePartial = false;
     m_checksOnAdd = 1;
+    m_checksOnVerify = 1;
     m_heldAtAdd.clear();
+    m_verifiedHeld.clear();
     m_checkingAtPutBack = false;
     m_journalWatch = options().journalPath;
     m_server = std::make_unique<FakeServer>();
@@ -408,7 +415,10 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
                 if (checking)
                     --held.checks;
                 row.insert(QStringLiteral("status"), checking ? 2 : held.running ? 6 : 0);
-                row.insert(QStringLiteral("left_until_done"), checking ? 1000 : held.left);
+                row.insert(QStringLiteral("left_until_done"),
+                           checking        ? 1000
+                           : held.verified ? held.left
+                                           : 0);
             }
             rows.append(row);
         }
@@ -429,8 +439,11 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
         return {{QStringLiteral("path"), path}, {QStringLiteral("name"), name}};
     }
     if (method == QLatin1String("torrent_verify")) {
-        for (const QString &hash : ids)
-            m_held[hash].checks = 1;
+        for (const QString &hash : ids) {
+            m_held[hash].checks = m_checksOnVerify;
+            m_held[hash].verified = true;
+            m_verifiedHeld.append(Import::Journal::load(m_journalWatch).partialNamesOff.isValid());
+        }
     } else if (method == QLatin1String("torrent_start")) {
         for (const QString &hash : ids)
             m_held[hash].running = true;
@@ -558,6 +571,8 @@ QStringList TestTransmissionTorrentsImport::sessionAndAdds() const
             out.append(call.method);
         else if (call.method == QLatin1String("torrent_add"))
             out.append(QStringLiteral("add"));
+        else if (call.method == QLatin1String("torrent_verify"))
+            out.append(QStringLiteral("verify"));
     }
     return out;
 }
@@ -841,9 +856,22 @@ void TestTransmissionTorrentsImport::addsPausedThenSetsLimitsAndStartsTheComplet
     QCOMPARE(sets.at(0).params.value(QStringLiteral("download_limit")).toInt(), 300);
     QCOMPARE(sets.at(0).params.value(QStringLiteral("seed_ratio_limit")).toDouble(), 2.0);
 
-    // Transmission's own check is the check: none asked. Only the complete one that was
-    // started starts.
-    QVERIFY(callsOf(QStringLiteral("torrent_verify")).isEmpty());
+    // DECISIONS C65: Transmission's own check never counts (the fake's, like 4.1's on older
+    // files, reads every piece present); each torrent is asked one, after its add and its
+    // set. Only the complete one that was started starts: the unfinished one read 100 %
+    // until its check.
+    const QList<Call> verifies = callsOf(QStringLiteral("torrent_verify"));
+    QCOMPARE(verifies.size(), 3);
+    QStringList verified;
+    for (const Call &call : verifies)
+        verified += strings(call.params.value(QStringLiteral("ids")));
+    verified.sort();
+    QStringList hashes{pack.infohashV1, single.infohashV1, nested.infohashV1};
+    hashes.sort();
+    QCOMPARE(verified, hashes);
+    QCOMPARE(methodsFor(pack.infohashV1),
+             QStringList({"torrent_set", "torrent_verify", "torrent_start"}));
+    QCOMPARE(methodsFor(nested.infohashV1), QStringList({"torrent_verify"}));
     QVERIFY(callsOf(QStringLiteral("torrent_rename_path")).isEmpty());
     QVERIFY(m_held.value(pack.infohashV1).running);
     QVERIFY(!m_held.value(single.infohashV1).running);
@@ -983,8 +1011,8 @@ void TestTransmissionTorrentsImport::aRenameThatWouldReplaceAFileIsNotSent()
     QCOMPARE(outcome.refused, QStringList({r.name}));
     QCOMPARE(outcome.started, 1);
     QCOMPARE(outcome.leftStopped, 1);
-    // Not sent, and never started, though the daemon found it complete.
-    QCOMPARE(methodsFor(r.infohashV1), QStringList());
+    // Not sent, and never started, though its check (C65) found it complete.
+    QCOMPARE(methodsFor(r.infohashV1), QStringList({"torrent_verify"}));
     QCOMPARE(m_held.value(r.infohashV1).files, own);
     QVERIFY(!m_held.value(r.infohashV1).running);
     QCOMPARE(methodsFor(free.infohashV1),
@@ -1013,8 +1041,8 @@ void TestTransmissionTorrentsImport::aTorrentWithoutItsTopFolderIsLeftStopped()
     QCOMPARE(outcome.misplaced, QStringList({r.name}));
     QCOMPARE(outcome.started, 1);
     QCOMPARE(outcome.leftStopped, 1);
-    // Added, nothing guessed: no rename, no start.
-    QCOMPARE(methodsFor(r.infohashV1), QStringList());
+    // Added, nothing guessed: no rename, no start; checked as every add is (C65).
+    QCOMPARE(methodsFor(r.infohashV1), QStringList({"torrent_verify"}));
     QVERIFY(m_held.contains(r.infohashV1));
 
     // Even were it found complete, it stays stopped: its files are not where the file says.
@@ -1024,7 +1052,7 @@ void TestTransmissionTorrentsImport::aTorrentWithoutItsTopFolderIsLeftStopped()
     QVERIFY(!m_held.value(r.infohashV1).running);
 }
 
-void TestTransmissionTorrentsImport::leaveThemStoppedChecksNothing()
+void TestTransmissionTorrentsImport::leaveThemStoppedStillChecks()
 {
     const QStringList own = namesOf(kSingle);
     TorrentRecord renamed = recordOf(kSingle);
@@ -1045,9 +1073,12 @@ void TestTransmissionTorrentsImport::leaveThemStoppedChecksNothing()
     QCOMPARE(outcome.started, 0);
     QCOMPARE(outcome.leftStopped, 2);
     QCOMPARE(phases, QStringList({"adding"}));
-    // The names are still put right; nothing is verified, waited for or started.
+    // The names are still put right, and each is asked its check (C65), once; nothing is
+    // waited for or started.
     QCOMPARE(m_held.value(renamed.infohashV1).files, QStringList({"other name"}));
-    QVERIFY(callsOf(QStringLiteral("torrent_verify")).isEmpty());
+    QCOMPARE(callsOf(QStringLiteral("torrent_verify")).size(), 2);
+    QVERIFY(m_held.value(renamed.infohashV1).verified);
+    QVERIFY(m_held.value(pack.infohashV1).verified);
     QVERIFY(callsOf(QStringLiteral("torrent_start")).isEmpty());
     for (const Call &call : callsOf(QStringLiteral("torrent_get")))
         QVERIFY(!strings(call.params.value(QStringLiteral("fields")))
@@ -1113,8 +1144,10 @@ void TestTransmissionTorrentsImport::aLinkWaitsInTheJournalAndIsFinishedLater()
     QCOMPARE(held.labels, QStringList({"m"}));
     QCOMPARE(held.downloadDir, QStringLiteral("/data"));
     QVERIFY(!held.running);
-    // Its limits are set at once; its file choices and names have to wait.
+    // Its limits are set at once; its file choices, names and check have to wait (C65
+    // checks the torrent beside it at once).
     QCOMPARE(methodsFor(kLinkHash), QStringList({"torrent_set"}));
+    QCOMPARE(methodsFor(single.infohashV1), QStringList({"torrent_verify", "torrent_start"}));
     QCOMPARE(callsOf(QStringLiteral("torrent_set"))
                  .at(0)
                  .params.value(QStringLiteral("upload_limit"))
@@ -1220,6 +1253,8 @@ void TestTransmissionTorrentsImport::stopAndResumeThroughTheJournal()
     QCOMPARE(resumed.started, 3);
     QCOMPARE(callsOf(QStringLiteral("torrent_add")).size(), 2);
     QVERIFY(m_held.value(first.infohashV1).running);
+    // Its check was asked before the stop ("check"): waited for, not asked twice (C65).
+    QCOMPARE(methodsFor(first.infohashV1), QStringList({"torrent_start"}));
     QVERIFY(!QFile::exists(o.journalPath));
 
     // Stopped between an add and its steps (the journal says "added"): the steps run again,
@@ -1240,6 +1275,31 @@ void TestTransmissionTorrentsImport::stopAndResumeThroughTheJournal()
     QCOMPARE(methodsFor(first.infohashV1),
              QStringList({"torrent_rename_path", "torrent_verify", "torrent_start"}));
     QCOMPARE(m_held.value(first.infohashV1).files, QStringList({"renamed.bin"}));
+
+    // Cut off after an unfinished one's add, before its check (C65): resumed with "leave
+    // them stopped", it is still asked its check, once, and not started.
+    init();
+    TorrentRecord unfinished = recordOf(kPack);
+    unfinished.progress = 0.5;
+    const TorrentsBackup::Contents alone = write({unfinished}, {{unfinished.id, kPack}});
+    journal = Import::Journal{Import::Journal::keyFor(alone.manifest), {}};
+    journal.stages.insert(unfinished.id, QStringLiteral("added"));
+    QVERIFY(journal.save(o.journalPath));
+    Held added;
+    added.files = namesOf(kPack);
+    added.checks = 0;
+    added.left = 4096; // what a real check finds; its add-time one read it whole
+    m_held.insert(unfinished.infohashV1, added);
+    m_order.append(unfinished.infohashV1);
+    Import::Here there;
+    there.ids = {unfinished.infohashV1};
+    Import::Options stopped2 = o;
+    stopped2.check = false;
+    const Import::Outcome later = run(alone, Import::plan(alone, there, journal), stopped2);
+    QVERIFY2(later.complete && later.errors.isEmpty(), qPrintable(later.errors.join(u"; ")));
+    QCOMPARE(later.finished, 1);
+    QCOMPARE(methodsFor(unfinished.infohashV1), QStringList({"torrent_verify"}));
+    QVERIFY(!m_held.value(unfinished.infohashV1).running);
 
     // Another file's journal is not this file's: nothing of it is "unfinished" here.
     Import::Journal other = journal;
@@ -1465,12 +1525,19 @@ void TestTransmissionTorrentsImport::partialNamesOffBeforeTheFirstAddAndBackAfte
     QCOMPARE(outcome.shortNamed, 1);
     QCOMPARE(outcome.started, 1);
     QCOMPARE(outcome.leftStopped, 1);
-    // Off before the first add, back on after the last check.
-    QCOMPARE(
-        sessionAndAdds(),
-        QStringList(
-            {"session_get", "session_set false", "add", "add", "session_get", "session_set true"}));
+    // Off before the first add, held through each torrent's own check (C65), back on after
+    // the last one.
+    QCOMPARE(sessionAndAdds(),
+             QStringList({"session_get",
+                          "session_set false",
+                          "add",
+                          "add",
+                          "verify",
+                          "verify",
+                          "session_get",
+                          "session_set true"}));
     QCOMPARE(m_heldAtAdd, QList<bool>({true, true}));
+    QCOMPARE(m_verifiedHeld, QList<bool>({true, true}));
     QVERIFY(!m_checkingAtPutBack);
     QVERIFY(m_partial);
     QVERIFY(!QFile::exists(o.journalPath));
@@ -1508,13 +1575,14 @@ void TestTransmissionTorrentsImport::untouchedWhenAlreadyOffOrNotAsked()
     QVERIFY(!QFile::exists(o.journalPath));
 }
 
-void TestTransmissionTorrentsImport::leaveThemStoppedStillWaitsForTheAddsOwnCheck()
+void TestTransmissionTorrentsImport::leaveThemStoppedStillWaitsForTheChecks()
 {
     TorrentRecord shortOne;
     TorrentRecord whole;
     const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
     m_partial = true;
-    m_checksOnAdd = 3; // Transmission's own check of a paused add, three polls long
+    m_checksOnAdd = 0;    // Transmission's own check of a paused add: over before a poll
+    m_checksOnVerify = 3; // the check asked of each (C65), three polls long
     Import::Options o = options();
     o.keepNames = true;
     o.check = false;
@@ -1523,9 +1591,10 @@ void TestTransmissionTorrentsImport::leaveThemStoppedStillWaitsForTheAddsOwnChec
     QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
     QCOMPARE(outcome.leftStopped, 2);
     QCOMPARE(outcome.started, 0);
-    // It waited for those checks to end, and asked for none, started none.
+    // Each was asked its check with the setting held off, and it went back on only once
+    // those checks were over; nothing started.
+    QCOMPARE(m_verifiedHeld, QList<bool>({true, true}));
     QVERIFY(!m_checkingAtPutBack);
-    QVERIFY(callsOf(QStringLiteral("torrent_verify")).isEmpty());
     QVERIFY(callsOf(QStringLiteral("torrent_start")).isEmpty());
     QVERIFY(m_partial);
     QVERIFY(!QFile::exists(o.journalPath));
@@ -1604,8 +1673,10 @@ void TestTransmissionTorrentsImport::aResumedRunKeepsTheJournalsWas()
     QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
     QCOMPARE(during, at);
     QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
-    QCOMPARE(sessionAndAdds(),
-             QStringList({"session_get", "add", "add", "session_get", "session_set true"}));
+    QCOMPARE(
+        sessionAndAdds(),
+        QStringList(
+            {"session_get", "add", "add", "verify", "verify", "session_get", "session_set true"}));
     QVERIFY(m_partial);
     QVERIFY(!QFile::exists(o.journalPath));
 }

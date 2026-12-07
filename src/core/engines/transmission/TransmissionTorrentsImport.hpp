@@ -21,13 +21,15 @@
 //      torrent already there. Then, per torrent, what the add ignores without a word
 //      (torrent_set: speed, ratio and idle limits), and its names;
 //   3. the queue: the unfinished ones go to the end one by one, in their exported order;
-//   4. the check (C40 X6). Transmission checks a paused add by itself; one whose files were
-//      renamed is asked again (torrent_verify) once the renames are in. A torrent is settled
+//   4. the check (C40 X6, C65). Every torrent added with its .torrent is asked to check
+//      (torrent_verify) once its renames are in, whatever the Then choice: Transmission's own
+//      check on a paused add hashes nothing when the files are older than a few seconds
+//      (#363), so it never counts. A link is asked only with "check files". A torrent is settled
 //      once it is no longer checking and was seen checking, or is complete, or after a few
 //      polls with none of the import's torrents checking. It starts (torrent_start) when it
 //      is complete and was started at export, and stays paused otherwise. "leave them
-//      stopped" asks for no check and starts nothing; it waits only while the setting is
-//      held off, for the checks Transmission runs by itself to end;
+//      stopped" starts nothing; it waits only while the setting is held off, for the
+//      checks to end;
 //   5. C64: the setting held off goes back on once none of the run's torrents is checking
 //      (left as it is when someone turned it on meanwhile). A run stopped or failed while
 //      one is still checking leaves it off, and the journal keeps it: a later run, or
@@ -218,7 +220,6 @@ private:
         bool namesAsked = false;  ///< the record renames something, or has another layout
         bool keepStopped = false; ///< a rename refused or its names misplaced: never started
         bool refused = false;     ///< a rename was refused: the later ones are dropped
-        bool verify = false;      ///< a check is asked: a rename was sent, or it is resumed
         bool padded = false;      ///< its padding was written before its add (C62 XC2 b)
         bool shortOfPads = false; ///< its padding couldn't be written: stays stopped, short
     };
