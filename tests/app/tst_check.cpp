@@ -105,6 +105,14 @@ private Q_SLOTS:
     void aLightPersonsThemeAndTokyoNight();
     void noLightThemeInstalled();
 
+    // C49 LY10 a (#288 step 9): check --layout NAME [SKIN] [--display D].
+    void layoutDrawn();
+    void layoutDropsListed();
+    void brokenIsExit1();
+    void displayOption();
+    void pictureStableTwice();
+    void layoutUnknownIs2();
+
 private:
     QString home(const QString &path = QString()) const;
     QProcessEnvironment environment() const;
@@ -112,6 +120,7 @@ private:
     bool run(const QStringList &arguments);
     QJsonObject json() const;
     void writeSkin(const QString &name, const QByteArray &bytes);
+    void writeLayout(const QString &name, const QByteArray &bytes);
     /// `skin clone <from> <name>`, as a person starts one.
     void clone(const QString &from, const QString &name);
     QString picture(const QString &name) const;
@@ -181,6 +190,7 @@ QProcessEnvironment TestCheck::environment() const
                              "HYPRLAND_INSTANCE_SIGNATURE",
                              "OMASEED_SKIN",
                              "OMASEED_DISPLAY",
+                             "OMASEED_LAYOUT",
                              "OMASEED_TEST_PLATFORM",
                              "QT_LOGGING_RULES"})
         env.remove(QString::fromLatin1(name));
@@ -228,6 +238,15 @@ void TestCheck::writeSkin(const QString &name, const QByteArray &bytes)
     const QString dir = home(QStringLiteral("config/omaseed/skins/") + name);
     QVERIFY(QDir().mkpath(dir));
     QFile file(dir + QStringLiteral("/skin.json"));
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(bytes);
+}
+
+void TestCheck::writeLayout(const QString &name, const QByteArray &bytes)
+{
+    const QString dir = home(QStringLiteral("config/omaseed/layouts/") + name);
+    QVERIFY(QDir().mkpath(dir));
+    QFile file(dir + QStringLiteral("/layout.json"));
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     file.write(bytes);
 }
@@ -634,6 +653,185 @@ void TestCheck::noLightThemeInstalled()
     QVERIFY2(m_out.contains(QStringLiteral("  light · not drawn: no light theme installed "
                                            "(catppuccin-latte, flexoki-light)\n")),
              qPrintable(m_out));
+}
+
+/// A layout with the rail's tags and trackers hidden and the table's order changed, on the
+/// table: a picture of the whole window, and nothing else written (C49 LY10 a).
+void TestCheck::layoutDrawn()
+{
+    writeLayout(QStringLiteral("wide"),
+                R"({"version": 1, "library": {"display": "table"},
+                    "rail": {"hidden": ["tags", "trackers"]},
+                    "table": {"order": ["name", "ratio", "size", "status"]}})");
+    const QHash<QString, QString> before = files();
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("--json")}));
+    QCOMPARE(m_exitCode, 0);
+    const QJsonObject answer = json();
+    QCOMPARE(answer.value(QLatin1String("command")).toString(), QStringLiteral("check --layout"));
+    QCOMPARE(answer.value(QLatin1String("layout")).toString(), QStringLiteral("wide"));
+    QCOMPARE(answer.value(QLatin1String("version")).toInt(), 1);
+    QCOMPARE(answer.value(QLatin1String("drawn")).toBool(), true);
+    QVERIFY(!answer.contains(QLatin1String("why")));
+    QCOMPARE(answer.value(QLatin1String("dropped")).toArray().size(), 0);
+    QCOMPARE(answer.value(QLatin1String("skin")).toString(), QStringLiteral("omarchy"));
+    QCOMPARE(answer.value(QLatin1String("display")).toString(), QStringLiteral("table"));
+    QCOMPARE(answer.value(QLatin1String("picture")).toString(),
+             picture(QStringLiteral("wide.layout")));
+    const QImage image(picture(QStringLiteral("wide.layout")));
+    QVERIFY(!image.isNull());
+    QVERIFY2(image.width() >= 1440 && image.height() >= 960,
+             qPrintable(QStringLiteral("%1x%2").arg(image.width()).arg(image.height())));
+
+    // The picture is the only file it made, and it changed none.
+    QHash<QString, QString> after = files();
+    QVERIFY(after.remove(picture(QStringLiteral("wide.layout"))) == 1);
+    QCOMPARE(after, before);
+
+    // A skin named draws under it; the lines say what was drawn.
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("console")}));
+    QCOMPARE(m_exitCode, 0);
+    QVERIFY2(m_out.startsWith(QStringLiteral("wide · drawn · skin console · table\n")),
+             qPrintable(m_out));
+    QVERIFY2(m_out.contains(QStringLiteral("  ~/cache/omaseed/check/wide.layout.png\n")),
+             qPrintable(m_out));
+    QVERIFY(QImage(picture(QStringLiteral("wide.layout"))) != image);
+}
+
+void TestCheck::layoutDropsListed()
+{
+    writeLayout(QStringLiteral("wide"),
+                R"({"version": 1, "rail": {"hidden": ["tags", "bogus"]},
+                    "speeds": "nowhere"})");
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("--json")}));
+    QCOMPARE(m_exitCode, 0);
+    const QJsonArray dropped = json().value(QLatin1String("dropped")).toArray();
+    QCOMPARE(dropped.size(), 2);
+    QStringList keys;
+    for (const QJsonValue &drop : dropped) {
+        const QJsonObject one = drop.toObject();
+        keys << one.value(QLatin1String("key")).toString();
+        QVERIFY(one.contains(QLatin1String("value")));
+        QVERIFY(!one.value(QLatin1String("why")).toString().isEmpty());
+    }
+    QVERIFY2(keys.contains(QStringLiteral("rail.hidden")), qPrintable(keys.join(u',')));
+    QVERIFY2(keys.contains(QStringLiteral("speeds")), qPrintable(keys.join(u',')));
+
+    QVERIFY(run({QStringLiteral("check"), QStringLiteral("--layout"), QStringLiteral("wide")}));
+    QCOMPARE(m_exitCode, 0);
+    QVERIFY2(m_out.contains(QStringLiteral("  dropped rail.hidden bogus: ")), qPrintable(m_out));
+    QVERIFY2(m_out.contains(QStringLiteral("  dropped speeds nowhere: ")), qPrintable(m_out));
+}
+
+void TestCheck::brokenIsExit1()
+{
+    writeLayout(QStringLiteral("wide"), "{\"version\": 1,");
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("--json")}));
+    QCOMPARE(m_exitCode, 1);
+    const QJsonObject answer = json();
+    QCOMPARE(answer.value(QLatin1String("drawn")).toBool(), false);
+    QCOMPARE(answer.value(QLatin1String("why")).toString(),
+             QStringLiteral("its layout.json doesn't parse"));
+    // Drawn as omarchy: its own display, the rows.
+    QCOMPARE(answer.value(QLatin1String("display")).toString(), QStringLiteral("rows"));
+    QVERIFY(QFileInfo::exists(picture(QStringLiteral("wide.layout"))));
+
+    QVERIFY(run({QStringLiteral("check"), QStringLiteral("--layout"), QStringLiteral("wide")}));
+    QCOMPARE(m_exitCode, 1);
+    QVERIFY2(m_out.startsWith(QStringLiteral(
+                 "wide · drawn as omarchy: its layout.json doesn't parse · skin omarchy · rows\n")),
+             qPrintable(m_out));
+}
+
+void TestCheck::displayOption()
+{
+    QHash<QString, QImage> drawn;
+    for (const char *display : {"rows", "table", "space", "console"}) {
+        const QString d = QString::fromLatin1(display);
+        QVERIFY(run({QStringLiteral("check"),
+                     QStringLiteral("--layout"),
+                     QStringLiteral("omarchy"),
+                     QStringLiteral("--display"),
+                     d,
+                     QStringLiteral("--json")}));
+        QCOMPARE(m_exitCode, 0);
+        QCOMPARE(json().value(QLatin1String("display")).toString(), d);
+        drawn.insert(d, QImage(picture(QStringLiteral("omarchy.layout"))));
+        QVERIFY(!drawn.value(d).isNull());
+    }
+    // Four faces, four pictures.
+    const QStringList names = drawn.keys();
+    for (qsizetype i = 0; i < names.size(); ++i)
+        for (qsizetype j = i + 1; j < names.size(); ++j)
+            QVERIFY2(drawn.value(names.at(i)) != drawn.value(names.at(j)),
+                     qPrintable(names.at(i) + QLatin1Char('=') + names.at(j)));
+
+    // --display goes with --layout only; a display it doesn't offer is usage.
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("omarchy"),
+                 QStringLiteral("--display"),
+                 QStringLiteral("grid")}));
+    QCOMPARE(m_exitCode, 2);
+}
+
+/// Two runs give the same bytes (as #298 for the skin's sheet).
+void TestCheck::pictureStableTwice()
+{
+    writeLayout(QStringLiteral("wide"),
+                R"({"version": 1, "rail": {"hidden": ["folders"]},
+                    "table": {"order": ["name", "eta", "size"]}})");
+    QVERIFY(run({QStringLiteral("check"), QStringLiteral("--layout"), QStringLiteral("wide")}));
+    QCOMPARE(m_exitCode, 0);
+    QFile first(picture(QStringLiteral("wide.layout")));
+    QVERIFY(first.open(QIODevice::ReadOnly));
+    const QByteArray bytes = first.readAll();
+    first.close();
+    const QImage firstImage(picture(QStringLiteral("wide.layout")));
+    QVERIFY(run({QStringLiteral("check"), QStringLiteral("--layout"), QStringLiteral("wide")}));
+    QCOMPARE(m_exitCode, 0);
+    QFile second(picture(QStringLiteral("wide.layout")));
+    QVERIFY(second.open(QIODevice::ReadOnly));
+    const QString diff = imageDiff(QImage(picture(QStringLiteral("wide.layout"))), firstImage);
+    QVERIFY2(diff.isEmpty(), qPrintable(diff));
+    QVERIFY(second.readAll() == bytes);
+}
+
+void TestCheck::layoutUnknownIs2()
+{
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("wide"),
+                 QStringLiteral("--json")}));
+    QCOMPARE(m_exitCode, 2);
+    QCOMPARE(
+        json().value(QLatin1String("error")).toObject().value(QLatin1String("code")).toString(),
+        QStringLiteral("unknown-layout"));
+    QCOMPARE(json().value(QLatin1String("command")).toString(), QStringLiteral("check --layout"));
+    QVERIFY(!QFileInfo::exists(home(QStringLiteral("cache/omaseed"))));
+
+    QVERIFY(run({QStringLiteral("check"), QStringLiteral("--layout"), QStringLiteral("../wide")}));
+    QCOMPARE(m_exitCode, 2);
+    QVERIFY(m_err.contains(QStringLiteral("can't be a layout's name")));
+
+    // A skin named that isn't one: unknown-skin, before anything is drawn.
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("omarchy"),
+                 QStringLiteral("warm")}));
+    QCOMPARE(m_exitCode, 2);
+    QVERIFY(!QFileInfo::exists(home(QStringLiteral("cache/omaseed"))));
 }
 
 QTEST_GUILESS_MAIN(TestCheck)

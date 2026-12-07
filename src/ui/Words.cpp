@@ -185,6 +185,28 @@ int answer(const QString &command, bool json, const QByteArray &bytes)
 /// runCheck makes its own application, so this runs before any other exists.
 int check(int argc, char *argv[], const AgentWords::Request &request)
 {
+    // C49 LY10 a: `check --layout NAME [SKIN]`, the layout named checked first (bad-name,
+    // unknown-layout: exit 2), then the skin; an unreadable layout is drawn as omarchy, exit 1.
+    if (const QString layout = request.options.value(QStringLiteral("layout")).toString();
+        !layout.isEmpty()) {
+        const QString command = QStringLiteral("check --layout");
+        const LayoutWords::Pick pickedLayout = LayoutWords::pick(layoutsDir(), layout);
+        if (!pickedLayout.code.isEmpty() && pickedLayout.code != QLatin1String("unreadable"))
+            return fail(command, request.json, pickedLayout.code, pickedLayout.message);
+        const QString skin = request.positionals.value(0);
+        if (!skin.isEmpty()) {
+            const SkinWords::Pick picked = SkinWords::pick(skinsDir(), skin);
+            if (!picked.code.isEmpty() && picked.code != QLatin1String("unreadable"))
+                return fail(command, request.json, picked.code, picked.message);
+        }
+        const CheckResult result = runLayoutCheck(
+            argc, argv, layout, skin, request.options.value(QStringLiteral("display")).toString());
+        if (!result.code.isEmpty())
+            return fail(command, request.json, result.code, result.message);
+        if (const int code = answer(command, request.json, result.json); code != 0)
+            return code;
+        return result.exit;
+    }
     const QString command = request.command();
     const QString name = request.positionals.first();
     const SkinWords::Pick picked = SkinWords::pick(skinsDir(), name);

@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 
 #include <algorithm>
 
@@ -119,6 +120,41 @@ QString useLines(const QJsonObject &answer)
                              : QStringLiteral(" %1 keys are left at omarchy's").arg(dropped)) +
                QStringLiteral(": omaseed check --layout %1 names them.").arg(name);
     return out + QLatin1Char('\n');
+}
+
+/// A dropped value as one short piece of text: a string as it is, anything else as JSON.
+QString scalar(const QJsonValue &value)
+{
+    if (value.isString())
+        return value.toString();
+    const QByteArray array = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(array.mid(1, array.size() - 2));
+}
+
+QString checkLines(const QJsonObject &answer, const QString &home)
+{
+    const QString name = answer.value(QLatin1String("layout")).toString();
+    const bool drawn = answer.value(QLatin1String("drawn")).toBool();
+    QStringList head{name};
+    head << (drawn ? QStringLiteral("drawn")
+                   : QStringLiteral("drawn as omarchy: %1")
+                         .arg(answer.value(QLatin1String("why")).toString()));
+    head << QStringLiteral("skin %1").arg(answer.value(QLatin1String("skin")).toString());
+    head << answer.value(QLatin1String("display")).toString();
+    QString out = head.join(QStringLiteral(" · ")) + QLatin1Char('\n');
+    for (const QJsonValue &value : answer.value(QLatin1String("dropped")).toArray()) {
+        const QJsonObject drop = value.toObject();
+        const QJsonValue dropped = drop.value(QLatin1String("value"));
+        out +=
+            QStringLiteral("  dropped %1%2: %3\n")
+                .arg(drop.value(QLatin1String("key")).toString(),
+                     dropped.isNull() || dropped.isUndefined() ? QString()
+                                                               : QLatin1Char(' ') + scalar(dropped),
+                     drop.value(QLatin1String("why")).toString());
+    }
+    out += QStringLiteral("  %1\n").arg(
+        shortPath(answer.value(QLatin1String("picture")).toString(), home));
+    return out;
 }
 
 QString codeOf(LayoutWrite::Status status)
@@ -290,6 +326,26 @@ Outcome saveChoice(const QString &name)
     return outcome;
 }
 
+QByteArray check(const CheckFacts &facts, const QDateTime &at, const QString &omaseed)
+{
+    QJsonArray dropped;
+    for (const core::LayoutDrop &drop : facts.layout.drops)
+        dropped.append(QJsonObject{{QStringLiteral("key"), drop.key},
+                                   {QStringLiteral("value"), drop.value},
+                                   {QStringLiteral("why"), drop.why}});
+    Fields fields = core::AgentAnswers::envelope(QStringLiteral("check --layout"), at, omaseed);
+    fields << std::pair{QStringLiteral("layout"), QJsonValue(facts.name)}
+           << std::pair{QStringLiteral("version"), QJsonValue(facts.layout.version)}
+           << std::pair{QStringLiteral("drawn"), QJsonValue(facts.layout.drawn())};
+    if (!facts.layout.drawn())
+        fields << std::pair{QStringLiteral("why"), QJsonValue(reasonWords(facts.layout.reason))};
+    fields << std::pair{QStringLiteral("dropped"), QJsonValue(dropped)}
+           << std::pair{QStringLiteral("skin"), QJsonValue(facts.skin)}
+           << std::pair{QStringLiteral("display"), QJsonValue(facts.display)}
+           << std::pair{QStringLiteral("picture"), QJsonValue(facts.picture)};
+    return AgentWords::orderedJson(fields);
+}
+
 QString lines(const QJsonObject &answer, const QString &home)
 {
     const QString command = answer.value(QLatin1String("command")).toString();
@@ -304,6 +360,8 @@ QString lines(const QJsonObject &answer, const QString &home)
     }
     if (command == QLatin1String("layout use"))
         return useLines(answer);
+    if (command == QLatin1String("check --layout"))
+        return checkLines(answer, home);
     return QString();
 }
 

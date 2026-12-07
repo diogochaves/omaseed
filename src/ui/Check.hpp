@@ -31,4 +31,13 @@ struct CheckResult
 /// (the platform, the software scene graph, no bus, OMASEED_SKIN) before making it.
 CheckResult runCheck(int argc, char *argv[], const QString &skin, const QString &theme);
 
+/// `omaseed check --layout NAME [SKIN] [--display D]` (DECISIONS C49 LY10 a): the real Main
+/// window on the demo library at 1440 × 960 spec px (#288 build call 13), arranged by `layout`
+/// (OMASEED_LAYOUT, which writes nothing), under `skin` or the skin in force, on `display`
+/// (rows, table, space, or console for the seed console; "" the layout's own), details open
+/// on the cursor's torrent. One picture, `~/.cache/omaseed/check/<layout>.layout.png`; the
+/// same offscreen, no-bus rules as runCheck. `exit` 0 drawn, 1 drawn as omarchy.
+CheckResult runLayoutCheck(
+    int argc, char *argv[], const QString &layout, const QString &skin, const QString &display);
+
 } // namespace omaseed::ui

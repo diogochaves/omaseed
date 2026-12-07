@@ -76,8 +76,23 @@ QByteArray use(const QString &name,
 /// key kept. A state.json that doesn't parse is never written (not-written).
 Outcome saveChoice(const QString &name);
 
-/// The lines of a layout answer (`command` "layout list", "layout clone", "layout use"), "" for
-/// another; `home` is shortened to "~" in paths.
+/// What `check --layout NAME [SKIN]` found (C49 LY10 a): the layout as read (omarchy's, with
+/// its reason, when it doesn't read), the skin and the display it was drawn in, and its picture.
+struct CheckFacts
+{
+    QString name;
+    core::Layout layout;
+    QString skin;
+    QString display;
+    QString picture;
+};
+
+/// `check --layout`'s answer (command "check --layout"): layout, version, drawn, why (only when
+/// not drawn), dropped [{key, value, why}], skin, display, picture.
+QByteArray check(const CheckFacts &facts, const QDateTime &at, const QString &omaseed);
+
+/// The lines of a layout answer (`command` "layout list", "layout clone", "layout use",
+/// "check --layout"), "" for another; `home` is shortened to "~" in paths.
 QString lines(const QJsonObject &answer, const QString &home);
 
 } // namespace omaseed::integration::LayoutWords

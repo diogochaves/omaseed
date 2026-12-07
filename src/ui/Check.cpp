@@ -2,6 +2,7 @@
 
 #include "core/Version.hpp"
 #include "integration/AppIdentity.hpp"
+#include "integration/LayoutWords.hpp"
 #include "integration/SkinReader.hpp"
 #include "integration/SkinWords.hpp"
 #include "integration/Theme.hpp"
@@ -19,6 +20,8 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QLoggingCategory>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -30,6 +33,7 @@ namespace omaseed::ui {
 namespace {
 
 namespace SkinWords = integration::SkinWords;
+namespace LayoutWords = integration::LayoutWords;
 using integration::Theme;
 using integration::ThemeInk;
 using integration::ThemeReader;
@@ -75,6 +79,40 @@ QList<SkinWords::CheckLift> liftsBeyondOmarchy(ThemeReader *reader)
     return out;
 }
 
+/// Waits for `window`'s frames, then grabs it once two grabs a settle apart agree.
+QImage grabSettled(QQuickWindow &window)
+{
+    QEventLoop loop;
+    int frames = 0;
+    QObject::connect(&window, &QQuickWindow::frameSwapped, &loop, [&]() {
+        if (++frames >= kFrames)
+            loop.quit();
+        else
+            window.update();
+    });
+    QTimer::singleShot(kDeadlineMs, &loop, &QEventLoop::quit);
+    window.update();
+    loop.exec();
+
+    // Then until two grabs a settle apart agree (#298): a fill's colour Behavior
+    // (Theme.fillChangeDuration) can still be running from the theme's first colours to the
+    // ones read, so a grab then caught a shade of the way, different on every run.
+    QElapsedTimer waited;
+    waited.start();
+    QImage last = window.grabWindow();
+    while (waited.elapsed() < kDeadlineMs) {
+        QEventLoop settle;
+        QTimer::singleShot(kSettleMs, &settle, &QEventLoop::quit);
+        window.update();
+        settle.exec();
+        QImage now = window.grabWindow();
+        if (now == last)
+            break;
+        last = std::move(now);
+    }
+    return last;
+}
+
 /// Shows the sheet, waits for its frames, and grabs it; a null image when it didn't load.
 QImage drawSheet()
 {
@@ -84,36 +122,7 @@ QImage drawSheet()
     if (view.status() != QQuickView::Ready || !view.rootObject())
         return {};
     view.show();
-
-    QEventLoop loop;
-    int frames = 0;
-    QObject::connect(&view, &QQuickWindow::frameSwapped, &loop, [&]() {
-        if (++frames >= kFrames)
-            loop.quit();
-        else
-            view.update();
-    });
-    QTimer::singleShot(kDeadlineMs, &loop, &QEventLoop::quit);
-    view.update();
-    loop.exec();
-
-    // Then until two grabs a settle apart agree (#298): a fill's colour Behavior
-    // (Theme.fillChangeDuration) can still be running from the theme's first colours to the
-    // ones read, so a grab then caught a shade of the way, different on every run.
-    QElapsedTimer waited;
-    waited.start();
-    QImage last = view.grabWindow();
-    while (waited.elapsed() < kDeadlineMs) {
-        QEventLoop settle;
-        QTimer::singleShot(kSettleMs, &settle, &QEventLoop::quit);
-        view.update();
-        settle.exec();
-        QImage now = view.grabWindow();
-        if (now == last)
-            break;
-        last = std::move(now);
-    }
-    return last;
+    return grabSettled(view);
 }
 
 /// The stock Omarchy themes that stand for a lightness the person's theme isn't (C37 U5,
@@ -176,32 +185,64 @@ Drawn drawUnder(const ThemeReader::Paths &paths, const QString &skin)
     return drawn;
 }
 
-} // namespace
-
-CheckResult runCheck(int argc, char *argv[], const QString &skin, const QString &theme)
+/// C37 U5: no display, no bus, by construction. A session or system bus address that leads
+/// nowhere (an unset one would fall back to $XDG_RUNTIME_DIR/bus), no Hyprland to ask for its
+/// rounding, no QML disk cache, the software scene graph offscreen. Before the application.
+void prepareOffscreen()
 {
-    // C37 U5: no display, no bus, by construction. A session or system bus address that
-    // leads nowhere (an unset one would fall back to $XDG_RUNTIME_DIR/bus), no Hyprland to
-    // ask for its rounding, no QML disk cache, the software scene graph offscreen.
     qputenv("QT_QPA_PLATFORM", "offscreen");
     qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null/omaseed-check-has-no-bus");
     qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/dev/null/omaseed-check-has-no-bus");
     qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
     qputenv("QML_DISABLE_DISK_CACHE", "1");
-    qputenv("OMASEED_SKIN", skin.toUtf8());
-    // The rows display, so its proxy is grouped by question as the person's rows are.
-    qputenv("OMASEED_DISPLAY", "rows");
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     // Its answer is all it says: the app's start-up notes ("demo: 16 fictional torrents")
     // stay out of the terminal unless someone asks for them.
     if (qEnvironmentVariableIsEmpty("QT_LOGGING_RULES"))
         QLoggingCategory::setFilterRules(QStringLiteral("*.info=false"));
+}
 
-    QGuiApplication app(argc, argv);
+void nameApplication(QGuiApplication *app)
+{
     QCoreApplication::setApplicationName(integration::AppIdentity::applicationName());
     QCoreApplication::setApplicationVersion(core::version());
     QCoreApplication::setOrganizationDomain(integration::AppIdentity::organizationDomain());
-    i18n::installTranslations(&app);
+    i18n::installTranslations(app);
+}
+
+/// The folder every check's pictures go in.
+QString checkFolder()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) +
+           QStringLiteral("/omaseed/check");
+}
+
+/// The first item under `root` that has the QML method `signature` (MainView's, found by what
+/// it does rather than by a name Main.qml would have to carry).
+QObject *itemWith(QQuickItem *root, const char *signature)
+{
+    if (!root)
+        return nullptr;
+    if (root->metaObject()->indexOfMethod(signature) >= 0)
+        return root;
+    for (QQuickItem *child : root->childItems()) {
+        if (QObject *found = itemWith(child, signature))
+            return found;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+CheckResult runCheck(int argc, char *argv[], const QString &skin, const QString &theme)
+{
+    prepareOffscreen();
+    qputenv("OMASEED_SKIN", skin.toUtf8());
+    // The rows display, so its proxy is grouped by question as the person's rows are.
+    qputenv("OMASEED_DISPLAY", "rows");
+
+    QGuiApplication app(argc, argv);
+    nameApplication(&app);
 
     CheckResult result;
     ThemeReader::Paths paths = ThemeReader::Paths::fromEnvironment();
@@ -247,8 +288,7 @@ CheckResult runCheck(int argc, char *argv[], const QString &skin, const QString 
 
     // `<skin>.light.png` and `<skin>.dark.png`, the same names whatever the person's theme;
     // `<skin>@<theme>.png` for --theme.
-    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) +
-                           QStringLiteral("/omaseed/check");
+    const QString folder = checkFolder();
     for (Drawn &one : drawn) {
         one.picture.path =
             folder + QLatin1Char('/') + skin +
@@ -268,6 +308,92 @@ CheckResult runCheck(int argc, char *argv[], const QString &skin, const QString 
 
     result.json = SkinWords::check(facts, QDateTime::currentDateTimeUtc(), core::version());
     result.exit = facts.skin.drawn() ? 0 : 1;
+    return result;
+}
+
+CheckResult runLayoutCheck(
+    int argc, char *argv[], const QString &layout, const QString &skin, const QString &display)
+{
+    prepareOffscreen();
+    // C49 design point 4: OMASEED_LAYOUT arranges this run and writes nothing; the skin in
+    // force unless one is named (LY10 a).
+    qputenv("OMASEED_LAYOUT", layout.toUtf8());
+    if (!skin.isEmpty())
+        qputenv("OMASEED_SKIN", skin.toUtf8());
+    // C49 LY10 a: --display pins the library's display (the seed console over the layout's
+    // own); without it the layout's library.display is drawn, so no pin from outside.
+    const bool console = display == QLatin1String("console");
+    if (display.isEmpty() || console)
+        qunsetenv("OMASEED_DISPLAY");
+    else
+        qputenv("OMASEED_DISPLAY", display.toUtf8());
+
+    QGuiApplication app(argc, argv);
+    nameApplication(&app);
+
+    CheckResult result;
+    ThemeReader reader(ThemeReader::Paths::fromEnvironment());
+    Theme::setDefaultReader(&reader);
+    LayoutWords::CheckFacts facts;
+    facts.name = layout;
+    QImage image;
+    {
+        // The person's base size and choices from state.json apply, read only: a demo never
+        // writes it (App::writeStateSection), nor a layout (App::editLayout holds a demo's).
+        app::App omaseedApp;
+        app::App::setDefaultInstance(&omaseedApp);
+        omaseedApp.attachTheme(&reader);
+        omaseedApp.startDemo(16);
+        facts.layout = omaseedApp.layout()->layout();
+        facts.layout.name = layout;
+        facts.skin = reader.skinName();
+        facts.display = console ? display : omaseedApp.display();
+
+        // DECISIONS C49 LY10 a, #288 build call 13: the real Main window on demo data at 1440 × 960
+        // spec px, the size of the skin check's sheet.
+        const Theme measured(&reader, Theme::Hyprland{QString(), QString()});
+        QQmlApplicationEngine engine;
+        // Its answer is all it says: the window's own QML warnings (a block's rows filling
+        // in) are not the layout's, and a window that doesn't load says so as not-written.
+        engine.setOutputWarningsToStandardError(false);
+        engine.loadFromModule("Omaseed", "Main");
+        auto *window = engine.rootObjects().isEmpty()
+                           ? nullptr
+                           : qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        if (window) {
+            window->resize(measured.space(1440), measured.space(960));
+            window->show();
+            // MainView's startup state (`--demo table`'s Fig. 1: Arriving, rows 1 and 2
+            // picked, the details on row 1) is a Qt.callLater: it runs first, then ours.
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+            // Details open on a demo torrent, the cursor's (the first row); --display console
+            // turns the window to the seed console.
+            if (QObject *view = itemWith(window->contentItem(), "openDetails()")) {
+                QMetaObject::invokeMethod(view, "openDetails");
+                // MainView's setView, as `` ` `` opens it (the scope set as it is there).
+                if (console && !QMetaObject::invokeMethod(
+                                   view, "setView", Q_ARG(QString, QStringLiteral("seed"))))
+                    view->setProperty("view", QStringLiteral("seed"));
+            }
+            image = grabSettled(*window);
+        }
+        app::App::setDefaultInstance(nullptr);
+    }
+    Theme::setDefaultReader(nullptr);
+
+    const QString folder = checkFolder();
+    facts.picture = folder + QLatin1Char('/') + layout + QStringLiteral(".layout.png");
+    if (image.isNull() || !QDir().mkpath(folder) || !image.save(facts.picture, "PNG")) {
+        result.code = QStringLiteral("not-written");
+        result.message =
+            image.isNull()
+                ? QStringLiteral("The picture couldn't be drawn: omaseed's window didn't load.")
+                : QStringLiteral("The picture can't be written in %1.").arg(folder);
+        return result;
+    }
+    result.json = LayoutWords::check(facts, QDateTime::currentDateTimeUtc(), core::version());
+    result.exit = facts.layout.drawn() ? 0 : 1;
     return result;
 }
 
