@@ -5,6 +5,17 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Fixed
+
+- **A library moved into Transmission keeps its file names.** With Transmission's "Add .part
+  to unfinished files" on, every torrent that ended its check short of 100 % had its files
+  renamed NAME.part, so the client it came from no longer found them. The import sheet now
+  says how many will stay short, with a switch **keep their names**, on: the import turns that
+  setting off while it checks and back on after, and the result says so. A setting left off by
+  an import that was cut off is turned back on later, once nothing is checking. (#354)
+
 ## v0.26.5 — 2026-12-05
 
 ### Fixed

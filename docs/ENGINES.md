@@ -29,7 +29,10 @@ failing, and its key says so once in the status line: categories, a magnet's fil
 the add, super seeding, first and last pieces first, automatic management, adding or
 banning peers, editing web seeds, the log face, search, creating a torrent, and
 qBittorrent's settings export and import. Its torrents do move: Settings › Transmission ›
-Backup exports them to a file and imports a file exported on any engine.
+Backup exports them to a file and imports a file exported on any engine. When Transmission
+names unfinished files `.part`, the import offers to keep their names: it turns that setting
+off while it checks the torrents and back on after, so the engine they came from still finds
+them.
 
 The same goes for Deluge: the library, details, adding (magnets with their files read before
 the add, `.torrent` files, a label, a folder), renaming (the name Deluge shows; the folder
