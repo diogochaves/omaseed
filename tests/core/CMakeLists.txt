@@ -966,3 +966,8 @@ omaseed_add_test(tst_agenttext
     SOURCES tst_agenttext.cpp
     LIBRARIES omaseed::core
 )
+
+omaseed_add_test(tst_layoutreader
+    SOURCES tst_layoutreader.cpp
+    LIBRARIES omaseed::core
+)

@@ -163,6 +163,9 @@ qt_add_library(omaseed-core STATIC
     LandingFiles.hpp
     LayoutBlocks.cpp
     LayoutBlocks.hpp
+    Layout.hpp
+    LayoutReader.cpp
+    LayoutReader.hpp
     LibraryCrossing.cpp
     LibraryCrossing.hpp
     LibraryDisplays.cpp
