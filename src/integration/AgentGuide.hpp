@@ -33,6 +33,9 @@ QString pagesLine();
 
 /// skin.schema.json as written: `$comment` (header()) first, then SkinReader::schema().
 QByteArray schemaBytes();
+/// layout.schema.json as written (DECISIONS C49 LY1 a): `$comment` (header()) first, then
+/// core::LayoutReader::schema(). A layout's `$schema` names it: `../../layout.schema.json`.
+QByteArray layoutSchemaBytes();
 
 /// What writeInto did with one file.
 enum class Wrote { Written, Same, LeftAlone, Failed };
@@ -42,14 +45,15 @@ struct WriteResult
     Wrote agents = Wrote::Failed;
     Wrote claude = Wrote::Failed;
     Wrote schema = Wrote::Failed;
+    Wrote layoutSchema = Wrote::Failed;
 };
 
 /// Writes `dir`/AGENTS.md (header, then printedMap()) when it is missing or differs, and
-/// `dir`/CLAUDE.md ("@AGENTS.md") when it is missing, and `dir`/skin.schema.json when it is
-/// missing or differs. An AGENTS.md without the header, a schema that doesn't start with
-/// header() as its `$comment`, or a CLAUDE.md that says anything else, is left as it is and
-/// the reason logged. A file that already says the same is not touched, so its mtime stays.
-/// Creates `dir` when needed; every write is atomic.
+/// `dir`/CLAUDE.md ("@AGENTS.md") when it is missing, and `dir`/skin.schema.json and
+/// `dir`/layout.schema.json (C49 LY1 a) when missing or different. An AGENTS.md without the
+/// header, a schema that doesn't start with header() as its `$comment`, or a CLAUDE.md that
+/// says anything else, is left as it is and the reason logged. A file that already says the same is
+/// not touched, so its mtime stays. Creates `dir` when needed; every write is atomic.
 WriteResult writeInto(const QString &dir);
 
 } // namespace omaseed::integration::AgentGuide

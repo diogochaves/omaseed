@@ -79,6 +79,7 @@ qt_add_resources(omaseed-integration "omaseed-agent-skill"
         "${OMASEED_SKILL_DATA}/skill/ref/library.md"
         "${OMASEED_SKILL_DATA}/skill/ref/space.md"
         "${OMASEED_SKILL_DATA}/skill/ref/skins.md"
+        "${OMASEED_SKILL_DATA}/skill/ref/layouts.md"
         "${OMASEED_SKILL_DATA}/skill/ref/files.md"
 )
 

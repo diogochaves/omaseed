@@ -103,7 +103,7 @@ class TestSkillPages : public QObject
 private slots:
     void theFolderIsThere();
     void frontmatterHasNameDescriptionTools();
-    void allowedToolsAreTheEightReads();
+    void allowedToolsAreTheNineReads();
     void descriptionCarriesTheTriggers();
     void budget();
     void everyRefIsAPage();
@@ -117,6 +117,7 @@ void TestSkillPages::theFolderIsThere()
     QVERIFY2(!skillMd().isEmpty(), qPrintable(skillDir() + QStringLiteral("/SKILL.md")));
     QCOMPARE(pageNames(),
              QStringList({QStringLiteral("files.md"),
+                          QStringLiteral("layouts.md"),
                           QStringLiteral("library.md"),
                           QStringLiteral("skins.md"),
                           QStringLiteral("space.md")}));
@@ -137,10 +138,11 @@ void TestSkillPages::frontmatterHasNameDescriptionTools()
     QVERIFY(!fields.value(QStringLiteral("description")).isEmpty());
 }
 
-void TestSkillPages::allowedToolsAreTheEightReads()
+void TestSkillPages::allowedToolsAreTheNineReads()
 {
-    // AS4 a: the words that only read. clone and use change the person's files and window,
-    // skill link their agents' folders, and do has its own gate (C45 V16): never here.
+    // AS4 a: the words that only read (layout list joins them: #288 build call 9). clone and
+    // use change the person's files and window, skill link their agents' folders, and do has
+    // its own gate (C45 V16): never here.
     const QString tools = frontmatter(skillMd()).value(QStringLiteral("allowed-tools"));
     static const QRegularExpression entry(QStringLiteral("Bash\\(([^)]*)\\)"));
     QStringList commands;
@@ -159,6 +161,7 @@ void TestSkillPages::allowedToolsAreTheEightReads()
              QStringList({QStringLiteral("omaseed check"),
                           QStringLiteral("omaseed errors"),
                           QStringLiteral("omaseed files"),
+                          QStringLiteral("omaseed layout list"),
                           QStringLiteral("omaseed log"),
                           QStringLiteral("omaseed moves"),
                           QStringLiteral("omaseed skin list"),
@@ -166,6 +169,7 @@ void TestSkillPages::allowedToolsAreTheEightReads()
                           QStringLiteral("omaseed status")}));
     for (const QString &never : {QStringLiteral("clone"),
                                  QStringLiteral("skin use"),
+                                 QStringLiteral("layout use"),
                                  QStringLiteral("skill"),
                                  QStringLiteral("omaseed do")})
         QVERIFY2(!tools.contains(never), qPrintable(never));
@@ -182,6 +186,7 @@ void TestSkillPages::descriptionCarriesTheTriggers()
                                 QStringLiteral("slow"),
                                 QStringLiteral("warmer"),
                                 QStringLiteral("rounder"),
+                                QStringLiteral("layout"), // C49: arrange it
                                 QStringLiteral("qBittorrent"),
                                 QStringLiteral("Transmission"),
                                 QStringLiteral("Deluge")})

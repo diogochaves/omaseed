@@ -8,6 +8,8 @@
 #include "SchemaCheck.hpp"
 #include "core/AgentGate.hpp"
 #include "core/AgentWords.hpp"
+#include "core/LayoutFile.hpp"
+#include "core/LayoutReader.hpp"
 #include "integration/AgentGuide.hpp"
 #include "integration/SkinReader.hpp"
 
@@ -104,6 +106,8 @@ private slots:
     void leavesAForeignClaudeMd();
     void schemaWrittenOnlyWhenDifferent();
     void aForeignSchemaIsLeftAlone();
+    void layoutSchemaWritten();
+    void aForeignLayoutSchemaIsLeftAlone();
 
     void schemaNamesEveryToken();
     void schemaDefaultsAreOmarchys();
@@ -151,6 +155,7 @@ void TestAgentGuide::writesBothWhenMissing()
     QVERIFY(schema.startsWith("{\n    \"$comment\": \"Written by omaseed on every start. Edits "
                               "here are overwritten.\",\n"));
     QCOMPARE(schema, Guide::schemaBytes());
+    QCOMPARE(result.layoutSchema, Guide::Wrote::Written);
 }
 
 void TestAgentGuide::rewritesOnlyWhenDifferent()
@@ -252,6 +257,49 @@ void TestAgentGuide::aForeignSchemaIsLeftAlone()
         QCOMPARE(Guide::writeInto(m_config).schema, Guide::Wrote::LeftAlone);
         QCOMPARE(readFile(schema), own);
     }
+}
+
+void TestAgentGuide::layoutSchemaWritten()
+{
+    // C49 LY1 a: layout.schema.json beside skin.schema.json, where a layout's $schema points
+    // (layouts/<name>/layout.json → ../../layout.schema.json), under the same header rule.
+    const QString schema = QDir(m_config).filePath(QStringLiteral("layout.schema.json"));
+    QCOMPARE(QDir(m_config + QStringLiteral("/layouts/mine"))
+                 .cleanPath(m_config + QStringLiteral("/layouts/mine/") +
+                            omaseed::core::LayoutFile::schemaPath()),
+             schema);
+    QCOMPARE(Guide::writeInto(m_config).layoutSchema, Guide::Wrote::Written);
+    const QByteArray bytes = readFile(schema);
+    QCOMPARE(bytes, Guide::layoutSchemaBytes());
+    QVERIFY(bytes.startsWith("{\n    \"$comment\": \"Written by omaseed on every start. Edits "
+                             "here are overwritten.\",\n"));
+    QJsonObject read = QJsonDocument::fromJson(bytes).object();
+    read.remove(QStringLiteral("$comment"));
+    QCOMPARE(read, omaseed::core::LayoutReader::schema());
+
+    // The same: not touched. An older omaseed's (its $comment first): replaced.
+    ageFile(schema);
+    const QDateTime at = mtime(schema);
+    QCOMPARE(Guide::writeInto(m_config).layoutSchema, Guide::Wrote::Same);
+    QCOMPARE(mtime(schema), at);
+    writeFile(schema,
+              QByteArray("{\n    \"$comment\": \"Written by omaseed on every start. Edits here "
+                         "are overwritten.\",\n    \"title\": \"an older schema\"\n}\n"));
+    QCOMPARE(Guide::writeInto(m_config).layoutSchema, Guide::Wrote::Written);
+    QCOMPARE(readFile(schema), Guide::layoutSchemaBytes());
+}
+
+void TestAgentGuide::aForeignLayoutSchemaIsLeftAlone()
+{
+    QVERIFY(QDir().mkpath(m_config));
+    const QString schema = QDir(m_config).filePath(QStringLiteral("layout.schema.json"));
+    const QByteArray own("{\"title\": \"my layout schema\"}\n");
+    writeFile(schema, own);
+    const Guide::WriteResult result = Guide::writeInto(m_config);
+    QCOMPARE(result.layoutSchema, Guide::Wrote::LeftAlone);
+    QCOMPARE(readFile(schema), own);
+    // The skin's is still made: one schema left alone never stops the other.
+    QCOMPARE(result.schema, Guide::Wrote::Written);
 }
 
 void TestAgentGuide::schemaNamesEveryToken()
@@ -515,7 +563,7 @@ void TestAgentGuide::printedMapHasNoRef()
     // Only the ref lines and the one sentence differ from the map.
     QCOMPARE(printed.count(QLatin1Char('\n')), Guide::map().count(QLatin1Char('\n')));
     QCOMPARE(Guide::pagesLine(),
-             QStringLiteral("Pages: omaseed skill library, space, skins, files."));
+             QStringLiteral("Pages: omaseed skill library, space, skins, layouts, files."));
 }
 
 void TestAgentGuide::everyPageReads()
@@ -524,6 +572,7 @@ void TestAgentGuide::everyPageReads()
              (QStringList{QStringLiteral("library"),
                           QStringLiteral("space"),
                           QStringLiteral("skins"),
+                          QStringLiteral("layouts"),
                           QStringLiteral("files")}));
     for (const QString &name : Guide::pages()) {
         const QString text = Guide::page(name);

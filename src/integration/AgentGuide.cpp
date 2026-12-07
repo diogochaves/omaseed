@@ -1,5 +1,6 @@
 #include "integration/AgentGuide.hpp"
 
+#include "core/LayoutReader.hpp"
 #include "integration/SkinReader.hpp"
 
 #include <QDir>
@@ -107,10 +108,12 @@ QString map()
 QStringList pages()
 {
     // DECISIONS C48: the pages are the files in ref/, so a page is a file and nothing else.
-    // The four the map names come first, in its order; any other after them, by name.
+    // The five the map names come first, in its order (layouts: C49 LY11 a); any other after
+    // them, by name.
     static const QStringList order{QStringLiteral("library"),
                                    QStringLiteral("space"),
                                    QStringLiteral("skins"),
+                                   QStringLiteral("layouts"),
                                    QStringLiteral("files")};
     QStringList found;
     const QStringList files = QDir(skillFile(QStringLiteral("ref")))
@@ -165,6 +168,34 @@ QByteArray schemaBytes()
     return QJsonDocument(schema).toJson(QJsonDocument::Indented);
 }
 
+QByteArray layoutSchemaBytes()
+{
+    // C49 LY1 a: the same header rule as skin.schema.json (C37 U4).
+    QJsonObject schema = core::LayoutReader::schema();
+    schema.insert(QStringLiteral("$comment"), header());
+    return QJsonDocument(schema).toJson(QJsonDocument::Indented);
+}
+
+/// A schema omaseed writes beside the guide: missing or ours and different, written; the same,
+/// left (its mtime stays); someone else's (its $comment isn't header()), left alone and logged.
+static Wrote writeSchema(const QString &path, const QByteArray &schema)
+{
+    bool exists = false;
+    const QByteArray had = readAll(path, &exists);
+    if (!exists)
+        return save(path, schema) ? Wrote::Written : Wrote::Failed;
+    if (had == schema)
+        return Wrote::Same;
+    if (!isOurSchema(had, header())) {
+        qCInfo(lcAgentGuide).noquote()
+            << QStringLiteral("left %1 alone: its $comment isn't omaseed's line, so it is "
+                              "someone else's")
+                   .arg(path);
+        return Wrote::LeftAlone;
+    }
+    return save(path, schema) ? Wrote::Written : Wrote::Failed;
+}
+
 WriteResult writeInto(const QString &dir)
 {
     WriteResult result;
@@ -204,22 +235,11 @@ WriteResult writeInto(const QString &dir)
         result.claude = Wrote::LeftAlone;
     }
 
-    // C37 U4: the schema a clone's `$schema` names, beside this guide.
-    const QString schemaPath = QDir(dir).filePath(QStringLiteral("skin.schema.json"));
-    const QByteArray schema = schemaBytes();
-    const QByteArray schemaHad = readAll(schemaPath, &exists);
-    if (!exists)
-        result.schema = save(schemaPath, schema) ? Wrote::Written : Wrote::Failed;
-    else if (schemaHad == schema)
-        result.schema = Wrote::Same;
-    else if (!isOurSchema(schemaHad, header())) {
-        qCInfo(lcAgentGuide).noquote()
-            << QStringLiteral("left %1 alone: its $comment isn't omaseed's line, so it is "
-                              "someone else's")
-                   .arg(schemaPath);
-        result.schema = Wrote::LeftAlone;
-    } else
-        result.schema = save(schemaPath, schema) ? Wrote::Written : Wrote::Failed;
+    // C37 U4: the schema a clone's `$schema` names, beside this guide; C49 LY1 a: a layout's.
+    result.schema =
+        writeSchema(QDir(dir).filePath(QStringLiteral("skin.schema.json")), schemaBytes());
+    result.layoutSchema =
+        writeSchema(QDir(dir).filePath(QStringLiteral("layout.schema.json")), layoutSchemaBytes());
     return result;
 }
 
