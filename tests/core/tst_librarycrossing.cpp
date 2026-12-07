@@ -482,6 +482,94 @@ private Q_SLOTS:
         const auto sees = [](const TorrentRecord &) { return true; };
         QVERIFY(LibraryCrossing::losses(T, T, many(), shapesOfMany(), sees).isEmpty());
     }
+    // ---- C64: a Transmission that adds .part to unfinished files ------------------------
+
+    // Counted only when the target has the setting on: the same file says nothing without it.
+    void partialNamesOnlyWhenOn()
+    {
+        TorrentRecord half = withId(1);
+        half.progress = 0.5;
+        const auto sees = [](const TorrentRecord &) { return true; };
+        QVERIFY(LibraryCrossing::losses(Q, T, {half}, {}, sees).isEmpty());
+        QVERIFY(LibraryCrossing::losses(Q, T, {half}, {}, sees, false).isEmpty());
+        const QList<Loss> expected{{LossKind::PartialNames, 1}};
+        QCOMPARE(LibraryCrossing::losses(Q, T, {half}, {}, sees, true), expected);
+        QCOMPARE(LibraryCrossing::losses(D, T, {half}, {}, sees, true), expected);
+    }
+
+    // Who is short: unfinished at export, and a padded hybrid whose folder isn't seen
+    // (complete at export or not), each once. Never a complete one, a padded hybrid whose
+    // padding is written and was complete, one saved without its top folder, one that can't
+    // be added, nor a link.
+    void partialNamesCountsTheShortOnce()
+    {
+        QList<TorrentRecord> records;
+        for (int n = 1; n <= 9; ++n) {
+            records.append(withId(n));
+            records.last().progress = 1;
+        }
+        records[0].progress = 0.4;       // unfinished, no shape read
+        records[1].progress = 0.9;       // unfinished, a plain v1
+        records[2].savePath = s("/far"); // short hybrid, complete at export
+        records[3].savePath = s("/far"); // short hybrid, unfinished: once
+        records[3].progress = 0.2;
+        records[4].progress = 1;              // padded, seen, complete: not short
+        records[5].layout = s("NoSubfolder"); // unfinished, no top folder: not
+        records[5].progress = 0.3;
+        records[6].progress = 0.1; // unfinished, can't be added: not
+        records[7].progress = 0;   // a link: not
+        records[7].magnet = QStringLiteral("magnet:?xt=urn:btih:") + records[7].id;
+        records[8].progress = 1; // complete v1: not
+        Shapes shapes;
+        shapes.insert(records[1].id, multi());
+        shapes.insert(records[2].id, padded());
+        shapes.insert(records[3].id, padded());
+        shapes.insert(records[4].id, padded());
+        shapes.insert(records[5].id, multi());
+        Shape v2 = multi();
+        v2.v2Only = true;
+        shapes.insert(records[6].id, v2);
+        shapes.insert(records[8].id, multi());
+        const auto sees = [](const TorrentRecord &r) { return r.savePath == s("/here"); };
+        const QList<Loss> expected{{LossKind::CantAdd, 1},
+                                   {LossKind::HybridPadded, 1, 3000},
+                                   {LossKind::HybridShort, 2},
+                                   {LossKind::NoTopFolder, 1},
+                                   {LossKind::PartialNames, 4}};
+        QCOMPARE(LibraryCrossing::losses(Q, T, records, shapes, sees, true), expected);
+    }
+
+    // Only Transmission renames: nothing into a Deluge or a qBittorrent, nor a Transmission's
+    // own file back into a Transmission.
+    void partialNamesOnlyIntoTransmission()
+    {
+        TorrentRecord half = withId(1);
+        half.progress = 0.5;
+        const auto sees = [](const TorrentRecord &) { return true; };
+        QVERIFY(LibraryCrossing::losses(Q, D, {half}, {}, sees, true).isEmpty());
+        QVERIFY(LibraryCrossing::losses(T, D, {half}, {}, sees, true).isEmpty());
+        QVERIFY(LibraryCrossing::losses(T, Q, {half}, {}, sees, true).isEmpty());
+        QVERIFY(LibraryCrossing::losses(T, T, {half}, {}, sees, true).isEmpty());
+    }
+
+    // XC3's order: after the torrents that stay stopped or get padding, before the settings
+    // (and before names left behind, which only a Deluge counts).
+    void partialNamesPlaceInTheList()
+    {
+        QVERIFY(LossKind::NoTopFolder < LossKind::PartialNames);
+        QVERIFY(LossKind::PartialNames < LossKind::GroupingNames);
+        const Shapes shapes = shapesOfMany();
+        const auto sees = [](const TorrentRecord &r) { return r.savePath == s("/here"); };
+        // many(): every record at progress 0. Short: 3 and 4 (padding written, unfinished),
+        // 5 (not seen), 7 (plain v1); not 1 and 2 (refused), 6 (no top folder), 8 (a link).
+        const QList<Loss> expected{{LossKind::CantAdd, 2},
+                                   {LossKind::HybridPadded, 2, 2 * 3000},
+                                   {LossKind::HybridShort, 1},
+                                   {LossKind::NoTopFolder, 1},
+                                   {LossKind::PartialNames, 4},
+                                   {LossKind::AutoManagement, 1}};
+        QCOMPARE(LibraryCrossing::losses(Q, T, many(), shapes, sees, true), expected);
+    }
 };
 
 QTEST_GUILESS_MAIN(LibraryCrossingTest)

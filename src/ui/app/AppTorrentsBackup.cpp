@@ -181,6 +181,8 @@ QVariantList lossLines(EngineKind from, EngineKind to, const QList<LibraryCrossi
                     n)
                     .arg(engine));
             break;
+        case LibraryCrossing::LossKind::PartialNames:
+            break; // DECISIONS C64: nothing asks for it yet; its line and switch come with #354
         case LibraryCrossing::LossKind::GroupingNames:
             add(line(n,
                      "1 has tags or labels %1 can't keep: it keeps one label",

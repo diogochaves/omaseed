@@ -72,12 +72,14 @@ public:
 
     /// What the target can't keep (C40 X5), in the order the block lists them: by weight
     /// (C62 XC3), torrents that can't be added, then those that get padding or stay stopped,
-    /// then names left behind, then the settings with no counterpart.
+    /// then those whose unfinished files would be renamed (C64), then names left behind, then
+    /// the settings with no counterpart.
     enum class LossKind {
         CantAdd, ///< v2-only, or a hybrid whose padding repeats a name: Transmission refuses it
         HybridPadded, ///< a hybrid with padding, its folder seen here: omaseed writes the padding
         HybridShort,  ///< a hybrid with padding, its folder not seen here: it stays stopped, short
         NoTopFolder,  ///< saved without its top folder: Transmission keeps one, so it stays stopped
+        PartialNames, ///< short into a Transmission that names unfinished files .part (C64)
         GroupingNames,    ///< names left behind: Deluge keeps one label
         SeedingTimeLimit, ///< a seeding-time limit: Transmission and Deluge have none
         IdleLimit,        ///< an idle limit: Deluge has none
@@ -119,11 +121,18 @@ public:
     /// torrent that can't be added counts under CantAdd alone (it is never sent); one saved
     /// without its top folder under NoTopFolder, never under padding. `sees` unset: no folder
     /// is seen, so every padded hybrid stays short.
+    ///
+    /// `partialNames`: the target Transmission has "Add .part to unfinished files" on (C64).
+    /// Then PartialNames counts, once each, the torrents the run adds that will end their
+    /// check short: unfinished at export (`progress < 1`) and every HybridShort one. Never a
+    /// link, one that can't be added or one saved without its top folder (Transmission finds
+    /// nothing there, so renames nothing). Only into Transmission from another engine's file.
     static QList<Loss> losses(EngineKind from,
                               EngineKind to,
                               const QList<TorrentRecord> &records,
                               const Shapes &shapes,
-                              const Sees &sees);
+                              const Sees &sees,
+                              bool partialNames = false);
 };
 
 } // namespace omaseed::core

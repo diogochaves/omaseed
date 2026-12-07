@@ -161,7 +161,8 @@ QList<LibraryCrossing::Loss> LibraryCrossing::losses(EngineKind from,
                                                      EngineKind to,
                                                      const QList<TorrentRecord> &records,
                                                      const Shapes &shapes,
-                                                     const Sees &sees)
+                                                     const Sees &sees,
+                                                     bool partialNames)
 {
     from = known(from);
     to = known(to);
@@ -171,13 +172,16 @@ QList<LibraryCrossing::Loss> LibraryCrossing::losses(EngineKind from,
     // Deluge (libtorrent 2.0) takes v2 and hybrids as they are: only Transmission reads the
     // shapes (C62 XC1, board 73 §1). A Transmission's own file never gets here.
     const bool shaped = to == EngineKind::Transmission;
-    std::array<int, 10> counts{};
+    std::array<int, 11> counts{};
     qint64 padding = 0;
     const auto count = [&counts](LossKind kind, bool lost) {
         if (lost)
             ++counts[size_t(kind)];
     };
+    // C64: only a Transmission renames, and only with its setting on.
+    const bool renames = shaped && partialNames;
     for (const TorrentRecord &record : records) {
+        bool shortOf = !record.isMagnet() && record.progress < 1; // C64: links are out of scope
         const auto shape =
             shaped && !record.isMagnet() ? shapes.constFind(record.id) : shapes.constEnd();
         if (shape != shapes.constEnd()) {
@@ -191,11 +195,17 @@ QList<LibraryCrossing::Loss> LibraryCrossing::losses(EngineKind from,
             const bool padded = !noTop && !shape->pads.isEmpty();
             const bool seen = padded && sees && sees(record);
             count(LossKind::NoTopFolder, noTop);
+            // C64: Transmission looks under the top folder it keeps and finds nothing to rename.
+            if (noTop)
+                shortOf = false;
+            if (padded && !seen)
+                shortOf = true; // C62 XC2: stays short whatever its progress at export
             count(LossKind::HybridPadded, seen); // C62 XC2 b: the padding is written
             count(LossKind::HybridShort, padded && !seen);
             if (seen)
                 padding += shape->padBytes;
         }
+        count(LossKind::PartialNames, renames && shortOf);
         count(LossKind::GroupingNames, deluge && !grouping(from, to, record).leftBehind.isEmpty());
         count(LossKind::SeedingTimeLimit, record.seedingTimeLimit >= 0);
         count(LossKind::IdleLimit, deluge && record.inactiveSeedingTimeLimit >= 0);
