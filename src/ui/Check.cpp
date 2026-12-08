@@ -11,6 +11,7 @@
 #include "ui/app/App.hpp"
 #include "ui/i18n/Translations.hpp"
 
+#include <QCursor>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
@@ -208,6 +209,11 @@ void nameApplication(QGuiApplication *app)
     QCoreApplication::setApplicationVersion(core::version());
     QCoreApplication::setOrganizationDomain(integration::AppIdentity::organizationDomain());
     i18n::installTranslations(app);
+    // #289: the offscreen platform's pointer rests at (10, 10), and a window shown over it
+    // is entered there: in `check --layout` that was the rail's mark, hovered, its tooltip
+    // up 400 ms later, so a grab caught it or not by the machine's load (tst_check's
+    // pictureStableTwice). Off every screen before any window shows, nothing is hovered.
+    QCursor::setPos(-10000, -10000);
 }
 
 /// The folder every check's pictures go in.
