@@ -972,26 +972,32 @@ int main(int argc, char *argv[])
     }
     QObject::connect(
         &statusService, &omaseed::app::StatusService::raiseRequested, &app, showWindow);
-    QObject::connect(singleInstance,
-                     &omaseed::integration::SingleInstance::actionRequested,
-                     &omaseedApp,
-                     [&omaseedApp](const QString &name, bool atLaunch) {
-                         if (name == QLatin1String("settings"))
-                             Q_EMIT omaseedApp.openSettings();
-                         // C36 M5 (`omaseed --open`), through C35's one entry for an add
-                         // from outside: Omarchy's menu holds the keyboard as the shared
-                         // menu does, and a launch's own add opens in its new main window.
-                         else if (name == QLatin1String("add"))
-                             omaseedApp.requestAdd({},
-                                                   atLaunch ? omaseed::app::AddSource::Startup
-                                                            : omaseed::app::AddSource::Menu);
-                         else if (name == QLatin1String("search"))
-                             Q_EMIT omaseedApp.openSearchRequested();
-                         else if (name == QLatin1String("retry"))
-                             omaseedApp.retryNow();
-                         else if (name == QLatin1String("quit")) // #128: `omaseed --quit`
-                             omaseedApp.quitFromOutside(QStringLiteral("omaseed --quit"));
-                     });
+    QObject::connect(
+        singleInstance,
+        &omaseed::integration::SingleInstance::actionRequested,
+        &omaseedApp,
+        [&omaseedApp, singleInstance, applyActivationToken](const QString &name, bool atLaunch) {
+            if (name == QLatin1String("settings"))
+                Q_EMIT omaseedApp.openSettings();
+            // C36 M5 (`omaseed --open`), through C35's one entry for an add
+            // from outside: Omarchy's menu holds the keyboard as the shared
+            // menu does, and a launch's own add opens in its new main window.
+            else if (name == QLatin1String("add"))
+                omaseedApp.requestAdd({},
+                                      atLaunch ? omaseed::app::AddSource::Startup
+                                               : omaseed::app::AddSource::Menu);
+            else if (name == QLatin1String("search"))
+                Q_EMIT omaseedApp.openSearchRequested();
+            else if (name == QLatin1String("retry"))
+                omaseedApp.retryNow();
+            else if (name == QLatin1String("quit")) // #128: `omaseed --quit`
+                omaseedApp.quitFromOutside(QStringLiteral("omaseed --quit"));
+            // C67 WT10: the widget's ask band; nothing without an open ask.
+            else if (name == QLatin1String("ask") && omaseedApp.agentAsk()->isOpen()) {
+                applyActivationToken(singleInstance);
+                Q_EMIT omaseedApp.askForwardRequested();
+            }
+        });
     // A widget add remembered its category: the next status write carries it at once.
     QObject::connect(&statusService,
                      &omaseed::app::StatusService::addCategoryRemembered,

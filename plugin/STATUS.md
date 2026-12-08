@@ -1,4 +1,4 @@
-# The status file, schema v2
+# The status file, schema v3
 
 The contract between omaseed (the writer, `src/integration/StatusWriter`) and the bar widget
 `chaves.omaseed` (the reader, `Service.qml`). Both live in this repository and change together:
@@ -14,11 +14,13 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
   (the heartbeat). Speeds are rounded to three significant figures before the change test.
 - **No secret, ever**: no API key, password, cookie, or URL with a credential in it.
 - The widget treats the file as dead (the "not running" state) when it is missing, when
-  `now - t > 30`, or when `v` is not `2` (Q12: no compatibility).
-- Fields may be added within v2 (`alt.kind`, `alt.until`, `alt.byHand`, docs/31; `servers`
-  and `menu`, docs/33 §11 and docs/DECISIONS.md C13; `server.engine`, #84; `paused`, C36 M10;
-  `alt.pick`, C36 M8): a reader ignores what it does not know and reads a missing field as the
-  default the schema names. Changing or removing a field is a new `v`.
+  `now - t > 30`, or when `v` is not `3` (Q12: no compatibility).
+- v3 (DECISIONS C67 WT10) added `sentence`, `needsYou`, `arriving`, `landed`, `ask` and
+  `skin`, and removed v2's `share`, `uploadHour`, `week`, `alive`, `topSeeders`, `active`
+  (now `arriving`) and `recent` (now `landed`); the figures behind them stay in the app.
+  Omarchy's menu row reads `server.reachable`, `alt.pick` and `paused.count`, all kept.
+- Fields may be added within v3: a reader ignores what it does not know and reads a missing
+  field as the default the schema names. Changing or removing a field is a new `v`.
 
 ## Rules for values
 
@@ -34,7 +36,7 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
 
 ```jsonc
 {
-  "v": 2,
+  "v": 3,
   "t": 1789346626,
   "pid": 48213,
   "app": {
@@ -48,7 +50,7 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
     "engine": "qbittorrent",          // the engine it runs: "qbittorrent" | "transmission" |
                                       // "deluge"; an engine this build doesn't know as
                                       // servers.json spells it (#239); "" with no server
-                                      // (#84, added within v2)
+                                      // (#84)
     "reachable": true,                // false while the app cannot reach the server
     "error": "",                      // a short phrase while unreachable: "connection refused"
     "retryIn": 0                      // seconds until the next retry while unreachable
@@ -61,7 +63,7 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
   "alt": {
     "on": false,
     "dlLimit": 0, "upLimit": 0,       // the limits in force while on (bytes/s, 0 = none)
-    // docs/31 (added within v2; a reader that does not know them keeps today's yellow):
+    // docs/31:
     "kind": "burst",                  // which way the alternative set goes against the normal
                                       // one: "burst" (faster), "turtle" (slower), "alt" (mixed,
                                       // the same, or not read yet). Written on or off. The
@@ -71,12 +73,12 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
                                       // no schedule. The server's clock read as this computer's.
     "byHand": false,                  // the state goes against the schedule: a hand toggle,
                                       // which lasts until the schedule next flips the other way
-    // DECISIONS C36 M8 (added within v2; missing reads "off"):
+    // DECISIONS C36 M8 (missing reads "off"):
     "pick": "turtle"                  // the preset in force (C32 D8 a): "off" (the limits
                                       // off), "turtle" (on, the server's own set) or "burst"
                                       // (on, omaseed's burst written over the set). What
                                       // PickAltSpeed takes; Omarchy's Speeds › ticks it
-    // DECISIONS C67 WT1, WT2 (added within v2; missing: the widget draws no limits):
+    // DECISIONS C67 WT1, WT2 (missing: the widget draws no limits):
     "limits": {                       // each preset's limits, bytes/s, 0 = none; all 0 until
       "off":    { "dl": 20971520, "up": 6291456 },  // the server's preferences are read.
       "turtle": { "dl": 2097152,  "up": 512000 },   // off: the server's global limits;
@@ -92,54 +94,44 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
               "stopped": 12, "stalled": 3, "checking": 1, "errored": 2 },
   "disk":   { "free": 1978765344768 },
 
-  // I1, I5: what you gave. Session = since omaseed connected to this server.
-  "share": {
-    "sessionUp": 2254857830, "sessionDown": 1181116006, "sessionRatio": 1.91,
-    "allTimeUp": 9876543210987, "allTimeDown": 4567890123456, "allTimeRatio": 2.16,
-    "onOffer": 1374389534720          // total size of the complete torrents
-  },
+  // DECISIONS C67 WT10: what is below the widget's rows, in the app's own words: the
+  // library's sentence (ScopeSentence, the title bar's), and each row as the rows display
+  // says it (RowWords: meta beside the name, fact and caption at the right, sentence under).
+  "sentence": "2 need you · 1 arriving, the next in 3 min · giving back 4.03 MB/s",
 
-  // I2: average upload per minute over the last hour, oldest first, 60 numbers (bytes/s).
-  // Minutes before omaseed started are 0.
-  "uploadHour": [0, 0, 1200, 5400],
+  // The torrents that need you (C24 H2: in error, or a problem or failure the log found):
+  // how many, and up to 3 rows by name. `fix` is the first fix's action id ("problem:retry",
+  // "failure:move"), `fixWords` its words; both "" for none. The widget never runs a fix
+  // (fixes stay in the window); ShowTorrent takes the hash there.
+  "needsYou": { "count": 2, "rows": [
+    { "hash": "…", "name": "…", "meta": "films · 2.10 GB", "fact": "missing files",
+      "caption": "needs you", "sentence": "Its files aren't where qBittorrent left them.",
+      "fix": "problem:locate", "fixWords": "locate…" } ] },
 
-  // I5: upload per calendar day (local time) for the last 7 days, oldest first, today last.
-  "week": [ { "day": "2026-09-26", "up": 3221225472 } ],
+  // Up to 3 arriving downloads, fastest first (`hash`, `progress` 0..1), then the app's jobs:
+  // the move that shows (`job` its kind: "folder", "selection", "back", "retry"; `progress`
+  // -1 while unknown) and the failures' rechecks (`job` "recheck", `fact` how many are left).
+  "arriving": [
+    { "kind": "download", "hash": "…", "name": "…", "meta": "linux · 1.40 GB", "fact": "3 min",
+      "caption": "to ready", "sentence": "48.9 % of 1.40 GB · from 3 seeds at 1.40 MB/s",
+      "progress": 0.489 },
+    { "kind": "move", "job": "folder", "name": "films", "meta": "to /data/films-new",
+      "fact": "52 %", "caption": "moving", "sentence": "21 of 34 · 12.0 GB of 48.0 GB",
+      "progress": 0.52 } ],
 
-  // I3: complete, seeding torrents grouped by seeds in the swarm (num_complete, you
-  // included). One bucket per seed count from 1 to 5; the widget adds up the buckets up to
-  // its `rareSeeds` option. A torrent whose tracker reports 0 seeds, or an error, has an
-  // unknown swarm and is in no bucket and no row (the seed console's rule).
-  //   count    torrents in the bucket
-  //   waiting  of those, the ones with peers waiting (num_incomplete > 0)
-  //   peers    the peers waiting on them, added up (num_incomplete)
-  //   quiet    of those, the ones nobody has touched in 30 days (last_activity)
-  "alive": {
-    "buckets": [ { "seeds": 1, "count": 4, "waiting": 1, "peers": 9,
-                   "quiet": 2 } ],
-    // up to 6 rows with 5 seeds or fewer, rarest first: seeds ascending, then waiting
-    // descending. The widget keeps the ones under its threshold and shows three.
-    "rows": [ { "hash": "…", "name": "…", "seeds": 1, "waiting": 3 } ]
-  },
+  // Up to 3 torrents that landed today (local calendar day), newest first; `at` their
+  // completion, `path` their content after the path map.
+  "landed": [ { "hash": "…", "name": "…", "meta": "linux · 6.11 GB", "at": 1789346021,
+                "path": "/data/linux/ubuntu.iso" } ],
 
-  // I4: today's top seeders, by what each gave today (local calendar day) as omaseed's seed
-  // ledger counts it, at most 2, and only torrents that gave something. `uploaded` is
-  // today's upload, not the torrent's total.
-  "topSeeders": [ { "hash": "…", "name": "…", "uploaded": 1288490188, "ratio": 3.4 } ],
+  // The agent's ask (DECISIONS C45 V17): whether one is open in omaseed's window, its
+  // headline, and since when (unix seconds); "" and 0 while none is.
+  "ask": { "open": false, "words": "", "since": 0 },
 
-  // Up to 3 downloads, fastest first.
-  "active": [ { "hash": "…", "name": "…", "progress": 0.489, "dl": 1929379, "eta": 160 } ],
-
-  // Completions and ratio milestones (I6), newest first, at most 5. Kept in state.json so
-  // the list survives a restart.
-  //   kind "completed": size, category, path
-  //   kind "milestone": ratio (1, 2 or 5), path
-  "recent": [
-    { "kind": "completed", "hash": "…", "name": "…", "at": 1789346021,
-      "size": 1406000000, "category": "linux", "path": "/data/linux/arch.iso" },
-    { "kind": "milestone", "hash": "…", "name": "…", "at": 1789340000,
-      "ratio": 2, "path": "/data/…" }
-  ],
+  // The skin in force (C67 WT9): "omarchy", "console" or a user skin's name, and that skin's
+  // skin.json; "" for a built-in, which is compiled into omaseed. A user skin whose folder is
+  // gone is drawn as Omarchy's and named so.
+  "skin": { "name": "omarchy", "path": "" },
 
   // Add: the server's categories, and what the add uses when no category is picked.
   "categories": [ { "name": "linux", "savePath": "/data/linux" } ],
@@ -154,7 +146,7 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
   "downloads": [ { "path": "/home/me/Downloads/x.torrent", "name": "x", "size": 1406000000,
                    "at": 1789346021, "inLibrary": false } ],
 
-  // docs/33 §11 (added within v2; DECISIONS C13): every server the app knows, in its
+  // docs/33 §11 (DECISIONS C13): every server the app knows, in its
   // Settings' order. Nothing here asks a server the app is not on: another server's figures
   // are what omaseed saw last time it was on it.
   //   current  the server the app is on
@@ -182,7 +174,7 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
   "menu": [ { "id": "alt-speed", "label": "Alternative Speed Limits", "kind": "check",
               "checked": false, "enabled": true, "detail": "", "urgent": false } ],
 
-  // C36 M10 (added within v2): how many torrents Pause Torrents stopped and holds on the
+  // C36 M10: how many torrents Pause Torrents stopped and holds on the
   // current server, 0 when no pause is held there. Omarchy's menu shows Resume Torrents
   // `when` `jq -e '.paused.count > 0'`; a missing field reads as 0.
   "paused": { "count": 0 }
@@ -191,6 +183,7 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
 
 While the server is unreachable the app keeps writing the last known lists, `speed` is
 zeros, and `server.reachable` is false; the widget shows the lists at 45 % and read-only.
+The jobs, `ask` and `skin` are the app's own and stay current.
 
 ## Acting
 
@@ -252,12 +245,14 @@ When it sends anything, the category is remembered in state.json (section `widge
 
 Launching and raising go through `org.freedesktop.Application` on the same object:
 `Activate` raises omaseed (and starts it, being `DBusActivatable`). `ActivateAction` takes
-two actions from the widget; any other name is ignored:
+these actions from the widget; any other name is ignored:
 
 | Action | Does |
 |---|---|
 | `settings` | raises omaseed on its settings (the popup's gear) |
+| `search` | raises omaseed on its search (Search Torrents, C67 WT4) |
 | `retry` | polls an unreachable server now, as the app's "retry now" does (`r`); no window |
+| `ask` | brings the open ask's window forward (C67 WT7, WT10); nothing without one, and the main window stays where it is |
 
 ```
 busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed \

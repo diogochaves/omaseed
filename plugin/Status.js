@@ -2,13 +2,13 @@
 
 .import "Format.js" as Format
 
-// What the widget reads off the status file (plugin/STATUS.md, schema v2):
+// What the widget reads off the status file (plugin/STATUS.md, schema v3):
 // whether there is an app at all, which state the bar and the popup draw, and
-// the few sums the widget's own options need (rareSeeds, recentCount). Pure
+// the words and calls of its blocks and rows. Pure
 // functions over the parsed file, so tests/plugin/tst_Status.qml can hold them
 // to the contract without a shell.
 
-var SCHEMA = 2
+var SCHEMA = 3
 var STALE_SECONDS = 30
 
 // The parsed file, or null when it is not JSON or not an object.
@@ -21,8 +21,8 @@ function parse(text) {
   }
 }
 
-// A file the widget may mirror: schema 2 (Q12: anything else reads as "not
-// running"), stamped within the last 30 s of `now` (unix seconds). A crashed
+// A file the widget may mirror: schema 3 (Q12: anything else reads as "not
+// running"; C67 WT10), stamped within the last 30 s of `now` (unix seconds). A crashed
 // app therefore goes quiet within half a minute.
 function live(status, now) {
   if (!status || status.v !== SCHEMA) return false
@@ -292,8 +292,8 @@ function clickWord(action, status) {
   return CLICK_WORDS[action] || ""
 }
 
-// Line 1 the numbers, line 2 the session's share, a news line only when there
-// is news, the click map last (contract §2 Tooltip).
+// Line 1 the numbers, a news line only when there is news, the click map last (contract
+// §2 Tooltip; v3 has no session share, C67 WT10).
 function tooltip(status, now, options) {
   var lines = []
   var s = state(status, now)
@@ -310,8 +310,6 @@ function tooltip(status, now, options) {
       lines.push(name + " · ↓ " + Format.speed(num(speed.dl)) + " ↑ " + Format.speed(num(speed.up))
                  + " · " + num(counts.downloading) + " downloading · " + num(counts.seeding) + " seeding")
     }
-    var share = obj(status.share)
-    lines.push("gave " + Format.size(num(share.sessionUp)) + " this session · ratio " + Format.ratio(share.sessionRatio))
     if (s === "unreachable") lines.push(unreachableLine(server))
     else if (altOn(status)) lines.push(altLine(status))
   }

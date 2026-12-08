@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import "../../plugin/Status.js" as Status
 
-// #15. What the widget reads off the status file (plugin/STATUS.md, schema v2): the
+// #15. What the widget reads off the status file (plugin/STATUS.md, schema v3): the
 // not-running rule (Q12, 30 s), the states, the mark, the options' one cross rule, and what
 // Add accepts.
 TestCase {
@@ -12,7 +12,7 @@ TestCase {
 
     function sample() {
         return {
-            v: 2,
+            v: 3,
             t: now - 2,
             server: { name: "home", url: "127.0.0.1:8081", version: "5.2.3", reachable: true, error: "", retryIn: 0 },
             reachable: "connected",
@@ -20,19 +20,13 @@ TestCase {
             alt: { on: false, dlLimit: 1048576, upLimit: 204800 },
             counts: { all: 142, downloading: 6, seeding: 118, completed: 121, stopped: 12, stalled: 3, checking: 1, errored: 0 },
             disk: { free: 1978765344768 },
-            share: { sessionUp: 15247133491, sessionDown: 3328599654, sessionRatio: 4.58, allTimeUp: 1, allTimeDown: 1, allTimeRatio: 2.31, onOffer: 2309236834304 },
-            uploadHour: [0, 0, 1200],
-            week: [{ day: "2026-09-26", up: 10 }, { day: "2026-10-02", up: 20 }],
-            alive: {
-                buckets: [{ seeds: 1, count: 2, waiting: 2, peers: 11, quiet: 1 }, { seeds: 2, count: 5, waiting: 3, peers: 30, quiet: 2 },
-                          { seeds: 3, count: 9, waiting: 1, peers: 4, quiet: 0 }],
-                rows: [{ hash: "a", name: "Prelinger", seeds: 1, waiting: 9 }, { hash: "b", name: "debian", seeds: 1, waiting: 2 },
-                       { hash: "c", name: "Field", seeds: 2, waiting: 14 }, { hash: "d", name: "three", seeds: 3, waiting: 40 }]
-            },
-            topSeeders: [],
-            active: [{ hash: "x", name: "archlinux-2026.10.01-x86_64.iso", progress: 0.489, dl: 1929379, eta: 160 }],
-            recent: [{ kind: "completed", hash: "r", name: "ubuntu-26.04.1-desktop-amd64.iso", at: now - 720, size: 6560000000, category: "linux", path: "/data/u.iso" },
-                     { kind: "milestone", hash: "m", name: "Tears of Steel", at: now - 3600, ratio: 1, path: "" }],
+            sentence: "1 arriving · giving back 2.31 MB/s",
+            needsYou: { count: 0, rows: [] },
+            arriving: [{ kind: "download", hash: "x", name: "archlinux-2026.10.01-x86_64.iso", meta: "linux · 1.40 GB", fact: "3 min",
+                         caption: "to ready", sentence: "48.9 % of 1.40 GB", progress: 0.489 }],
+            landed: [{ hash: "r", name: "ubuntu-26.04.1-desktop-amd64.iso", meta: "linux · 6.56 GB", at: now - 720, path: "/data/u.iso" }],
+            ask: { open: false, words: "", since: 0 },
+            skin: { name: "omarchy", path: "" },
             categories: [{ name: "linux", savePath: "/data/torrents/linux" }, { name: "movies", savePath: "" }],
             add: { savePath: "/data/torrents", autoTmm: true, category: "linux" },
             downloads: []
@@ -43,7 +37,7 @@ TestCase {
         compare(Status.parse("not json"), null);
         compare(Status.parse("[1,2]"), null);
         compare(Status.parse(""), null);
-        compare(Status.parse('{"v":2}').v, 2);
+        compare(Status.parse('{"v":3}').v, 3);
     }
 
     function test_not_running_when_missing_stale_or_another_schema() {
@@ -54,9 +48,10 @@ TestCase {
         compare(Status.state(s, now), "notRunning");
         s.t = now - 30;
         compare(Status.state(s, now), "moving");
-        s.v = 1;
+        // Q12: v3 only (C67 WT10); a v2 file from an older omaseed reads as not running.
+        s.v = 2;
         compare(Status.state(s, now), "notRunning");
-        s.v = 3;
+        s.v = 4;
         compare(Status.state(s, now), "notRunning");
     }
 
@@ -207,17 +202,17 @@ TestCase {
         var s = sample();
         var lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
         compare(lines[0], "home · ↓ 1.18 MB/s ↑ 2.31 MB/s · 6 downloading · 118 seeding");
-        compare(lines[1], "gave 14.2 GB this session · ratio 4.58");
-        compare(lines[2], "L: panel  M: alt-speed  R: open omaseed");
+        // v3 has no session share: the line that said it is gone (C67 WT10).
+        compare(lines[1], "L: panel  M: alt-speed  R: open omaseed");
         s.alt.on = true;
         lines = Status.tooltip(s, now, Status.barOptions({ middleClick: "none" })).split("\n");
-        compare(lines[2], "alternative limits · ↓ 1 MB/s · ↑ 200 KB/s");
-        compare(lines[3], "L: panel  R: open omaseed");
+        compare(lines[1], "alternative limits · ↓ 1 MB/s · ↑ 200 KB/s");
+        compare(lines[2], "L: panel  R: open omaseed");
         s.server.reachable = false;
         s.server.error = "connection refused";
         s.server.retryIn = 7;
         lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
-        compare(lines[2], "unreachable · connection refused · retrying in 7 s");
+        compare(lines[1], "unreachable · connection refused · retrying in 7 s");
         lines = Status.tooltip(null, now, Status.barOptions({})).split("\n");
         compare(lines[0], "omaseed is not running");
     }
@@ -295,13 +290,13 @@ TestCase {
         compare(Status.altUntilText(s), "· until 07:00");
         compare(Status.markState(s, now).square, "burst");
         var lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
-        compare(lines[2], "burst · ↓ ∞ · ↑ ∞ · until 07:00");
-        compare(lines[3], "L: panel  M: burst  R: open omaseed");
+        compare(lines[1], "burst · ↓ ∞ · ↑ ∞ · until 07:00");
+        compare(lines[2], "L: panel  M: burst  R: open omaseed");
         // Off, the click is still named by what it does.
         s.alt.on = false;
         compare(Status.markState(s, now).square, "plain");
         lines = Status.tooltip(s, now, Status.barOptions({ rightClick: "altSpeed", middleClick: "none" })).split("\n");
-        compare(lines[2], "L: panel  R: burst");
+        compare(lines[1], "L: panel  R: burst");
 
         s.alt = { on: true, dlLimit: 10240, upLimit: 10240, kind: "turtle", until: "", byHand: false };
         compare(Status.altLine(s), "turtle · ↓ 10 KB/s · ↑ 10 KB/s");

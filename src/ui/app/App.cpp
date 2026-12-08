@@ -36,6 +36,7 @@
 #include "core/engines/transmission/TransmissionTorrentsImport.hpp"
 #include "integration/Autostart.hpp"
 #include "integration/Notifier.hpp"
+#include "integration/SkinReader.hpp"
 #include "integration/StatusWriter.hpp"
 #include "integration/ThemeReader.hpp"
 #include "integration/UserSkins.hpp"
@@ -5132,6 +5133,13 @@ void App::attachTheme(omaseed::integration::ThemeReader *reader)
                 this,
                 &App::userSkinsChanged,
                 Qt::UniqueConnection);
+    // C67 WT10: the status file names the skin in force.
+    if (reader)
+        connect(reader,
+                &omaseed::integration::ThemeReader::skinChanged,
+                this,
+                &App::updateStatusSkin,
+                Qt::UniqueConnection);
     Q_EMIT userSkinsChanged();
 }
 
@@ -6833,7 +6841,8 @@ void App::attachStatusWriter(omaseed::integration::StatusWriter *writer)
     writer->setMenu(m_barMenu);
     // DECISIONS C36 M10: `paused.count`, for Omarchy's menu's Resume Torrents.
     writer->setPauseHold(m_pauseHold);
-    writer->setLedger(m_ledger.get());
+    // DECISIONS C67 WT10: needs you, arriving and landed in the rows display's own words.
+    writer->setFilterModel(m_filtered);
     writer->setPathMapper([this](const QString &path) { return mapContentPathToLocal(path); });
     writer->setLibraryCheck(
         [this](const QString &v1, const QString &v2) { return !findDuplicate(v1, v2).isEmpty(); });
@@ -6852,12 +6861,15 @@ void App::attachStatusWriter(omaseed::integration::StatusWriter *writer)
                                              : tr("%1 given").arg(sizeText(t.uploaded)));
             });
     m_console->setRecentProvider([this]() {
-        return m_statusWriter ? m_statusWriter->snapshot()
-                                    .value(QStringLiteral("recent"))
-                                    .toArray()
-                                    .toVariantList()
-                              : QVariantList();
+        return m_statusWriter ? m_statusWriter->recent().toVariantList() : QVariantList();
     });
+    // C67 WT10: the move and recheck jobs after the downloads, the agent's ask, the skin.
+    updateStatusJobs();
+    connect(m_move, &MoveController::changed, writer, [this]() { updateStatusJobs(); });
+    connect(m_move, &MoveController::rechecksChanged, writer, [this]() { updateStatusJobs(); });
+    updateStatusAsk();
+    connect(m_agentAsk, &AgentAsk::openChanged, writer, [this]() { updateStatusAsk(); });
+    updateStatusSkin();
     connect(this, &App::downloadsFolderChanged, writer, [this]() {
         if (m_statusWriter)
             m_statusWriter->setDownloadsFolder(downloadsFolder());
@@ -6886,6 +6898,76 @@ void App::attachStatusWriter(omaseed::integration::StatusWriter *writer)
                 writer->addCompletion(hash, name, sizeBytes, category, contentPath);
             });
     writer->start();
+}
+
+void App::updateStatusJobs()
+{
+    if (m_statusWriter.isNull() || m_move == nullptr)
+        return;
+    QJsonArray jobs;
+    // A move that shows (C16 L6) and still moves or would, resumed: its band's words.
+    if (m_move->shown() && m_move->active()) {
+        const QVariantMap band = m_move->band();
+        const double progress = band.value(QStringLiteral("progress"), -1).toDouble();
+        const QString state = m_move->stateName();
+        const bool paused = state == QLatin1String("paused") || state == QLatin1String("pausing");
+        jobs.append(QJsonObject{
+            {QStringLiteral("kind"), QStringLiteral("move")},
+            {QStringLiteral("job"), m_move->kind()},
+            {QStringLiteral("name"), m_move->title()},
+            {QStringLiteral("meta"),
+             m_move->newPath().isEmpty() ? QString() : tr("to %1").arg(m_move->newPath())},
+            {QStringLiteral("fact"),
+             progress >= 0 ? QStringLiteral("%1 %").arg(qRound(progress * 100)) : QString()},
+            {QStringLiteral("caption"), paused ? tr("paused") : tr("moving")},
+            {QStringLiteral("sentence"), band.value(QStringLiteral("line")).toString()},
+            {QStringLiteral("progress"), progress},
+        });
+    }
+    // E3: the failures' rechecks, smallest first.
+    if (const int left = m_move->rechecksLeft(); left > 0) {
+        jobs.append(QJsonObject{
+            {QStringLiteral("kind"), QStringLiteral("recheck")},
+            {QStringLiteral("job"), QStringLiteral("recheck")},
+            {QStringLiteral("name"), tr("Rechecking after the move")},
+            {QStringLiteral("meta"), QString()},
+            {QStringLiteral("fact"), QString::number(left)},
+            {QStringLiteral("caption"), tr("left")},
+            {QStringLiteral("sentence"), tr("smallest first, then the complete ones start")},
+            {QStringLiteral("progress"), -1},
+        });
+    }
+    m_statusWriter->setJobs(jobs);
+}
+
+void App::updateStatusAsk()
+{
+    if (m_statusWriter.isNull())
+        return;
+    m_statusWriter->setAsk(m_agentAsk->isOpen(),
+                           m_agentAsk->request().value(QStringLiteral("head")).toString(),
+                           m_agentAsk->openedAt());
+}
+
+void App::updateStatusSkin()
+{
+    if (m_statusWriter.isNull())
+        return;
+    QString name = m_themeReader ? m_themeReader->skinName() : QStringLiteral("omarchy");
+    QString path;
+    // C67 WT9: a user skin's file; a built-in has none on disk (it is compiled in), and a
+    // user skin whose folder is gone is drawn as Omarchy's.
+    if (!omaseed::integration::SkinReader::builtInNames().contains(name)) {
+        const QString dir = skinsDir();
+        const QString file = dir.isEmpty()
+                                 ? QString()
+                                 : dir + QLatin1Char('/') + name + QStringLiteral("/skin.json");
+        if (!file.isEmpty() && QFileInfo::exists(file))
+            path = file;
+        else
+            name = QStringLiteral("omarchy");
+    }
+    m_statusWriter->setSkin(name, path);
 }
 
 void App::updateStatusServer()

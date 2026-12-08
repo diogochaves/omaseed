@@ -319,7 +319,8 @@ void TestStatusBus::theWidgetsActionsAreSignals()
                                 QStringLiteral("settings"),
                                 QStringLiteral("retry"),
                                 QStringLiteral("add"),
-                                QStringLiteral("search")}) {
+                                QStringLiteral("search"),
+                                QStringLiteral("ask")}) {
         QDBusMessage message =
             QDBusMessage::createMethodCall(Identity::dbusServiceName(),
                                            Identity::dbusObjectPath(),
@@ -330,13 +331,14 @@ void TestStatusBus::theWidgetsActionsAreSignals()
         QTRY_VERIFY_WITH_TIMEOUT(pending.isFinished(), 5000);
         QVERIFY2(!pending.isError(), qPrintable(pending.error().message()));
     }
-    // An unknown action is accepted and ignored; "settings", "retry" and `--open`'s "add" and
-    // "search" (DECISIONS C36 M5) reach the app.
-    QCOMPARE(actions.count(), 4);
+    // An unknown action is accepted and ignored; "settings", "retry", `--open`'s "add" and
+    // "search" (DECISIONS C36 M5) and the widget's ask band's "ask" (C67 WT10) reach the app.
+    QCOMPARE(actions.count(), 5);
     QCOMPARE(actions.at(0).first().toString(), QStringLiteral("settings"));
     QCOMPARE(actions.at(1).first().toString(), QStringLiteral("retry"));
     QCOMPARE(actions.at(2).first().toString(), QStringLiteral("add"));
     QCOMPARE(actions.at(3).first().toString(), QStringLiteral("search"));
+    QCOMPARE(actions.at(4).first().toString(), QStringLiteral("ask"));
 }
 
 QTEST_GUILESS_MAIN(TestStatusBus)

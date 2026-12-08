@@ -52,7 +52,7 @@ Item {
         };
         for (var k in extra)
             a[k] = extra[k];
-        return { v: 2, t: 0, speed: { dl: 2076180, up: 513802 }, alt: a };
+        return { v: 3, t: 0, speed: { dl: 2076180, up: 513802 }, alt: a };
     }
 
     TestCase {

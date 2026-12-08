@@ -6,9 +6,11 @@
 #include "core/FilterCounts.hpp"
 #include "core/GlobalState.hpp"
 #include "core/PauseHold.hpp"
-#include "core/SeedLedger.hpp"
+#include "core/RowWords.hpp"
+#include "core/ScopeSentence.hpp"
 #include "core/StateFile.hpp"
 #include "core/SyncEngine.hpp"
+#include "core/TorrentFilterModel.hpp"
 #include "core/TorrentFolderScan.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/Version.hpp"
@@ -24,6 +26,7 @@
 #include <QStandardPaths>
 #include <QThreadPool>
 
+#include <algorithm>
 #include <cstdio>
 
 using namespace omaseed::core;
@@ -49,8 +52,8 @@ QJsonObject altLimits(const omaseed::core::AltPresets *presets)
 
 constexpr int kRecentLimit = 5;
 constexpr int kDownloadsLimit = 5;
-/// The week is saved to state.json at most this often while it changes (and on a clean quit).
-constexpr qint64 kWeekSaveSeconds = 300;
+/// C67 WT10: the rows each group of the popup may show.
+constexpr int kRowsLimit = 3;
 
 const QString kStateSection = QStringLiteral("status");
 
@@ -65,8 +68,6 @@ StatusWriter::StatusWriter(QObject *parent)
     // Restarted by every write: it fires only after `heartbeat` without one.
     m_heartbeatTimer.setSingleShot(true);
     connect(&m_heartbeatTimer, &QTimer::timeout, this, &StatusWriter::heartbeat);
-    m_sampleTimer.setInterval(1000);
-    connect(&m_sampleTimer, &QTimer::timeout, this, &StatusWriter::sampleUpload);
     m_rescanTimer.setSingleShot(true);
     m_rescanTimer.setInterval(1000);
     connect(&m_rescanTimer, &QTimer::timeout, this, &StatusWriter::rescanDownloads);
@@ -127,6 +128,11 @@ void StatusWriter::setEngine(SyncEngine *engine)
     connect(engine->counts(), &FilterCounts::changed, this, &StatusWriter::markDirty);
     connect(engine->categories(), &CategoryModel::countChanged, this, &StatusWriter::markDirty);
     connect(engine->categories(), &CategoryModel::dataChanged, this, &StatusWriter::markDirty);
+    // A problem or a failure the log found moves a torrent to needs you (C24 H2).
+    connect(engine->torrents(), &TorrentModel::problemsChanged, this, [this]() {
+        ++m_troubleRevision;
+        markDirty();
+    });
     const GlobalState *state = engine->globalState();
     for (const auto signal : {&GlobalState::dlInfoSpeedChanged,
                               &GlobalState::upInfoSpeedChanged,
@@ -137,8 +143,7 @@ void StatusWriter::setEngine(SyncEngine *engine)
                               &GlobalState::connectionStatusChanged,
                               &GlobalState::connectedChanged,
                               &GlobalState::serverVersionChanged,
-                              &GlobalState::retryInSecondsChanged,
-                              &GlobalState::allTimeChanged}) {
+                              &GlobalState::retryInSecondsChanged}) {
         connect(state, signal, this, &StatusWriter::markDirty);
     }
 }
@@ -172,10 +177,37 @@ void StatusWriter::setAltPresets(const omaseed::core::AltPresets *presets)
     markDirty();
 }
 
-void StatusWriter::setLedger(const SeedLedger *ledger)
+void StatusWriter::setFilterModel(const TorrentFilterModel *filtered)
 {
-    m_ledger = ledger;
-    m_topValid = false;
+    m_filtered = filtered;
+    m_partsValid = false;
+    markDirty();
+}
+
+void StatusWriter::setJobs(const QJsonArray &jobs)
+{
+    if (m_jobs == jobs)
+        return;
+    m_jobs = jobs;
+    markDirty();
+}
+
+void StatusWriter::setAsk(bool open, const QString &words, qint64 since)
+{
+    if (m_askOpen == open && m_askWords == words && m_askSince == since)
+        return;
+    m_askOpen = open;
+    m_askWords = words;
+    m_askSince = since;
+    markDirty();
+}
+
+void StatusWriter::setSkin(const QString &name, const QString &path)
+{
+    if (m_skinName == name && m_skinPath == path)
+        return;
+    m_skinName = name;
+    m_skinPath = path;
     markDirty();
 }
 
@@ -213,12 +245,8 @@ void StatusWriter::setServer(const QString &id, const QString &name, const QUrl 
     m_serverName = name;
     m_serverHostPort = hostPort;
     if (switched) {
-        m_sessionUp.reset();
-        m_sessionDown.reset();
-        m_sampler.clear();
         m_milestones.clear();
         m_milestonesFed = false;
-        m_week.resetBaseline();
         loadServerState();
     }
     markDirty();
@@ -313,7 +341,6 @@ void StatusWriter::start()
     m_started = true;
     reloadAddCategory();
     m_heartbeatTimer.start(m_heartbeatInterval);
-    m_sampleTimer.start();
     rescanDownloads();
     markDirty();
 }
@@ -322,7 +349,6 @@ void StatusWriter::removeFile()
 {
     m_writeTimer.stop();
     m_heartbeatTimer.stop();
-    m_sampleTimer.stop();
     m_rescanTimer.stop();
     // A writer that never started owns no file: the one there may be another omaseed's.
     if (!m_started)
@@ -381,33 +407,17 @@ void StatusWriter::heartbeat()
     if (!m_started)
         return;
     reloadAddCategory();
-    // A new day: today's downloads are another list, and the week moves on.
+    // A new day: today's downloads are another list, and landed today starts empty.
     if (m_scanDate != now().date())
         rescanDownloads();
-    if (m_weekDirty &&
-        (!m_weekSavedAt.isValid() || m_weekSavedAt.secsTo(now()) >= kWeekSaveSeconds))
-        saveServerState();
     m_writeTimer.stop();
     write(true);
-}
-
-void StatusWriter::sampleUpload()
-{
-    const GlobalState *state = m_engine ? m_engine->globalState() : nullptr;
-    const qint64 speed = state && state->connected() ? state->upInfoSpeed() : 0;
-    m_sampler.sample(speed, now().toSecsSinceEpoch());
-    markDirty();
 }
 
 void StatusWriter::onSynced()
 {
     if (!m_engine)
         return;
-    const GlobalState *state = m_engine->globalState();
-    m_sessionUp.observe(state->upInfoData());
-    m_sessionDown.observe(state->dlInfoData());
-    m_week.observe(state->upInfoData(), now().date());
-    m_weekDirty = true;
 
     // #36: only the torrents this poll touched, once the whole list has been seen.
     const TorrentModel *model = m_engine->torrents();
@@ -506,25 +516,17 @@ QString StatusWriter::serverKey() const
 void StatusWriter::loadServerState()
 {
     const QJsonObject section = StateFile::readSection(kStateSection);
-    const QString key = serverKey();
-    m_week.fromJson(section.value(QStringLiteral("week")).toObject().value(key).toObject());
-    m_recent = section.value(QStringLiteral("recent")).toObject().value(key).toArray();
-    m_weekDirty = false;
+    m_recent = section.value(QStringLiteral("recent")).toObject().value(serverKey()).toArray();
 }
 
 void StatusWriter::saveServerState()
 {
+    // The section's other keys (a v2 app's "week") are kept as they are.
     QJsonObject section = StateFile::readSection(kStateSection);
-    const QString key = serverKey();
-    QJsonObject week = section.value(QStringLiteral("week")).toObject();
-    week.insert(key, m_week.toJson());
-    section.insert(QStringLiteral("week"), week);
     QJsonObject recent = section.value(QStringLiteral("recent")).toObject();
-    recent.insert(key, m_recent);
+    recent.insert(serverKey(), m_recent);
     section.insert(QStringLiteral("recent"), recent);
     StateFile::writeSection(kStateSection, section);
-    m_weekDirty = false;
-    m_weekSavedAt = now();
 }
 
 // --- the document ----------------------------------------------------------------------------
@@ -567,50 +569,105 @@ QJsonObject StatusWriter::snapshot() const
 const StatusWriter::TorrentParts &StatusWriter::torrentParts(const QDateTime &now) const
 {
     const TorrentModel *model = m_engine ? m_engine->torrents() : nullptr;
-    const qint64 at = now.toSecsSinceEpoch();
     const quint64 revision = model ? model->revision() : 0;
+    const QDate today = now.date();
     const bool holds = m_partsValid && m_partsModel == model && m_partsRevision == revision &&
-                       at >= m_partsAt && (m_partsQuietAt == 0 || at < m_partsQuietAt);
+                       m_partsDay == today && m_partsTrouble == m_troubleRevision;
     if (holds)
         return m_parts;
 
-    const QList<Torrent> torrents = model ? StatusDigest::torrentsOf(*model) : QList<Torrent>();
-    m_parts.onOffer = StatusDigest::onOffer(torrents);
-    m_parts.alive = StatusDigest::alive(torrents, now, &m_partsQuietAt);
-    m_parts.active = StatusDigest::active(torrents);
+    const TorrentFilterModel *filtered = m_filtered.data();
+    const qint64 dayStart = QDateTime(today, QTime(0, 0)).toMSecsSinceEpoch();
+    ScopeFacts facts;
+    QList<const Torrent *> needsYou;
+    QList<const Torrent *> arriving;
+    QList<const Torrent *> landed;
+    for (int row = 0, count = model ? model->rowCount() : 0; row < count; ++row) {
+        const Torrent &t = model->torrentAt(row);
+        if (t.hash.isEmpty())
+            continue;
+        const int question =
+            TorrentFilterModel::questionOf(t, model->hasLoggedTrouble(t.hash), dayStart);
+        facts.add(t, question);
+        if (question == TorrentFilterModel::NeedsYou)
+            needsYou.append(&t);
+        else if (question == TorrentFilterModel::Arriving)
+            arriving.append(&t);
+        else if (question == TorrentFilterModel::LandedToday)
+            landed.append(&t);
+    }
+
+    // The row's own words (C24 H6), the window's: what the rows display says of it.
+    const auto wordsOf = [filtered](const Torrent &t) {
+        return filtered ? filtered->wordsOfHash(t.hash) : RowWords();
+    };
+    const auto row = [](const Torrent &t, const RowWords &words) {
+        return QJsonObject{
+            {QStringLiteral("hash"), t.hash},
+            {QStringLiteral("name"), t.name},
+            {QStringLiteral("meta"), words.meta},
+            {QStringLiteral("fact"), words.fact},
+            {QStringLiteral("caption"), words.caption},
+            {QStringLiteral("sentence"), words.sentence},
+        };
+    };
+    const auto byName = [](const Torrent *a, const Torrent *b) {
+        const int compared = a->name.compare(b->name, Qt::CaseInsensitive);
+        return compared != 0 ? compared < 0 : a->hash < b->hash;
+    };
+
+    m_parts = TorrentParts();
+    m_parts.sentence = ScopeSentence::library(facts);
+
+    std::sort(needsYou.begin(), needsYou.end(), byName);
+    QJsonArray needsRows;
+    for (qsizetype i = 0; i < std::min<qsizetype>(kRowsLimit, needsYou.size()); ++i) {
+        const Torrent &t = *needsYou.at(i);
+        const RowWords words = wordsOf(t);
+        QJsonObject out = row(t, words);
+        out.insert(QStringLiteral("fix"), words.fixAction);
+        out.insert(QStringLiteral("fixWords"), words.fix);
+        needsRows.append(out);
+    }
+    m_parts.needsYou = QJsonObject{{QStringLiteral("count"), int(needsYou.size())},
+                                   {QStringLiteral("rows"), needsRows}};
+
+    // The fastest first; a tie by name, so the list doesn't jump between equal speeds.
+    std::sort(arriving.begin(), arriving.end(), [&byName](const Torrent *a, const Torrent *b) {
+        return a->dlspeed != b->dlspeed ? a->dlspeed > b->dlspeed : byName(a, b);
+    });
+    for (qsizetype i = 0; i < std::min<qsizetype>(kRowsLimit, arriving.size()); ++i) {
+        const Torrent &t = *arriving.at(i);
+        QJsonObject out = row(t, wordsOf(t));
+        out.insert(QStringLiteral("kind"), QStringLiteral("download"));
+        out.insert(QStringLiteral("progress"), t.progress);
+        m_parts.downloads.append(out);
+    }
+
+    // Newest first.
+    std::sort(landed.begin(), landed.end(), [&byName](const Torrent *a, const Torrent *b) {
+        return a->completionOn != b->completionOn ? a->completionOn > b->completionOn
+                                                  : byName(a, b);
+    });
+    for (qsizetype i = 0; i < std::min<qsizetype>(kRowsLimit, landed.size()); ++i) {
+        const Torrent &t = *landed.at(i);
+        const RowWords words = wordsOf(t);
+        m_parts.landed.append(QJsonObject{
+            {QStringLiteral("hash"), t.hash},
+            {QStringLiteral("name"), t.name},
+            {QStringLiteral("meta"), words.meta},
+            {QStringLiteral("at"), t.completionOn.toSecsSinceEpoch()},
+            {QStringLiteral("path"), m_pathMapper ? m_pathMapper(t.contentPath) : t.contentPath},
+        });
+    }
+
     m_partsValid = true;
     m_partsModel = model;
     m_partsRevision = revision;
-    m_partsAt = at;
+    m_partsDay = today;
+    m_partsTrouble = m_troubleRevision;
     ++m_partsBuilds;
     return m_parts;
-}
-
-const QJsonArray &StatusWriter::topSeeders(const QDateTime &now) const
-{
-    const TorrentModel *model = m_engine ? m_engine->torrents() : nullptr;
-    const quint64 revision = model ? model->revision() : 0;
-    const quint64 ledgerRevision = m_ledger ? m_ledger->revision() : 0;
-    const QDate today = now.date();
-    if (m_topValid && m_topModel == model && m_topRevision == revision && m_topLedger == m_ledger &&
-        m_topLedgerRevision == ledgerRevision && m_topDay == today)
-        return m_topSeeders;
-
-    m_topSeeders = QJsonArray();
-    if (model && m_ledger) {
-        m_topSeeders = StatusDigest::topSeeders(
-            m_ledger->dayTotals(today), [model](const QString &hash) -> const Torrent * {
-                const int row = model->indexOfHash(hash);
-                return row >= 0 ? &model->torrentAt(row) : nullptr;
-            });
-    }
-    m_topValid = true;
-    m_topModel = model;
-    m_topRevision = revision;
-    m_topLedger = m_ledger;
-    m_topLedgerRevision = ledgerRevision;
-    m_topDay = today;
-    return m_topSeeders;
 }
 
 QJsonObject StatusWriter::content() const
@@ -707,28 +764,27 @@ QJsonObject StatusWriter::content() const
                      state && state->freeSpaceOnDisk() >= 0 ? QJsonValue(state->freeSpaceOnDisk())
                                                             : QJsonValue()}});
 
-    const qint64 sessionUp = m_sessionUp.total();
-    const qint64 sessionDown = m_sessionDown.total();
-    document.insert(
-        QStringLiteral("share"),
-        QJsonObject{
-            {QStringLiteral("sessionUp"), sessionUp},
-            {QStringLiteral("sessionDown"), sessionDown},
-            {QStringLiteral("sessionRatio"),
-             sessionDown > 0 ? StatusDigest::roundRatio(double(sessionUp) / double(sessionDown))
-                             : -1.0},
-            {QStringLiteral("allTimeUp"), state ? state->allTimeUpload() : 0},
-            {QStringLiteral("allTimeDown"), state ? state->allTimeDownload() : 0},
-            {QStringLiteral("allTimeRatio"),
-             state ? StatusDigest::roundRatio(state->globalRatio()) : -1.0},
-            {QStringLiteral("onOffer"), parts.onOffer},
-        });
-    document.insert(QStringLiteral("uploadHour"), m_sampler.values(current.toSecsSinceEpoch()));
-    document.insert(QStringLiteral("week"), m_week.week(current.date()));
-    document.insert(QStringLiteral("alive"), parts.alive);
-    document.insert(QStringLiteral("topSeeders"), topSeeders(current));
-    document.insert(QStringLiteral("active"), parts.active);
-    document.insert(QStringLiteral("recent"), m_recent);
+    // DECISIONS C67 WT10 (v3): what is below the widget's rows, in the app's own words. The
+    // share, the hour of upload, the week, keeping alive, top seeders, `active` and `recent`
+    // are gone from the file; the figures behind them stay in the app.
+    document.insert(QStringLiteral("sentence"), parts.sentence);
+    document.insert(QStringLiteral("needsYou"), parts.needsYou);
+    QJsonArray arriving = parts.downloads;
+    for (const QJsonValue &job : m_jobs)
+        arriving.append(job);
+    document.insert(QStringLiteral("arriving"), arriving);
+    document.insert(QStringLiteral("landed"), parts.landed);
+    document.insert(QStringLiteral("ask"),
+                    QJsonObject{
+                        {QStringLiteral("open"), m_askOpen},
+                        {QStringLiteral("words"), m_askOpen ? m_askWords : QString()},
+                        {QStringLiteral("since"), m_askOpen ? m_askSince : 0},
+                    });
+    document.insert(QStringLiteral("skin"),
+                    QJsonObject{
+                        {QStringLiteral("name"), m_skinName},
+                        {QStringLiteral("path"), m_skinPath},
+                    });
 
     // Add: the categories with the folder a torrent lands in, and the server's defaults.
     const QString defaultSavePath =

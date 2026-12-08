@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Write a made-up omaseed status file (plugin/STATUS.md, schema v2) for the bar widget.
+"""Write a made-up omaseed status file (plugin/STATUS.md, schema v3) for the bar widget.
 
     scripts/dev/widget-status.py STATE [OUT] [--keep] [--name=NAME] [--servers]
 
 STATE is one of: moving, seeding, idle, alt, turtle, burst, error, unreachable, firewalled.
 turtle is on by the schedule (23:00 to 07:00); burst was picked by hand for an hour and hands
 back to normal (DECISIONS C67 WT1: alt.limits, alt.burstMinutes, alt.then in every state).
+error has two torrents that need you; every state has v3's sentence, needsYou, arriving (two
+downloads and a move), landed, ask and skin (C67 WT10).
 --name=NAME names the current server ("home" by default). --servers adds a second server
 and the app's shared menu (docs/33 §11): the popup's head gets ⋯ and its server line ▾.
 OUT is the file to write, $XDG_RUNTIME_DIR/omaseed/status.json by default (run it
@@ -28,7 +30,7 @@ K = 1024
 
 def base(now):
     return {
-        "v": 2,
+        "v": 3,
         "t": now,
         "pid": 48213,
         "app": {"version": "0.1.0", "window": "hidden"},
@@ -44,34 +46,22 @@ def base(now):
         "counts": {"all": 142, "downloading": 2, "seeding": 118, "completed": 121,
                    "stopped": 12, "stalled": 3, "checking": 0, "errored": 0},
         "disk": {"free": 1978765344768},
-        "share": {"sessionUp": int(14.2 * G), "sessionDown": int(3.1 * G), "sessionRatio": 4.58,
-                  "allTimeUp": int(9.2 * 1024 * G), "allTimeDown": int(4.0 * 1024 * G),
-                  "allTimeRatio": 2.31, "onOffer": int(2.1 * 1024 * G)},
-        "uploadHour": [int(2.0 * M + 1.2 * M * abs(((i * 37) % 23) - 11) / 11) for i in range(60)],
-        "week": [{"day": time.strftime("%Y-%m-%d", time.localtime(now - (6 - i) * 86400)), "up": int(u * G)}
-                 for i, u in enumerate([9.1, 14.8, 10.2, 19.7, 13.3, 22.5, 18.1])],
-        "alive": {
-            "buckets": [{"seeds": 1, "count": 2, "waiting": 2, "peers": 11, "quiet": 1},
-                        {"seeds": 2, "count": 5, "waiting": 3, "peers": 30, "quiet": 2},
-                        {"seeds": 3, "count": 9, "waiting": 2, "peers": 6, "quiet": 0},
-                        {"seeds": 4, "count": 12, "waiting": 1, "peers": 3, "quiet": 4},
-                        {"seeds": 5, "count": 7, "waiting": 1, "peers": 1, "quiet": 0}],
-            "rows": [{"hash": "a1", "name": "Prelinger Archives: Duck and Cover (1951)", "seeds": 1, "waiting": 9},
-                     {"hash": "a2", "name": "debian-3.0r0-i386-binary-1.iso", "seeds": 1, "waiting": 2},
-                     {"hash": "a3", "name": "Field Recordings Vol. 3 [FLAC]", "seeds": 2, "waiting": 14},
-                     {"hash": "a4", "name": "Night of the Living Dead (1968)", "seeds": 3, "waiting": 5}],
-        },
-        "topSeeders": [{"hash": "t1", "name": "Big Buck Bunny 4K (CC-BY)", "uploaded": int(5.4 * G), "ratio": 8.21},
-                       {"hash": "t2", "name": "archlinux-2026.09.01-x86_64.iso", "uploaded": int(3.3 * G), "ratio": 3.4}],
-        "active": [{"hash": "f1", "name": "archlinux-2026.10.01-x86_64.iso", "progress": 0.489, "dl": 1029379, "eta": 160},
-                   {"hash": "f2", "name": "Cosmos Laundromat 2K (CC-BY)", "progress": 0.872, "dl": 207940, "eta": 425}],
-        "recent": [{"kind": "completed", "hash": "r1", "name": "ubuntu-26.04.1-desktop-amd64.iso", "at": now - 720,
-                    "size": int(6.11 * G), "category": "linux",
-                    "path": "/data/torrents/linux/ubuntu-26.04.1-desktop-amd64.iso"},
-                   {"kind": "milestone", "hash": "r2", "name": "Tears of Steel 4K (CC-BY)", "at": now - 3600,
-                    "ratio": 1, "path": "/data/torrents/movies/Tears of Steel"},
-                   {"kind": "completed", "hash": "r3", "name": "Sintel 4K (CC-BY)", "at": now - 2 * 86400,
-                    "size": int(4.2 * G), "category": "movies", "path": ""}],
+        "sentence": "2 arriving, the next in 3 min · 1 landed today · giving back 2.31 MB/s",
+        "needsYou": {"count": 0, "rows": []},
+        "arriving": [
+            {"kind": "download", "hash": "f1", "name": "archlinux-2026.10.01-x86_64.iso",
+             "meta": "linux · 1.40 GB", "fact": "3 min", "caption": "to ready",
+             "sentence": "48.9 % of 1.40 GB · from 3 seeds at 1.03 MB/s", "progress": 0.489},
+            {"kind": "download", "hash": "f2", "name": "Cosmos Laundromat 2K (CC-BY)",
+             "meta": "movies · 2.10 GB", "fact": "7 min", "caption": "to ready",
+             "sentence": "87.2 % of 2.10 GB · from 5 seeds at 203 KB/s", "progress": 0.872},
+            {"kind": "move", "job": "folder", "name": "movies", "meta": "to /data/movies-new",
+             "fact": "52 %", "caption": "moving", "sentence": "21 of 34 · 12.0 GB of 48.0 GB",
+             "progress": 0.52}],
+        "landed": [{"hash": "r1", "name": "ubuntu-26.04.1-desktop-amd64.iso", "meta": "linux · 6.11 GB",
+                    "at": now - 720, "path": "/data/torrents/linux/ubuntu-26.04.1-desktop-amd64.iso"}],
+        "ask": {"open": False, "words": "", "since": 0},
+        "skin": {"name": "omarchy", "path": ""},
         "categories": [{"name": "linux", "savePath": "/data/torrents/linux"},
                        {"name": "movies", "savePath": ""},
                        {"name": "music", "savePath": "/data/music"}],
@@ -91,13 +81,15 @@ def status(state, now):
         pass
     elif state == "seeding":
         s["speed"] = {"dl": 0, "up": 2422210}
-        s["active"] = []
+        s["arriving"] = []
+        s["sentence"] = "1 landed today · giving back 2.31 MB/s"
         s["counts"]["downloading"] = 0
     elif state == "idle":
         s["speed"] = {"dl": 0, "up": 0}
-        s["active"] = []
+        s["arriving"] = []
+        s["landed"] = []
+        s["sentence"] = "142 resting"
         s["counts"]["downloading"] = 0
-        s["uploadHour"] = [0] * 60
         s["downloads"] = []
     elif state == "alt":
         s["alt"]["on"] = True
@@ -116,6 +108,16 @@ def status(state, now):
         s["speed"] = {"dl": int(9.8 * M), "up": 2 * M}
     elif state == "error":
         s["counts"]["errored"] = 2
+        s["sentence"] = "2 need you · " + s["sentence"]
+        s["needsYou"] = {"count": 2, "rows": [
+            {"hash": "e1", "name": "Night of the Living Dead (1968)", "meta": "movies · 1.20 GB",
+             "fact": "missing files", "caption": "needs you",
+             "sentence": "Its files aren't where qBittorrent left them.",
+             "fix": "problem:setLocation", "fixWords": "move…"},
+            {"hash": "e2", "name": "Field Recordings Vol. 3 [FLAC]", "meta": "music · 812 MB",
+             "fact": "no access", "caption": "stopped",
+             "sentence": "qBittorrent can't write to its folder.",
+             "fix": "problem:retry", "fixWords": "retry"}]}
     elif state == "unreachable":
         s["server"].update(reachable=False, error="connection refused", retryIn=7)
         s["speed"] = {"dl": 0, "up": 0}

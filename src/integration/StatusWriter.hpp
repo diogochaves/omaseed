@@ -1,23 +1,25 @@
 #pragma once
 
 // StatusWriter — the file the bar widget `chaves.omaseed` mirrors (T6.1, #12):
-// `$XDG_RUNTIME_DIR/omaseed/status.json`, schema v2 as plugin/STATUS.md spells it.
+// `$XDG_RUNTIME_DIR/omaseed/status.json`, schema v3 as plugin/STATUS.md spells it
+// (DECISIONS C67 WT10).
 //
 // It reads what the app already knows (SyncEngine's GlobalState, torrents, counts and
-// categories, the server's preferences) and the few things only it keeps: the upload of the
-// last hour, the upload per day (state.json "status" › "week"), completions and ratio
-// milestones (state.json "status" › "recent"), and the session's share. The pure figures are
-// core::StatusDigest.
+// categories, the server's preferences), and says what is below the widget's rows in the
+// app's own words: the library's sentence (ScopeSentence), what needs you, what is arriving
+// and what landed today (RowWords, through the window's TorrentFilterModel), the move and
+// recheck jobs, the agent's ask and the skin in force, which the App hands it. It also keeps
+// the completions and ratio milestones (state.json "status" › "recent") the seed console
+// reads (recent()); the status file no longer carries them.
 //
 // Cadence: a change is written at most once per `minInterval` (1 s); with no change the file is
 // rewritten every `heartbeat` (10 s) so the widget can tell a live app from a dead one. Speeds
 // are rounded to three significant figures before the change test.
 //
-// Cost (#36): the parts worked out from every torrent (on offer, keeping alive, active) are
-// kept until the torrents change or one of them turns quiet, today's top seeders walk only
-// the torrents the seed ledger saw give today, and the ratio milestones follow each poll's
-// diff, so an idle poll or an upload sample costs the same at ten torrents as at thousands.
-// Each write goes to
+// Cost (#36): the parts worked out from every torrent (the sentence, needs you, arriving,
+// landed) are kept until the torrents, their logged trouble or the day change, and the ratio
+// milestones follow each poll's diff, so an idle poll costs the same at ten torrents as at
+// thousands. Each write goes to
 // `status.json.tmp` (0600, in a 0700 directory) and is renamed into place, so a reader never
 // sees half a file. `removeFile()` on a clean quit.
 //
@@ -45,9 +47,9 @@ namespace omaseed::core {
 class AltPresets;
 class AltSpeed;
 class PauseHold;
-class SeedLedger;
 class ServerPreferences;
 class SyncEngine;
+class TorrentFilterModel;
 } // namespace omaseed::core
 
 namespace omaseed::integration {
@@ -59,7 +61,7 @@ class StatusWriter : public QObject
     Q_OBJECT
 
 public:
-    static constexpr int schemaVersion = 2;
+    static constexpr int schemaVersion = 3;
 
     explicit StatusWriter(QObject *parent = nullptr);
     ~StatusWriter() override;
@@ -85,17 +87,26 @@ public:
     /// DECISIONS C36 M8: the preset in force, written as `alt.pick` (added within v2): "off",
     /// "turtle" or "burst". Without one it reads "turtle" while the limits are on, else "off".
     void setAltPresets(const omaseed::core::AltPresets *presets);
-    /// The seed ledger "today's top seeders" read their upload from (#47). The caller keeps it
-    /// alive and fed for as long as the writer has it; without one the list is empty.
-    void setLedger(const omaseed::core::SeedLedger *ledger);
+    /// C67 WT10: the window's filter model, whose words (RowWords) the rows of `needsYou`,
+    /// `arriving` and `landed` say. Without one those rows carry no words.
+    void setFilterModel(const omaseed::core::TorrentFilterModel *filtered);
+    /// C67 WT10: the move and recheck jobs `arriving` lists after the downloads, each
+    /// {kind, name, meta, fact, caption, sentence, progress, job}, as the App words them.
+    void setJobs(const QJsonArray &jobs);
+    /// C67 WT10: the agent's ask (AgentAsk): whether one is open, its words and since when
+    /// (unix seconds).
+    void setAsk(bool open, const QString &words, qint64 since);
+    /// C67 WT9, WT10: the skin in force and its skin.json ("" for a built-in, which has no
+    /// file on disk).
+    void setSkin(const QString &name, const QString &path);
     /// docs/33 §11 (D24, DECISIONS C13): the shared menu, written as `servers` and `menu`
     /// (added within v2). Without one both lists are empty and the widget shows no ⋯.
     void setMenu(const BarMenu *menu);
     /// DECISIONS C36 M10: what Pause Torrents holds on the current server, written as
     /// `paused.count` (added within v2) for Omarchy's menu's `when`. Without one it is 0.
     void setPauseHold(const omaseed::core::PauseHold *hold);
-    /// The server the engine is on. A different `id` starts the session over (share, hour,
-    /// milestones) and loads that server's week and recent list. `url` keeps only host:port.
+    /// The server the engine is on. A different `id` starts the milestones over and loads
+    /// that server's recent list. `url` keeps only host:port.
     void setServer(const QString &id, const QString &name, const QUrl &url);
     /// Why the server cannot be reached, as a short phrase; empty while it can.
     void setServerError(const QString &error);
@@ -119,7 +130,7 @@ public:
 
     /// Starts sampling and writing; the first write follows at once.
     void start();
-    /// Stops the timers, saves the week, and deletes the file (a clean quit). Does nothing
+    /// Stops the timers, saves the recent list, and deletes the file (a clean quit). Does nothing
     /// to the file when start() never ran.
     void removeFile();
 
@@ -128,6 +139,9 @@ public:
     int writeCount() const { return m_writeCount; }
     /// How many times the per-torrent parts were worked out from the whole library (tests).
     int torrentPartsBuilds() const { return m_partsBuilds; }
+    /// Completions and ratio milestones, newest first (state.json "status" › "recent"): the
+    /// seed console's list. Not in the status file since v3.
+    QJsonArray recent() const { return m_recent; }
 
 public Q_SLOTS:
     /// Something the file shows may have moved: write it within `minInterval`.
@@ -146,7 +160,6 @@ private:
     /// Writes the document when it changed, or always with `force` (the heartbeat).
     void write(bool force);
     void heartbeat();
-    void sampleUpload();
     void onSynced();
     void rescanDownloads();
     void applyDownloads(const QJsonArray &found);
@@ -159,15 +172,14 @@ private:
 
     struct TorrentParts
     {
-        qint64 onOffer = 0;
-        QJsonObject alive;
-        QJsonArray active;
+        QString sentence;
+        QJsonObject needsYou;
+        QJsonArray downloads; ///< `arriving`'s downloads; the jobs follow them
+        QJsonArray landed;
     };
     /// The parts of the document that walk every torrent, for `now`: the kept ones while
     /// they still hold.
     const TorrentParts &torrentParts(const QDateTime &now) const;
-    /// Today's top seeders, kept until the torrents, the ledger or the day change.
-    const QJsonArray &topSeeders(const QDateTime &now) const;
 
     QString m_path;
     int m_minInterval = 1000;
@@ -180,6 +192,13 @@ private:
     QPointer<const omaseed::core::AltPresets> m_altPresets;
     QPointer<const BarMenu> m_menu;
     QPointer<const omaseed::core::PauseHold> m_pauseHold;
+    QPointer<const omaseed::core::TorrentFilterModel> m_filtered;
+    QJsonArray m_jobs;
+    bool m_askOpen = false;
+    QString m_askWords;
+    qint64 m_askSince = 0;
+    QString m_skinName = QStringLiteral("omarchy");
+    QString m_skinPath;
     QString m_serverId;
     QString m_serverName;
     QString m_serverEngine;
@@ -197,10 +216,6 @@ private:
     /// `path`, `name`, `size`, `at`, `infoHashV1`, `infoHashV2` of today's files.
     QJsonArray m_downloads;
 
-    omaseed::core::StatusDigest::Counter m_sessionUp;
-    omaseed::core::StatusDigest::Counter m_sessionDown;
-    omaseed::core::StatusDigest::UploadSampler m_sampler;
-    omaseed::core::StatusDigest::WeekLedger m_week;
     omaseed::core::StatusDigest::RatioMilestones m_milestones;
     /// TorrentModel::revision() at the last milestone check; false until a whole-list one.
     quint64 m_milestonesRevision = 0;
@@ -210,26 +225,17 @@ private:
     mutable bool m_partsValid = false;
     mutable const void *m_partsModel = nullptr;
     mutable quint64 m_partsRevision = 0;
-    mutable qint64 m_partsAt = 0;      ///< unix seconds they were worked out for
-    mutable qint64 m_partsQuietAt = 0; ///< when one of them turns quiet; 0 never
+    mutable QDate m_partsDay;
+    mutable quint64 m_partsTrouble = 0;
     mutable int m_partsBuilds = 0;
-    const omaseed::core::SeedLedger *m_ledger = nullptr;
-    mutable QJsonArray m_topSeeders;
-    mutable bool m_topValid = false;
-    mutable const void *m_topModel = nullptr;
-    mutable const void *m_topLedger = nullptr;
-    mutable quint64 m_topRevision = 0;
-    mutable quint64 m_topLedgerRevision = 0;
-    mutable QDate m_topDay;
+    /// Goes up with every problemsChanged(): a torrent's logged trouble moves it to needs you.
+    quint64 m_troubleRevision = 0;
     QJsonArray m_recent;
-    bool m_weekDirty = false;
-    QDateTime m_weekSavedAt;
     QString m_addCategory;
 
     bool m_started = false;
     QTimer m_writeTimer;
     QTimer m_heartbeatTimer;
-    QTimer m_sampleTimer;
     QElapsedTimer m_sinceWrite; ///< invalid until the first write
     QJsonObject m_lastContent;
     int m_writeCount = 0;

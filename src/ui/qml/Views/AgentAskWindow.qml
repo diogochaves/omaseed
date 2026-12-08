@@ -129,6 +129,17 @@ Window {
     }
 
     /// Map the window on the ask now open, where the user is (C35 W1, W7).
+    /// DECISIONS C67 WT10: the widget's ask band (`ActivateAction("ask")`) brings the open
+    /// ask forward, mapped again where the user is, as openAsk() maps it; the sheet as it was.
+    function bringForward(): void {
+        if (!root.ask || !root.ask.open)
+            return;
+        if (root.visible && !root.active)
+            root.hide();
+        root.show();
+        root.requestActivate();
+    }
+
     function openAsk(): void {
         if (!root.ask || !root.ask.open)
             return;

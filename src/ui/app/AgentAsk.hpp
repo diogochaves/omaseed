@@ -56,6 +56,9 @@ public:
 
     bool isOpen() const { return static_cast<bool>(m_answer); }
     QVariantMap request() const { return m_request; }
+    /// When the open ask was opened, in unix seconds; 0 with none (the status file's
+    /// `ask.since`, DECISIONS C67 WT10).
+    qint64 openedAt() const { return m_openedAt; }
     int timeoutMs() const { return m_timer.interval(); }
     /// The tests' own wait; the next ask uses it.
     void setTimeoutMs(int ms) { m_timer.setInterval(ms); }
@@ -76,6 +79,7 @@ private:
 
     QVariantMap m_request;
     Answer m_answer;
+    qint64 m_openedAt = 0;
     QTimer m_timer;
 };
 

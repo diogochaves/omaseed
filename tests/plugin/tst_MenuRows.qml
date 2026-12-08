@@ -49,7 +49,7 @@ Item {
 
     function status(extra) {
         var s = {
-            v: 2,
+            v: 3,
             t: 0,
             counts: { all: 142, downloading: 6, seeding: 118, completed: 121, stopped: 138, stalled: 3, checking: 1, errored: 0 },
             downloads: [],

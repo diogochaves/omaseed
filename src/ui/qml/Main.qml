@@ -192,6 +192,16 @@ Window {
         target: App.agentAsk
     }
 
+    Connections {
+        /// C67 WT10: the widget's ask band brings the open ask's window forward.
+        function onAskForwardRequested(): void {
+            if (window.agentAskWindow !== null)
+                window.agentAskWindow.bringForward();
+        }
+
+        target: App
+    }
+
     Component {
         id: agentAskComponent
 

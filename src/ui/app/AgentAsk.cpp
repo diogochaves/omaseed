@@ -1,5 +1,7 @@
 #include "ui/app/AgentAsk.hpp"
 
+#include <QDateTime>
+
 namespace omaseed::app {
 
 namespace {
@@ -29,6 +31,7 @@ bool AgentAsk::ask(const QVariantMap &request, Answer answer)
         return false;
     m_request = request;
     m_answer = std::move(answer);
+    m_openedAt = QDateTime::currentSecsSinceEpoch();
     m_timer.start();
     Q_EMIT openChanged();
     return true;
@@ -53,6 +56,7 @@ void AgentAsk::finish(const QString &answer, const QVariantList &ticks)
     const Answer call = std::move(m_answer);
     m_answer = nullptr;
     m_request.clear();
+    m_openedAt = 0;
     Q_EMIT openChanged();
     call(answer, ticks);
 }

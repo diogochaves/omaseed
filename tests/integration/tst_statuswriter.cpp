@@ -3,10 +3,11 @@
 #include "core/AltSpeed.hpp"
 #include "core/GlobalState.hpp"
 #include "core/PauseHold.hpp"
-#include "core/SeedLedger.hpp"
 #include "core/Server.hpp"
 #include "core/StateFile.hpp"
 #include "core/SyncEngine.hpp"
+#include "core/TorrentFilterModel.hpp"
+#include "core/TorrentModel.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
 #include "integration/BarMenu.hpp"
@@ -34,10 +35,10 @@
 using omaseed::core::EngineKind;
 using omaseed::core::GlobalState;
 using omaseed::core::QbtEngine;
-using omaseed::core::SeedLedger;
 using omaseed::core::Server;
 using omaseed::core::StateFile;
 using omaseed::core::SyncEngine;
+using omaseed::core::TorrentFilterModel;
 using omaseed::integration::StatusWriter;
 
 namespace {
@@ -134,7 +135,7 @@ private slots:
     void init();
     void cleanup();
 
-    void writesSchemaTwo();
+    void writesSchemaThree();
     void isPrivateToTheUser();
     void neverWritesASecret();
     void readerNeverSeesAPartialFile();
@@ -142,11 +143,11 @@ private slots:
     void idleWritesAHeartbeat();
     void unreachableServer();
     void anEngineThisBuildDoesntKnowKeepsItsSpelling();
-    void sessionShareAndWeek();
     void recentSurvivesARestart();
     void milestonesFromTheSync();
     void idlePollsLeaveTheLibraryAlone();
-    void topSeedersFromTheLedger();
+    void needsYouArrivingAndLanded();
+    void jobsAskAndSkin();
     void todaysDownloads();
     void addCategoryFromState();
     void removedOnQuit();
@@ -199,27 +200,23 @@ void TestStatusWriter::startWriter(StatusWriter &writer, SyncEngine &engine)
     QVERIFY(written.wait(2000));
 }
 
-void TestStatusWriter::writesSchemaTwo()
+void TestStatusWriter::writesSchemaThree()
 {
     SyncEngine engine;
     engine.globalState()->setConnected(true);
     engine.globalState()->setServerVersions(QStringLiteral("v5.2.3"), QStringLiteral("2.15.1"));
     qbtfeed::demo(engine, fullUpdate());
-    // Today's top seeders come from the seed ledger (#47): both gave something today.
-    SeedLedger ledger;
-    const qint64 at = QDateTime::currentSecsSinceEpoch();
-    ledger.observe(at - 2, 0, 0, {{QStringLiteral("aaaa"), 0, 0}, {QStringLiteral("bbbb"), 0, 0}});
-    ledger.observe(
-        at, 400, 0, {{QStringLiteral("aaaa"), 100, 0}, {QStringLiteral("bbbb"), 300, 0}});
+    TorrentFilterModel filtered;
+    filtered.setSourceModel(engine.torrents());
     StatusWriter writer;
     writer.setIntervals(0, 10000);
-    writer.setLedger(&ledger);
+    writer.setFilterModel(&filtered);
     startWriter(writer, engine);
 
     bool ok = false;
     const QJsonObject status = readStatus(statusPath(), &ok);
     QVERIFY(ok);
-    QCOMPARE(status.value(QStringLiteral("v")).toInt(), 2);
+    QCOMPARE(status.value(QStringLiteral("v")).toInt(), 3);
     QVERIFY(status.value(QStringLiteral("t")).isDouble());
     QVERIFY(qAbs(status.value(QStringLiteral("t")).toInteger() -
                  QDateTime::currentSecsSinceEpoch()) < 5);
@@ -267,35 +264,34 @@ void TestStatusWriter::writesSchemaTwo()
         status.value(QStringLiteral("disk")).toObject().value(QStringLiteral("free")).toInteger(),
         qint64(1978765344768));
 
-    const QJsonObject share = status.value(QStringLiteral("share")).toObject();
-    for (const char *key : {"sessionUp",
-                            "sessionDown",
-                            "sessionRatio",
-                            "allTimeUp",
-                            "allTimeDown",
-                            "allTimeRatio",
-                            "onOffer"})
-        QVERIFY2(share.value(QLatin1String(key)).isDouble(), key);
-    QCOMPARE(share.value(QStringLiteral("allTimeUp")).toInteger(), qint64(9876543210));
-    QCOMPARE(share.value(QStringLiteral("allTimeRatio")).toDouble(), 2.16);
-    QCOMPARE(share.value(QStringLiteral("sessionRatio")).toDouble(), -1.0);
-    QCOMPARE(share.value(QStringLiteral("onOffer")).toInteger(), qint64(1000));
-
-    QCOMPARE(status.value(QStringLiteral("uploadHour")).toArray().size(), 60);
-    QCOMPARE(status.value(QStringLiteral("week")).toArray().size(), 7);
-    const QJsonObject alive = status.value(QStringLiteral("alive")).toObject();
-    QCOMPARE(alive.value(QStringLiteral("buckets")).toArray().size(), 5);
-    QCOMPARE(alive.value(QStringLiteral("rows")).toArray().size(), 1);
-    const QJsonArray top = status.value(QStringLiteral("topSeeders")).toArray();
-    QCOMPARE(top.size(), 2);
-    QCOMPARE(top.first().toObject().value(QStringLiteral("name")).toString(),
-             QStringLiteral("debian.iso"));
-    QCOMPARE(top.first().toObject().value(QStringLiteral("uploaded")).toInteger(), qint64(300));
-    const QJsonArray active = status.value(QStringLiteral("active")).toArray();
-    QCOMPARE(active.size(), 1);
-    QCOMPARE(active.first().toObject().value(QStringLiteral("name")).toString(),
-             QStringLiteral("arch.iso"));
-    QVERIFY(status.value(QStringLiteral("recent")).isArray());
+    // DECISIONS C67 WT10: v3 drops these; the figures behind them stay in the app.
+    for (const char *key :
+         {"share", "uploadHour", "week", "alive", "topSeeders", "active", "recent"})
+        QVERIFY2(!status.contains(QLatin1String(key)), key);
+    // ...and says what is below the widget's rows in the app's own words.
+    QVERIFY(!status.value(QStringLiteral("sentence")).toString().isEmpty());
+    const QJsonObject needsYou = status.value(QStringLiteral("needsYou")).toObject();
+    QCOMPARE(needsYou.value(QStringLiteral("count")).toInt(), 0);
+    QCOMPARE(needsYou.value(QStringLiteral("rows")).toArray().size(), 0);
+    const QJsonArray arriving = status.value(QStringLiteral("arriving")).toArray();
+    QCOMPARE(arriving.size(), 1);
+    const QJsonObject download = arriving.first().toObject();
+    QCOMPARE(download.value(QStringLiteral("kind")).toString(), QStringLiteral("download"));
+    QCOMPARE(download.value(QStringLiteral("hash")).toString(), QStringLiteral("aaaa"));
+    QCOMPARE(download.value(QStringLiteral("name")).toString(), QStringLiteral("arch.iso"));
+    QCOMPARE(download.value(QStringLiteral("progress")).toDouble(), 0.4891);
+    for (const char *key : {"meta", "fact", "caption", "sentence"})
+        QVERIFY2(download.value(QLatin1String(key)).isString(), key);
+    QVERIFY(!download.value(QStringLiteral("fact")).toString().isEmpty());
+    QVERIFY(!download.value(QStringLiteral("sentence")).toString().isEmpty());
+    QCOMPARE(status.value(QStringLiteral("landed")).toArray().size(), 0);
+    const QJsonObject ask = status.value(QStringLiteral("ask")).toObject();
+    QCOMPARE(ask.value(QStringLiteral("open")).toBool(), false);
+    QCOMPARE(ask.value(QStringLiteral("words")).toString(), QString());
+    QCOMPARE(ask.value(QStringLiteral("since")).toInteger(), qint64(0));
+    const QJsonObject skin = status.value(QStringLiteral("skin")).toObject();
+    QCOMPARE(skin.value(QStringLiteral("name")).toString(), QStringLiteral("omarchy"));
+    QCOMPARE(skin.value(QStringLiteral("path")).toString(), QString());
     const QJsonArray categories = status.value(QStringLiteral("categories")).toArray();
     QCOMPARE(categories.size(), 1);
     QCOMPARE(categories.first().toObject().value(QStringLiteral("savePath")).toString(),
@@ -514,7 +510,7 @@ void TestStatusWriter::unreachableServer()
         status.value(QStringLiteral("speed")).toObject().value(QStringLiteral("dl")).toInteger(),
         qint64(0));
     // The last known lists stay.
-    QCOMPARE(status.value(QStringLiteral("active")).toArray().size(), 1);
+    QCOMPARE(status.value(QStringLiteral("arriving")).toArray().size(), 1);
 }
 
 // #239: a newer build's engine is named in `server.engine` as servers.json spells it, so the
@@ -549,54 +545,6 @@ void TestStatusWriter::anEngineThisBuildDoesntKnowKeepsItsSpelling()
     QCOMPARE(server.value(QStringLiteral("engine")).toString(), QStringLiteral("Tixati"));
 }
 
-void TestStatusWriter::sessionShareAndWeek()
-{
-    const QDateTime fixed(QDate(2026, 10, 2), QTime(23, 59, 30));
-    QDateTime current = fixed;
-    SyncEngine engine;
-    engine.globalState()->setConnected(true);
-    StatusWriter writer;
-    writer.setClock([&current]() { return current; });
-    writer.setIntervals(0, 10000);
-    startWriter(writer, engine);
-
-    qbtfeed::demo(engine, fullUpdate(1000));
-    qbtfeed::demo(engine,
-                  partial(QJsonObject{{QStringLiteral("up_info_data"), 5000},
-                                      {QStringLiteral("dl_info_data"), 2500}}));
-    current = fixed.addSecs(60); // past midnight
-    qbtfeed::demo(engine, partial(QJsonObject{{QStringLiteral("up_info_data"), 6000}}));
-
-    const QJsonObject status = writer.snapshot();
-    const QJsonObject share = status.value(QStringLiteral("share")).toObject();
-    QCOMPARE(share.value(QStringLiteral("sessionUp")).toInteger(), qint64(5000));
-    QCOMPARE(share.value(QStringLiteral("sessionDown")).toInteger(), qint64(2000));
-    QCOMPARE(share.value(QStringLiteral("sessionRatio")).toDouble(), 2.5);
-    const QJsonArray week = status.value(QStringLiteral("week")).toArray();
-    QCOMPARE(week.at(5).toObject().value(QStringLiteral("day")).toString(),
-             QStringLiteral("2026-10-02"));
-    QCOMPARE(week.at(5).toObject().value(QStringLiteral("up")).toInteger(), qint64(4000));
-    QCOMPARE(week.at(6).toObject().value(QStringLiteral("up")).toInteger(), qint64(1000));
-
-    // A restart of qBittorrent: its counter starts over, nothing is lost.
-    qbtfeed::demo(engine, partial(QJsonObject{{QStringLiteral("up_info_data"), 300}}));
-    QCOMPARE(writer.snapshot()
-                 .value(QStringLiteral("share"))
-                 .toObject()
-                 .value(QStringLiteral("sessionUp"))
-                 .toInteger(),
-             qint64(5300));
-
-    // Another server starts the session over.
-    writer.setServer(QStringLiteral("srv-2"), QStringLiteral("nas"), QUrl());
-    QCOMPARE(writer.snapshot()
-                 .value(QStringLiteral("share"))
-                 .toObject()
-                 .value(QStringLiteral("sessionUp"))
-                 .toInteger(),
-             qint64(0));
-}
-
 void TestStatusWriter::recentSurvivesARestart()
 {
     {
@@ -612,7 +560,9 @@ void TestStatusWriter::recentSurvivesARestart()
                              2048,
                              QStringLiteral("linux"),
                              QStringLiteral("/srv/data/fedora.iso"));
-        const QJsonArray recent = writer.snapshot().value(QStringLiteral("recent")).toArray();
+        // The seed console's list (C67 WT10: no longer in the status file).
+        QVERIFY(!writer.snapshot().contains(QStringLiteral("recent")));
+        const QJsonArray recent = writer.recent();
         QCOMPARE(recent.size(), 1);
         const QJsonObject entry = recent.first().toObject();
         QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("completed"));
@@ -635,10 +585,10 @@ void TestStatusWriter::recentSurvivesARestart()
     StatusWriter writer;
     writer.setIntervals(0, 10000);
     startWriter(writer, engine);
-    QCOMPARE(writer.snapshot().value(QStringLiteral("recent")).toArray().size(), 1);
+    QCOMPARE(writer.recent().size(), 1);
     // Another server has its own list.
     writer.setServer(QStringLiteral("srv-2"), QStringLiteral("nas"), QUrl());
-    QCOMPARE(writer.snapshot().value(QStringLiteral("recent")).toArray().size(), 0);
+    QCOMPARE(writer.recent().size(), 0);
 }
 
 void TestStatusWriter::milestonesFromTheSync()
@@ -651,13 +601,13 @@ void TestStatusWriter::milestonesFromTheSync()
 
     // The first full update sets the starting point: debian is at 0.8.
     qbtfeed::demo(engine, fullUpdate());
-    QCOMPARE(writer.snapshot().value(QStringLiteral("recent")).toArray().size(), 0);
+    QCOMPARE(writer.recent().size(), 0);
 
     qbtfeed::demo(engine,
                   partial({},
                           QJsonObject{{QStringLiteral("bbbb"),
                                        QJsonObject{{QStringLiteral("ratio"), 2.05}}}}));
-    const QJsonArray recent = writer.snapshot().value(QStringLiteral("recent")).toArray();
+    const QJsonArray recent = writer.recent();
     QCOMPARE(recent.size(), 2);
     const QJsonObject newest = recent.first().toObject();
     QCOMPARE(newest.value(QStringLiteral("kind")).toString(), QStringLiteral("milestone"));
@@ -669,8 +619,8 @@ void TestStatusWriter::milestonesFromTheSync()
 }
 
 // #36: the parts worked out from every torrent are kept while the torrents hold still, so
-// an idle poll or an upload sample never walks the library; a change, or a torrent turning
-// quiet, works them out again.
+// an idle poll never walks the library; a change, a problem the log found or a new day works
+// them out again.
 void TestStatusWriter::idlePollsLeaveTheLibraryAlone()
 {
     QDateTime current = QDateTime::fromSecsSinceEpoch(1'790'000'000);
@@ -693,10 +643,8 @@ void TestStatusWriter::idlePollsLeaveTheLibraryAlone()
     }
     QCOMPARE(writer.torrentPartsBuilds(), builds);
     const QJsonObject idle = writer.snapshot();
-    for (const char *key : {"alive", "topSeeders", "active"})
+    for (const char *key : {"sentence", "needsYou", "arriving", "landed"})
         QCOMPARE(idle.value(QLatin1String(key)), first.value(QLatin1String(key)));
-    QCOMPARE(idle.value(QStringLiteral("share")).toObject().value(QStringLiteral("onOffer")),
-             first.value(QStringLiteral("share")).toObject().value(QStringLiteral("onOffer")));
 
     // A torrent moves: worked out once more, and the file shows it.
     qbtfeed::demo(engine,
@@ -708,98 +656,159 @@ void TestStatusWriter::idlePollsLeaveTheLibraryAlone()
     writer.snapshot();
     QCOMPARE(writer.torrentPartsBuilds(), builds + 1);
 
-    // debian (complete, one seed) was last active 30 days ago less 2 s: still counted as
-    // awake; kept until the second it turns quiet, then worked out again.
-    const qint64 last = current.toSecsSinceEpoch() - 30 * 24 * 3600 + 2;
-    qbtfeed::demo(engine,
-                  partial({},
-                          QJsonObject{{QStringLiteral("bbbb"),
-                                       QJsonObject{{QStringLiteral("last_activity"), last}}}}));
-    const auto quiet = [&writer]() {
-        int count = 0;
-        const QJsonArray buckets = writer.snapshot()
-                                       .value(QStringLiteral("alive"))
-                                       .toObject()
-                                       .value(QStringLiteral("buckets"))
-                                       .toArray();
-        for (const QJsonValue &bucket : buckets)
-            count += bucket.toObject().value(QStringLiteral("quiet")).toInt();
-        return count;
-    };
-    QCOMPARE(quiet(), 0);
-    const int beforeQuiet = writer.torrentPartsBuilds();
-    current = current.addSecs(1);
-    QCOMPARE(quiet(), 0);
-    QCOMPARE(writer.torrentPartsBuilds(), beforeQuiet);
-    current = current.addSecs(1);
-    QCOMPARE(quiet(), 1);
-    QCOMPARE(writer.torrentPartsBuilds(), beforeQuiet + 1);
+    // The log finds a problem: arch.iso needs you now (C24 H2).
+    engine.torrents()->setProblem(QStringLiteral("aaaa"),
+                                  QVariantMap{{QStringLiteral("headline"), QStringLiteral("x")}});
+    const QJsonObject troubled = writer.snapshot();
+    QCOMPARE(writer.torrentPartsBuilds(), builds + 2);
+    QCOMPARE(troubled.value(QStringLiteral("needsYou"))
+                 .toObject()
+                 .value(QStringLiteral("count"))
+                 .toInt(),
+             1);
+    QCOMPARE(troubled.value(QStringLiteral("arriving")).toArray().size(), 0);
+
+    // A new day starts landed today over.
+    current = current.addDays(1);
+    writer.snapshot();
+    QCOMPARE(writer.torrentPartsBuilds(), builds + 3);
 }
 
-// #47: today's top seeders rank what the seed ledger saw each torrent give today, follow the
-// ledger without walking the library, and start over when the day does.
-void TestStatusWriter::topSeedersFromTheLedger()
+// DECISIONS C67 WT10: needs you (the count, three rows by name, with their fix), arriving (the
+// three fastest downloads) and landed today (the three newest), each in the row's words.
+void TestStatusWriter::needsYouArrivingAndLanded()
 {
-    QDateTime current(QDate(2026, 10, 10), QTime(23, 59));
+    const qint64 at = QDateTime::currentSecsSinceEpoch();
+    QJsonObject torrents;
+    const auto add = [&torrents](const QString &hash, QJsonObject t) { torrents.insert(hash, t); };
+    for (const QString &name : {QStringLiteral("delta"),
+                                QStringLiteral("alpha"),
+                                QStringLiteral("Charlie"),
+                                QStringLiteral("bravo")}) {
+        QJsonObject t = torrentJson(name, 0.5, QStringLiteral("error"), 0);
+        t.insert(QStringLiteral("dlspeed"), 0);
+        add(QStringLiteral("e-") + name, t);
+    }
+    int speed = 1;
+    for (const QString &name : {QStringLiteral("slow"),
+                                QStringLiteral("fast"),
+                                QStringLiteral("faster"),
+                                QStringLiteral("fastest")}) {
+        QJsonObject t = torrentJson(name, 0.25, QStringLiteral("downloading"), 0);
+        t.insert(QStringLiteral("dlspeed"), speed * 1000);
+        speed *= 10;
+        add(QStringLiteral("d-") + name, t);
+    }
+    int ago = 4;
+    for (const QString &name : {QStringLiteral("first"),
+                                QStringLiteral("second"),
+                                QStringLiteral("third"),
+                                QStringLiteral("fourth")}) {
+        QJsonObject t = torrentJson(name, 1.0, QStringLiteral("stalledUP"), 0.1);
+        t.insert(QStringLiteral("completion_on"), at - ago--);
+        add(QStringLiteral("l-") + name, t);
+    }
+    QJsonObject yesterday = torrentJson(QStringLiteral("old"), 1.0, QStringLiteral("stalledUP"), 1);
+    yesterday.insert(QStringLiteral("completion_on"), at - 3 * 24 * 3600);
+    add(QStringLiteral("l-old"), yesterday);
+
     SyncEngine engine;
     engine.globalState()->setConnected(true);
-    SeedLedger ledger;
+    qbtfeed::demo(engine,
+                  QJsonObject{{QStringLiteral("rid"), 1},
+                              {QStringLiteral("full_update"), true},
+                              {QStringLiteral("server_state"), QJsonObject()},
+                              {QStringLiteral("torrents"), torrents}});
+    TorrentFilterModel filtered;
+    filtered.setSourceModel(engine.torrents());
     StatusWriter writer;
     writer.setIntervals(0, 10000);
-    writer.setClock([&current]() { return current; });
-    writer.setLedger(&ledger);
+    writer.setFilterModel(&filtered);
+    writer.setPathMapper([](const QString &path) {
+        return QString(path).replace(QStringLiteral("/srv/data"), QStringLiteral("/mnt/nas"));
+    });
     startWriter(writer, engine);
+    const QJsonObject status = writer.snapshot();
+
+    const auto names = [](const QJsonArray &rows) {
+        QStringList out;
+        for (const QJsonValue &row : rows)
+            out << row.toObject().value(QStringLiteral("name")).toString();
+        return out;
+    };
+    const QJsonObject needsYou = status.value(QStringLiteral("needsYou")).toObject();
+    QCOMPARE(needsYou.value(QStringLiteral("count")).toInt(), 4);
+    const QJsonArray needRows = needsYou.value(QStringLiteral("rows")).toArray();
+    QCOMPARE(names(needRows), QStringList({"alpha", "bravo", "Charlie"}));
+    const QJsonObject need = needRows.first().toObject();
+    QCOMPARE(need.value(QStringLiteral("hash")).toString(), QStringLiteral("e-alpha"));
+    QCOMPARE(need.value(QStringLiteral("caption")).toString(), QStringLiteral("needs you"));
+    for (const char *key : {"meta", "fact", "sentence", "fix", "fixWords"})
+        QVERIFY2(need.value(QLatin1String(key)).isString(), key);
+    QCOMPARE(need.value(QStringLiteral("fix")).toString().isEmpty(),
+             need.value(QStringLiteral("fixWords")).toString().isEmpty());
+
+    const QJsonArray arriving = status.value(QStringLiteral("arriving")).toArray();
+    QCOMPARE(names(arriving), QStringList({"fastest", "faster", "fast"}));
+    QCOMPARE(arriving.first().toObject().value(QStringLiteral("progress")).toDouble(), 0.25);
+
+    const QJsonArray landed = status.value(QStringLiteral("landed")).toArray();
+    QCOMPARE(names(landed), QStringList({"fourth", "third", "second"}));
+    const QJsonObject newest = landed.first().toObject();
+    QCOMPARE(newest.value(QStringLiteral("hash")).toString(), QStringLiteral("l-fourth"));
+    QCOMPARE(newest.value(QStringLiteral("at")).toInteger(), at - 1);
+    QCOMPARE(newest.value(QStringLiteral("path")).toString(), QStringLiteral("/mnt/nas/fourth"));
+    QVERIFY(newest.value(QStringLiteral("meta")).isString());
+
+    // The library's sentence says them, as the title bar does.
+    const QString sentence = status.value(QStringLiteral("sentence")).toString();
+    QVERIFY2(sentence.contains(QStringLiteral("4 need you")), qPrintable(sentence));
+}
+
+// DECISIONS C67 WT10: the jobs follow the downloads in `arriving`; `ask` and `skin` are what
+// the App says.
+void TestStatusWriter::jobsAskAndSkin()
+{
+    SyncEngine engine;
+    engine.globalState()->setConnected(true);
     qbtfeed::demo(engine, fullUpdate());
+    StatusWriter writer;
+    writer.setIntervals(0, 10000);
+    startWriter(writer, engine);
 
-    const auto top = [&writer]() {
-        QStringList rows;
-        for (const QJsonValue &row :
-             writer.snapshot().value(QStringLiteral("topSeeders")).toArray()) {
-            const QJsonObject o = row.toObject();
-            rows << QStringLiteral("%1 %2")
-                        .arg(o.value(QStringLiteral("name")).toString())
-                        .arg(o.value(QStringLiteral("uploaded")).toInteger());
-        }
-        return rows;
-    };
-    const auto poll = [&](qint64 arch, qint64 debian) {
-        ledger.observe(current.toSecsSinceEpoch(),
-                       arch + debian,
-                       0,
-                       {{QStringLiteral("aaaa"), arch, 0}, {QStringLiteral("bbbb"), debian, 0}});
-    };
+    const QJsonObject move{{QStringLiteral("kind"), QStringLiteral("move")},
+                           {QStringLiteral("job"), QStringLiteral("folder")},
+                           {QStringLiteral("name"), QStringLiteral("films")},
+                           {QStringLiteral("progress"), 0.52}};
+    writer.setJobs(QJsonArray{move});
+    writer.setAsk(true, QStringLiteral("An agent asks to recheck a torrent"), 1'789'346'580);
+    writer.setSkin(QStringLiteral("warm"),
+                   QStringLiteral("/home/u/.config/omaseed/skins/warm/skin.json"));
+    QSignalSpy written(&writer, &StatusWriter::written);
+    QVERIFY(written.wait(2000));
 
-    // The session's counter (4096 each in the fixture) is not today's upload: nothing yet.
-    poll(1'000, 1'000);
-    QCOMPARE(top(), QStringList());
-    const int builds = writer.torrentPartsBuilds();
+    const QJsonObject status = readStatus(statusPath());
+    const QJsonArray arriving = status.value(QStringLiteral("arriving")).toArray();
+    QCOMPARE(arriving.size(), 2);
+    QCOMPARE(arriving.at(0).toObject().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("download"));
+    QCOMPARE(arriving.at(1).toObject(), move);
+    const QJsonObject ask = status.value(QStringLiteral("ask")).toObject();
+    QCOMPARE(ask.value(QStringLiteral("open")).toBool(), true);
+    QCOMPARE(ask.value(QStringLiteral("words")).toString(),
+             QStringLiteral("An agent asks to recheck a torrent"));
+    QCOMPARE(ask.value(QStringLiteral("since")).toInteger(), qint64(1'789'346'580));
+    const QJsonObject skin = status.value(QStringLiteral("skin")).toObject();
+    QCOMPARE(skin.value(QStringLiteral("name")).toString(), QStringLiteral("warm"));
+    QCOMPARE(skin.value(QStringLiteral("path")).toString(),
+             QStringLiteral("/home/u/.config/omaseed/skins/warm/skin.json"));
 
-    current = current.addSecs(2);
-    poll(1'500, 1'200);
-    QCOMPARE(top(), QStringList({"arch.iso 500", "debian.iso 200"}));
-    current = current.addSecs(2);
-    poll(1'500, 2'200);
-    QCOMPARE(top(), QStringList({"debian.iso 1200", "arch.iso 500"}));
-    // The ledger moved, the torrents did not: the library was not walked for it.
-    QCOMPARE(writer.torrentPartsBuilds(), builds);
-
-    // Past midnight: a new day, nobody has given anything in it yet.
-    current =
-        QDateTime(QDate(2026, 10, 11), QTime(0, 0, 10)); // under gapSeconds since the last poll
-    QCOMPARE(top(), QStringList());
-    poll(1'600, 2'200);
-    QCOMPARE(top(), QStringList({"arch.iso 100"}));
-
-    // A torrent that left the library is not listed, whatever it gave.
-    qbtfeed::demo(
-        engine,
-        QJsonObject{{QStringLiteral("rid"), 3},
-                    {QStringLiteral("torrents_removed"), QJsonArray{QStringLiteral("aaaa")}}});
-    QCOMPARE(top(), QStringList());
-
-    // Without a ledger, no list.
-    writer.setLedger(nullptr);
-    QCOMPARE(top(), QStringList());
+    // A closed ask says nothing more.
+    writer.setAsk(false, QStringLiteral("stale"), 5);
+    QCOMPARE(writer.snapshot().value(QStringLiteral("ask")).toObject(),
+             QJsonObject({{QStringLiteral("open"), false},
+                          {QStringLiteral("words"), QString()},
+                          {QStringLiteral("since"), 0}}));
 }
 
 void TestStatusWriter::todaysDownloads()
@@ -936,7 +945,7 @@ void TestStatusWriter::altNamesTheSet()
     bool ok = false;
     QJsonObject status = readStatus(statusPath(), &ok);
     QVERIFY(ok);
-    QCOMPARE(status.value(QStringLiteral("v")).toInt(), 2); // additions, not a new schema
+    QCOMPARE(status.value(QStringLiteral("v")).toInt(), 3);
     QJsonObject altJson = status.value(QStringLiteral("alt")).toObject();
     QCOMPARE(altJson.value(QStringLiteral("on")).toBool(), true);
     QCOMPARE(altJson.value(QStringLiteral("kind")).toString(), QStringLiteral("burst"));
@@ -985,7 +994,13 @@ void TestStatusWriter::altNamesThePick()
     presets.setGlobalState(engine.globalState());
     QSignalSpy written(&writer, &StatusWriter::written);
     writer.setAltPresets(&presets);
-    QVERIFY(written.wait(2000));
+    // Nothing the file says changed: no write is owed, the next one says the same.
+    QCOMPARE(writer.snapshot()
+                 .value(QStringLiteral("alt"))
+                 .toObject()
+                 .value(QStringLiteral("pick"))
+                 .toString(),
+             QStringLiteral("turtle"));
     QCOMPARE(pick(), QStringLiteral("turtle"));
 
     // A burst found running on the server: the pick follows the presets.
@@ -1101,7 +1116,7 @@ void TestStatusWriter::serversAndTheSharedMenu()
     bool ok = false;
     QJsonObject status = readStatus(statusPath(), &ok);
     QVERIFY(ok);
-    QCOMPARE(status.value(QStringLiteral("v")).toInt(), 2);
+    QCOMPARE(status.value(QStringLiteral("v")).toInt(), 3);
     QVERIFY(status.value(QStringLiteral("servers")).isArray());
     QVERIFY(status.value(QStringLiteral("menu")).isArray());
     QVERIFY(status.value(QStringLiteral("menu")).toArray().isEmpty());

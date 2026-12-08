@@ -301,6 +301,9 @@ Q_SIGNALS:
     /// key does (holding it while first run or the server's first answer is pending);
     /// main.cpp brings the window up.
     void openSearchRequested();
+    /// The widget's ask band (DECISIONS C67 WT7, WT10: `ActivateAction("ask")`): Main.qml
+    /// brings the open ask's window forward; nothing without one. The main window stays put.
+    void askForwardRequested();
     /// The add sheet in the main window, blank: the hero's `+`, `a` and "+ add" from inside
     /// it, and `requestAdd`'s `main` route for the shared menu and the bus (C35 W2, W6).
     /// MainView opens the sheet (or holds it during first run).
@@ -1854,6 +1857,11 @@ public:
 
 private:
     void updateStatusServer();
+    /// DECISIONS C67 WT10: what the status file's `arriving` lists after the downloads (the
+    /// move and the failures' rechecks), `ask` and `skin`.
+    void updateStatusJobs();
+    void updateStatusAsk();
+    void updateStatusSkin();
     QPointer<omaseed::integration::StatusWriter> m_statusWriter;
     // --- end #12 --------------------------------------------------------------------------------
 
