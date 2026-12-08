@@ -46,12 +46,10 @@ Item {
   // docs/31 D12: "burst", "turtle" or "alt"; burst draws green, the others yellow, and only
   // a set that holds back (not a burst) colours the speeds.
   readonly property string altKind: running ? Status.altKind(status) : "alt"
-  readonly property color altInk: altKind === "burst" ? green : yellow
   readonly property bool altSlows: altOn && altKind !== "burst"
   readonly property var markState: Status.markState(status, now)
   // docs/33 §11 (D24): the app's servers and its menu; empty from an app that writes neither.
   readonly property bool canSwitch: running && Status.canSwitch(status)
-  readonly property var menuRows: running ? Status.menuRows(status, "") : []
   readonly property var serverRows: running ? Status.menuRows(status, "servers") : []
 
   FileView {
@@ -131,7 +129,7 @@ Item {
 
   // C3: Add and In flight open the first time, the rest folded; afterwards the popup
   // opens the way it was left. Kept in the widget's own state, not in shell.json.
-  readonly property var defaultFolds: ({ add: false, share: true, alive: true, flight: false, lately: true })
+  readonly property var defaultFolds: ({ share: true, alive: true, flight: false, lately: true })
   property var folds: defaultFolds
 
   FileView {
@@ -192,6 +190,8 @@ Item {
   }
 
   function openSettings() { appAction("settings") }
+  // C67 WT4: Search Torrents, as `omaseed --open search` asks a running omaseed (C36 M5).
+  function openSearch() { appAction("search") }
 
   // A setting of the widget's own, where the shell's scoped call is missing (Widget.qml).
   function barSet(id, key, value) {
@@ -209,70 +209,6 @@ Item {
     }
     Quickshell.execDetached(["sh", "-c",
       'uwsm app -- "$1.desktop" >/dev/null 2>&1 || gtk-launch "$1" >/dev/null 2>&1 || exec omaseed', "sh", desktopId])
-  }
-
-  // DescribeSources(as) → s: what the app makes of each source (name, kind, size,
-  // duplicate). `done(list)` gets the parsed array, or null when the app did not answer.
-  property var describeQueue: []
-
-  function describe(sources, done) {
-    if (!sources || sources.length === 0) return
-    describeQueue = describeQueue.concat([{ sources: sources, done: done }])
-    pumpDescribe()
-  }
-
-  function pumpDescribe() {
-    if (describeProcess.running || describeQueue.length === 0) return
-    var job = describeQueue[0]
-    describeQueue = describeQueue.slice(1)
-    describeProcess.job = job
-    describeProcess.command = ["timeout", "--kill-after=0.5s", "10s", "busctl", "--user", "--json=short", "call",
-      busName, busPath, busInterface, "DescribeSources", "as", String(job.sources.length)].concat(job.sources)
-    describeProcess.running = true
-  }
-
-  Process {
-    id: describeProcess
-    property var job: null
-    environment: ({ LC_ALL: "C" })
-    stdout: StdioCollector { id: describeOut; waitForEnd: true }
-    onExited: function(exitCode) {
-      var job = describeProcess.job
-      describeProcess.job = null
-      var answer = exitCode === 0 ? Status.busString(describeOut.text) : null
-      if (job && typeof job.done === "function") job.done(Array.isArray(answer) ? answer : null)
-      root.pumpDescribe()
-    }
-  }
-
-  // AddSources(as, s category, b stopped) → s: {added, duplicates, failed}. One add at a
-  // time; `done(result)` gets the parsed object, or null when the app did not answer.
-  property bool adding: addProcess.running
-
-  function addSources(sources, category, stopped, done) {
-    if (addProcess.running || !sources || sources.length === 0) return false
-    addProcess.done = done
-    addProcess.command = ["timeout", "--kill-after=0.5s", "30s", "busctl", "--user", "--json=short", "call",
-      busName, busPath, busInterface, "AddSources", "assb", String(sources.length)].concat(sources)
-      .concat([String(category || ""), stopped ? "true" : "false"])
-    addProcess.running = true
-    return true
-  }
-
-  Process {
-    id: addProcess
-    property var done: null
-    environment: ({ LC_ALL: "C" })
-    stdout: StdioCollector { id: addOut; waitForEnd: true }
-    stderr: StdioCollector { id: addErr; waitForEnd: true }
-    onExited: function(exitCode) {
-      var done = addProcess.done
-      addProcess.done = null
-      var answer = exitCode === 0 ? Status.busString(addOut.text) : null
-      if (answer === null && exitCode !== 0)
-        console.warn("chaves.omaseed", "AddSources failed:", String(addErr.text || "").trim() || "exit " + exitCode)
-      if (typeof done === "function") done(answer)
-    }
   }
 
   // The clipboard as text (`wl-paste -n -t text`), for ctrl+v and for the probe when the
@@ -294,30 +230,6 @@ Item {
       var done = root.clipboardDone
       root.clipboardDone = null
       if (typeof done === "function") done(exitCode === 0 ? String(clipboardOut.text || "") : "")
-    }
-  }
-
-  // Browse…: the system file picker through the portal. `done(paths)`.
-  property var browseDone: null
-
-  function browse(done) {
-    if (browseProcess.running) return
-    browseDone = done
-    browseProcess.running = true
-  }
-
-  Process {
-    id: browseProcess
-    command: ["zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Add torrents",
-              "--file-filter=Torrent files | *.torrent", "--file-filter=All files | *"]
-    environment: ({ GTK_USE_PORTAL: "1" })
-    stdout: StdioCollector { id: browseOut; waitForEnd: true }
-    onExited: function(exitCode) {
-      var done = root.browseDone
-      root.browseDone = null
-      if (exitCode !== 0 || typeof done !== "function") return
-      var paths = String(browseOut.text || "").split("\n").filter(function(p) { return p.trim() !== "" })
-      done(paths)
     }
   }
 }

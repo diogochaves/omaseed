@@ -28,7 +28,7 @@ bare `pacman -Syu`, run `omarchy restart shell` or log in again.
 
 While the widget runs, omaseed hides its own tray icon (Settings › Appearance › In the bar:
 widget). Remove the widget and the icon is back within 90 s. Nothing is lost either way: the
-popup's ⋯ is the tray's menu.
+popup has the tray menu's rows (pause or resume, add, settings, the servers, quit).
 
 ## In the bar
 
@@ -59,48 +59,43 @@ limits, the one in force lit, and a line saying when it ends and who chose it (t
 you). A click, or `1` `2` `3`, picks one; Burst starts at once for the server's length, and
 while it runs, **30 min · 1 h · until I stop it** move its end. `A` still flips the last pick.
 
-The head has three buttons: open omaseed, the widget's settings, and
-⋯, omaseed's own menu, the one its tray icon shows: the servers (with two or more),
-alternative limits, stop all, start all, add, omaseed's settings, and quit. With two servers
-or more the server line under the title ends in ▾ and opens just the servers; a pick switches
-omaseed, and the popup stays open with the new server's figures.
+Under it, the launcher's rows, in its words: **Pause Torrents** (or **Resume Torrents · N
+held** while a pause is held), **Add Torrent**, **Search Torrents** and **Settings**
+(omaseed's). Add Torrent says what is ready (today's `.torrent` files in ~/Downloads, a magnet
+on the clipboard) and opens omaseed's add window with them; `ctrl+v` anywhere in the popup
+opens it with what you paste.
 
-Sections fold by their header or `space`, and stay the way you leave them. **Add** has no
-text field: it lists what is ready to add (what you paste with `ctrl+v` anywhere in the
-popup, a magnet on the clipboard when the popup opened, today's `.torrent` files in
-~/Downloads), with category chips and **Browse…**. omaseed does the adding, checks for
-duplicates and remembers the category.
+The head has the server line and open omaseed. With two servers or more the server line ends
+in ▾ and opens the servers; a pick switches omaseed, and the popup stays open with the new
+server's figures. At the foot: **widget settings** and **quit omaseed**.
+
+Sections fold by their header or `space`, and stay the way you leave them.
 
 | Key | Does |
 |---|---|
-| `ctrl+v` | paste into Add |
-| `a` | go to Add |
-| `b` | Browse… |
-| `↵` | Add (on Add), open the folder (Lately), show the torrent (other rows), fold (headers) |
-| `shift ↵` | Add stopped |
-| `x` | tick or untick the Add row (as in omaseed's Files tab) |
-| `m` | omaseed's own add sheet with the ticked sources |
+| `1` `2` `3` | Normal, Turtle, Burst |
+| `A` | flip the last pick |
+| `p` | Pause Torrents, or Resume Torrents while a pause is held |
+| `a` / `ctrl+v` | Add Torrent: the add window with what is ready, or what you paste |
+| `/` | Search Torrents |
+| `,` | omaseed's Settings |
+| `shift ,` | the widget's settings |
+| `↵` | run the row, pick the speed, open the folder (Lately), show the torrent (other rows), fold (headers) |
 | `o` | open omaseed |
-| `A` | alternative speed limits |
 | `j` `k` | move |
 | `space` | fold the section |
 | `z` | fold or unfold every section |
-| `,` | the widget's settings (the gear) |
 | `s` | show the torrent in omaseed |
 | `r` | retry, while the server is unreachable |
-| `ctrl+.` | omaseed's menu (⋯); `j` `k` and `↵` in it, `esc` back |
 | `ctrl+s` | the servers, with two or more (the server line's ▾) |
 | `tab` | the next bar widget |
 | `esc` | close |
-
-`p` and `P` stay unbound: no per-torrent start or stop. Stop all and start all are rows of the
-menu, not buttons.
 
 `omarchy-shell chaves.omaseed toggle` opens it from a key binding.
 
 ## Settings
 
-The gear in the popup (or `,`) opens the widget's own settings page: show the mark, show
+**widget settings** at the popup's foot (or `shift ,`) opens the widget's own settings page: show the mark, show
 the speed and which, the colours, hide while nothing moves, what middle and right click do,
 how few seeds counts as "keeping alive", how many rows Lately has, and what wakes
 omarchy-console's rail. Each change is saved

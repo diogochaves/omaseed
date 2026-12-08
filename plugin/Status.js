@@ -78,18 +78,13 @@ function altUntil(status) {
   return typeof until === "string" ? until : ""
 }
 
-// What the alt-speed button does, in words: "Burst", "Turtle", or today's words. Also its
-// accessible name (#80); whether it is on, and its key, go in the description.
+// The alternative set in words: "Burst", "Turtle", or today's words (the bar's description,
+// #80).
 function altButtonName(status) {
   var kind = altKind(status)
   if (kind === "burst") return "Burst"
   if (kind === "turtle") return "Turtle"
   return "Alternative speed limits"
-}
-
-// The alt-speed button's tooltip: "Burst on (A)", "Turtle (A)", or today's words.
-function altButtonTip(status) {
-  return altButtonName(status) + (altOn(status) ? " on" : "") + " (A)"
 }
 
 // The mark as the bar readout (contract §2): which arrows are lit and what the
@@ -552,10 +547,9 @@ function menuTargets(rows) {
   return out
 }
 
-// The popup's own key for a row, shown at its right: A alt-speed, m the add sheet.
+// The popup's own key for a row, shown at its right: A alt-speed.
 function menuKey(id) {
   if (id === "alt-speed") return "A"
-  if (id === "add") return "m"
   return ""
 }
 
@@ -767,98 +761,102 @@ function base32Hex(text) {
   return hex
 }
 
-// The digest of a magnet that is nothing but its hash (the form infoHashMagnet
-// makes), or "".
-function bareHashOf(source) {
-  var m = String(source || "").match(/^magnet:\?xt=urn:bt(?:ih:([0-9a-f]{40})|mh:1220([0-9a-f]{64}))$/i)
-  return m ? (m[1] || m[2]).toLowerCase() : ""
-}
-
-// The kind of a source before the app has described it.
+// The kind of a source: a magnet, a link, or a .torrent file.
 function sourceKind(source) {
   if (/^magnet:/i.test(source)) return "magnet"
   if (/^https?:/i.test(source)) return "link"
   return "file"
 }
 
-// A name to show before the app has described a source: a magnet's dn, a
-// link's or file's last path segment, "info hash …" for a bare hash.
-function sourceName(source) {
-  var text = String(source || "")
-  var bare = bareHashOf(text)
-  if (bare !== "") return "info hash " + bare.slice(0, 12)
-  if (/^magnet:/i.test(text)) {
-    var dn = text.match(/[?&]dn=([^&]+)/i)
-    if (dn) {
-      try { return decodeURIComponent(dn[1].replace(/\+/g, " ")) } catch (e) { return dn[1] }
-    }
-    var hash = text.match(/xt=urn:bt[im]h:([0-9a-z]+)/i)
-    return hash ? "magnet " + hash[1].slice(0, 12).toLowerCase() : "magnet link"
-  }
-  var path = text.replace(/[?#].*$/, "").replace(/\/+$/, "")
-  var last = path.slice(path.lastIndexOf("/") + 1)
-  try { return decodeURIComponent(last) || text } catch (e) { return last || text }
-}
+// ------------------------------------------------------------------ the launcher's rows
 
-// The name a row shows once the app has described it (`appName`, "" when it
-// gave none). A bare hash keeps "info hash …": until its metadata arrives, the
-// app knows it by nothing but the hash.
-function describedName(source, appName, current) {
-  if (bareHashOf(source) !== "" || !appName) return current
-  return String(appName)
-}
+// DECISIONS C67 WT4, board 74 `menuRows()`: the rows under the speed block, in the launcher's
+// order and words (Trigger › Torrents): Pause Torrents (Resume Torrents while a pause is held,
+// C36 M10), Add Torrent, Search Torrents, Settings. Each row:
+//   id      "pause" · "resume" · "add" · "search" · "settings"
+//   glyph   drawn at its left
+//   label   the launcher's words
+//   detail  at its right, before the key ("" for none)
+//   ready   the detail is something waiting (Add's, in the accent)
+//   key     the popup's key for it
+//   live    false while it can't run (the server doesn't answer; pause on its way)
 
-// What an AddSources answer handed over, added to `previous`: each source that was
-// added or was already there, mapped to the server it went to. The popup marks those
-// Downloads rows at once instead of waiting for the next status write to say inLibrary.
-function handedOver(previous, result, serverName) {
-  var out = {}
-  var before = obj(previous)
-  for (var key in before) out[key] = before[key]
-  var r = obj(result)
-  var lists = [list(r.added), list(r.duplicates)]
-  for (var i = 0; i < lists.length; i++) {
-    for (var j = 0; j < lists[i].length; j++) {
-      var source = obj(lists[i][j]).source
-      if (typeof source === "string" && source !== "") out[source] = serverName
-    }
-  }
+// Today's .torrent files in ~/Downloads that aren't on the server yet: their paths.
+function readyDownloads(status) {
+  var out = []
+  var d = list(status && status.downloads)
+  for (var i = 0; i < d.length; i++)
+    if (d[i] && typeof d[i].path === "string" && d[i].path !== "" && d[i].inLibrary !== true) out.push(d[i].path)
   return out
 }
 
-// The server a ~/Downloads row is already on ("" when none): the status file's
-// inLibrary, or what the popup just handed over to this same server.
-function downloadDuplicateOn(download, serverName, handed) {
-  var d = obj(download)
-  if (d.inLibrary === true) return serverName
-  return obj(handed)[String(d.path || "")] === serverName ? serverName : ""
+// What Add hands the add window: the ready files, then what is on the clipboard.
+function addReady(status, clipboard) {
+  var out = readyDownloads(status)
+  var clip = list(clipboard)
+  for (var i = 0; i < clip.length; i++) if (out.indexOf(clip[i]) < 0) out.push(clip[i])
+  return out
 }
 
-// Where the widget's add puts a torrent with `category` (name or ""). AddSources
-// always adds with automatic management, so the category decides: its savePath,
-// or the default folder plus its name; no category is the default folder.
-function targetFolder(status, category) {
-  var add = obj(status && status.add)
-  var base = String(add.savePath || "")
-  if (!category) return base
-  var cats = list(status.categories)
-  for (var i = 0; i < cats.length; i++) {
-    if (cats[i].name === category) {
-      if (cats[i].savePath) return String(cats[i].savePath)
-      break
-    }
+// Add's detail: "2 .torrent files from today", "a magnet on the clipboard", both with " · ".
+function addDetail(status, clipboard) {
+  var parts = []
+  var files = readyDownloads(status).length
+  if (files > 0) parts.push(files + (files === 1 ? " .torrent file" : " .torrent files") + " from today")
+  var clip = list(clipboard)
+  if (clip.length === 1) {
+    var kind = sourceKind(clip[0])
+    parts.push((kind === "magnet" ? "a magnet" : kind === "link" ? "a link" : "a .torrent file") + " on the clipboard")
+  } else if (clip.length > 1) {
+    var magnets = clip.every(function(s) { return sourceKind(s) === "magnet" })
+    parts.push(clip.length + (magnets ? " magnets" : " links") + " on the clipboard")
   }
-  return base === "" ? "" : base.replace(/\/+$/, "") + "/" + category
+  return parts.join(" · ")
 }
 
-// The answer of `busctl --json=short call … s`: the string it carried, parsed
-// as JSON, or null.
-function busString(text) {
-  var reply = parse(text)
-  if (!reply || !Array.isArray(reply.data) || typeof reply.data[0] !== "string") return null
-  try {
-    return JSON.parse(reply.data[0])
-  } catch (e) {
-    return null
-  }
+// How many torrents Pause Torrents holds (C36 M10); a missing field reads as 0.
+function pausedCount(status) {
+  return Math.max(0, Math.floor(num(obj(status && status.paused).count)))
+}
+
+// What Pause Torrents would stop: every torrent not stopped already.
+function runningCount(status) {
+  var c = obj(status && status.counts)
+  return Math.max(0, num(c.all) - num(c.stopped))
+}
+
+// The app's own row says whether pause or resume can be picked now (`menu`, enabled false
+// while one is on its way); an app that writes none leaves it to `reachable`.
+function menuRowEnabled(status, id) {
+  var rows = list(status && status.menu)
+  for (var i = 0; i < rows.length; i++) if (rows[i] && rows[i].id === id) return rows[i].enabled !== false
+  return true
+}
+
+function launcherRows(status, clipboard, reachable) {
+  var held = pausedCount(status)
+  var running = runningCount(status)
+  var pause = held > 0
+    ? { id: "resume", glyph: "▷", label: "Resume Torrents", detail: held + " held", ready: false, key: "p" }
+    : { id: "pause", glyph: "‖", label: "Pause Torrents", detail: running > 0 ? "stops " + running + " running" : "",
+        ready: false, key: "p" }
+  pause.live = reachable === true && menuRowEnabled(status, pause.id)
+  var add = addDetail(status, clipboard)
+  return [
+    pause,
+    { id: "add", glyph: "＋", label: "Add Torrent", detail: add, ready: add !== "", key: "a", live: reachable === true },
+    { id: "search", glyph: "⌕", label: "Search Torrents", detail: "", ready: false, key: "/", live: reachable === true },
+    { id: "settings", glyph: "≡", label: "Settings", detail: "", ready: false, key: ",", live: true }
+  ]
+}
+
+// The popup's keys for the rows and the foot (board 74 §8), by the text a key typed:
+// "row:<id>" for a row's key (`p` is pause or resume, whichever the row is), "widget-settings"
+// for shift+, (the text "<" on most layouts, ";" on some; `shifted` says shift was held), ""
+// for any other key.
+function launcherKey(text, shifted, rows) {
+  if (text === "<" || (shifted === true && (text === "," || text === ";"))) return "widget-settings"
+  var r = list(rows)
+  for (var i = 0; i < r.length; i++) if (r[i] && r[i].key === text) return "row:" + r[i].id
+  return ""
 }

@@ -262,14 +262,6 @@ TestCase {
         compare(Status.barDescription(null, now), "not running");
     }
 
-    function test_alt_button_name_has_no_key() {
-        var s = sample();
-        compare(Status.altButtonName(s), "Alternative speed limits");
-        s.alt = { on: true, kind: "turtle" };
-        compare(Status.altButtonName(s), "Turtle");
-        compare(Status.altButtonTip(s), "Turtle on (A)");
-    }
-
     function test_spoken_lines_have_words_for_arrows() {
         compare(Status.spoken("burst · ↓ ∞ · ↑ ∞ · until 07:00"), "burst, down unlimited, up unlimited, until 07:00");
         compare(Status.spoken("· until 07:00"), "until 07:00");
@@ -314,7 +306,6 @@ TestCase {
         s.alt.on = true;
         compare(Status.altKind(s), "alt");
         compare(Status.altLine(s), "alternative limits · ↓ 1 MB/s · ↑ 200 KB/s");
-        compare(Status.altButtonTip(s), "Alternative speed limits on (A)");
         compare(Status.markState(s, now).square, "alt");
 
         s.alt = { on: true, dlLimit: 0, upLimit: 0, kind: "burst", until: "07:00", byHand: false };
@@ -322,7 +313,6 @@ TestCase {
         compare(Status.altLine(s), "burst · ↓ ∞ · ↑ ∞ · until 07:00");
         compare(Status.altLine(s, false), "burst · ↓ ∞ · ↑ ∞");
         compare(Status.altUntilText(s), "· until 07:00");
-        compare(Status.altButtonTip(s), "Burst on (A)");
         compare(Status.markState(s, now).square, "burst");
         var lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
         compare(lines[2], "burst · ↓ ∞ · ↑ ∞ · until 07:00");
@@ -330,14 +320,12 @@ TestCase {
         // Off, the click is still named by what it does.
         s.alt.on = false;
         compare(Status.markState(s, now).square, "plain");
-        compare(Status.altButtonTip(s), "Burst (A)");
         lines = Status.tooltip(s, now, Status.barOptions({ rightClick: "altSpeed", middleClick: "none" })).split("\n");
         compare(lines[2], "L: panel  R: burst");
 
         s.alt = { on: true, dlLimit: 10240, upLimit: 10240, kind: "turtle", until: "", byHand: false };
         compare(Status.altLine(s), "turtle · ↓ 10 KB/s · ↑ 10 KB/s");
         compare(Status.altUntilText(s), "");
-        compare(Status.altButtonTip(s), "Turtle on (A)");
         compare(Status.markState(s, now).square, "alt");
         // Not running: today's words in the click map.
         lines = Status.tooltip(null, now, Status.barOptions({})).split("\n");
@@ -380,10 +368,9 @@ TestCase {
         compare(got[1], "https://x.org/a.torrent");
         compare(got[2], "/home/me/Downloads/My file.torrent");
         compare(got[3], "/home/me/b.torrent");
-        compare(Status.sourceName(got[0]), "Big Buck");
-        compare(Status.sourceName(got[2]), "My file.torrent");
+        compare(Status.sourceKind(got[0]), "magnet");
         compare(Status.sourceKind(got[1]), "link");
-        compare(Status.sourceName("magnet:?xt=urn:btih:0123456789ABCDEF"), "magnet 0123456789ab");
+        compare(Status.sourceKind(got[2]), "file");
     }
 
     // #148: a bare info hash from a paste is the magnet it stands for; the clipboard probe
@@ -411,57 +398,8 @@ TestCase {
                     v1.slice(1) + "g"]
         for (var i = 0; i < none.length; i++) {
             compare(Status.infoHashMagnet(none[i]), "", none[i])
-            verify(Status.addable(none[i], true).every(function(s) { return Status.bareHashOf(s) === "" }), none[i])
+            verify(Status.addable(none[i], true).every(function(s) { return !/^magnet:\?xt=urn:bt(ih|mh):[0-9a-f]+$/.test(s) }), none[i])
         }
-    }
-
-    function test_a_bare_info_hash_row_is_named_as_one() {
-        var v1 = "aabbccddeeff00112233445566778899aabbccdd"
-        var v2 = "0703e91a4e92560200a851c3f8e8283077f2333510bd3723bbaa367577fff0af"
-        var a = Status.infoHashMagnet(v1)
-        var b = Status.infoHashMagnet(v2)
-        compare(Status.sourceName(a), "info hash aabbccddeeff")
-        compare(Status.sourceName(b), "info hash 0703e91a4e92")
-        compare(Status.sourceKind(a), "magnet")
-        // The app names it by the whole hash until its metadata arrives: the row keeps its name.
-        compare(Status.describedName(a, v1, "info hash aabbccddeeff"), "info hash aabbccddeeff")
-        // Any other source takes the app's name, or keeps its own when there is none.
-        var magnet = "magnet:?xt=urn:btih:" + v1 + "&dn=Big+Buck"
-        compare(Status.sourceName(magnet), "Big Buck")
-        compare(Status.describedName(magnet, "Big Buck Bunny", "Big Buck"), "Big Buck Bunny")
-        compare(Status.describedName(magnet, "", "Big Buck"), "Big Buck")
-        compare(Status.bareHashOf(magnet), "")
-    }
-
-    function test_target_folder_follows_automatic_management() {
-        var s = sample();
-        compare(Status.targetFolder(s, "linux"), "/data/torrents/linux");
-        compare(Status.targetFolder(s, "movies"), "/data/torrents/movies");
-        compare(Status.targetFolder(s, ""), "/data/torrents");
-        // The server's own default does not matter: the widget's add always uses automatic
-        // management, so the category's folder still applies.
-        s.add.autoTmm = false;
-        compare(Status.targetFolder(s, "linux"), "/data/torrents/linux");
-    }
-
-    function test_handed_over_rows_read_as_duplicates_at_once() {
-        var result = { added: [{ source: "/d/a.torrent", name: "a", hash: "1" }],
-                       duplicates: [{ source: "/d/b.torrent", name: "b", hash: "2" }],
-                       failed: [{ source: "/d/c.torrent", error: "not a torrent" }] };
-        var handed = Status.handedOver({}, result, "home");
-        compare(Status.downloadDuplicateOn({ path: "/d/a.torrent", inLibrary: false }, "home", handed), "home");
-        compare(Status.downloadDuplicateOn({ path: "/d/b.torrent", inLibrary: false }, "home", handed), "home");
-        // A failed add stays offered.
-        compare(Status.downloadDuplicateOn({ path: "/d/c.torrent", inLibrary: false }, "home", handed), "");
-        // The status file has the last word once it says so.
-        compare(Status.downloadDuplicateOn({ path: "/d/z.torrent", inLibrary: true }, "home", handed), "home");
-        // Handed to another server: not a duplicate on this one.
-        compare(Status.downloadDuplicateOn({ path: "/d/a.torrent", inLibrary: false }, "private", handed), "");
-        // Earlier hand-overs are kept.
-        var more = Status.handedOver(handed, { added: [{ source: "/d/d.torrent" }] }, "private");
-        compare(more["/d/a.torrent"], "home");
-        compare(more["/d/d.torrent"], "private");
-        compare(Status.handedOver(null, null, "home"), {});
     }
 
     // `omarchy bar set` without --json stores text: the widget reads it as meant (docs/21).
@@ -547,12 +485,6 @@ TestCase {
         compare(Status.settingsWith(null, "showSpeed", false), { showSpeed: false });
     }
 
-    function test_bus_string_reply() {
-        var reply = JSON.stringify({ type: "s", data: [JSON.stringify([{ name: "x", duplicate: true }])] });
-        compare(Status.busString(reply)[0].name, "x");
-        compare(Status.busString("garbage"), null);
-    }
-
     // docs/33 §11 (D24, #73): the servers and the shared menu the app writes within v2.
     function menuSample() {
         var status = sample();
@@ -632,7 +564,7 @@ TestCase {
         compare(Status.menuEffect("settings"), "close");
         compare(Status.menuEffect("quit"), "close");
         compare(Status.menuKey("alt-speed"), "A");
-        compare(Status.menuKey("add"), "m");
+        compare(Status.menuKey("add"), "");
         compare(Status.menuKey("quit"), "");
     }
 }
