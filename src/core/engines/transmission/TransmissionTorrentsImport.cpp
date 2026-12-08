@@ -4,6 +4,7 @@
 #include "core/PaddingFiles.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/engines/transmission/TransmissionEngine.hpp"
+#include "core/engines/transmission/TransmissionPartialNames.hpp"
 #include "core/engines/transmission/TransmissionRpc.hpp"
 #include "core/engines/transmission/TransmissionTranslate.hpp"
 
@@ -20,9 +21,6 @@ namespace {
 
 using Retry = TransmissionRpc::Retry;
 
-/// tr_torrent_activity: waiting for its check, and in it.
-constexpr int kStatusCheckWait = 1;
-constexpr int kStatusChecking = 2;
 /// seed_ratio_mode / seed_idle_mode: the session's · the torrent's own · none.
 constexpr int kModeOwn = 1;
 constexpr int kModeNone = 2;
@@ -39,11 +37,7 @@ QString text(const QJsonObject &json, const char *name)
     return json.value(QLatin1String(name)).toString();
 }
 
-bool isChecking(const QJsonObject &torrent)
-{
-    const int status = torrent.value(QLatin1String("status")).toInt();
-    return status == kStatusCheckWait || status == kStatusChecking;
-}
+using TransmissionPartialNames::isChecking;
 
 bool hasMetadata(const QJsonObject &torrent)
 {
@@ -86,7 +80,7 @@ bool endsShort(const TorrentRecord &record, bool shortOfPads, const QByteArray &
     return record.layout != QLatin1String("NoSubfolder") || !TorrentFile::parse(metainfo).multiFile;
 }
 
-const QString kPartialNames = QStringLiteral("rename_partial_files");
+const QString &kPartialNames = TransmissionPartialNames::kSetting;
 
 QStringList fileNames(const QJsonObject &torrent)
 {
@@ -507,46 +501,14 @@ void TransmissionTorrentsImport::putBack(const QStringList &hashes,
                                          bool all,
                                          std::function<void(PartialNames)> then)
 {
-    if (m_rpc.isNull())
-        return then(PartialNames::StillOff);
     const int generation = m_generation;
-    const auto turnOn = [this, generation, then] {
-        const QJsonObject params{{QStringLiteral("fields"), QJsonArray{kPartialNames}}};
-        m_rpc->call(QStringLiteral("session_get"), params, Retry::OnTransient)
-            ->then(this, [this, generation, then](const Result<QJsonObject> &r) {
-                if (!closing(generation))
-                    return;
-                if (r.isError())
-                    return then(PartialNames::StillOff);
-                if (r.value().value(kPartialNames).toBool())
-                    return then(PartialNames::ChangedMeanwhile); // not ours to turn off again
-                m_rpc->call(QStringLiteral("session_set"), {{kPartialNames, true}})
-                    ->then(this, [this, generation, then](const Result<QJsonObject> &y) {
-                        if (!closing(generation))
-                            return;
-                        then(y.isError() ? PartialNames::StillOff : PartialNames::OffAndBack);
-                    });
-            });
-    };
-    if (!all && hashes.isEmpty())
-        return turnOn(); // nothing of the run's on the daemon to wait for
-    const QStringList fields{QStringLiteral("hash_string"), QStringLiteral("status")};
-    m_rpc
-        ->call(QStringLiteral("torrent_get"),
-               torrentGet(all ? QStringList() : hashes, fields),
-               Retry::OnTransient)
-        ->then(this, [this, generation, then, turnOn](const Result<QJsonObject> &x) {
-            if (!closing(generation))
-                return;
-            if (x.isError())
-                return then(PartialNames::StillOff);
-            const QList<QJsonObject> rows = TT::rows(x.value());
-            // A check that ends with it off keeps the source's names; one still to end
-            // would name its files .part if it went back on now.
-            if (std::any_of(rows.cbegin(), rows.cend(), isChecking))
-                return then(PartialNames::StillOff);
-            turnOn();
-        });
+    TransmissionPartialNames::putBack(
+        m_rpc.data(),
+        this,
+        hashes,
+        all,
+        [this, generation] { return closing(generation); },
+        std::move(then));
 }
 
 void TransmissionTorrentsImport::emitFinished()

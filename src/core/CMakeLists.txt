@@ -130,6 +130,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     engines/transmission/TransmissionFingerprint.hpp
     engines/transmission/TransmissionRpc.cpp
     engines/transmission/TransmissionRpc.hpp
+    engines/transmission/TransmissionPartialNames.cpp
+    engines/transmission/TransmissionPartialNames.hpp
     engines/transmission/TransmissionTorrentsExport.cpp
     engines/transmission/TransmissionTorrentsExport.hpp
     engines/transmission/TransmissionTorrentsImport.cpp
