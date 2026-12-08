@@ -47,6 +47,8 @@ public:
     static const QStringList &detailsPlacements();
     /// Where the speeds go (C32 D2): title (the title bar), status (the status line).
     static const QStringList &speedsPlaces();
+    /// The rail's side (C59 PL1, PL8): left (the default) or right.
+    static const QStringList &railSides();
     /// The add window (C47 I14): two columns or one.
     static const QStringList &addWindowLayouts();
 

@@ -314,10 +314,12 @@ Layout LayoutReader::parse(const QByteArray &json, int appVersion)
                 }
             }
         } else if (key == QLatin1String("rail")) {
-            unknownKey(
-                key,
-                object,
-                {QStringLiteral("order"), QStringLiteral("hidden"), QStringLiteral("width")});
+            unknownKey(key,
+                       object,
+                       {QStringLiteral("order"),
+                        QStringLiteral("hidden"),
+                        QStringLiteral("width"),
+                        QStringLiteral("side")});
             readList(key,
                      object,
                      LayoutBlocks::railGroups(),
@@ -340,6 +342,11 @@ Layout LayoutReader::parse(const QByteArray &json, int appVersion)
             if (object.contains(QLatin1String("width")))
                 layout.railWidth =
                     width(QStringLiteral("rail.width"), object.value(QLatin1String("width")));
+            // C59 PL8: left or right; any other value is dropped with why.
+            if (object.contains(QLatin1String("side")))
+                layout.railSide = oneOf(QStringLiteral("rail.side"),
+                                        object.value(QLatin1String("side")),
+                                        LayoutBlocks::railSides());
         } else if (key == QLatin1String("details")) {
             unknownKey(key,
                        object,
@@ -525,6 +532,8 @@ Layout LayoutReader::resolved(const Layout &file)
     out.rows = resolved(out.rows, LayoutBlocks::rowsGroups());
     out.table = resolved(out.table, LayoutBlocks::columns(), LayoutBlocks::defaultHiddenColumns());
     out.rail = resolved(out.rail, LayoutBlocks::railGroups());
+    if (out.railSide.isEmpty())
+        out.railSide = LayoutBlocks::railSides().constFirst();
     if (out.detailsPlacement.isEmpty())
         out.detailsPlacement = LayoutBlocks::detailsPlacements().constFirst();
     out.details = resolved(out.details, LayoutBlocks::detailsTabs());
@@ -606,6 +615,8 @@ QJsonObject LayoutReader::toJson(const Layout &given, bool everyKey)
     list(rail, layout.rail);
     if (everyKey || layout.railWidth)
         rail.insert(QStringLiteral("width"), width(layout.railWidth));
+    if (!layout.railSide.isEmpty())
+        rail.insert(QStringLiteral("side"), layout.railSide);
     put(root, QStringLiteral("rail"), rail);
 
     QJsonObject details;
@@ -779,7 +790,10 @@ QJsonObject LayoutReader::schema()
                described(namesSchema(LayoutBlocks::railGroups(), omarchy.rail.hidden), kHidden)},
               {QStringLiteral("width"),
                widthSchema(QStringLiteral("The rail's width in base-12 units; null is "
-                                          "the skin's."))}})},
+                                          "the skin's."))},
+              {QStringLiteral("side"),
+               oneOfSchema(LayoutBlocks::railSides(),
+                           QStringLiteral("Which side of the window the rail sits on."))}})},
         {QStringLiteral("details"),
          blockSchema(
              QStringLiteral("The details panel. One tab always shows; web seeds only "

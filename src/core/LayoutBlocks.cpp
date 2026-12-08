@@ -133,6 +133,12 @@ const QStringList &LayoutBlocks::speedsPlaces()
     return names;
 }
 
+const QStringList &LayoutBlocks::railSides()
+{
+    static const QStringList names{QStringLiteral("left"), QStringLiteral("right")};
+    return names;
+}
+
 const QStringList &LayoutBlocks::addWindowLayouts()
 {
     static const QStringList names{QStringLiteral("two"), QStringLiteral("one")};

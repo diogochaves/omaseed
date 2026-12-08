@@ -64,6 +64,8 @@ class LayoutInForce : public QObject
     Q_PROPERTY(QStringList railHidden READ railHidden NOTIFY changed FINAL)
     /// `rail.width` in base-12 units; 0 is the skin's `density.railWidth` (LY8 a).
     Q_PROPERTY(int railWidth READ railWidth NOTIFY changed FINAL)
+    /// `rail.side`: left or right (DECISIONS C59 PL1).
+    Q_PROPERTY(QString railSide READ railSide NOTIFY changed FINAL)
     /// `details.placement`: auto, right or bottom.
     Q_PROPERTY(QString detailsPlacement READ detailsPlacement NOTIFY changed FINAL)
     Q_PROPERTY(QStringList detailsOrder READ detailsOrder NOTIFY changed FINAL)
@@ -109,6 +111,7 @@ public:
     QStringList railOrder() const { return m_layout.rail.order; }
     QStringList railHidden() const { return m_layout.rail.hidden; }
     int railWidth() const { return m_layout.railWidth.value_or(0); }
+    QString railSide() const { return m_layout.railSide; }
     QString detailsPlacement() const { return m_layout.detailsPlacement; }
     QStringList detailsOrder() const { return m_layout.details.order; }
     QStringList detailsHidden() const { return m_layout.details.hidden; }

@@ -144,7 +144,7 @@ private slots:
     {
         const Layout layout = readBody(R"("table": {"order": ["name", "colour", "size"]},
                                           "rows": {"hidden": ["later"]},
-                                          "frame": {}, "rail": {"side": "right"})");
+                                          "frame": {}, "rail": {"edge": "right"})");
         QVERIFY(layout.drawn());
         QCOMPARE(layout.table.order, (QStringList{QStringLiteral("name"), QStringLiteral("size")}));
         QVERIFY(layout.drops.contains(LayoutDrop{QStringLiteral("table.order"),
@@ -155,7 +155,7 @@ private slots:
                                              QStringLiteral("later"),
                                              QStringLiteral("not a group of the rows display")}));
         QVERIFY(keysOf(layout).contains(QStringLiteral("frame")));
-        QVERIFY(keysOf(layout).contains(QStringLiteral("rail.side")));
+        QVERIFY(keysOf(layout).contains(QStringLiteral("rail.edge")));
         QCOMPARE(layout.drops.size(), 4);
     }
 
@@ -271,6 +271,37 @@ private slots:
                               QStringLiteral("servers")}));
         QCOMPARE(LayoutReader::resolved(layout).rail.hidden,
                  QStringList{QStringLiteral("servers")});
+    }
+
+    void sideKey()
+    {
+        // DECISIONS C59 PL8: rail.side, inside the rail object; missing is left.
+        QCOMPARE(LayoutReader::omarchy().railSide, QStringLiteral("left"));
+        const Layout layout = readBody(R"("rail": {"side": "right"})");
+        QVERIFY(layout.drops.isEmpty());
+        QCOMPARE(layout.railSide, QStringLiteral("right"));
+        QCOMPARE(LayoutReader::resolved(layout).railSide, QStringLiteral("right"));
+        const QJsonObject json = LayoutReader::toJson(layout);
+        QCOMPARE(json.value(QStringLiteral("rail")).toObject().value(QStringLiteral("side")),
+                 QJsonValue(QStringLiteral("right")));
+        QVERIFY(LayoutReader::toJson(readBody(R"("rail": {"width": 200})"))
+                    .value(QStringLiteral("rail"))
+                    .toObject()
+                    .value(QStringLiteral("side"))
+                    .isUndefined());
+    }
+
+    void badSideDropped()
+    {
+        // C59 PL8: any other value is dropped with why; a top-level side is not a key.
+        const Layout layout = readBody(R"("rail": {"side": "top"}, "railSide": "right")");
+        QVERIFY(layout.drawn());
+        QVERIFY(layout.railSide.isEmpty());
+        QVERIFY(layout.drops.contains(LayoutDrop{QStringLiteral("rail.side"),
+                                                 QStringLiteral("top"),
+                                                 QStringLiteral("not left or right")}));
+        QCOMPARE(layout.drops.size(), 2);
+        QCOMPARE(LayoutReader::resolved(layout).railSide, QStringLiteral("left"));
     }
 
     void oneDetailsTabShows()

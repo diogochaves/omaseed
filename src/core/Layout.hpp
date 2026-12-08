@@ -69,6 +69,8 @@ struct Layout
     LayoutList rail;
     /// `rail.width` in base-12 units; none is the skin's `density.railWidth` (LY8).
     std::optional<int> railWidth;
+    /// `rail.side`: left or right (DECISIONS C59 PL1, PL8); "" when the file leaves it.
+    QString railSide;
     /// `details.placement`: auto, right or bottom; "" when the file leaves it.
     QString detailsPlacement;
     LayoutList details;
