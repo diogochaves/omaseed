@@ -27,6 +27,15 @@
 //
 // The file is written to a temporary name beside the target and only takes its place when
 // every torrent is in; it is private (0600) from the start (DECISIONS C9).
+//
+// Names back (DECISIONS C66). With "Add .part to unfinished files" on (Transmission's
+// default), every check names a torrent's unfinished files NAME.part, which qBittorrent and
+// Deluge don't look for. partialFiles() counts beforehand the torrents that would leave so
+// (PB1). With setNameBack(), the run first asks a check of those (Transmission names their
+// files back when the setting is off at the check), with the setting held off as C64 PN2 holds
+// it for an import: off before the first check and said in the import's journal, on again
+// once none of them checks, only if it is still off. The file is written after, so its records
+// read the percents those checks found. omaseed renames nothing itself (PB3).
 
 #include "core/Reply.hpp"
 #include "core/TorrentsBackup.hpp"
@@ -41,7 +50,9 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
+#include <functional>
 #include <memory>
 
 namespace omaseed::core {
@@ -74,6 +85,35 @@ public:
         int missing = 0; ///< of which not there, unreadable, or another torrent's
     };
 
+    /// The folder on this machine for a server path, "" where it can't see it (App's
+    /// FreeSpaceProbe::localPathFor), as TorrentsImportPlan::Options has it.
+    using LocalPathFor = std::function<QString(const QString &)>;
+
+    /// DECISIONS C66 PB1: the torrents that would leave with files named NAME.part.
+    struct PartialFiles
+    {
+        /// The daemon's "Add .part to unfinished files" as it is now. The switch is offered
+        /// either way (files keep a .part name from an earlier check until the next one).
+        bool renamePartialFiles = false;
+        /// Every torrent with its metadata short of 100 % (`percent_done`), lower case.
+        QStringList shortHashes;
+        /// Of those whose folder this machine sees, the ones with at least one NAME.part
+        /// under their download folder or the incomplete folder (when it is on).
+        QStringList partHashes;
+        /// Short torrents without a .part found whose own download folder this machine
+        /// doesn't see (the incomplete folder alone isn't enough: one added before it was on
+        /// keeps its files in its own folder).
+        int unseen = 0;
+        /// A `localPathFor` was given and every short torrent's folder was seen here: the
+        /// count is of torrents with a .part file, not of short ones.
+        bool disksSeen = false;
+        /// The N, the torrents a name-back run checks: `partHashes` and the unseen short
+        /// ones; `shortHashes` itself when no `localPathFor` was given.
+        QStringList hashes;
+
+        int count() const { return int(hashes.size()); }
+    };
+
     /// Talks to `engine`'s wire; null for none.
     explicit TransmissionTorrentsExport(TransmissionEngine *engine, QObject *parent = nullptr);
     ~TransmissionTorrentsExport() override;
@@ -82,6 +122,19 @@ public:
     /// `torrent_file` path as the daemon gives it. Set before start().
     void setTorrentsFolder(const QString &folder);
     QString torrentsFolder() const { return m_torrentsFolder; }
+
+    /// DECISIONS C66 PB2: name unfinished files back before writing the file (the pane's
+    /// "name unfinished files back" switch). Off by default. Set before start(), as are the
+    /// three below. With start()'s `only`, just those of them are checked.
+    void setNameBack(bool on);
+    bool nameBack() const { return m_nameBack; }
+    /// The import journal of this server (TorrentsImportPlan::Journal::pathFor): where the
+    /// setting held off is said (`partialNamesOff`), the rest of it kept as it is.
+    void setJournalPath(const QString &path);
+    /// Where this machine sees the daemon's folders, for counting .part files (PB1).
+    void setLocalPathFor(LocalPathFor localPathFor);
+    /// How often the checks are polled; 2000 ms by default.
+    void setPollMs(int ms);
 
     /// Writes the daemon's torrents to `path`; with `only` (hashes, any case), just those, as
     /// the removed folder keeps one (DECISIONS C50 GT6). A hash the daemon lacks is left out.
@@ -102,6 +155,21 @@ public:
                                const QString &torrentsFolder = {},
                                QObject *parent = nullptr);
 
+    /// DECISIONS C66 PB1: reads the session (`rename_partial_files`, the incomplete folder)
+    /// and every torrent, and says which would leave with .part names. Disk reads are one
+    /// QFileInfo::exists per file, stopping at a torrent's first .part. `parent` owns the reply
+    /// until it settles (the engine when null).
+    static Reply<PartialFiles> *partialFiles(TransmissionEngine *engine,
+                                             const LocalPathFor &localPathFor = {},
+                                             QObject *parent = nullptr);
+    /// partialFiles()'s answer from a session_get (with `rename_partial_files`,
+    /// `incomplete_dir`, `incomplete_dir_enabled`) and torrent_get rows (partialFields()).
+    static PartialFiles partialFilesFrom(const QJsonObject &session,
+                                         const QList<QJsonObject> &torrents,
+                                         const LocalPathFor &localPathFor);
+    /// The torrent_get fields partialFilesFrom() reads.
+    static QStringList partialFields();
+
     /// Where this machine reads the .torrent the daemon calls `torrentFile`: the path itself,
     /// or its file name under `torrentsFolder` when one is given. Empty for an empty path.
     static QString localTorrentPath(const QString &torrentFile, const QString &torrentsFolder);
@@ -121,19 +189,49 @@ public:
 Q_SIGNALS:
     /// `done` of `total` torrents are in the file.
     void progress(int done, int total);
+    /// DECISIONS C66 PB2: before the file is written, `done` of the `total` torrents asked to
+    /// check have ended their check. Emitted with 0 once the checks are asked, and with `total`
+    /// when the last ends; progress() follows only once the file is being written.
+    void checking(int done, int total);
     void finished(const omaseed::core::TorrentsExport::Outcome &outcome);
 
 private:
+    using PartialNames = TorrentsImportPlan::PartialNames;
+
+    static Reply<PartialFiles> *
+    askPartialFiles(TransmissionRpc *rpc, const LocalPathFor &localPathFor, QObject *parent);
+    /// C66 PB2: the count, the setting off (or found off), the checks asked.
+    void prepareNames();
+    void verify();
+    void poll();
+    /// The checks are over: the setting put back, then the file.
+    void afterChecks();
+    void holdInJournal();
+    void releaseJournal();
     void readSession();
     void readList();
     void open();
     void nextBatch();
     void writeBatch(const QList<QJsonObject> &rows);
     void fail(const QString &error);
+    /// The end: with the setting held off, put back first when none of the checks runs.
     void finish(Outcome outcome);
+    void finishNow(Outcome outcome);
 
     QPointer<TransmissionRpc> m_rpc;
     QString m_torrentsFolder;
+    bool m_nameBack = false;
+    QString m_journalPath;
+    LocalPathFor m_localPathFor;
+    int m_pollMs = 2000;
+    QStringList m_checkHashes;    ///< C66: the torrents asked to check
+    QStringList m_checkLeft;      ///< of which still checking, or not yet seen to
+    QSet<QString> m_seenChecking; ///< seen in a check
+    int m_quietPolls = 0;         ///< polls in a row with none of them checking
+    QTimer m_pollTimer;
+    bool m_holding = false; ///< the journal holds the setting off for this run
+    bool m_holdAll = false; ///< an earlier import's hold: waits for every torrent on the daemon
+    bool m_closing = false; ///< putting the setting back at the end
     TorrentsManifest m_manifest;
     qint64 m_speedBytes = 1000;
     QStringList m_hashes;        ///< every torrent, in the daemon's order

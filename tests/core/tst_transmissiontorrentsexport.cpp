@@ -5,12 +5,15 @@
 // as the daemon's `torrents` folder would: record fields row by row, the .torrent read where
 // the daemon says or under the folder given, a link when it can't be read or isn't the
 // torrent's, a magnet without metadata, a torrent gone mid-export, the batches, stop, and
-// reach().
+// reach(). Then DECISIONS C66's names back: partialFiles()'s count, and a run that checks the
+// short torrents with "Add .part to unfinished files" held off (session_set, torrent_verify
+// moving the fake's torrents through the check states, the import's journal).
 
 #include "FakeTransmission.hpp"
 
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
+#include "core/TorrentsImportPlan.hpp"
 #include "core/engines/transmission/TransmissionEngine.hpp"
 #include "core/engines/transmission/TransmissionRpc.hpp"
 #include "core/engines/transmission/TransmissionTorrentsExport.hpp"
@@ -36,6 +39,9 @@ const QString kRecordedSingle = QStringLiteral("2b86112ae20c6ca831cbfb3e4333c8ac
 const QString kRecordedError = QStringLiteral("475ad2787551903b6374cb9358f285cbe6fd8c21");
 const QString kRecordedMagnet = QStringLiteral("a4f76fd25afb6b9952fa7709154af943f91a793f");
 const QString kForeign = QStringLiteral("/srv/transmission/torrents");
+/// Ids an import's journal could hold (C66 keeps them).
+const QString kStageId = QStringLiteral("1111111111111111111111111111111111111111");
+const QString kLinkId = QStringLiteral("2222222222222222222222222222222222222222");
 
 QByteArray torrentBytes(const char *name)
 {
@@ -75,6 +81,18 @@ private Q_SLOTS:
     void aDaemonsErrorLeavesNoFile();
     void reachSaysWhetherTheFilesAreHere();
 
+    // DECISIONS C66
+    void partialFilesCountsShortAndPartTorrents();
+    void partialFilesAsksTheDaemon();
+    void nothingShortSendsNothing();
+    void shortWithTheSettingOnHoldsItOffForTheChecks();
+    void theSettingOffChecksOnly();
+    void seenDisksCheckOnlyThoseWithAPartFile();
+    void aRefusedSettingStillChecks();
+    void turnedOnMeanwhileIsLeftOn();
+    void stoppedWhileCheckingLeavesItOff();
+    void anEarlierImportsHoldIsPutBack();
+
 private:
     /// A recorded row as the torrent of `fixtureName`: its hash, name and files, its .torrent
     /// in the test's folder (unless `stored` is false), `torrent_file` under `m_daemonFolder`.
@@ -83,6 +101,14 @@ private:
     Export::Outcome run(const QString &torrentsFolder = {}, const QStringList &only = {});
     TorrentsBackup::Contents read();
     TorrentRecord record(const TorrentsBackup::Contents &contents, const QString &id);
+    /// Every row complete but `hashes`, which are at 50 %.
+    void shortOnly(const QStringList &hashes);
+    /// A name-back run (C66), polled every 5 ms, journal at `journalPath()`.
+    Export::Outcome runNamesBack(const Export::LocalPathFor &localPathFor = {},
+                                 Export *exporter = nullptr);
+    QStringList verified() const;
+    QList<bool> settingsSet() const;
+    QString journalPath() const { return m_dir.filePath(QStringLiteral("imports/box.json")); }
     QString target() const { return m_dir.filePath(QStringLiteral("out/t.omaseed-torrents")); }
 
     std::unique_ptr<FakeServer> m_server;
@@ -95,6 +121,13 @@ private:
     QJsonObject m_session;
     QStringList m_goneAfterList; ///< hashes the daemon no longer has once listed
     bool m_failBatches = false;
+    // C66: the fake daemon's checks. A torrent asked to check is in it for `m_checkPolls`
+    // torrent_gets, then stopped.
+    QHash<QString, int> m_checksLeft;
+    int m_checkPolls = 2;
+    bool m_refuseSet = false;
+    bool m_turnOnDuringCheck = false;
+    bool m_heldAtVerify = false;
     QString m_pack, m_single, m_private, m_wrong, m_magnet;
 };
 
@@ -108,6 +141,12 @@ void TestTransmissionTorrentsExport::init()
     m_daemonFolder = m_folder;
     m_goneAfterList.clear();
     m_failBatches = false;
+    m_checksLeft.clear();
+    m_checkPolls = 2;
+    m_refuseSet = false;
+    m_turnOnDuringCheck = false;
+    m_heldAtVerify = false;
+    QFile::remove(journalPath());
     m_session = fixture("session_get.json").value(QStringLiteral("result")).toObject();
     m_session.insert(QStringLiteral("config_dir"), m_dir.filePath(QStringLiteral("config")));
 
@@ -154,8 +193,40 @@ void TestTransmissionTorrentsExport::init()
     m_daemon->answer = [this](const QString &method, const QJsonObject &params) -> QJsonObject {
         if (method == QLatin1String("session_get"))
             return m_session;
+        if (method == QLatin1String("session_set")) {
+            if (m_refuseSet)
+                return {{QStringLiteral("__error"),
+                         fixture("error_not_absolute.json").value(QStringLiteral("error"))}};
+            for (auto it = params.begin(); it != params.end(); ++it)
+                m_session.insert(it.key(), it.value());
+            return {};
+        }
+        if (method == QLatin1String("torrent_verify")) {
+            m_heldAtVerify =
+                TorrentsImportPlan::Journal::load(journalPath()).partialNamesOff.isValid();
+            bool first = true;
+            for (const QJsonValue &id : params.value(QStringLiteral("ids")).toArray()) {
+                row(id.toString()).insert(QStringLiteral("status"), first ? 2 : 1);
+                m_checksLeft.insert(id.toString(), m_checkPolls);
+                first = false;
+            }
+            if (m_turnOnDuringCheck)
+                m_session.insert(QStringLiteral("rename_partial_files"), true);
+            return {};
+        }
         if (method != QLatin1String("torrent_get"))
             return {};
+        // One poll more of each check; one that ends leaves the next waiting one checking.
+        for (auto it = m_checksLeft.begin(); it != m_checksLeft.end();) {
+            if (--it.value() > 0) {
+                ++it;
+                continue;
+            }
+            row(it.key()).insert(QStringLiteral("status"), 0);
+            it = m_checksLeft.erase(it);
+        }
+        for (auto it = m_checksLeft.begin(); it != m_checksLeft.end(); ++it)
+            row(it.key()).insert(QStringLiteral("status"), 2);
         const bool some = params.contains(QStringLiteral("ids"));
         if (some && m_failBatches)
             return {{QStringLiteral("__error"),
@@ -262,6 +333,53 @@ TorrentRecord TestTransmissionTorrentsExport::record(const TorrentsBackup::Conte
             return r;
     }
     qFatal("no record %s", qPrintable(id));
+}
+
+void TestTransmissionTorrentsExport::shortOnly(const QStringList &hashes)
+{
+    for (QJsonObject &t : m_rows) {
+        const bool isShort = hashes.contains(t.value(QStringLiteral("hash_string")).toString());
+        t.insert(QStringLiteral("percent_done"), isShort ? 0.5 : 1.0);
+    }
+}
+
+Export::Outcome
+TestTransmissionTorrentsExport::runNamesBack(const Export::LocalPathFor &localPathFor,
+                                             Export *given)
+{
+    Export own(m_engine.get());
+    Export &exporter = given != nullptr ? *given : own;
+    exporter.setNameBack(true);
+    exporter.setJournalPath(journalPath());
+    exporter.setLocalPathFor(localPathFor);
+    exporter.setPollMs(5);
+    QSignalSpy finished(&exporter, &Export::finished);
+    exporter.start(target(), QStringLiteral("box"), QString(), QStringLiteral("9.9.9"));
+    if (finished.isEmpty() && !finished.wait(10000))
+        return {};
+    return finished.at(0).at(0).value<Export::Outcome>();
+}
+
+QStringList TestTransmissionTorrentsExport::verified() const
+{
+    QStringList hashes;
+    for (const Call &call : m_daemon->calls) {
+        if (call.method == QLatin1String("torrent_verify")) {
+            for (const QJsonValue &id : call.params.value(QStringLiteral("ids")).toArray())
+                hashes.append(id.toString());
+        }
+    }
+    return hashes;
+}
+
+QList<bool> TestTransmissionTorrentsExport::settingsSet() const
+{
+    QList<bool> set;
+    for (const Call &call : m_daemon->calls) {
+        if (call.method == QLatin1String("session_set"))
+            set.append(call.params.value(QStringLiteral("rename_partial_files")).toBool());
+    }
+    return set;
 }
 
 void TestTransmissionTorrentsExport::recordsRowByRow()
@@ -703,6 +821,289 @@ void TestTransmissionTorrentsExport::reachSaysWhetherTheFilesAreHere()
 
     // No server.
     QVERIFY(await(this, Export::reach(nullptr, {}, this)).isError());
+}
+
+// ---- DECISIONS C66 ---------------------------------------------------------------------------
+
+void TestTransmissionTorrentsExport::partialFilesCountsShortAndPartTorrents()
+{
+    QTemporaryDir disk;
+    QVERIFY(disk.isValid());
+    const QString data = disk.filePath(QStringLiteral("data"));
+    const QString temp = disk.filePath(QStringLiteral("temp"));
+    QVERIFY(QDir().mkpath(data + QStringLiteral("/Pack")));
+    QVERIFY(QDir().mkpath(temp));
+    const auto touch = [](const QString &path) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    };
+    const auto torrent = [](const QString &hash,
+                            double done,
+                            const QString &dir,
+                            const QStringList &files,
+                            double metadata = 1) {
+        QJsonArray list;
+        for (const QString &f : files)
+            list.append(QJsonObject{{QStringLiteral("name"), f}});
+        return QJsonObject{{QStringLiteral("hash_string"), hash},
+                           {QStringLiteral("percent_done"), done},
+                           {QStringLiteral("metadata_percent_complete"), metadata},
+                           {QStringLiteral("download_dir"), dir},
+                           {QStringLiteral("files"), list}};
+    };
+    // a: complete. b: short, a .part in its folder. c: short, its files named as they are.
+    // d: short, its .part in the incomplete folder. e: short, its folder not seen here (the
+    // incomplete folder is, and holds nothing of it).
+    // f: a link without metadata.
+    touch(data + QStringLiteral("/Pack/two.mkv.part"));
+    touch(data + QStringLiteral("/c.mkv"));
+    touch(temp + QStringLiteral("/d.mkv.part"));
+    const QList<QJsonObject> rows{
+        torrent(QStringLiteral("A"), 1, QStringLiteral("/srv/data"), {QStringLiteral("a.mkv")}),
+        torrent(QStringLiteral("b"),
+                0.5,
+                QStringLiteral("/srv/data"),
+                {QStringLiteral("Pack/one.mkv"), QStringLiteral("Pack/two.mkv")}),
+        torrent(QStringLiteral("c"), 0.5, QStringLiteral("/srv/data"), {QStringLiteral("c.mkv")}),
+        torrent(QStringLiteral("d"), 0.2, QStringLiteral("/srv/data"), {QStringLiteral("d.mkv")}),
+        torrent(QStringLiteral("e"), 0.2, QStringLiteral("/far"), {QStringLiteral("e.mkv")}),
+        torrent(QStringLiteral("f"), 0, QStringLiteral("/srv/data"), {}, 0)};
+    QJsonObject session{{QStringLiteral("rename_partial_files"), true},
+                        {QStringLiteral("incomplete_dir"), QStringLiteral("/srv/temp")},
+                        {QStringLiteral("incomplete_dir_enabled"), true}};
+    const Export::LocalPathFor seen = [&](const QString &path) -> QString {
+        if (path == QLatin1String("/srv/data"))
+            return data;
+        if (path == QLatin1String("/srv/temp"))
+            return temp;
+        return {};
+    };
+
+    // No disks to look at: the short ones.
+    Export::PartialFiles files = Export::partialFilesFrom(session, rows, {});
+    QVERIFY(files.renamePartialFiles);
+    QCOMPARE(files.shortHashes, (QStringList{"b", "c", "d", "e"}));
+    QCOMPARE(files.hashes, files.shortHashes);
+    QVERIFY(files.partHashes.isEmpty());
+    QVERIFY(!files.disksSeen);
+    QCOMPARE(files.count(), 4);
+
+    // Seen: those with a .part, and the one whose folder isn't seen.
+    files = Export::partialFilesFrom(session, rows, seen);
+    QCOMPARE(files.partHashes, (QStringList{"b", "d"}));
+    QCOMPARE(files.unseen, 1);
+    QVERIFY(!files.disksSeen);
+    QCOMPARE(files.hashes, (QStringList{"b", "d", "e"}));
+
+    // The incomplete folder off: d's .part there isn't looked for.
+    session.insert(QStringLiteral("incomplete_dir_enabled"), false);
+    session.insert(QStringLiteral("rename_partial_files"), false);
+    files = Export::partialFilesFrom(session, rows.mid(0, 4), seen);
+    QVERIFY(!files.renamePartialFiles);
+    QVERIFY(files.disksSeen);
+    QCOMPARE(files.hashes, (QStringList{"b"}));
+    QCOMPARE(files.count(), 1);
+}
+
+void TestTransmissionTorrentsExport::partialFilesAsksTheDaemon()
+{
+    shortOnly({m_single, m_pack});
+    Result<Export::PartialFiles> files = await(this, Export::partialFiles(m_engine.get()));
+    QVERIFY(files.isValid());
+    QVERIFY(files.value().renamePartialFiles);
+    QCOMPARE(files.value().count(), 2);
+    QVERIFY(files.value().shortHashes.contains(m_single));
+    QVERIFY(files.value().shortHashes.contains(m_pack));
+    QVERIFY(!files.value().shortHashes.contains(m_magnet)); // no metadata
+    QVERIFY(!verified().size());
+    QVERIFY(await(this, Export::partialFiles(nullptr, {}, this)).isError());
+}
+
+void TestTransmissionTorrentsExport::nothingShortSendsNothing()
+{
+    shortOnly({});
+    const Export::Outcome outcome = runNamesBack();
+    QVERIFY(outcome.ok);
+    QCOMPARE(outcome.namedBack, 0);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::Untouched);
+    QVERIFY(!m_daemon->methods().contains(QStringLiteral("session_set")));
+    QVERIFY(!m_daemon->methods().contains(QStringLiteral("torrent_verify")));
+    QCOMPARE(read().records.size(), 5);
+}
+
+void TestTransmissionTorrentsExport::shortWithTheSettingOnHoldsItOffForTheChecks()
+{
+    shortOnly({m_single});
+    // Something of an import's in the journal already: kept.
+    TorrentsImportPlan::Journal journal;
+    journal.key = QStringLiteral("k");
+    journal.stages.insert(kStageId, QStringLiteral("check"));
+    QVERIFY(journal.save(journalPath()));
+
+    Export exporter(m_engine.get());
+    QSignalSpy checking(&exporter, &Export::checking);
+    QSignalSpy progress(&exporter, &Export::progress);
+    const Export::Outcome outcome = runNamesBack({}, &exporter);
+    QVERIFY(outcome.ok);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QCOMPARE(outcome.namedBack, 1);
+    QCOMPARE(verified(), QStringList{m_single});
+    QCOMPARE(settingsSet(), (QList<bool>{false, true}));
+    QVERIFY(m_heldAtVerify); // said before the first check
+    QVERIFY(m_session.value(QStringLiteral("rename_partial_files")).toBool());
+    // Off before the check, the file written after the setting is on again.
+    const QStringList methods = m_daemon->methods();
+    QVERIFY(methods.indexOf(QStringLiteral("session_set")) <
+            methods.indexOf(QStringLiteral("torrent_verify")));
+    QVERIFY(methods.lastIndexOf(QStringLiteral("session_set")) <
+            methods.lastIndexOf(QStringLiteral("torrent_get")));
+    const TorrentsImportPlan::Journal after = TorrentsImportPlan::Journal::load(journalPath());
+    QVERIFY(!after.partialNamesOff.isValid());
+    QCOMPARE(after.stages.value(kStageId), QStringLiteral("check"));
+    // checking: 0 of 1, then 1 of 1, all before the file's progress.
+    QVERIFY(checking.size() >= 2);
+    QCOMPARE(checking.first(), (QList<QVariant>{0, 1}));
+    QCOMPARE(checking.last(), (QList<QVariant>{1, 1}));
+    QCOMPARE(progress.first(), (QList<QVariant>{0, 5}));
+    QCOMPARE(read().records.size(), 5);
+}
+
+void TestTransmissionTorrentsExport::theSettingOffChecksOnly()
+{
+    shortOnly({m_single, m_pack});
+    m_session.insert(QStringLiteral("rename_partial_files"), false);
+    const Export::Outcome outcome = runNamesBack();
+    QVERIFY(outcome.ok);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::Untouched);
+    QCOMPARE(outcome.namedBack, 2);
+    QCOMPARE(verified().size(), 2);
+    QVERIFY(settingsSet().isEmpty());
+    QVERIFY(!QFile::exists(journalPath()));
+}
+
+void TestTransmissionTorrentsExport::seenDisksCheckOnlyThoseWithAPartFile()
+{
+    QTemporaryDir disk;
+    QVERIFY(disk.isValid());
+    shortOnly({m_single, m_pack});
+    const QString dir = row(m_single).value(QStringLiteral("download_dir")).toString();
+    for (QJsonObject &t : m_rows)
+        t.insert(QStringLiteral("download_dir"), dir);
+    // The single file's file has its .part; the pack's are named as they are.
+    const QString single = row(m_single)
+                               .value(QStringLiteral("files"))
+                               .toArray()
+                               .at(0)
+                               .toObject()
+                               .value(QStringLiteral("name"))
+                               .toString();
+    {
+        QFile file(disk.filePath(single + QStringLiteral(".part")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    const Export::LocalPathFor seen = [&](const QString &path) {
+        return path == dir ? disk.path() : QString();
+    };
+    Result<Export::PartialFiles> files = await(this, Export::partialFiles(m_engine.get(), seen));
+    QVERIFY(files.value().disksSeen);
+    QCOMPARE(files.value().hashes, QStringList{m_single});
+
+    const Export::Outcome outcome = runNamesBack(seen);
+    QVERIFY(outcome.ok);
+    QCOMPARE(verified(), QStringList{m_single});
+    QCOMPARE(outcome.namedBack, 1);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+}
+
+void TestTransmissionTorrentsExport::aRefusedSettingStillChecks()
+{
+    shortOnly({m_single});
+    m_refuseSet = true;
+    const Export::Outcome outcome = runNamesBack();
+    QVERIFY(outcome.ok);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::NotTurnedOff);
+    QVERIFY(!outcome.partialNamesWhy.isEmpty());
+    QCOMPARE(verified(), QStringList{m_single});
+    QCOMPARE(outcome.namedBack, 1);
+    QCOMPARE(settingsSet(), QList<bool>{false}); // asked once, never put back
+    QVERIFY(!m_heldAtVerify);
+    QVERIFY(!QFile::exists(journalPath()));
+}
+
+void TestTransmissionTorrentsExport::turnedOnMeanwhileIsLeftOn()
+{
+    shortOnly({m_single});
+    m_turnOnDuringCheck = true;
+    const Export::Outcome outcome = runNamesBack();
+    QVERIFY(outcome.ok);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::ChangedMeanwhile);
+    QCOMPARE(settingsSet(), QList<bool>{false});
+    QVERIFY(!TorrentsImportPlan::Journal::load(journalPath()).partialNamesOff.isValid());
+}
+
+void TestTransmissionTorrentsExport::stoppedWhileCheckingLeavesItOff()
+{
+    shortOnly({m_single, m_pack});
+    m_checkPolls = 1000; // the checks never end here
+    Export exporter(m_engine.get());
+    connect(&exporter, &Export::checking, &exporter, [&exporter] { exporter.cancel(); });
+    const Export::Outcome outcome = runNamesBack({}, &exporter);
+    QVERIFY(!outcome.ok);
+    QVERIFY(outcome.cancelled);
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::StillOff);
+    QCOMPARE(settingsSet(), QList<bool>{false});
+    QVERIFY(!m_session.value(QStringLiteral("rename_partial_files")).toBool());
+    QVERIFY(TorrentsImportPlan::Journal::load(journalPath()).partialNamesOff.isValid());
+    QVERIFY(QDir(m_dir.filePath(QStringLiteral("out"))).entryList(QDir::Files).isEmpty());
+    QVERIFY(!exporter.isBusy());
+
+    // Stopped once the checks are over but before the file: none checking, so back on.
+    QFile::remove(journalPath());
+    m_session.insert(QStringLiteral("rename_partial_files"), true);
+    m_checksLeft.clear();
+    m_checkPolls = 1;
+    for (QJsonObject &t : m_rows)
+        t.insert(QStringLiteral("status"), 0);
+    m_daemon->calls.clear();
+    Export second(m_engine.get());
+    connect(&second, &Export::checking, &second, [&second](int done, int total) {
+        if (done == total)
+            second.cancel();
+    });
+    const Export::Outcome later = runNamesBack({}, &second);
+    QVERIFY(later.cancelled);
+    QCOMPARE(later.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QCOMPARE(settingsSet(), (QList<bool>{false, true}));
+    QVERIFY(!QFile::exists(journalPath()));
+}
+
+void TestTransmissionTorrentsExport::anEarlierImportsHoldIsPutBack()
+{
+    // An import cut off held it off: the daemon says off, the journal says it was on.
+    shortOnly({m_single});
+    m_session.insert(QStringLiteral("rename_partial_files"), false);
+    TorrentsImportPlan::Journal journal;
+    journal.partialNamesOff = QDateTime::currentDateTimeUtc().addSecs(-60);
+    journal.links.insert(kLinkId, QJsonObject{{QStringLiteral("stage"), "link"}});
+    QVERIFY(journal.save(journalPath()));
+
+    const Export::Outcome outcome = runNamesBack();
+    QVERIFY(outcome.ok);
+    QCOMPARE(verified(), QStringList{m_single});
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QCOMPARE(settingsSet(), QList<bool>{true}); // nothing turned off, put back once
+    // Every torrent on the daemon was asked about before it went back on.
+    bool askedAll = false;
+    for (const Call &call : m_daemon->calls) {
+        if (call.method == QLatin1String("torrent_get") &&
+            !call.params.contains(QStringLiteral("ids")) &&
+            call.params.value(QStringLiteral("fields")).toArray().size() == 2)
+            askedAll = true;
+    }
+    QVERIFY(askedAll);
+    const TorrentsImportPlan::Journal after = TorrentsImportPlan::Journal::load(journalPath());
+    QVERIFY(!after.partialNamesOff.isValid());
+    QVERIFY(after.links.contains(kLinkId));
 }
 
 QTEST_GUILESS_MAIN(TestTransmissionTorrentsExport)

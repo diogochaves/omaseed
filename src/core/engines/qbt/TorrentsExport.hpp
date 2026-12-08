@@ -14,6 +14,7 @@
 // (0600) from the start: announce URLs carry private trackers' passkeys (DECISIONS C9).
 
 #include "core/TorrentsBackup.hpp"
+#include "core/TorrentsImportPlan.hpp"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -47,6 +48,12 @@ public:
         int torrents = 0; ///< written, magnets included
         int magnets = 0;
         int gone = 0; ///< deleted on the server while the export ran
+        /// DECISIONS C66 PB2, PB4 (a Transmission's export only): the torrents checked so
+        /// Transmission names their unfinished files back from NAME.part, and what became of
+        /// its "Add .part to unfinished files" (C64 PN3's words). Untouched and 0 elsewhere.
+        int namedBack = 0;
+        TorrentsImportPlan::PartialNames partialNames = TorrentsImportPlan::PartialNames::Untouched;
+        QString partialNamesWhy; ///< the daemon's answer, for NotTurnedOff
     };
 
     /// Talks to `engine`'s transport (docs/36 §4.4: a qBittorrent surface); null for none.

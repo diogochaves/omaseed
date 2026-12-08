@@ -2,6 +2,7 @@
 
 #include "core/TorrentFile.hpp"
 #include "core/engines/transmission/TransmissionEngine.hpp"
+#include "core/engines/transmission/TransmissionPartialNames.hpp"
 #include "core/engines/transmission/TransmissionRpc.hpp"
 #include "core/engines/transmission/TransmissionTranslate.hpp"
 
@@ -21,6 +22,12 @@ namespace TT = TransmissionTranslate;
 namespace {
 
 using Retry = TransmissionRpc::Retry;
+namespace PN = TransmissionPartialNames;
+using Journal = TorrentsImportPlan::Journal;
+
+/// Polls with none of the checks running before one never seen checking counts as done: its
+/// check may have ended before the first poll (as the import's).
+constexpr int kQuietPolls = 3;
 
 /// tr_torrent_activity: 0 is stopped.
 constexpr int kStatusStopped = 0;
@@ -58,7 +65,10 @@ QJsonObject torrentGet(const QStringList &fields, const QStringList &hashes = {}
 TransmissionTorrentsExport::TransmissionTorrentsExport(TransmissionEngine *engine, QObject *parent)
     : QObject(parent)
     , m_rpc(engine != nullptr ? engine->rpc() : nullptr)
-{}
+{
+    m_pollTimer.setSingleShot(true);
+    connect(&m_pollTimer, &QTimer::timeout, this, &TransmissionTorrentsExport::poll);
+}
 
 TransmissionTorrentsExport::~TransmissionTorrentsExport()
 {
@@ -70,6 +80,140 @@ void TransmissionTorrentsExport::setTorrentsFolder(const QString &folder)
 {
     if (!m_busy)
         m_torrentsFolder = folder;
+}
+
+void TransmissionTorrentsExport::setNameBack(bool on)
+{
+    if (!m_busy)
+        m_nameBack = on;
+}
+
+void TransmissionTorrentsExport::setJournalPath(const QString &path)
+{
+    if (!m_busy)
+        m_journalPath = path;
+}
+
+void TransmissionTorrentsExport::setLocalPathFor(LocalPathFor localPathFor)
+{
+    if (!m_busy)
+        m_localPathFor = std::move(localPathFor);
+}
+
+void TransmissionTorrentsExport::setPollMs(int ms)
+{
+    if (!m_busy)
+        m_pollMs = std::max(1, ms);
+}
+
+QStringList TransmissionTorrentsExport::partialFields()
+{
+    return {QStringLiteral("hash_string"),
+            QStringLiteral("percent_done"),
+            QStringLiteral("metadata_percent_complete"),
+            QStringLiteral("download_dir"),
+            QStringLiteral("files")};
+}
+
+TransmissionTorrentsExport::PartialFiles
+TransmissionTorrentsExport::partialFilesFrom(const QJsonObject &session,
+                                             const QList<QJsonObject> &torrents,
+                                             const LocalPathFor &localPathFor)
+{
+    PartialFiles out;
+    out.renamePartialFiles = session.value(PN::kSetting).toBool();
+    out.disksSeen = bool(localPathFor);
+    // Where a folder of the daemon's is on this machine; empty where it isn't seen.
+    const auto local = [&localPathFor](const QString &daemonPath) -> QString {
+        if (!localPathFor || daemonPath.isEmpty())
+            return {};
+        const QString path = localPathFor(daemonPath);
+        return !path.isEmpty() && QFileInfo(path).isDir() ? path : QString();
+    };
+    // Transmission keeps an unfinished torrent's files there while it is on, and finds them
+    // under either folder.
+    const QString incomplete = local(TT::session(session).incompleteDir);
+    for (const QJsonObject &row : torrents) {
+        const QString hash = text(row, "hash_string").toLower();
+        if (hash.isEmpty() || !hasMetadata(row) ||
+            row.value(QLatin1String("percent_done")).toDouble(1) >= 1)
+            continue;
+        out.shortHashes.append(hash);
+        if (!localPathFor) {
+            out.hashes.append(hash);
+            continue;
+        }
+        const QString folder = local(text(row, "download_dir"));
+        QStringList bases;
+        if (!folder.isEmpty())
+            bases.append(folder);
+        if (!incomplete.isEmpty() && !bases.contains(incomplete))
+            bases.append(incomplete);
+        const QJsonArray files = row.value(QLatin1String("files")).toArray();
+        const bool named = std::any_of(files.begin(), files.end(), [&bases](const QJsonValue &f) {
+            const QString name =
+                f.toObject().value(QLatin1String("name")).toString() + QStringLiteral(".part");
+            return std::any_of(bases.cbegin(), bases.cend(), [&name](const QString &base) {
+                return QFileInfo::exists(QDir(base).filePath(name));
+            });
+        });
+        if (named) {
+            out.partHashes.append(hash);
+            out.hashes.append(hash);
+        } else if (folder.isEmpty()) {
+            // C66 PB1: its own folder not seen here (a torrent added before the incomplete
+            // folder was on keeps its files there), so counted as short.
+            ++out.unseen;
+            out.disksSeen = false;
+            out.hashes.append(hash);
+        }
+    }
+    return out;
+}
+
+Reply<TransmissionTorrentsExport::PartialFiles> *TransmissionTorrentsExport::partialFiles(
+    TransmissionEngine *engine, const LocalPathFor &localPathFor, QObject *parent)
+{
+    return askPartialFiles(engine != nullptr ? engine->rpc() : nullptr,
+                           localPathFor,
+                           parent != nullptr ? parent : engine);
+}
+
+Reply<TransmissionTorrentsExport::PartialFiles> *TransmissionTorrentsExport::askPartialFiles(
+    TransmissionRpc *rpc, const LocalPathFor &localPathFor, QObject *parent)
+{
+    if (rpc == nullptr) {
+        auto *reply = new Reply<PartialFiles>(parent);
+        QMetaObject::invokeMethod(
+            reply,
+            [reply] {
+                reply->complete(Result<PartialFiles>(
+                    ApiError(ApiError::Kind::Unknown, QStringLiteral("no server"))));
+            },
+            Qt::QueuedConnection);
+        return reply;
+    }
+    const QList<TransmissionRpc::Call> calls{
+        {QStringLiteral("session_get"),
+         {{QStringLiteral("fields"),
+           QJsonArray{PN::kSetting,
+                      QStringLiteral("incomplete_dir"),
+                      QStringLiteral("incomplete_dir_enabled")}}}},
+        {QStringLiteral("torrent_get"), torrentGet(partialFields())}};
+    using Results = QList<Result<QJsonObject>>;
+    return mapReply<PartialFiles>(
+        rpc->batch(calls, Retry::OnTransient),
+        parent,
+        [localPathFor](const Results &results) -> Result<PartialFiles> {
+            for (const Result<QJsonObject> &result : results) {
+                if (result.isError())
+                    return result.error();
+            }
+            if (results.size() < 2)
+                return ApiError(ApiError::Kind::Parse, QStringLiteral("torrent_get: no answer"));
+            return partialFilesFrom(
+                results.at(0).value(), TT::rows(results.at(1).value()), localPathFor);
+        });
 }
 
 QString TransmissionTorrentsExport::localTorrentPath(const QString &torrentFile,
@@ -299,12 +443,168 @@ void TransmissionTorrentsExport::start(const QString &path,
     m_outcome = Outcome();
     m_outcome.path = path;
     m_next = 0;
+    m_checkHashes.clear();
+    m_checkLeft.clear();
+    m_seenChecking.clear();
+    m_quietPolls = 0;
+    m_holding = false;
+    m_holdAll = false;
+    m_closing = false;
+    if (m_nameBack)
+        return prepareNames();
     readSession();
+}
+
+void TransmissionTorrentsExport::prepareNames()
+{
+    if (m_rpc.isNull())
+        return fail(QStringLiteral("no server"));
+    const int generation = m_generation;
+    // C66 PB2: counted again, fresh, whatever the pane counted.
+    askPartialFiles(m_rpc.data(), m_localPathFor, this)
+        ->then(this, [this, generation](const Result<PartialFiles> &r) {
+            if (!m_busy || generation != m_generation)
+                return;
+            if (r.isError())
+                return fail(r.error().toString());
+            m_checkHashes = r.value().hashes;
+            if (!m_only.isEmpty()) // C50 GT6: only the torrents the file will hold
+                m_checkHashes.removeIf([this](const QString &h) { return !m_only.contains(h); });
+            if (m_checkHashes.isEmpty())
+                return readSession(); // nothing would leave with a .part name
+            if (!r.value().renamePartialFiles) {
+                // Held off by an earlier import cut off (C64 PN2): ours already, put back at
+                // this end once nothing on the daemon checks. Off by itself: a check alone.
+                if (Journal::load(m_journalPath).partialNamesOff.isValid()) {
+                    m_holding = true;
+                    m_holdAll = true;
+                }
+                return verify();
+            }
+            m_rpc->call(QStringLiteral("session_set"), {{PN::kSetting, false}})
+                ->then(this, [this, generation](const Result<QJsonObject> &y) {
+                    if (!m_busy || generation != m_generation)
+                        return;
+                    if (y.isError()) {
+                        // C64 PN3 in C66 PB4's result: the checks go on, the names may stay.
+                        m_outcome.partialNames = PartialNames::NotTurnedOff;
+                        m_outcome.partialNamesWhy = y.error().toString();
+                        return verify();
+                    }
+                    // Said before the first check, so a run cut off anywhere puts it back.
+                    holdInJournal();
+                    m_holding = true;
+                    verify();
+                });
+        });
+}
+
+void TransmissionTorrentsExport::holdInJournal()
+{
+    Journal journal = Journal::load(m_journalPath);
+    journal.partialNamesOff = QDateTime::currentDateTimeUtc();
+    if (!journal.save(m_journalPath))
+        qWarning("TransmissionTorrentsExport: cannot write %s", qPrintable(m_journalPath));
+}
+
+void TransmissionTorrentsExport::releaseJournal()
+{
+    // Loaded again: the rest of it (an import's stages, its links) is kept as it is now.
+    Journal journal = Journal::load(m_journalPath);
+    if (!journal.partialNamesOff.isValid())
+        return;
+    journal.partialNamesOff = QDateTime();
+    if (!journal.save(m_journalPath))
+        qWarning("TransmissionTorrentsExport: cannot write %s", qPrintable(m_journalPath));
+}
+
+void TransmissionTorrentsExport::verify()
+{
+    if (m_rpc.isNull())
+        return fail(QStringLiteral("no server"));
+    const int generation = m_generation;
+    const QJsonObject params{{QStringLiteral("ids"), QJsonArray::fromStringList(m_checkHashes)}};
+    m_rpc->call(QStringLiteral("torrent_verify"), params)
+        ->then(this, [this, generation](const Result<QJsonObject> &r) {
+            if (!m_busy || generation != m_generation)
+                return;
+            if (r.isError())
+                return fail(r.error().toString());
+            m_checkLeft = m_checkHashes;
+            Q_EMIT checking(0, int(m_checkHashes.size()));
+            if (m_busy && generation == m_generation)
+                m_pollTimer.start(m_pollMs);
+        });
+}
+
+void TransmissionTorrentsExport::poll()
+{
+    if (!m_busy || m_closing)
+        return;
+    if (m_rpc.isNull())
+        return fail(QStringLiteral("no server"));
+    const int generation = m_generation;
+    const QJsonObject params =
+        torrentGet({QStringLiteral("hash_string"), QStringLiteral("status")}, m_checkLeft);
+    m_rpc->call(QStringLiteral("torrent_get"), params, Retry::OnTransient)
+        ->then(this, [this, generation](const Result<QJsonObject> &r) {
+            if (!m_busy || generation != m_generation)
+                return;
+            if (r.isError())
+                return fail(r.error().toString());
+            const QList<QJsonObject> rows = TT::rows(r.value());
+            // Transmission checks one torrent at a time; the others wait (status 1). One never
+            // seen checking ends only after kQuietPolls polls in a row with none checking.
+            const bool anyChecking = std::any_of(rows.cbegin(), rows.cend(), PN::isChecking);
+            m_quietPolls = anyChecking ? 0 : m_quietPolls + 1;
+            QStringList left;
+            for (const QJsonObject &row : rows) {
+                const QString hash = text(row, "hash_string").toLower();
+                if (!m_checkLeft.contains(hash))
+                    continue;
+                if (PN::isChecking(row)) {
+                    m_seenChecking.insert(hash);
+                    left.append(hash);
+                } else if (!m_seenChecking.contains(hash) && m_quietPolls < kQuietPolls) {
+                    left.append(hash); // its check may not have begun yet
+                }
+            }
+            m_checkLeft = left; // one removed meanwhile has nothing left to check
+            const int total = int(m_checkHashes.size());
+            m_outcome.namedBack = total - int(m_checkLeft.size());
+            Q_EMIT checking(m_outcome.namedBack, total);
+            if (!m_busy || generation != m_generation)
+                return;
+            if (m_checkLeft.isEmpty())
+                return afterChecks();
+            m_pollTimer.start(m_pollMs);
+        });
+}
+
+void TransmissionTorrentsExport::afterChecks()
+{
+    if (!m_holding)
+        return readSession();
+    // C66 PB2: back on once none of them checks, only if it is still off.
+    const int generation = m_generation;
+    PN::putBack(
+        m_rpc.data(),
+        this,
+        m_checkHashes,
+        m_holdAll,
+        [this, generation] { return m_busy && generation == m_generation; },
+        [this](PartialNames result) {
+            m_outcome.partialNames = result;
+            m_holding = false;
+            if (result != PartialNames::StillOff)
+                releaseJournal(); // a StillOff stays for App's next look (C64 PN2)
+            readSession();
+        });
 }
 
 void TransmissionTorrentsExport::cancel()
 {
-    if (!m_busy)
+    if (!m_busy || m_closing)
         return;
     Outcome outcome = m_outcome;
     outcome.cancelled = true;
@@ -314,6 +614,8 @@ void TransmissionTorrentsExport::cancel()
 
 void TransmissionTorrentsExport::fail(const QString &error)
 {
+    if (m_closing)
+        return;
     Outcome outcome = m_outcome;
     outcome.error = error;
     finish(outcome);
@@ -321,6 +623,36 @@ void TransmissionTorrentsExport::fail(const QString &error)
 
 void TransmissionTorrentsExport::finish(Outcome outcome)
 {
+    if (m_closing)
+        return;
+    if (!m_holding)
+        return finishNow(std::move(outcome));
+    // C66 PB2, C64 PN2: cut off (stopped, or failed) with the setting held off. Asked once:
+    // none of the checks running, it goes back on; still checking or no answer, the journal
+    // keeps it and App's next look puts it back (putBackPartialNames).
+    m_pollTimer.stop();
+    ++m_generation; // the run's answers still on their way are dropped
+    m_closing = true;
+    const int generation = m_generation;
+    PN::putBack(
+        m_rpc.data(),
+        this,
+        m_checkHashes,
+        m_holdAll,
+        [this, generation] { return m_closing && generation == m_generation; },
+        [this, outcome](PartialNames result) mutable {
+            outcome.partialNames = result;
+            if (result != PartialNames::StillOff)
+                releaseJournal();
+            m_closing = false;
+            m_holding = false;
+            finishNow(std::move(outcome));
+        });
+}
+
+void TransmissionTorrentsExport::finishNow(Outcome outcome)
+{
+    m_pollTimer.stop();
     ++m_generation; // answers still on their way are dropped
     m_busy = false;
     m_writer.reset();
