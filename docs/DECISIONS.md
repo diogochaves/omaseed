@@ -3168,7 +3168,7 @@ as recommended by the maintainer on 2026-12-07:
    force during v0.27.x, so going back a version loses nothing; they go in v0.28.0 with
    `speedsAlignment` and the two trend switches.
 7. Backup: `layouts/` is not in "Back up omaseed" (skins aren't either); backing it up is
-   a follow-up of its own. A restore of a pre-0.27 backup runs the migration on its `tables`.
+   a follow-up of its own (#362). A restore of a pre-0.27 backup runs the migration on its `tables`.
 8. Names: the skins' rule and reserved words (`omarchy`, `console`, `desktop`), so `console`
    stays free for LY2 b.
 9. The skill: SKILL.md stays within AS11's 1,000 tokens by trimming the map; `layout list`
