@@ -1351,7 +1351,7 @@ TestCase {
         // Appearance: "In the bar" (docs/33 D25) steps through the choices it can have:
         // without the shell, tray icon and none.
         keyClick(Qt.Key_5);
-        compare(modal.paneRowCount, 18);
+        compare(modal.paneRowCount, 20);
         const tray = App.trayIconMode;
         App.trayIconMode = "auto";
         compare(App.inTheBar, "tray");
@@ -1728,6 +1728,50 @@ TestCase {
         App.speedsPlace = before;
     }
 
+    // DECISIONS C59 PL9 a: Rail (above Details panel) and Status line (above Speeds), two rows
+    // that write the layout's `rail.side` and `statusLine`; enter steps them, a chip picks; off
+    // while the file can't be written. (The clone on omarchy's first edit is tst_app_layout's:
+    // the tests' run pins omarchy and keeps edits in memory.)
+    function test_the_placement_rows() {
+        const modal = testCase.openAppearance();
+        const y = name => testCase.childNamed(modal, name).mapToItem(modal, 0, 0).y;
+        const rail = testCase.childNamed(modal, "railSideRow");
+        const line = testCase.childNamed(modal, "statusLineRow");
+        verify(rail !== null && rail.visible);
+        verify(line !== null && line.visible);
+        compare(rail.title, "Rail");
+        compare(rail.description, "Which side of the window the rail sits on.");
+        compare(line.title, "Status line");
+        compare(line.description, "The server, the room and the sync: at the foot, or under the title bar.");
+        compare(modal.settings.cursorOf("appearance.railSide") + 1, modal.settings.cursorOf("appearance.detailsPlacement"));
+        compare(modal.settings.cursorOf("appearance.statusLine") + 1, modal.settings.cursorOf("appearance.speedsPlace"));
+        verify(y("statusLineRow") < y("speedsPlaceRow"));
+        verify(testCase.childNamed(rail, "railSideChip-left").selected);
+        verify(testCase.childNamed(line, "statusLineChip-bottom").selected);
+
+        modal.area = "pane";
+        modal.paneCursor = modal.settings.cursorOf("appearance.railSide");
+        modal.activateRow();
+        compare(App.layout.railSide, "right");
+        modal.paneCursor = modal.settings.cursorOf("appearance.statusLine");
+        modal.activateRow();
+        compare(App.layout.statusLine, "top");
+        verify(testCase.childNamed(line, "statusLineChip-top").selected);
+        testCase.childNamed(line, "statusLineChip-bottom").clicked();
+        compare(App.layout.statusLine, "bottom");
+        testCase.childNamed(rail, "railSideChip-left").clicked();
+        compare(App.layout.railSide, "left");
+
+        modal.settings.layout = testCase.stubLayout({
+                                                        "reason": "unparseable",
+                                                        "writable": false
+                                                    });
+        verify(!testCase.childNamed(modal, "railSideChip-right").enabled);
+        verify(!testCase.childNamed(modal, "statusLineChip-top").enabled);
+        App.layout.edit("rail.side", undefined);
+        App.layout.edit("statusLine", undefined);
+    }
+
     function test_the_appearance_pane_turns_the_rows_pulse_on() {
         const modal = createTemporaryObject(modalComponent, testCase);
         compare(App.pulseRows, false);
@@ -1785,7 +1829,8 @@ TestCase {
         compare(["look", "arrangement", "desktop"].map(id => testCase.childNamed(modal, "appearanceGroupHead-" + id).text),
                 ["look", "arrangement", "in the desktop"]);
         const order = ["appearanceGroupHead-look", "skinRow", "surfaceTintRow", "pulseRowsRow",
-                       "appearanceGroupHead-arrangement", "layoutRow", "addWindowRow", "speedsPlaceRow",
+                       "appearanceGroupHead-arrangement", "layoutRow", "addWindowRow", "railSideRow",
+                       "statusLineRow", "speedsPlaceRow",
                        "serversGroupRow", "tableColumnsRow", "layoutFileRow", "appearanceGroupHead-desktop",
                        "inTheBarRow", "omarchyMenuRow"];
         for (let i = 1; i < order.length; ++i)
@@ -2190,7 +2235,7 @@ TestCase {
         compare(row.title, "Window");
         const alphaRow = testCase.childNamed(modal, "windowAlphaRow");
         compare(alphaRow.visible, false);
-        compare(modal.paneRowCount, 18);
+        compare(modal.paneRowCount, 20);
 
         modal.area = "pane";
         modal.paneCursor = 3;
@@ -2198,7 +2243,7 @@ TestCase {
         modal.activateRow();
         compare(App.windowGround, "translucent");
         compare(alphaRow.visible, true);
-        compare(modal.paneRowCount, 19);
+        compare(modal.paneRowCount, 21);
         // Surface tint moved down one.
         modal.paneCursor = 5;
         compare(testCase.childNamed(modal, "surfaceTintRow").hasCursor, true);
@@ -2700,7 +2745,7 @@ TestCase {
         const modal = createTemporaryObject(modalComponent, testCase);
         const scroller = testCase.childNamed(modal, "paneScroller");
         const rows = [["general.startAtLogin", 0, 3, "startAtLoginRow"], ["notifications.weekly", 2, 6, "notifyRow-weekly"],
-                      ["appearance.speedsPlace", 4, 11, "speedsPlaceRow"], ["backup.auto", 5, 2, ""],
+                      ["appearance.speedsPlace", 4, 13, "speedsPlaceRow"], ["backup.auto", 5, 2, ""],
                       ["about.widgetLine", 6, 0, ""]];
         for (const [id, pane, cursor, name] of rows) {
             verify(modal.openOn(id), id);

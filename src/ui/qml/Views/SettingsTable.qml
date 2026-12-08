@@ -515,6 +515,24 @@ QtObject {
             "write": value => App.addWindowLayout = value
         },
         {
+            // DECISIONS C59 PL9 a: the layout's `rail.side`, above Details panel (the two read
+            // together, PL2); on omarchy the first edit clones it to mine (C49 LY3 a).
+            "id": "appearance.railSide",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("Rail"),
+            "glyph": "railSide",
+            "description": qsTr("Which side of the window the rail sits on."),
+            "objectName": "railSideRow",
+            "chipName": "railSideChip-",
+            "control": "choice",
+            "options": [["left", qsTr("left")], ["right", qsTr("right")]],
+            "offered": () => root.layout.writable,
+            "enabled": () => root.layout.writable,
+            "read": () => root.layout.railSide,
+            "write": value => root.layout.edit("rail.side", value)
+        },
+        {
             // docs/10 §5: where Details sits.
             "id": "appearance.detailsPlacement",
             "pane": "appearance",
@@ -528,6 +546,23 @@ QtObject {
             "enabled": () => root.layout.writable,
             "read": () => App.detailsPlacement,
             "write": value => App.detailsPlacement = value
+        },
+        {
+            // DECISIONS C59 PL9 a: the layout's `statusLine`, above Speeds (PL7).
+            "id": "appearance.statusLine",
+            "pane": "appearance",
+            "group": "arrangement",
+            "title": qsTr("Status line"),
+            "glyph": "statusLinePlace",
+            "description": qsTr("The server, the room and the sync: at the foot, or under the title bar."),
+            "objectName": "statusLineRow",
+            "chipName": "statusLineChip-",
+            "control": "choice",
+            "options": [["bottom", qsTr("bottom")], ["top", qsTr("top")]],
+            "offered": () => root.layout.writable,
+            "enabled": () => root.layout.writable,
+            "read": () => root.layout.statusLine,
+            "write": value => root.layout.edit("statusLine", value)
         },
         {
             // C32 D2 a: where ↓ and ↑ are drawn.

@@ -201,6 +201,9 @@ QtObject {
     readonly property string more: g("more", "icon:more")
     readonly property string columns: g("columns", "icon:columns")
     readonly property string sidebar: g("sidebar", "icon:sidebar")
+    /// Settings › Arrangement's Rail and Status line rows (board 70 §11, DECISIONS C59 PL9 a).
+    readonly property string railSide: g("railSide", "◧")
+    readonly property string statusLinePlace: g("statusLinePlace", "▭")
     readonly property string limits: g("limits", "icon:limits")
     readonly property string selectAll: g("selectAll", "icon:selectAll")
 

@@ -35,6 +35,7 @@ private slots:
     void migrationOnFirstStart();
     void noMineWhenDefault();
     void firstEditClonesMine();
+    void placementEditClonesMine();
     void editOnMineWritesFile();
     void envPinsAndWritesNothing();
     void aSaveRedraws();
@@ -195,6 +196,33 @@ void TestAppLayout::firstEditClonesMine()
     QVERIFY(app.layout()->edit(QStringLiteral("addWindow"), QJSValue(QStringLiteral("one"))));
     QCOMPARE(app.layoutChoice(), QStringLiteral("mine-2"));
     QCOMPARE(app.addWindowLayout(), QStringLiteral("one"));
+}
+
+// DECISIONS C59 PL9 a: the Rail and Status line rows write their keys as the other rows do:
+// on omarchy the first clones it into `mine`, said once; the second edits mine.
+void TestAppLayout::placementEditClonesMine()
+{
+    App app;
+    QCOMPARE(app.layout()->statusLine(), QStringLiteral("bottom"));
+    QCOMPARE(app.layout()->railSide(), QStringLiteral("left"));
+    QVERIFY(app.layout()->edit(QStringLiteral("statusLine"), QJSValue(QStringLiteral("top"))));
+    QCOMPARE(app.layoutChoice(), QStringLiteral("mine"));
+    QCOMPARE(app.layout()->savedAs(), QStringLiteral("mine"));
+    QCOMPARE(app.layout()->statusLine(), QStringLiteral("top"));
+    QCOMPARE(fileJson(QStringLiteral("mine")).value(QStringLiteral("statusLine")),
+             QJsonValue(QStringLiteral("top")));
+
+    QVERIFY(app.layout()->edit(QStringLiteral("rail.side"), QJSValue(QStringLiteral("right"))));
+    QCOMPARE(app.layoutChoice(), QStringLiteral("mine"));
+    QVERIFY(!QFile::exists(fileOf(QStringLiteral("mine-2"))));
+    QCOMPARE(app.layout()->railSide(), QStringLiteral("right"));
+    const QJsonObject mine = fileJson(QStringLiteral("mine"));
+    QCOMPARE(mine.value(QStringLiteral("rail")).toObject().value(QStringLiteral("side")),
+             QJsonValue(QStringLiteral("right")));
+    QCOMPARE(mine.value(QStringLiteral("statusLine")), QJsonValue(QStringLiteral("top")));
+    // A value the row doesn't offer is refused, the file as it was.
+    QVERIFY(!app.layout()->edit(QStringLiteral("statusLine"), QJSValue(QStringLiteral("left"))));
+    QCOMPARE(app.layout()->statusLine(), QStringLiteral("top"));
 }
 
 // LY3 a: a user layout's own file, one key changed, its description and order kept; a value
