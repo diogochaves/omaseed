@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board 74 · The widget: omaseed's menu under the mouse</title>
+<meta name="claude:search" content="A design board for a torrent client's bar widget: its popup becomes the launcher's torrents menu under the mouse, led by a three-way speed switch (normal, turtle, burst) that says when it ends, with what is arriving below and problems shown only when they happen. Interactive mocks in two skins and a decision sheet with a copy button.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* ------------------------------------------------------------------
+   docs/74: The widget: omaseed's menu under the mouse (2026-12-08).
+   A proposal after docs/19 and docs/20 (the widget as built in
+   v0.1.0), board 31 (C4), board 53 (C36) and board 46 (C24).
+   Board 73's page kit, every colour a Theme role, base size 14 in the
+   mocks. The segments, chips and switches work. Torrent names are the
+   offline swarm's invented and public-domain ones; folders invented.
+   ------------------------------------------------------------------ */
+:root {
+  --accent:#5492f8; --bg:#11111b; --bg-dark:#0d0d14; --bg-light:#1b1b2b;
+  --fg:#b9c5ef; --fg-dark:#8b94b3; --fg-bright:#cbd4f3;
+  --green:#7dd676; --red:#ee5681; --yellow:#f6d58c; --cyan:#7cd6e8; --blue:#5492f8;
+  --f4: color-mix(in srgb, var(--fg) 4%, transparent);
+  --f8: color-mix(in srgb, var(--fg) 8%, transparent);
+  --f18: color-mix(in srgb, var(--fg) 18%, transparent);
+  --f22: color-mix(in srgb, var(--fg) 22%, transparent);
+  --b40: color-mix(in srgb, var(--fg) 40%, transparent);
+  --hairline: color-mix(in srgb, var(--fg) 12%, transparent);
+  --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { background:var(--bg-dark); }
+body { margin:0; background:var(--bg-dark); color:var(--fg); font:400 13px/1.6 var(--mono); -webkit-font-smoothing:antialiased; }
+main { max-width:1180px; margin:0 auto; padding-block:32px 72px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); display:grid; gap:32px; }
+main > * { min-width:0; }
+h1,h2,h3 { margin:0; font-weight:600; color:var(--fg-bright); text-wrap:balance; }
+h1 { font-size:26px; } h2 { font-size:17px; } h3 { font-size:13px; }
+p, li { max-width:88ch; }
+p { margin:0; }
+ul, ol { margin:0; padding-left:20px; display:grid; gap:4px; }
+code, kbd { font:inherit; color:var(--fg-bright); background:var(--f4); padding:0 4px; overflow-wrap:anywhere; }
+b { color:var(--fg-bright); font-weight:600; }
+a { color:var(--accent); }
+.eyebrow { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); }
+.dim { color:var(--fg-dark); }
+.lead { font-size:14px; color:var(--fg); max-width:90ch; }
+section { display:grid; gap:14px; border-top:1px solid var(--hairline); padding-top:22px; min-width:0; }
+.sec-head { display:grid; gap:4px; }
+figure { margin:0; display:grid; gap:6px; align-content:start; min-width:0; }
+figcaption { font-size:11.5px; color:var(--fg-dark); max-width:100ch; }
+figcaption b { color:var(--fg); font-weight:500; }
+.src { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid var(--hairline); color:var(--fg-dark); margin-right:6px; }
+.src.mock { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.src.shot { color:var(--green); border-color:color-mix(in srgb, var(--green) 45%, transparent); }
+.note { border-left:2px solid var(--accent); padding:6px 12px; background:var(--f4); font-size:12px; max-width:100ch; }
+.note.warn { border-color:var(--yellow); }
+.facts li::marker { color:var(--accent); }
+.flags { display:flex; flex-wrap:wrap; gap:8px; }
+.flag { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--fg-dark); border:1px solid var(--hairline); padding:2px 9px; }
+.flag.hot { color:var(--yellow); border-color:color-mix(in srgb, var(--yellow) 45%, transparent); }
+.flag.ok { color:var(--green); border-color:color-mix(in srgb, var(--green) 45%, transparent); }
+.item { display:grid; gap:10px; min-width:0; }
+.item h3 .id { color:var(--accent); margin-right:6px; }
+.recl { font-size:12.4px; border-left:2px solid var(--green); padding:6px 12px; background:var(--f4); max-width:100ch; }
+.recl b { color:var(--green); }
+.ruled { font-size:12.4px; border-left:2px solid var(--accent); padding:6px 12px; background:var(--f4); max-width:100ch; }
+.ruled b { color:var(--accent); }
+.rec-tag { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; padding:0 5px; border:1px solid color-mix(in srgb, var(--green) 40%, transparent); color:var(--green); margin-left:8px; vertical-align:2px; }
+.scroll { overflow-x:auto; max-width:100%; }
+table.t { border-collapse:collapse; width:100%; font-size:12px; min-width:760px; color:var(--fg); }
+.t th, .t td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--hairline); vertical-align:top; }
+.t th { font-weight:500; color:var(--fg-dark); font-size:10px; letter-spacing:.1em; text-transform:uppercase; white-space:nowrap; background:var(--bg-dark); }
+.t td:first-child { color:var(--fg-bright); }
+.t .y { color:var(--green); } .t .n { color:var(--red); } .t .m { color:var(--yellow); }
+.block { margin:0; padding:10px 12px; background:var(--bg); border:1px solid var(--hairline); font:inherit; font-size:11.5px; line-height:1.55; color:var(--fg); white-space:pre-wrap; overflow-x:auto; }
+.block .k { color:var(--accent); } .block .c { color:var(--fg-dark); } .block .gone { color:var(--red); text-decoration:line-through; }
+.opts { display:grid; gap:6px; padding-left:0; list-style:none; }
+.opts li { display:grid; grid-template-columns:22px 1fr; gap:6px; }
+.opts li > b:first-child { color:var(--accent); }
+.opts li.rec > b:first-child { color:var(--green); }
+
+/* ---------- the switches over the mocks ---------- */
+.ctl { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:12px; }
+.ctl .lab { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--fg-dark); margin-right:4px; }
+.ctl .grp { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.ctl button { font:inherit; font-size:12px; padding:1px 9px; border:1px solid var(--hairline); color:var(--fg); background:transparent; cursor:pointer; }
+.ctl button[aria-pressed="true"] { background:var(--f18); border-color:transparent; color:var(--fg-bright); }
+
+/* ---------- the bar (mock) ---------- */
+.bars { display:flex; flex-wrap:wrap; gap:28px; align-items:flex-start; }
+.vbar { width:42px; background:var(--bg); border:1px solid var(--hairline); display:grid; justify-items:center; gap:14px; padding:12px 0; }
+.vbar .other { width:16px; height:16px; border:1.5px solid var(--f22); border-radius:3px; }
+.slot { display:grid; justify-items:center; gap:2px; position:relative; }
+.slot svg { width:22px; height:22px; display:block; }
+.slot .badge { position:absolute; top:-6px; right:-9px; min-width:13px; height:13px; padding:0 3px; font-size:9.5px; line-height:13px; text-align:center; font-weight:700; color:var(--bg); background:var(--red); }
+.slot .badge.ask { background:var(--accent); }
+.slot .under { font-size:9.5px; line-height:1.1; color:var(--red); font-weight:600; letter-spacing:.04em; }
+.slot .under.ask { color:var(--accent); }
+.slot.open::before { content:""; position:absolute; left:-10px; top:0; bottom:0; width:2px; background:var(--accent); }
+.marks { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:14px; flex:1; min-width:280px; }
+.markcase { display:grid; grid-template-columns:42px 1fr; gap:10px; align-items:center; font-size:11.5px; }
+.markcase .cell { width:42px; height:46px; background:var(--bg); border:1px solid var(--hairline); display:grid; place-items:center; }
+.tip { background:var(--bg-light); border:1px solid var(--hairline); padding:6px 10px; font-size:11.5px; line-height:1.5; max-width:360px; }
+.tip .r { color:var(--red); } .tip .a { color:var(--accent); }
+
+/* ---------- the popup (mock), both skins ---------- */
+.mocks { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap:22px; align-items:start; }
+.pop { --pf: var(--mono); background:var(--bg); border:1px solid var(--accent); width:100%; max-width:440px; font:400 12.5px/1.5 var(--pf); color:var(--fg); }
+.pop .hd { display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:center; padding:14px 16px 6px; }
+.pop .hd svg { width:22px; height:22px; }
+.pop .ttl { font-size:14px; font-weight:600; color:var(--fg-bright); }
+.pop .srv { font-size:11px; color:var(--fg-dark); }
+.pop .srv .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--green); margin-right:5px; vertical-align:1px; }
+.pop .srv .dot.down { background:var(--red); }
+.pop .btns { display:flex; gap:6px; }
+.pop .ib { width:26px; height:26px; border:1px solid var(--hairline); display:grid; place-items:center; color:var(--fg-dark); font-size:13px; }
+.pop .speeds { display:flex; gap:18px; align-items:baseline; padding:2px 16px 2px; font-variant-numeric:tabular-nums; }
+.pop .speeds .v { font-size:15px; color:var(--fg-bright); }
+.pop .speeds .v.dn { color:var(--blue); } .pop .speeds .v.up { color:var(--green); }
+.pop .speeds .u { font-size:10.5px; color:var(--fg-dark); }
+.pop .speeds .alt { margin-left:auto; font-size:10.5px; letter-spacing:.08em; color:var(--yellow); border:1px solid color-mix(in srgb, var(--yellow) 45%, transparent); padding:0 6px; }
+.pop .sent { padding:2px 16px 10px; color:var(--fg-dark); font-size:11.5px; border-bottom:1px solid var(--hairline); }
+.pop .sent .r { color:var(--red); }
+.pop .band { margin:10px 12px 0; padding:8px 10px; border-left:2px solid var(--yellow); background:color-mix(in srgb, var(--yellow) 4%, transparent); font-size:11.5px; display:grid; grid-template-columns:14px 1fr auto; gap:8px; align-items:start; }
+.pop .band.red { border-color:var(--red); background:color-mix(in srgb, var(--red) 4%, transparent); }
+.pop .band.ask { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 6%, transparent); }
+.pop .band .mk { color:var(--yellow); } .pop .band.red .mk { color:var(--red); } .pop .band.ask .mk { color:var(--accent); }
+.pop .band b { color:var(--fg-bright); font-weight:500; }
+.pop .band .go { color:var(--accent); white-space:nowrap; font-size:11px; }
+.pop .grp { padding:10px 12px 2px; }
+.pop .gh { display:flex; justify-content:space-between; padding:0 4px 4px; font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--fg-dark); }
+.pop .gh .n { color:var(--fg); margin-left:6px; }
+.pop .gh.red > span:first-child { color:var(--red); }
+.pop .gh .kana { letter-spacing:.04em; margin-left:6px; color:var(--fg-dark); text-transform:none; }
+.pop .row { display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:4px 8px; padding:6px 4px; border-bottom:1px solid var(--hairline); position:relative; }
+.pop .row:last-child { border-bottom:0; }
+.pop .row.cur { background:var(--f8); }
+.pop .row .g { color:var(--fg-dark); font-size:12px; padding-top:1px; }
+.pop .row .g.r { color:var(--red); } .pop .row .g.b { color:var(--blue); } .pop .row .g.gr { color:var(--green); } .pop .row .g.a { color:var(--accent); }
+.pop .row .nm { color:var(--fg-bright); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pop .row .nm .meta { color:var(--fg-dark); font-size:11px; margin-left:6px; }
+.pop .row .sn { grid-column:2; color:var(--fg-dark); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pop .row .fx { grid-column:3; grid-row:1 / span 2; text-align:right; align-self:center; }
+.pop .row .fx .f { font-size:13px; color:var(--fg-bright); display:block; line-height:1.2; }
+.pop .row .fx .f.r { color:var(--red); }
+.pop .row .fx .c { font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--fg-dark); }
+.pop .row .bar { grid-column:2; height:3px; background:var(--f8); margin-top:2px; }
+.pop .row .bar > i { display:block; height:100%; background:var(--blue); }
+.pop .row .bar > i.mv { background:var(--accent); }
+.pop .row .fix { font-size:10.5px; border:1px solid var(--accent); color:var(--accent); padding:0 5px; margin-left:6px; }
+.pop .row .hint { font-size:10.5px; color:var(--fg-dark); margin-left:6px; }
+.pop .more { padding:2px 4px 6px 28px; font-size:11px; color:var(--accent); }
+.pop .add { margin:8px 12px 0; padding:8px 10px; border:1px dashed var(--hairline); font-size:11.5px; color:var(--fg-dark); display:flex; justify-content:space-between; gap:8px; }
+.pop .add b { color:var(--fg); font-weight:500; }
+.pop .add .go { color:var(--accent); white-space:nowrap; }
+.pop .keys { display:flex; flex-wrap:wrap; gap:4px 12px; padding:10px 16px 12px; margin-top:8px; border-top:1px solid var(--hairline); font-size:10.5px; color:var(--fg-dark); }
+.pop .keys kbd { background:transparent; padding:0; color:var(--fg); }
+.pop .dead { padding:26px 16px; display:grid; gap:10px; justify-items:start; }
+.pop .dead .go { border:1px solid var(--accent); color:var(--accent); padding:2px 10px; }
+.pop .calm { padding:6px 16px 4px; color:var(--green); font-size:11.5px; }
+.pop.faded .grp, .pop.faded .add { opacity:.45; }
+
+/* the Console skin: its skin.json read as tokens (label case, tracking, kana, cuts, pad numerals, fix tags) */
+.pop.console { --pf: "Share Tech Mono", var(--mono); clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%); }
+.pop.console .ttl, .pop.console .row .nm, .pop.console .gh, .pop.console .row .fx .c, .pop.console .add b, .pop.console .band b { font-family:"Chakra Petch", var(--mono); text-transform:uppercase; letter-spacing:.06em; }
+.pop.console .ttl { letter-spacing:.22em; font-weight:700; }
+.pop.console .gh { letter-spacing:.18em; }
+.pop.console .gh > span:first-child::before { content:""; display:inline-block; width:3px; height:11px; background:var(--fg-dark); margin-right:8px; vertical-align:-1px; }
+.pop.console .gh.red > span:first-child::before { background:var(--red); }
+.pop.console .row .nm { font-weight:600; letter-spacing:.05em; }
+.pop.console .row.cur { background:var(--bg-light); }
+.pop.console .row.cur::before, .pop.console .row.cur::after { content:""; position:absolute; width:8px; height:8px; border:2px solid var(--accent); }
+.pop.console .row.cur::before { left:-2px; top:-2px; border-right:0; border-bottom:0; }
+.pop.console .row.cur::after { right:-2px; bottom:-2px; border-left:0; border-top:0; }
+.pop.console .row .fix { background:var(--accent); color:var(--bg); text-transform:uppercase; letter-spacing:.12em; font-family:"Chakra Petch", var(--mono); font-weight:600; }
+.pop.console .row .bar { height:5px; background:repeating-linear-gradient(90deg, var(--f18) 0 3px, transparent 3px 5px); }
+.pop.console .row .bar > i { background:repeating-linear-gradient(90deg, var(--blue) 0 3px, transparent 3px 5px); }
+.pop.console .row .bar > i.mv { background:repeating-linear-gradient(90deg, var(--accent) 0 3px, transparent 3px 5px); }
+.pop.console .band { clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); }
+.pop.console .ib { clip-path:polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%); }
+
+/* the popup today (shot), side by side */
+.today img { width:100%; max-width:300px; border:1px solid var(--hairline); display:block; }
+
+/* ---------- the decision sheet (board 52's) ---------- */
+.dec { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap:14px; }
+.q { display:grid; gap:8px; border:1px solid var(--hairline); padding:14px; min-width:0; align-content:start; }
+.q fieldset { border:0; margin:0; padding:0; display:grid; gap:6px; min-width:0; }
+.q legend { padding:0; color:var(--fg-bright); font-weight:500; margin-bottom:4px; }
+.q .id { color:var(--accent); font-weight:600; }
+.opt { display:grid; grid-template-columns:18px 1fr; gap:8px; align-items:start; font-size:12.4px; cursor:pointer; }
+.opt input { margin:3px 0 0; accent-color:var(--accent); }
+.opt .rec { color:var(--green); font-size:10px; letter-spacing:.1em; text-transform:uppercase; margin-left:6px; }
+.out { display:grid; gap:8px; }
+.out textarea { width:100%; min-height:170px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:10px; resize:vertical; }
+.out button { font:inherit; justify-self:start; color:var(--bg); background:var(--accent); border:0; padding:6px 14px; cursor:pointer; }
+.out .ok { color:var(--green); font-size:12px; }
+#free { width:100%; min-height:70px; font:inherit; font-size:12.4px; color:var(--fg); background:var(--bg); border:1px solid var(--hairline); padding:8px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+
+/* ---------- the speed mode (board 74 §2) ---------- */
+.spd { padding:6px 16px 12px; border-bottom:1px solid var(--hairline); display:grid; gap:8px; }
+.spd .now { display:flex; gap:20px; align-items:baseline; font-variant-numeric:tabular-nums; }
+.spd .now .v { font-size:17px; } .spd .now .v.dn { color:var(--blue); } .spd .now .v.up { color:var(--green); }
+.spd .now .v.held { color:var(--yellow); }
+.spd .now .u { font-size:10.5px; color:var(--fg-dark); }
+.seg { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); border:1px solid var(--hairline); }
+.seg button { font:inherit; text-align:left; background:transparent; color:var(--fg); border:0; border-right:1px solid var(--hairline); padding:6px 9px; cursor:pointer; display:grid; gap:1px; min-height:44px; }
+.seg button:last-child { border-right:0; }
+.seg .nm { font-size:12.5px; color:var(--fg-bright); }
+.seg .lim { font-size:10.5px; color:var(--fg-dark); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.seg button.on { background:var(--f8); box-shadow:inset 0 -2px 0 var(--fg-bright); }
+.seg button.on.t { background:color-mix(in srgb, var(--yellow) 18%, transparent); box-shadow:inset 0 -2px 0 var(--yellow); }
+.seg button.on.t .nm { color:var(--yellow); }
+.seg button.on.b { background:color-mix(in srgb, var(--green) 18%, transparent); box-shadow:inset 0 -2px 0 var(--green); }
+.seg button.on.b .nm { color:var(--green); }
+.seg button.kb { outline:1px dashed var(--accent); outline-offset:-3px; }
+.spd .end { font-size:11.5px; color:var(--fg-dark); }
+.spd .end b { font-weight:500; color:var(--fg); }
+.spd .end .t { color:var(--yellow); } .spd .end .b { color:var(--green); }
+.lens { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:11px; color:var(--fg-dark); }
+.lens button { font:inherit; font-size:11px; background:transparent; color:var(--fg); border:1px solid var(--hairline); padding:1px 8px; cursor:pointer; }
+.lens button.on { border-color:var(--green); color:var(--green); background:color-mix(in srgb, var(--green) 8%, transparent); }
+.pop.console .seg { clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); }
+.pop.console .seg .nm, .pop.console .mrow .lb { font-family:"Chakra Petch", var(--mono); text-transform:uppercase; letter-spacing:.14em; font-weight:600; }
+.pop.console .seg .nm .kana, .pop.console .mrow .kana { letter-spacing:.04em; color:var(--fg-dark); font-weight:400; margin-left:5px; text-transform:none; }
+
+/* ---------- the menu's rows (the launcher's Torrents › as rows) ---------- */
+.menu { padding:6px 12px 4px; border-bottom:1px solid var(--hairline); display:grid; }
+.mrow { display:grid; grid-template-columns:18px minmax(0,1fr) auto; gap:8px; align-items:center; padding:5px 4px; font-size:12.5px; min-height:30px; }
+.mrow .gl { color:var(--fg-dark); text-align:center; }
+.mrow .lb { color:var(--fg-bright); }
+.mrow .dt { color:var(--fg-dark); font-size:11px; white-space:nowrap; }
+.mrow .dt.a { color:var(--accent); }
+.mrow.cur { background:var(--f8); }
+.mrow .k { font-size:10.5px; color:var(--fg-dark); margin-left:6px; }
+.pop .foot { display:flex; justify-content:space-between; gap:10px; padding:8px 16px 0; font-size:10.5px; color:var(--fg-dark); }
+.pop .foot span:last-child { color:var(--fg-dark); }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:12px">
+    <div class="eyebrow">omaseed · board 74 · 2026-12-08 · a proposal · after docs/19, docs/20, board 31 (C4), board 53 (C36) and board 46 (C24)</div>
+    <h1>The widget: omaseed's menu under the mouse</h1>
+    <p class="lead">The bar widget shipped in v0.1.0 and has barely moved since 0.2. Its popup shows speeds, an hour of upload, your share, the torrents you keep alive, three downloads and what finished, and in practice it has become a slow <q>open omaseed</q> button. This board makes it what <b>Trigger › Torrents</b> in Omarchy's launcher already is (C36), but reachable with the mouse. First comes <b>how omaseed is running: Normal, Turtle or Burst</b>, picked in one click. Then the menu's rows, then what is arriving and what landed today. <b>Needs you</b> appears only when something does; it's the exception, not the point. <b>Eleven calls, WT1 to WT11.</b></p>
+    <div class="flags"><span class="flag hot">a proposal · amends docs/20 C3, N2, I1–I7, Round 4 · C4 D12 · C32 D8's "the widget's row stays the flip"</span><span class="flag">status file v3</span><span class="flag hot">one new bus call: a burst's length</span><span class="flag ok">nothing new on disk</span><span class="flag ok">Omarchy's menu row reads what it reads today</span></div>
+  </header>
+
+  <!-- 1 -->
+  <section id="why">
+    <div class="sec-head"><div class="eyebrow">1 · what Diogo said, 2026-12-08</div><h2>The speed mode without opening the app, and the launcher's menu under the mouse</h2></div>
+    <div class="mocks" style="grid-template-columns:minmax(0,300px) minmax(0,1fr)">
+      <figure class="today"><img src="screenshots/widget.png" alt="The widget's popup as it is today: speeds, an upload sparkline, Add with category chips, Your share, Keeping alive, In flight."><figcaption><span class="src shot">shot</span><b>Today's popup</b> (docs/screenshots/widget.png).</figcaption></figure>
+      <div style="display:grid;gap:10px;align-content:start">
+        <p>He uses the widget only to open omaseed. He opens omaseed to check a download, because something looked wrong, or to manage, and often just to turn Turtle or Burst on or off, which takes several clicks in the window. Settled in the conversation, not asked again here:</p>
+        <ul class="facts">
+          <li><b>The focus is the speed mode.</b> Turning Turtle or Burst on and off from the widget is the main reason to have it, and it also says how omaseed is running.</li>
+          <li><b>The widget is the launcher's Torrents menu, reachable with the mouse</b>: the same rows, the same words, the same bus calls.</li>
+          <li><b>Needs you is the exception.</b> It shows only when something needs you, and never leads the popup otherwise.</li>
+          <li><b>The look is omaseed's own skin</b> (Omarchy, Console or the person's own), not the shell's card style. This amends docs/20 N2.</li>
+          <li><b>Torrent fixes and agent asks stay in the window.</b> A fix needs its context, which only the window has, and an ask has its own window (C50 V17 a). The widget's actions are the menu's own global ones, the speed mode and pause or resume, never one torrent's.</li>
+        </ul>
+        <div class="scroll"><table class="t" style="min-width:520px">
+          <thead><tr><th>omaseed has</th><th>the widget today</th><th>this board</th></tr></thead>
+          <tbody>
+            <tr><td>Normal · Turtle · Burst (C32 D8, C36 M6–M8), burst's length, the schedule</td><td class="m">a middle click flips the last pick; ⋯ has a check</td><td class="y">three segments first, their limits, when it ends, the length</td></tr>
+            <tr><td>Trigger › Torrents: open, add, search, speeds, pause or resume, servers, settings (C36)</td><td class="m">partly, behind ⋯</td><td class="y">the same rows, in the popup</td></tr>
+            <tr><td>what is arriving, moves and rechecks (C15)</td><td class="m">three downloads</td><td class="y">arriving, with the jobs</td></tr>
+            <tr><td>what needs you, with a cause (C20, C24 H2)</td><td class="m">the square red for errors</td><td class="y">a count on the mark; rows only while there are any</td></tr>
+            <tr><td>skins (C37)</td><td class="n">the shell's card style</td><td class="y">the app's skin</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section id="speeds">
+    <div class="sec-head"><div class="eyebrow">2 · WT1 to WT3 · the speed mode</div><h2>Normal, Turtle, Burst: one click, and it says when it ends</h2></div>
+    <p>C32 D8 gives omaseed two presets on qBittorrent's one alternative set: <b>turtle</b> (the set at rest, which the schedule turns on) and <b>burst</b> (omaseed's, written over the set for a while, with turtle written back after). Burst's length is per server, 30 min, 1 h or until you stop it (1 h by default). The window picks them from the title bar's chip; the launcher from <b>Speeds ›</b>; the widget today only flips the last pick. Click the segments in the mocks below: they work.</p>
+    <div class="ctl" role="group" aria-label="The schedule in the mocks">
+      <span class="grp"><span class="lab">the schedule</span><button type="button" data-sch="on" aria-pressed="true">23:00 to 07:00</button><button type="button" data-sch="off" aria-pressed="false">off</button></span>
+      <span class="grp"><span class="lab">WT2</span><button type="button" data-len="a" aria-pressed="true">a · starts, then chips</button><button type="button" data-len="b" aria-pressed="false">b · chips first</button><button type="button" data-len="c" aria-pressed="false">c · Settings' length</button></span>
+    </div>
+    <div class="mocks">
+      <figure><div class="pop" id="spd-omarchy"></div><figcaption><span class="src mock">mock</span><b>The speed block</b>, Omarchy skin, the top of the popup. ↓ and ↑ turn yellow while turtle holds them (docs/20 §2).</figcaption></figure>
+      <figure><div class="pop console" id="spd-console"></div><figcaption><span class="src mock">mock</span>The same in the <b>Console skin</b>.</figcaption></figure>
+    </div>
+
+    <div class="item"><h3><span class="id">WT1</span>The speed mode in the popup<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Three segments, Normal · Turtle · Burst, right under ↓ and ↑</b>, each with its limits (<q>↓ 2 MB/s ↑ 500 KB/s</q>, ∞ for none). The one in force is lit in its colour: turtle yellow, burst green (C4 D3), normal the foreground. Under them, one line says when it ends and who chose it: <q>turtle until 07:00 · by the schedule</q>, <q>burst until 17:20 · by hand · then normal</q>, <q>normal · the schedule turns turtle on at 23:00</q>. A click picks the mode through <code>PickAltSpeed</code> and sends the same notice the launcher's pick does (C36 M9). While the server doesn't answer, the segments are dimmed and do nothing.</span></li>
+        <li><b>b</b><span>Three rows like the launcher's <b>Speeds ›</b>, with a ✓ on the one in force. It reads like the menu, but is taller, with no limits and no end.</span></li>
+        <li><b>c</b><span>As today: a check row in ⋯, and the middle click.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">WT2</span>Burst's length<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>A click on Burst starts it at once</b>, for this server's length (Settings, 1 h by default). While it runs, three chips under it, <q>30 min · 1 h · until I stop it</q>, change when it ends, counted from now. One click for the usual burst, two for another length. It needs one bus call (§6).</span></li>
+        <li><b>b</b><span>A click on Burst opens the chips first, and nothing starts until one is picked. Always two clicks.</span></li>
+        <li><b>c</b><span>Settings' length only, no chips: <code>PickAltSpeed</code> as it is today, no new call.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">WT3</span>Keys, and the mouse on the bar<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick Normal, Turtle and Burst</b> in the popup; <kbd>A</kbd> flips the last pick, as in the window. The <b>middle click</b> on the mark keeps flipping the last pick, as today (the tooltip names it, <q>M: turtle</q>), so the popup isn't even needed for the usual switch. Scrolling over the mark still does nothing (docs/20: on purpose).</span></li>
+        <li><b>b</b><span>a, but the middle click goes round all three: Normal → Turtle → Burst → Normal.</span></li>
+        <li><b>c</b><span>a, and scrolling over the mark steps through the three. Scrolling past the bar would change your speeds.</span></li>
+      </ul>
+    </div>
+    <p class="recl"><b>Recommended: WT1 a, WT2 a, WT3 a.</b> You see the mode and its end the moment the popup opens; one click changes it; the middle click on the bar still does the usual flip without opening anything.</p>
+  </section>
+
+  <!-- 3 -->
+  <section id="popup">
+    <div class="sec-head"><div class="eyebrow">3 · WT4 to WT7 · the whole popup</div><h2>The speeds, the menu's rows, then what's moving</h2></div>
+    <p>From the top: the head (the mark, the server line with ▾, open omaseed), the speed block, the launcher's rows, then what is moving now, using the rows display's words (board 46, C24). Use the switches to see each state; the segments and the burst chips work here too.</p>
+    <div class="ctl" role="group" aria-label="The popup's switches">
+      <span class="grp"><span class="lab">state</span><button type="button" data-st="calm" aria-pressed="true">calm</button><button type="button" data-st="paused" aria-pressed="false">paused</button><button type="button" data-st="needs" aria-pressed="false">needs you</button><button type="button" data-st="ask" aria-pressed="false">an agent asks</button><button type="button" data-st="down" aria-pressed="false">unreachable</button><button type="button" data-st="off" aria-pressed="false">not running</button></span>
+      <span class="grp"><span class="lab">WT6</span><button type="button" data-fix="a" aria-pressed="true">a · show</button><button type="button" data-fix="b" aria-pressed="false">b · fix word</button></span>
+    </div>
+    <div class="mocks">
+      <figure><div class="pop" id="pop-omarchy"></div><figcaption><span class="src mock">mock</span><b>Omarchy skin</b>, at 440 px and base 14.</figcaption></figure>
+      <figure><div class="pop console" id="pop-console"></div><figcaption><span class="src mock">mock</span><b>Console skin</b>, drawn from its skin.json: upper-case labels and names, kana, the cut corner, the bracket cursor, fix tags, the dotted meter, padded numerals (WT9). Kana the skin has no word for yet (the modes, pause, resume) are this board's guesses.</figcaption></figure>
+    </div>
+
+    <div class="item"><h3><span class="id">WT4</span>The menu's rows<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>The launcher's Trigger › Torrents rows, in its order and words</b>, under the speed block: <b>Pause Torrents</b> (or <b>Resume Torrents · 14 held</b> while a pause is held, C36 M10), <b>Add Torrent</b>, <b>Search Torrents</b> and <b>Settings</b>. Open omaseed and Servers are in the head, and Speeds is the block above. Add Torrent's detail names what is ready (<q>2 .torrent files from today</q>, <q>a magnet on the clipboard</q>), and it opens omaseed's add window with them (<code>OpenAddSheet</code>); <kbd>ctrl+v</kbd> anywhere does the same with what you paste. ⋯ goes, because its rows are now in view; <q>widget settings</q> and <q>quit omaseed</q> sit at the foot.</span></li>
+        <li><b>b</b><span>a, and ⋯ kept, with the tray's whole menu.</span></li>
+        <li><b>c</b><span>No rows: ⋯ as today.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">WT5</span>What's below the rows<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>Needs you, but only while anything does</b> (up to 3 rows, then <q>and N more in omaseed ›</q>), then <b>arriving</b> (up to 3 downloads, fastest first, plus moves and rechecks as rows of their own) and <b>landed today</b> (up to 3). Each group hides while it's empty. With nothing in any, there's one line: <q>nothing arriving · 2 landed today</q>. Your share, Keeping alive, the hour of upload and today's top seeders leave the popup; if missed, they fit omarchy-console's rail.</span></li>
+        <li><b>b</b><span>Arriving and landed only. Needs you is only the mark's count and one line, <q>2 need you · show ↵</q>.</span></li>
+        <li><b>c</b><span>Nothing below the rows: the speeds and the menu only.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">WT6</span>What a needs-you row does<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>It shows the cause, and ↵ or a click goes there:</b> omaseed with the cursor on that torrent (<code>ShowTorrent</code>), whose details carry the error block and every fix.</span></li>
+        <li><b>b</b><span>a, and the first fix's word (<q>move…</q>, <q>retry</q>) opens omaseed on that torrent with that fix's sheet open. It needs a new <code>ShowTorrent(hash, action)</code>.</span></li>
+      </ul>
+    </div>
+
+    <div class="item"><h3><span class="id">WT7</span>An agent's ask<span class="rec-tag">recommended a</span></h3>
+      <p class="dim">The ask window (C50 V17 a) opens where you are, but it can end up behind other windows, or on a workspace you left while the agent waits.</p>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>A band at the top of the popup</b>: <q>Claude asks to move 3 torrents to films · 0:42</q>, in the ask window's own words, and <q>show the ask ↵</q>, which brings that window forward (<code>ActivateAction("ask")</code>). It never allows or refuses. The mark's count reads <q>?</q> meanwhile (WT8).</span></li>
+        <li><b>b</b><span>Only the mark's <q>?</q>.</span></li>
+        <li><b>c</b><span>Nothing in the bar.</span></li>
+      </ul>
+    </div>
+    <p class="recl"><b>Recommended: WT4 a, WT5 a, WT6 a, WT7 a.</b> On a normal day the popup is the speed mode and the menu; what's moving fills in below; needs you and an ask appear only when they happen, and each one goes into the window that acts on it.</p>
+  </section>
+
+  <!-- 4 -->
+  <section id="mark">
+    <div class="sec-head"><div class="eyebrow">4 · WT8 · the mark</div><h2>The mode is already in the square; a count joins it when something needs you</h2></div>
+    <div class="ctl" role="group" aria-label="The mark's switches">
+      <span class="grp"><span class="lab">WT8</span><button type="button" data-badge="a" aria-pressed="true">a · a count</button><button type="button" data-badge="b" aria-pressed="false">b · red only</button><button type="button" data-badge="c" aria-pressed="false">c · count under it</button></span>
+    </div>
+    <div class="bars">
+      <figure><div class="vbar" id="vbar"></div><figcaption><span class="src mock">mock</span>Diogo's<br>vertical bar,<br>42 px, base 14.</figcaption></figure>
+      <div style="display:grid;gap:14px;flex:1;min-width:280px">
+        <div class="marks" id="marks"></div>
+        <figure><div class="tip" id="tip"></div><figcaption><span class="src mock">mock</span><b>The tooltip</b> under turtle by the schedule: the server, the mode and its end, the speeds, then the news, and the click map last.</figcaption></figure>
+      </div>
+    </div>
+    <div class="item"><h3><span class="id">WT8</span>How the mark says that something needs you<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>A small count at the mark's corner</b>, in the urgent colour; <q>?</q> in the accent colour while an agent asks. The square keeps the mode (a yellow outline for turtle, green for burst, docs/20 §2, C4 D12) and turns urgent only while something needs you. Nothing blinks, and the bar never reflows.</span></li>
+        <li><b>b</b><span>No number: the square turns urgent for anything that needs you (today it does only for errors). The count is in the tooltip.</span></li>
+        <li><b>c</b><span>The count as text under the mark (<q>2</q>, <q>ask</q>). It takes a line in a vertical bar.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section id="look">
+    <div class="sec-head"><div class="eyebrow">5 · WT9 · the look</div><h2>Ruled: omaseed's skin. Asked: how the widget knows it.</h2></div>
+    <p>The widget is QML in the shell, outside the app, so it can't use the app's <code>Theme</code>. A skin, though, is a file (<code>skin.json</code>: roles, lines, cuts, fonts, label case and tracking, kana, glyphs, numerals; C37). The colours stay the Omarchy theme's (C4).</p>
+    <div class="item"><h3><span class="id">WT9</span>Where the widget reads the skin from<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>The status file names the skin in force and its file</b>; the widget reads that file with the app's rules (an unknown key ignored, a broken file drawn as Omarchy). It uses the tokens a small popup needs: case, tracking, fonts, kana, cuts and radius, the cursor's bracket, fix tags, the meter's dots and padded numerals. A skin change reaches the widget at the next status write.</span></li>
+        <li><b>b</b><span>The status file carries the resolved tokens, so the widget reads no other file, but the status file gets bigger on every write.</span></li>
+        <li><b>c</b><span>Only the two built-ins, drawn by name. A user skin is drawn as the built-in it was cloned from.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section id="file">
+    <div class="sec-head"><div class="eyebrow">6 · WT10 · what the widget reads and calls</div><h2>The status file v3, and one bus call for a burst's length</h2></div>
+    <p>STATUS.md's rule: a field may be added within v2, but changing or removing one is a new <code>v</code>. The widget and the app ship in one package, so a bump costs nothing. Omarchy's menu row reads <code>server.reachable</code>, <code>alt.pick</code> and <code>paused.count</code>, which all stay.</p>
+<pre class="block"><span class="c">// alt gains what the segments draw (C32 D8's presets, per server)</span>
+<span class="k">"alt"</span>: { "on": true, "pick": "turtle", "kind": "turtle", "until": "07:00", "byHand": false, "dlLimit": 2097152, "upLimit": 512000,
+         <span class="k">"limits"</span>: { "off": { "dl": 20971520, "up": 6291456 }, "turtle": { "dl": 2097152, "up": 512000 }, "burst": { "dl": 0, "up": 0 } },
+         <span class="k">"burstMinutes"</span>: 60, <span class="k">"then"</span>: "normal" },   <span class="c">// 0 = until I stop it; then: what a burst hands back to</span>
+
+<span class="c">// added: what is below the rows, in the app's own words (RowWords, ScopeSentence)</span>
+<span class="k">"sentence"</span>: "2 arriving · giving back 4.03 MB/s",
+<span class="k">"needsYou"</span>: { "count": 2, "rows": [ { "hash": "…", "name": "…", "meta": "films · 2.10 GB", "fact": "missing files",
+               "caption": "needs you", "sentence": "Its files aren't where qBittorrent left them.", "fix": "move", "fixWords": "move…" } ] },
+<span class="k">"arriving"</span>: [ { "kind": "download" | "move" | "recheck", "name": "…", "fact": "3 min", "caption": "to ready", "sentence": "…", "progress": 0.489, … } ],
+<span class="k">"landed"</span>: [ { "hash": "…", "name": "…", "meta": "…", "at": 1789346021, "path": "/…" } ],
+<span class="k">"ask"</span>: { "open": true, "words": "Claude asks to move 3 torrents to films", "since": 1789346580 },
+<span class="k">"skin"</span>: { "name": "console", "path": "/usr/share/omaseed/skins/console/skin.json" },
+<span class="k">"clipboard"</span> <span class="c">is not added: the widget reads its own clipboard, as today</span>
+
+<span class="c">// kept: v, t, pid, app, server, reachable, speed, counts, disk, categories, add, downloads, servers, menu, paused</span>
+<span class="c">// removed (v3): </span><span class="gone">share</span>  <span class="gone">uploadHour</span>  <span class="gone">week</span>  <span class="gone">alive</span>  <span class="gone">topSeeders</span>  <span class="gone">active</span> <span class="c">(→ arriving)</span>  <span class="gone">recent</span> <span class="c">(→ landed)</span>
+
+<span class="c">// the bus, io.github.diogochaves.omaseed.Status</span>
+<span class="k">PickAltSpeedFor</span>(s kind, i minutes) → b   <span class="c">// new (WT2 a): burst for that long from now, 0 = until I stop it; a running burst's end moved</span>
+                                          <span class="c">// the length is not saved as the server's default; turtle and off ignore minutes</span>
+<span class="k">ActivateAction</span>("ask")                       <span class="c">// new action (WT7 a): the open ask window brought forward; nothing without one</span></pre>
+    <div class="item"><h3><span class="id">WT10</span>The schema<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>v3:</b> the fields above added, the seven removed, the new call and action, in one commit with the widget. The seed ledger and the figures behind the removed fields stay in the app. <code>omaseed status --json</code> is unchanged.</span></li>
+        <li><b>b</b><span>Add the fields within v2 and remove nothing. That leaves seven fields nobody reads, written every second while anything moves (into RAM, so it costs CPU only).</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section id="settings">
+    <div class="sec-head"><div class="eyebrow">7 · WT11 · the widget's settings and omarchy-console's rail</div><h2>Fewer options; the rail wakes on what needs you</h2></div>
+    <div class="scroll"><table class="t">
+      <thead><tr><th>option</th><th>today</th><th>this board</th></tr></thead>
+      <tbody>
+        <tr><td>showMark, showSpeed, speedMetric, markColor, hideWhenIdle, rightClick</td><td>as docs/20</td><td class="y">kept. hideWhenIdle also keeps the widget while turtle or burst is on, anything needs you, or an agent asks</td></tr>
+        <tr><td>middleClick</td><td>altSpeed · openApp · none</td><td class="y">kept; altSpeed flips the last pick (WT3 a), or goes round the three (WT3 b)</td></tr>
+        <tr><td>rareSeeds</td><td>Keeping alive's threshold</td><td class="n">gone with Keeping alive</td></tr>
+        <tr><td>recentCount</td><td>0–5 rows in Lately</td><td class="m">becomes <b>landedCount</b>, 0–5, default 3</td></tr>
+        <tr><td>wakeOnDownload, wakeOnUpload</td><td>rail awake while data moves</td><td class="y">kept</td></tr>
+        <tr><td>wakeOnError</td><td>rail awake as a failure while torrents are in error</td><td class="m">see WT11</td></tr>
+        <tr><td>a new <b>showBadge</b></td><td></td><td class="m">under WT8 a or c: the count on or off, default on</td></tr>
+      </tbody>
+    </table></div>
+    <div class="item"><h3><span class="id">WT11</span>What wakes the console's rail as a failure<span class="rec-tag">recommended a</span></h3>
+      <ul class="opts">
+        <li class="rec"><b>a</b><span><b>wakeOnError becomes wakeOnNeedsYou</b>, default <b>on</b>: the rail wakes as <q>2 need you</q> while anything needs you, and as <q>an agent asks</q> while an ask waits. A saved <code>wakeOnError: true</code> is read as the new key.</span></li>
+        <li><b>b</b><span>Renamed and widened, but default off, as today.</span></li>
+        <li><b>c</b><span>wakeOnError as it is, plus a separate wakeOnAsk.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 8 -->
+  <section id="keys">
+    <div class="sec-head"><div class="eyebrow">8 · keys, and what it changes</div><h2>Each key a row of the menu, or into the app</h2></div>
+    <div class="scroll"><table class="t">
+      <thead><tr><th>key</th><th>does</th><th>was</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Normal, Turtle, Burst</td><td class="m">new (WT3)</td></tr>
+        <tr><td><kbd>A</kbd></td><td>flips the last pick</td><td>same</td></tr>
+        <tr><td><kbd>p</kbd></td><td>Pause Torrents, or Resume Torrents while a pause is held</td><td class="m">new; docs/20 left <kbd>p</kbd> unbound for one torrent's start and stop, which stays out</td></tr>
+        <tr><td><kbd>a</kbd> <kbd>ctrl+v</kbd></td><td>Add Torrent: the add window, with what's ready or what you paste</td><td class="m">was: Add's list in the popup</td></tr>
+        <tr><td><kbd>/</kbd></td><td>Search Torrents</td><td class="m">new</td></tr>
+        <tr><td><kbd>,</kbd></td><td>omaseed's Settings; <kbd>shift ,</kbd> the widget's settings</td><td class="m">was: the widget's</td></tr>
+        <tr><td><kbd>j</kbd> <kbd>k</kbd> <kbd>↵</kbd> <kbd>s</kbd></td><td>move through the segments, rows and groups; ↵ acts (a row of the menu, show a torrent, open a landed one's folder, bring the ask forward)</td><td>same idea, more targets</td></tr>
+        <tr><td><kbd>n</kbd></td><td>omaseed on its needs-you group, while there is one</td><td class="m">new</td></tr>
+        <tr><td><kbd>o</kbd> <kbd>r</kbd> <kbd>ctrl+s</kbd> <kbd>tab</kbd> <kbd>esc</kbd></td><td>as today</td><td>same</td></tr>
+        <tr><td><kbd>ctrl+.</kbd> <kbd>b</kbd> <kbd>x</kbd> <kbd>m</kbd> <kbd>shift ↵</kbd> <kbd>space</kbd> <kbd>z</kbd> <kbd>,</kbd> as the gear</td><td class="n">gone with ⋯, Add's list and folding</td><td></td></tr>
+      </tbody>
+    </table></div>
+    <ul class="facts">
+      <li><b>C32 D8</b>'s <q>the tray's and the bar widget's row stays the flip (A)</q>: the widget now picks among the three (WT1); the tray is unchanged.</li>
+      <li><b>docs/20 C3</b> and <b>I1–I7</b> (the popup's sections and seeder features): superseded by WT4 and WT5.</li>
+      <li><b>docs/20 N2</b> (the shell's card style): replaced by omaseed's skin (WT9).</li>
+      <li><b>docs/20 Round 4</b>: paste stays, and opens the add window (WT4).</li>
+      <li><b>docs/20 §2</b>: the square urgent for errors widens to needs you (WT8).</li>
+      <li><b>Unchanged:</b> the mark's arrows and colours, the square's alt outline (C1, C2, C4 D12), right click, the heartbeat and the tray hand-off (Q7), and the widget as a mirror that holds no credential.</li>
+    </ul>
+  </section>
+
+  <!-- 9 -->
+  <section id="work">
+    <div class="sec-head"><div class="eyebrow">9 · the build, once ruled</div><h2>The speed block first: it stands alone</h2></div>
+    <div class="scroll"><table class="t">
+      <thead><tr><th>step</th><th>where</th></tr></thead>
+      <tbody>
+        <tr><td>1 · <code>alt.limits</code>, <code>alt.burstMinutes</code>, <code>alt.then</code>; <code>PickAltSpeedFor</code></td><td><code>StatusWriter</code>, <code>AltPresets</code>, the D-Bus XML; <code>tst_statuswriter</code>, <code>tst_altpresets</code></td></tr>
+        <tr><td>2 · the speed block (segments, end line, chips), keys 1 2 3; shippable alone, on today's popup</td><td><code>plugin/SpeedMode.qml</code> (new), <code>Popup.qml</code></td></tr>
+        <tr><td>3 · the menu's rows in the popup, ⋯ gone, the foot</td><td><code>Popup.qml</code>, <code>MenuList.qml</code></td></tr>
+        <tr><td>4 · v3: sentence, needsYou, arriving, landed, ask, skin; seven fields dropped; <code>ActivateAction("ask")</code></td><td><code>StatusWriter</code>, <code>App</code>, STATUS.md</td></tr>
+        <tr><td>5 · the groups below; the old sections removed; the mark's count, the tooltip, the rail, the settings page</td><td><code>Popup.qml</code>, <code>Widget.qml</code>, <code>SettingsPage.qml</code></td></tr>
+        <tr><td>6 · the skin reader, then both skins</td><td><code>plugin/Skin.qml</code> (new)</td></tr>
+        <tr><td>7 · the widget walk's stages (a pick from each segment read back on the box qBittorrent, a burst's length moved, pause and resume, needs you, an ask brought forward) and the widget shots in both visual baselines</td><td><code>scripts/dev/</code>, <code>visual-check.sh</code>, <code>widget-status.py</code></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- 10 -->
+  <section id="decisions">
+    <div class="sec-head"><div class="eyebrow">10 · your calls</div><h2>WT1 to WT11</h2></div>
+    <p class="recl"><b>Recommended: all a.</b> The speed mode first, one click each, with its limits and its end; burst starts at once, its length a chip away; the launcher's rows under it; what's moving below, needs you and asks only when they happen; a count on the mark; the app's skin; v3 and one new call; the rail wakes on what needs you.</p>
+    <p>Recommended options are preselected. Change what you disagree with and paste the block back into a session, or answer <q>all as recommended</q>.</p>
+    <div class="dec" id="dec"></div>
+    <div class="out">
+      <textarea id="answers" readonly aria-label="Your answers"></textarea>
+      <div style="display:flex;gap:12px;align-items:center"><button type="button" id="copy">Copy answers</button><span class="ok" id="copied" hidden>Copied</span></div>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---------- state: the mock's clock is 23:40, the schedule 23:00 to 07:00 ---------- */
+const S = { badge: "a", st: "calm", fix: "a", sch: "on", len: "a", mode: "turtle", byHand: false, mins: 60, pending: false };
+const MODES = { off: "Normal", turtle: "Turtle", burst: "Burst" };
+const KANA_M = { off: "通常", turtle: "低速", burst: "全開" };
+const LIM = { off: "↓ 20 MB/s ↑ 6 MB/s", turtle: "↓ 2 MB/s ↑ 500 KB/s", burst: "↓ ∞ ↑ ∞" };
+const SPD = { off: ["1.40", "4.70"], turtle: ["1.98", "0.49"], burst: ["9.80", "12.4"] };
+const END_AT = { 30: "00:10", 60: "00:40" };
+function schedMode() { return S.sch === "on" ? "turtle" : "off"; }
+function endLine() {
+  const m = S.mode, sch = S.sch === "on";
+  if (S.pending) return `<span class="b">burst</span> · how long? <b>nothing changes until you pick</b>`;
+  if (m === "burst") {
+    const then = sch ? `then <span class="t">turtle</span>, as the schedule has it` : "then normal";
+    return S.mins ? `<span class="b">burst</span> <b>until ${END_AT[S.mins]}</b> · by hand · ${then}` : `<span class="b">burst</span> <b>until you stop it</b> · by hand · ${then}`;
+  }
+  if (m === "turtle") return sch && !S.byHand ? `<span class="t">turtle</span> <b>until 07:00</b> · by the schedule` : (sch ? `<span class="t">turtle</span> <b>until 07:00</b> · by hand` : `<span class="t">turtle</span> · by hand · <b>until you pick another</b>`);
+  return sch ? `normal <b>until 23:00</b> · by hand, against the schedule` : `normal · no schedule`;
+}
+function pick(m) {
+  if (m === "burst" && S.len === "b") { S.pending = true; draw(); return; }
+  S.pending = false;
+  S.mode = m;
+  S.byHand = m !== schedMode();
+  if (m === "burst") S.mins = 60;
+  draw();
+}
+function setLen(min) {
+  if (S.pending) { S.pending = false; S.mode = "burst"; S.byHand = true; }
+  S.mins = min; draw();
+}
+
+/* ---------- the mark (docs/20 §2's three paths) ---------- */
+const FG = "var(--fg)", DIM = "color-mix(in srgb, var(--fg) 30%, transparent)";
+function mark({ dn = false, up = false, sq = "ok", faint = false } = {}) {
+  const a = c => c ? "var(--accent)" : DIM;
+  let sqFill = FG, sqStroke = "none";
+  if (sq === "red") sqFill = "var(--red)";
+  if (sq === "down") { sqFill = "none"; sqStroke = "var(--red)"; }
+  if (sq === "alt") { sqFill = "none"; sqStroke = "var(--yellow)"; }
+  if (sq === "burst") { sqFill = "none"; sqStroke = "var(--green)"; }
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" style="opacity:${faint ? .45 : 1}"><path d="M1 8 H6 V18 H16 V23 H1 Z" fill="${a(dn)}"/><path d="M8 1 H23 V16 H18 V6 H8 Z" fill="${a(up)}"/><path d="M9 9 H15 V15 H9 Z" fill="${sqFill}" stroke="${sqStroke}" stroke-width="1.4"/></svg>`;
+}
+function modeSq() { return S.mode === "turtle" ? "alt" : S.mode === "burst" ? "burst" : "ok"; }
+function slot(m, count, ask, open) {
+  const label = ask ? "?" : (count > 0 ? String(count) : "");
+  let extra = "";
+  if (label && S.badge === "a") extra = `<span class="badge${ask ? " ask" : ""}">${label}</span>`;
+  if (label && S.badge === "c") extra = `<span class="under${ask ? " ask" : ""}">${ask ? "ask" : label}</span>`;
+  return `<div class="slot${open ? " open" : ""}">${mark(m)}${extra}</div>`;
+}
+function drawBar() {
+  const CASES = [
+    ["normal, seeding", { up: true }, 0, false],
+    ["downloading", { dn: true, up: true }, 0, false],
+    ["turtle on", { dn: true, up: true, sq: "alt" }, 0, false],
+    ["burst on", { dn: true, up: true, sq: "burst" }, 0, false],
+    [S.badge === "b" ? "2 need you (square red)" : "2 need you, under turtle", { up: true, sq: S.badge === "b" ? "red" : "alt" }, 2, false],
+    ["an agent asks", { up: true, sq: "alt" }, 0, true],
+    ["unreachable", { sq: "down" }, 0, false],
+    ["not running", { faint: true }, 0, false],
+  ];
+  $("#vbar").innerHTML = `<div class="other"></div><div class="other"></div>${slot({ dn: true, up: true, sq: "alt" }, 0, false, true)}<div class="other"></div><div class="other"></div>`;
+  $("#marks").innerHTML = CASES.map(([t, m, n, a]) => `<div class="markcase"><div class="cell">${slot(m, n, a, false)}</div><span>${esc(t)}</span></div>`).join("");
+  $("#tip").innerHTML = `NAS · <span style="color:var(--yellow)">turtle until 07:00</span>, by the schedule · ↓ 1.98 · ↑ 0.49 MB/s<br>2 arriving · giving back 0.49 MB/s<br><span class="dim">L: popup · M: normal · R: omaseed</span>`;
+  document.querySelectorAll("[data-badge]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.badge === S.badge)));
+}
+
+/* ---------- the speed block ---------- */
+function speedBlock(con, dead) {
+  const [dn, up] = dead ? ["0", "0"] : SPD[S.mode];
+  const held = S.mode === "turtle" ? " held" : "";
+  const segs = ["off", "turtle", "burst"].map((m, i) => {
+    const on = S.mode === m && !S.pending || (S.pending && m === "burst");
+    const cls = (on ? " on" : "") + (m === "turtle" ? " t" : m === "burst" ? " b" : "");
+    const kana = con ? `<span class="kana">${KANA_M[m]}</span>` : "";
+    return `<button type="button" class="${cls.trim()}" data-mode="${m}" ${dead ? "disabled" : ""} aria-pressed="${on}"><span class="nm">${MODES[m]}${kana}</span><span class="lim">${LIM[m]}</span></button>`;
+  }).join("");
+  let lens = "";
+  const showLens = S.len !== "c" && (S.pending || (S.mode === "burst" && S.len === "a"));
+  if (showLens && !dead) {
+    const opt = [[30, "30 min"], [60, "1 h"], [0, "until I stop it"]].map(([v, l]) => `<button type="button" data-blen="${v}" class="${!S.pending && S.mins === v ? "on" : ""}">${l}</button>`).join("");
+    lens = `<div class="lens"><span>${S.pending ? "burst for" : "ends after"}</span>${opt}</div>`;
+  }
+  const end = dead ? `<span class="end">the server isn't answering · nothing can be picked</span>` : `<span class="end">${endLine()}</span>`;
+  return `<div class="spd"${dead ? ' style="opacity:.45"' : ""}><div class="now"><span><span class="v dn${held}">↓ ${dn}</span> <span class="u">MB/s</span></span><span><span class="v up${held}">↑ ${up}</span> <span class="u">MB/s</span></span></div><div class="seg" role="group" aria-label="Speed mode">${segs}</div>${lens}${end}</div>`;
+}
+
+/* ---------- the popup ---------- */
+const KANA = { needs: "要対応", arriving: "受信中", landed: "完了" };
+function row(o) {
+  const fx = o.fix && S.fix === "b" ? `<span class="fix">${esc(o.fix)}</span>` : "";
+  const bar = o.p != null ? `<div class="bar"><i class="${o.mv ? "mv" : ""}" style="width:${Math.round(o.p * 100)}%"></i></div>` : "";
+  return `<div class="row${o.cur ? " cur" : ""}"><span class="g ${o.gc || ""}">${o.g}</span><span class="nm">${esc(o.name)}<span class="meta">${esc(o.meta || "")}</span></span><span class="fx"><span class="f ${o.fr ? "r" : ""}">${esc(o.fact)}</span><span class="c">${esc(o.cap)}</span></span>${bar}<span class="sn">${esc(o.sn)}${fx}</span></div>`;
+}
+function group(key, title, n, rows, con, red, right = "") {
+  const pad = x => con ? String(x).padStart(2, "0") : String(x);
+  const kana = con ? `<span class="kana">${KANA[key]}</span>` : "";
+  return `<div class="grp"><div class="gh${red ? " red" : ""}"><span>${title}${kana}<span class="n">${pad(n)}</span></span><span>${right}</span></div>${rows.map(row).join("")}</div>`;
+}
+const NEEDS = [
+  { g: "!", gc: "r", name: "Suddenly (1954) [720p]", meta: "films · 2.10 GB", fact: "missing files", fr: true, cap: "needs you", sn: "Its files aren't where qBittorrent left them.", fix: "move…" },
+  { g: "!", gc: "r", name: "Kansas City Confidential (1952) [1080p]", meta: "films · 1.78 GB", fact: "no access", fr: true, cap: "stopped", sn: "qBittorrent can't write in its folder.", fix: "retry" },
+];
+function arriving() {
+  const [dn] = SPD[S.mode];
+  return [
+    { g: "↓", gc: "b", name: "Big Buck Bunny (2008) [1080p]", meta: "films · 1.96 GB", fact: S.mode === "burst" ? "1 min" : "3 min", cap: "to ready", sn: `48.9 % of 1.96 GB · from 3 seeds at ${dn} MB/s`, p: 0.489 },
+    { g: "→", gc: "a", name: "12 torrents to films", meta: "a move", fact: "5 of 12", cap: "there", sn: "moving · 41 GB of 96 GB", p: 0.43, mv: true },
+  ];
+}
+const LANDED = [
+  { g: "✓", gc: "gr", name: "Night of the Living Dead (1968)", meta: "films · 1.42 GB", fact: "22:14", cap: "landed", sn: "in films · ↵ opens its folder" },
+  { g: "✓", gc: "gr", name: "Field Recordings Vol. 2", meta: "audiobooks · 310 MB", fact: "19:02", cap: "landed", sn: "in audiobooks · ↵ opens its folder" },
+];
+function menuRows(con, dead) {
+  const paused = S.st === "paused";
+  const kana = k => con ? `<span class="kana">${k}</span>` : "";
+  const rows = [
+    paused ? ["▷", `Resume Torrents${kana("再開")}`, "14 held", "p"] : ["‖", `Pause Torrents${kana("一時停止")}`, "stops 4 running", "p"],
+    ["＋", `Add Torrent${kana("追加")}`, `<span class="dt a">2 .torrent files from today ›</span>`, "a"],
+    ["⌕", `Search Torrents${kana("検索")}`, "", "/"],
+    ["≡", `Settings${kana("設定")}`, "", ","],
+  ];
+  return `<div class="menu"${dead ? ' style="opacity:.45"' : ""}>${rows.map(([g, l, d, k], i) => `<div class="mrow${i === 0 && S.st === "calm" ? " cur" : ""}"><span class="gl">${g}</span><span class="lb">${l}</span><span class="dt">${d.startsWith("<") ? d : esc(d)}<span class="k">${k}</span></span></div>`).join("")}</div>`;
+}
+function popup(con) {
+  const st = S.st, down = st === "down", off = st === "off";
+  const sq = down ? "down" : (st === "needs" && S.badge === "b" ? "red" : modeSq());
+  const head = `<div class="hd">${mark({ dn: !down && !off && st !== "paused", up: !down && !off && st !== "paused", sq, faint: off })}<div><div class="ttl">omaseed ↗</div><div class="srv"><span class="dot${down ? " down" : ""}"></span>NAS · qBittorrent 5.3.0 ▾</div></div><div class="btns"><span class="ib" title="open omaseed">⧉</span></div></div>`;
+  if (off) return `${head}<div class="dead"><span>omaseed isn't running.</span><span class="go">${con ? "START OMASEED" : "start omaseed"} ↵</span></div>`;
+  let bands = "";
+  if (st === "ask") bands += `<div class="band ask"><span class="mk">?</span><span><b>Claude asks to move 3 torrents to films</b><br><span class="dim">waiting 0:42 · answered in the ask window</span></span><span class="go">show the ask ↵</span></div>`;
+  if (down) bands += `<div class="band red"><span class="mk">×</span><span><b>NAS isn't answering</b><br><span class="dim">connection refused · retrying in 12 s</span></span><span class="go">retry r</span></div>`;
+  let body = "";
+  if (st === "needs" || down) body += group("needs", "needs you", 2, NEEDS.map((r, i) => ({ ...r, cur: i === 0 && st === "needs" })), con, true, "2 fixes wait");
+  if (st === "paused") body += `<div class="calm" style="color:var(--fg-dark)">14 torrents held by Pause Torrents · nothing arriving</div>`;
+  else body += group("arriving", "arriving", 2, arriving(), con, false);
+  body += group("landed", "landed today", 2, LANDED, con, false);
+  const foot = `<div class="foot"><span>widget settings <kbd style="background:none">shift ,</kbd></span><span>quit omaseed</span></div>`;
+  const keys = `<div class="keys"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> speeds</span><span><kbd>p</kbd> pause</span><span><kbd>a</kbd> add</span><span><kbd>/</kbd> search</span><span><kbd>o</kbd> omaseed</span><span><kbd>esc</kbd></span></div>`;
+  return `${head}${bands}${speedBlock(con, down)}${menuRows(con, down)}${body}${foot}${keys}`;
+}
+function draw() {
+  const sp = (con) => `<div class="hd">${mark({ dn: true, up: true, sq: modeSq() })}<div><div class="ttl">omaseed ↗</div><div class="srv"><span class="dot"></span>NAS · qBittorrent 5.3.0 ▾</div></div><div class="btns"><span class="ib">⧉</span></div></div>${speedBlock(con, false)}`;
+  $("#spd-omarchy").innerHTML = sp(false); $("#spd-console").innerHTML = sp(true);
+  const o = $("#pop-omarchy"), c = $("#pop-console");
+  o.innerHTML = popup(false); c.innerHTML = popup(true);
+  [o, c].forEach(p => p.classList.toggle("faded", S.st === "down"));
+  for (const k of ["st", "fix", "sch", "len"]) document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[k] === S[k])));
+}
+document.addEventListener("click", e => {
+  const m = e.target.closest("[data-mode]"); if (m && !m.disabled) { pick(m.dataset.mode); return; }
+  const l = e.target.closest("[data-blen]"); if (l) { setLen(Number(l.dataset.blen)); return; }
+});
+document.querySelectorAll("[data-badge]").forEach(b => b.addEventListener("click", () => { S.badge = b.dataset.badge; drawBar(); draw(); }));
+document.querySelectorAll("[data-sch]").forEach(b => b.addEventListener("click", () => { S.sch = b.dataset.sch; S.mode = schedMode(); S.byHand = false; S.pending = false; draw(); }));
+document.querySelectorAll("[data-len]").forEach(b => b.addEventListener("click", () => { S.len = b.dataset.len; S.pending = false; draw(); }));
+for (const k of ["st", "fix"]) document.querySelectorAll(`[data-${k}]`).forEach(b => b.addEventListener("click", () => { S[k] = b.dataset[k]; draw(); }));
+drawBar(); draw();
+
+/* ---------- the calls ---------- */
+const DEC = [
+  { id: "WT1", s: "§2", q: "The speed mode in the popup", opts: [
+    ["a", "Three segments Normal · Turtle · Burst under ↓ ↑, each with its limits, the one in force lit in its colour, a line saying when it ends and who chose it", true],
+    ["b", "Three rows like the launcher's Speeds ›, a ✓ on the one in force"],
+    ["c", "As today: ⋯'s check and the middle click"]] },
+  { id: "WT2", s: "§2", q: "Burst's length", opts: [
+    ["a", "A click on Burst starts it for this server's length; while it runs, chips 30 min · 1 h · until I stop it move its end (PickAltSpeedFor)", true],
+    ["b", "A click on Burst opens the chips first; nothing starts until one is picked"],
+    ["c", "Settings' length only, no chips"]] },
+  { id: "WT3", s: "§2", q: "Keys, and the mouse on the bar", opts: [
+    ["a", "1 2 3 pick in the popup; A and the middle click flip the last pick, as today; scroll still nothing", true],
+    ["b", "a, but the middle click goes round all three"],
+    ["c", "a, and scrolling over the mark steps through the three"]] },
+  { id: "WT4", s: "§3", q: "The menu's rows", opts: [
+    ["a", "The launcher's Torrents rows in its order and words (Pause/Resume, Add Torrent with what's ready, Search Torrents, Settings); open and servers in the head; ⋯ gone, widget settings and quit at the foot", true],
+    ["b", "a, and ⋯ kept"],
+    ["c", "No rows: ⋯ as today"]] },
+  { id: "WT5", s: "§3", q: "What's below the rows", opts: [
+    ["a", "Needs you only while anything does, then arriving (downloads, moves, rechecks) and landed today, each hidden while empty; the seeding sections gone", true],
+    ["b", "Arriving and landed only; needs you as the mark's count and one line"],
+    ["c", "Nothing below the rows"]] },
+  { id: "WT6", s: "§3", q: "What a needs-you row does", opts: [
+    ["a", "Shows the cause; ↵ / click raises omaseed on that torrent (ShowTorrent)", true],
+    ["b", "a, plus the first fix's word, which raises omaseed with that fix's sheet open"]] },
+  { id: "WT7", s: "§3", q: "An agent's ask in the bar", opts: [
+    ["a", "A band with the ask's words and its wait; ↵ brings the ask window forward; never allow or refuse there", true],
+    ["b", "Only the mark's \"?\""],
+    ["c", "Nothing in the bar"]] },
+  { id: "WT8", s: "§4", q: "How the mark says something needs you", opts: [
+    ["a", "A count at the mark's corner (\"?\" while an agent asks); the square keeps the mode, urgent only while something needs you", true],
+    ["b", "No number: the square urgent for anything that needs you"],
+    ["c", "The count as text under the mark"]] },
+  { id: "WT9", s: "§5", q: "Where the widget reads the skin from", opts: [
+    ["a", "The status file names the skin and its skin.json path; the widget reads that file with the app's rules", true],
+    ["b", "The status file carries the resolved tokens"],
+    ["c", "Only the two built-ins, drawn by name"]] },
+  { id: "WT10", s: "§6", q: "The status file and the bus", opts: [
+    ["a", "v3: alt.limits, burstMinutes, then and the popup's fields added, seven fields removed; PickAltSpeedFor and ActivateAction(\"ask\") new", true],
+    ["b", "Add within v2, remove nothing"]] },
+  { id: "WT11", s: "§7", q: "What wakes the console's rail as a failure", opts: [
+    ["a", "wakeOnError becomes wakeOnNeedsYou, default on; an ask wakes it too; the old key read as the new", true],
+    ["b", "Renamed and widened, default off"],
+    ["c", "wakeOnError as it is, plus a separate wakeOnAsk"]] },
+];
+const dec = $("#dec");
+for (const d of DEC) {
+  const box = document.createElement("div"); box.className = "q";
+  const inputs = d.opts.map(([v, label, rec]) => {
+    const id = `${d.id}-${v}`;
+    return `<label class="opt" for="${id}"><input id="${id}" type="radio" name="${d.id}" value="${v}" ${rec ? "checked" : ""}><span><b>${v}</b> · ${esc(label)}${rec ? `<span class="rec">recommended</span>` : ""}</span></label>`;
+  }).join("");
+  box.innerHTML = `<fieldset><legend><span class="id">${d.id}</span> · ${esc(d.q)} <span class="dim">${d.s}</span></legend>${inputs}</fieldset>`;
+  dec.append(box);
+}
+const notes = document.createElement("div"); notes.className = "q";
+notes.innerHTML = `<label for="free" style="color:var(--fg-bright);font-weight:500">Anything else</label><textarea id="free"></textarea>`;
+dec.append(notes);
+function answers() {
+  const out = ["docs/74 The widget: omaseed's menu under the mouse (2026-12-08):"];
+  for (const d of DEC) { const c = document.querySelector(`input[name="${d.id}"]:checked`); out.push(`${d.id} ${c ? c.value : "-"}`); }
+  const f = $("#free").value.trim(); if (f) out.push("", f);
+  $("#answers").value = out.join("\n");
+}
+dec.addEventListener("change", answers); $("#free").addEventListener("input", answers); answers();
+$("#copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#answers").value); } catch { $("#answers").select(); document.execCommand("copy"); }
+  $("#copied").hidden = false; setTimeout(() => { $("#copied").hidden = true; }, 1600);
+});
+})();
+</script>
+</body>
+</html>
