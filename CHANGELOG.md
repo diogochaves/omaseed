@@ -5,6 +5,36 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## v0.30.0 — 2026-12-08
+
+### Changed
+
+- **The bar widget is omaseed's menu under the mouse.** Its popup now opens on how omaseed is
+  running: **Normal · Turtle · Burst**, each with its limits, the one in force lit, and a line
+  saying when it ends and who chose it ("turtle until 07:00 · by the schedule"). One click
+  switches; Burst starts at once for your usual length, and while it runs, 30 min · 1 h ·
+  until I stop it move its end (`1` `2` `3` from the keyboard; the middle click still flips the
+  last pick). Under it, the rows of Omarchy's Trigger › Torrents: Pause or Resume Torrents, Add
+  Torrent (naming today's .torrent files or a magnet on the clipboard, and opening the add
+  window with them), Search Torrents, Settings. Below, what is arriving (downloads, moves,
+  rechecks), what landed today, and what needs you, only while anything does; an agent's
+  waiting ask shows as a band that brings its window forward. The mark in the bar shows a
+  count while something needs you, and "?" while an agent asks. The popup is drawn in
+  omaseed's own skin, Console included. Your share, Keeping alive and the hour of upload left
+  the popup; ⋯ is gone, its rows now in view. (#367, #368, #369, #370, #371)
+- The widget's settings: **wake on needs you** replaces wake on errors (on by default; a saved
+  choice carries over), **landed today** replaces Lately's rows, and **the count** on the mark
+  can be turned off.
+
+### For scripts
+
+- The status file is **schema v3** (`plugin/STATUS.md`): `alt.limits`, `alt.burstMinutes`,
+  `alt.then`, `sentence`, `needsYou`, `arriving`, `landed`, `ask` and `skin` added; `share`,
+  `uploadHour`, `week`, `alive`, `topSeeders`, `active` and `recent` removed. Omarchy's
+  Torrents menu reads the same fields as before.
+- New on the Status bus: `PickAltSpeedFor(s kind, i minutes)`; `ActivateAction` takes `ask`
+  and `needs-you`.
+
 ## v0.29.0 — 2026-12-08
 
 ### Added
