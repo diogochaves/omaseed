@@ -7,6 +7,8 @@ before it will tag a release.
 
 ## Unreleased
 
+## v0.28.0 — 2026-12-08
+
 ### Added
 
 - **The rail on the right, the status line on top.** Two new choices in Settings › Appearance ›
