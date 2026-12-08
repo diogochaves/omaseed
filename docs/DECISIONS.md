@@ -4357,3 +4357,7 @@ C4 D12 is kept (the square's outline still names the mode).
 - WT9 as built: a built-in skin has no file on disk, so omaseed writes the skin it draws,
   resolved (built-in, user, or Omarchy's for a broken one), to `$XDG_RUNTIME_DIR/omaseed/skin.json`
   (0600, atomic, at start and on a change, removed on a clean quit), and `skin.path` names it.
+- Amended 2026-12-08 by the maintainer after trying it: equal-height segments, ↓ over ↑ always;
+  the widget's settings as a gear beside open omaseed (the foot keeps quit); every block folds
+  from its head, remembered, with a one-line summary. (`space` and `z` come back for the folds;
+  the folds are `folds.json` again, beside the widget's state.)
