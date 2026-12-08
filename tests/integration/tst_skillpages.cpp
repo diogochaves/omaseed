@@ -110,6 +110,7 @@ private slots:
     void nothingSaidTwice();
     void mapAnswersTheTrial();
     void noBesideThisFile();
+    void layoutsPageNamesThePlacements();
 };
 
 void TestSkillPages::theFolderIsThere()
@@ -318,6 +319,15 @@ void TestSkillPages::noBesideThisFile()
                      QStringLiteral("\"ref: FILE\" is a page in ref/ beside this file: read it "
                                     "when the task needs it."));
     }
+}
+
+// DECISIONS C59 PL8: the layouts page says the two placement keys, with their values, among
+// the file's keys.
+void TestSkillPages::layoutsPageNamesThePlacements()
+{
+    const QString text = page(QStringLiteral("layouts.md"));
+    QVERIFY2(text.contains(QStringLiteral("side left or right")), "rail.side");
+    QVERIFY2(text.contains(QStringLiteral("\n  statusLine bottom or top")), "statusLine");
 }
 
 QTEST_GUILESS_MAIN(TestSkillPages)

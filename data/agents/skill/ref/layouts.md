@@ -21,10 +21,11 @@ units, 32 to 1200, null the default. Grep
   rows       order, hidden: needsYou arriving landed givingBack resting
   table      order, hidden: the columns; widths {column: units}
   rail       order, hidden: now categories folders tags trackers servers;
-             width (wins over the skin's density.railWidth)
+             width (wins over the skin's density.railWidth); side left or right
   details    placement auto, right or bottom; order, hidden: story files
              swarm trackers facts webSeeds; width, height
   console    columns: up to three lists of blocks; hidden
+  statusLine bottom or top (the window's foot, or under the title bar)
   speeds     title or status (the title bar or the status line)
   addWindow  two or one (columns)
 
