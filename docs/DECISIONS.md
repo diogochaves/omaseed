@@ -4228,3 +4228,31 @@ torrent after its names, links only in `finishLinks` with "check files"; a journ
 add-time check reads every piece present, as 4.1's does), live on the playground with an
 unfinished torrent whose files are aged with `os.utime`, and in `backup-walk.sh` FROM=hybrids,
 where Half Done (exported at 50 %) now reads 50 % on Transmission, stopped, its names kept.
+
+## C66 — A library leaving Transmission gets its .part names back (#361, ruled 2026-12-08)
+
+The maintainer's ruling on #361: option (b), as recommended; no board. **Extends** C64 to the
+way out of Transmission. With `rename-partial-files` on (Transmission's default), every check
+names a torrent's unfinished files `NAME.part`, and qBittorrent and Deluge look only for `NAME`:
+a torrent that leaves Transmission short of 100 % downloads again from nothing in its new
+client, and its `.part` files stay behind. Not only libraries an older omaseed crossed into
+Transmission: any Transmission used as it comes, with unfinished downloads.
+
+- **PB1.** Exporting a Transmission's torrents with N of them short of 100 %, the export says
+  so, with a switch **name unfinished files back**, **on** by default. N counts the short
+  torrents; where omaseed sees the disks it counts those with a `NAME.part` file instead. With
+  the setting off the switch is still offered (files keep a `.part` name from an earlier check
+  until the next one).
+- **PB2.** On, the run does what C64 PN2 does on the way in: turns the setting off before its
+  first check and records that in the job's journal, asks a `torrent_verify` for those N only
+  (Transmission names their files back), then turns the setting back on once none of them is
+  checking, only if it is still off. Cut off before that, the next look puts it back, as PN2
+  says. Never left changed without a line. Off, the line stays as a warning and the run touches
+  nothing.
+- **PB3.** omaseed writes no file itself: Transmission renames them. A check only reads, and
+  Transmission finds a file under either name, so it goes on working with the library. The
+  cost: those N pause while they are checked.
+- **PB4.** The result says which happened, as C64 PN3 does.
+- **Not now (c).** Renaming `NAME.part` to `NAME` on disk at import into qBittorrent or Deluge,
+  for a library whose Transmission is gone: only if someone meets it. It needs the disks in
+  sight and writes in the person's folders outside any client.
