@@ -388,6 +388,88 @@ function altUntilText(status) {
   return "· until " + altUntil(status)
 }
 
+// ------------------------------------------------------------------ the speed mode
+
+// DECISIONS C67 WT1: the preset in force, "off", "turtle" or "burst", as `alt.pick` names it.
+// An app from before `alt.pick` gives its on and kind: on and burst is burst, on otherwise
+// turtle (the set at rest), off is off.
+var SPEED_MODES = ["off", "turtle", "burst"]
+var SPEED_MODE_NAMES = { off: "Normal", turtle: "Turtle", burst: "Burst" }
+
+function speedMode(status) {
+  var alt = obj(status && status.alt)
+  if (SPEED_MODES.indexOf(alt.pick) >= 0) return alt.pick
+  if (alt.on !== true) return "off"
+  return altKind(status) === "burst" ? "burst" : "turtle"
+}
+
+// A preset's limits as the segment draws them: "↓ 2 MB/s ↑ 500 KB/s", ∞ for none. "" while
+// the app writes no `alt.limits` (an app from before C67).
+function presetLimits(status, mode) {
+  var limits = obj(obj(status && status.alt).limits)
+  if (!(mode in limits)) return ""
+  var l = obj(limits[mode])
+  return "↓ " + Format.limit(num(l.dl)) + " ↑ " + Format.limit(num(l.up))
+}
+
+// The server's burst length in minutes (Settings: 30, 60, 0 = until I stop it); 60 when the
+// app writes none.
+function burstMinutes(status) {
+  var m = obj(status && status.alt).burstMinutes
+  return typeof m === "number" && isFinite(m) && m >= 0 ? Math.floor(m) : 60
+}
+
+// The burst length chips (WT2): minutes and words, in the board's order.
+var BURST_LENGTHS = [[30, "30 min"], [60, "1 h"], [0, "until I stop it"]]
+
+// Which chip is lit while a burst runs: 0 when it runs until stopped (no end), else the
+// length this popup last asked for (`asked`, -1 for none), else the server's length; -1 when
+// none matches (not bursting).
+function burstLengthLit(status, asked) {
+  if (speedMode(status) !== "burst") return -1
+  if (altUntil(status) === "") return 0
+  var m = asked > 0 ? asked : burstMinutes(status)
+  return m > 0 ? m : -1
+}
+
+// The line under the segments (board 74 §2, `endLine()`): when the mode ends and who chose
+// it. A list of parts { text, tone }, tone "" (dim), "strong", "turtle" or "burst", so the
+// popup can colour them; `endLineText` joins them.
+function endLineParts(status) {
+  var alt = obj(status && status.alt)
+  var mode = speedMode(status)
+  var until = altUntil(status)
+  var byHand = alt.byHand === true
+  var p = []
+  function add(text, tone) { p.push({ text: text, tone: tone || "" }) }
+  if (mode === "burst") {
+    add("burst", "burst")
+    add(" ")
+    add(until !== "" ? "until " + until : "until you stop it", "strong")
+    add(" · by hand · ")
+    if (alt.then === "turtle") { add("then "); add("turtle", "turtle"); add(", as the schedule has it") }
+    else add("then normal")
+  } else if (mode === "turtle") {
+    add("turtle", "turtle")
+    if (until === "") { add(" · by hand · "); add("until you pick another", "strong") }
+    else { add(" "); add("until " + until, "strong"); add(byHand ? " · by hand" : " · by the schedule") }
+  } else if (until === "") {
+    add("normal · no schedule")
+  } else if (byHand) {
+    add("normal "); add("until " + until, "strong"); add(" · by hand, against the schedule")
+  } else {
+    add("normal · the schedule turns "); add("turtle", "turtle"); add(" on at " + until)
+  }
+  return p
+}
+
+function endLineText(status) {
+  return endLineParts(status).map(function(x) { return x.text }).join("")
+}
+
+// The line while the server doesn't answer: nothing can be picked (WT1).
+var SPEED_DEAD_LINE = "the server isn't answering · nothing can be picked"
+
 // "HOME · QBITTORRENT 5.2.3"
 function serverLine(status) {
   return serverWords(status).toUpperCase()

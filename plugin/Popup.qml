@@ -10,9 +10,10 @@ import "Status.js" as Status
 // The popup behind the mark (docs/20 §3): one view, in the shell's card style.
 //
 //   head      the live mark, "omaseed ↗", the server line (▾ with two servers or more:
-//             the servers), and four buttons: alt-speed, open omaseed, the widget's own
-//             settings (docs/21), and ⋯, the app's shared menu (docs/33 §11, D24)
-//   now       ↓ and ↑, the alternative limits while they are on, an hour of upload
+//             the servers), and three buttons: open omaseed, the widget's own settings
+//             (docs/21), and ⋯, the app's shared menu (docs/33 §11, D24)
+//   speed     ↓ and ↑, Normal · Turtle · Burst and when the mode ends (SpeedMode.qml,
+//             DECISIONS C67 WT1–WT3; `1` `2` `3` pick), then an hour of upload
 //   sections  Add, Your share, Keeping alive, In flight, Lately; each folds by its
 //             header or `space`, keeps one line while folded, and is remembered
 //
@@ -82,7 +83,9 @@ Panel {
       keys.forceActiveFocus()
       // Each opening shows the top (onOpenedChanged), so the cursor starts there too: one
       // left on a row further down would be out of sight, and j k would seem to do nothing.
-      if (root.targets.length > 0) root.cursorKey = root.targets[0].key
+      // The speed block's stops come first but the cursor starts past them, so ↵ right
+      // after opening never changes the speed mode.
+      root.cursorKey = root.firstSectionKey()
     })
   }
 
@@ -244,7 +247,7 @@ Panel {
     for (var j = 0; j < ids.length; j++) next[ids[j]] = anyOpen
     service.setFolds(next)
     var t = targetAt(cursorKey)
-    if (t) cursorKey = "h:" + t.section
+    if (t && t.section !== "speed") cursorKey = "h:" + t.section
   }
 
   function visibleSections() {
@@ -464,10 +467,13 @@ Panel {
 
   // ------------------------------------------------------------- cursor
 
-  // Every cursor stop in order: each section's header, then its rows while unfolded.
+  // Every cursor stop in order: the speed block's segments and chips (C67 WT3), then each
+  // section's header, then its rows while unfolded.
   readonly property var targets: {
     var out = []
     if (!running) return out
+    var speedKeys = speedMode ? speedMode.targets : []
+    for (var s = 0; s < speedKeys.length; s++) out.push({ key: speedKeys[s], section: "speed", hash: "" })
     var ids = visibleSections()
     for (var i = 0; i < ids.length; i++) {
       var id = ids[i]
@@ -492,6 +498,11 @@ Panel {
   readonly property string shownCursorKey: menuPart === "" ? cursorKey : ""
 
   function latelyKey(row) { return "lately:" + row.kind + ":" + row.hash }
+
+  function firstSectionKey() {
+    for (var i = 0; i < targets.length; i++) if (targets[i].section !== "speed") return targets[i].key
+    return targets.length > 0 ? targets[0].key : ""
+  }
 
   function targetIndex(key) {
     for (var i = 0; i < targets.length; i++) if (targets[i].key === key) return i
@@ -520,12 +531,13 @@ Panel {
       flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height), p.y + item.height + margin - flick.height)
   }
 
-  // ↵: Add on Add; open the folder on a Lately row; show the torrent on any other row;
-  // fold on any other header.
+  // ↵: a speed mode or a burst's length on the speed block; Add on Add; open the folder on
+  // a Lately row; show the torrent on any other row; fold on any other header.
   function activate(stopped) {
     if (!running) { openApp(); return }
     var t = targetAt(cursorKey)
     if (!t) return
+    if (t.section === "speed") { if (speedMode) speedMode.activate(t.key); return }
     if (t.section === "add") { addTicked(stopped); return }
     if (t.key.indexOf("h:") === 0) { toggleFold(t.section); return }
     if (!reachable) return
@@ -548,7 +560,7 @@ Panel {
 
   function foldCursorSection() {
     var t = targetAt(cursorKey)
-    if (t) toggleFold(t.section)
+    if (t && t.section !== "speed") toggleFold(t.section)
   }
 
   function goToAdd() {
@@ -569,9 +581,10 @@ Panel {
       list = [["j k", "move"], ["↵", "pick"], [menuPart === "servers" ? "ctrl+s" : "ctrl+.", "close"], ["esc", "back"]]
     } else {
       var t = targetAt(cursorKey)
-      var enter = !t ? "" : (t.section === "add" ? "add" : (t.key.indexOf("h:") === 0 ? "fold"
+      var enter = !t ? "" : (t.section === "speed" ? (t.key.indexOf("len:") === 0 ? "length" : "pick")
+                  : t.section === "add" ? "add" : (t.key.indexOf("h:") === 0 ? "fold"
                   : (t.section === "lately" ? "folder" : "show")))
-      list = [["a", "add"], ["o", "omaseed"], ["A", "alt-speed"], ["j k", "move"], ["space", "fold"], ["z", "fold all"], [",", "widget settings"]]
+      list = [["a", "add"], ["o", "omaseed"], ["1 2 3", "speed"], ["A", "flip"], ["j k", "move"], ["space", "fold"], ["z", "fold all"], [",", "widget settings"]]
       if (enter !== "") list.push(["↵", enter])
       if (t && t.section === "add") {
         if (t.source) list.push(["x", "tick"])
@@ -659,6 +672,8 @@ Panel {
         else if (event.text === "m") root.openAddSheet()
         else if (event.text === "o") root.openApp()
         else if (event.text === "A") { if (root.service && root.reachable) root.service.toggleAltSpeed() }
+        else if (event.text === "1" || event.text === "2" || event.text === "3")
+          speedMode.pick(Status.SPEED_MODES[Number(event.text) - 1])
         else if (event.text === "z") root.toggleAllFolds()
         else if (event.text === ",") root.openSettingsPage()
         else if (event.text === "s") root.showCursorTorrent()
@@ -856,30 +871,6 @@ Panel {
               spacing: Style.space(6)
 
               PanelActionButton {
-                id: altButton
-                visible: root.page === "main"
-                bordered: true
-                enabled: root.reachable
-                tooltipText: Status.altButtonTip(root.status)
-                foreground: root.altOn ? root.altInk : root.dim
-                hoverColor: root.altOn ? root.altInk : root.foreground
-                fontFamily: root.fontFamily
-                onClicked: if (root.service) root.service.toggleAltSpeed()
-                Accessible.role: Accessible.Button
-                // a11y-ignore A6: one of three words, by the kind of set the app has; it changes when that does
-                Accessible.name: Status.altButtonName(root.status)
-                Accessible.description: (root.altOn ? "on, " : "") + "shortcut A"
-                Accessible.onPressAction: if (!("accessibleName" in altButton) && altButton.enabled) altButton.clicked()
-                LineIcon {
-                  anchors.centerIn: parent
-                  size: Style.font.icon
-                  name: root.altKind === "burst" ? "burst" : "altSpeed"
-                  color: parent.foreground
-                  opacity: parent.enabled ? 1 : 0.5
-                }
-              }
-
-              PanelActionButton {
                 id: openButton
                 visible: root.page === "main"
                 bordered: true
@@ -1036,68 +1027,32 @@ Panel {
             }
           }
 
-          // ====================================================== now
+          // ====================================================== speed
 
           Column {
             visible: root.page === "main" && root.running
             width: parent.width
             spacing: Style.space(10)
 
-            Row {
-              spacing: Style.space(28)
-
-              Stat {
-                arrow: "↓"
-                arrowColor: root.altSlows ? root.yellow : root.downInk
-                value: root.reachable ? Format.speed(root.speedNow.dl) : "—"
-                valueColor: root.altSlows ? root.yellow : root.foreground
-                caption: "Download"
-                foreground: root.foreground
-                fontFamily: root.fontFamily
-              }
-
-              Stat {
-                arrow: "↑"
-                arrowColor: root.altSlows ? root.yellow : root.upInk
-                value: root.reachable ? Format.speed(root.speedNow.up) : "—"
-                valueColor: root.altSlows ? root.yellow : root.foreground
-                caption: "Upload"
-                foreground: root.foreground
-                fontFamily: root.fontFamily
-              }
-            }
-
-            Row {
-              visible: root.reachable && root.altOn
-              spacing: Style.space(6)
-              Accessible.role: Accessible.StaticText
-              // a11y-ignore A6: a label, not a control; a screen reader reads it when it gets there, and its changes are not announced
-              Accessible.name: Status.spoken(Status.altLine(root.status, true))
-
-              LineIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                name: root.altKind === "burst" ? "burst" : "altSpeed"
-                size: Style.font.body
-                color: root.altInk
-              }
-
-              Text {
-                textFormat: Text.PlainText
-                text: Status.altLine(root.status, false)
-                color: root.altInk
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.bodySmall
-              }
-
-              // docs/31 W2: the end, dimmer.
-              Text {
-                visible: text !== ""
-                textFormat: Text.PlainText
-                text: Status.altUntilText(root.status)
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.bodySmall
-              }
+            // Board 74 §2 (DECISIONS C67 WT1–WT3): ↓ ↑ and Normal · Turtle · Burst.
+            SpeedMode {
+              id: speedMode
+              width: parent.width
+              status: root.status
+              reachable: root.reachable
+              speed: root.speedNow
+              service: root.service
+              cursorKey: root.shownCursorKey
+              foreground: root.foreground
+              dim: root.dim
+              accent: root.accent
+              green: root.green
+              yellow: root.yellow
+              downInk: root.downInk
+              upInk: root.upInk
+              fontFamily: root.fontFamily
+              onHovered: function(key) { root.cursorKey = key }
+              onCursorItem: function(item) { root.reveal(item) }
             }
 
             Column {

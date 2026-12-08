@@ -169,6 +169,12 @@ Item {
   }
 
   function toggleAltSpeed() { call("ToggleAltSpeed") }
+  // DECISIONS C67 WT1, WT2: a preset by name ("off", "turtle", "burst"); a burst with its
+  // length in minutes from now (0: until stopped), the server's saved length unchanged.
+  function pickAltSpeed(kind) { if (kind) call("PickAltSpeed", "s", [String(kind)]) }
+  function pickAltSpeedFor(kind, minutes) {
+    if (kind) call("PickAltSpeedFor", "si", [String(kind), String(Math.max(0, Math.floor(Number(minutes) || 0)))])
+  }
   function showTorrent(hash) { if (hash) call("ShowTorrent", "s", [String(hash)]) }
   function openFolder(hash) { if (hash) call("OpenFolder", "s", [String(hash)]) }
   // docs/33 §11 (D24): the shared menu. A server row switches the app; any other row is the

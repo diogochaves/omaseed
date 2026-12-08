@@ -54,7 +54,12 @@ Scrolling does nothing, on purpose.
 
 ## The popup
 
-The head has four buttons: alternative speed limits, open omaseed, the widget's settings, and
+Under the head, the speed mode: ↓ and ↑, then **Normal · Turtle · Burst** with each one's
+limits, the one in force lit, and a line saying when it ends and who chose it (the schedule or
+you). A click, or `1` `2` `3`, picks one; Burst starts at once for the server's length, and
+while it runs, **30 min · 1 h · until I stop it** move its end. `A` still flips the last pick.
+
+The head has three buttons: open omaseed, the widget's settings, and
 ⋯, omaseed's own menu, the one its tray icon shows: the servers (with two or more),
 alternative limits, stop all, start all, add, omaseed's settings, and quit. With two servers
 or more the server line under the title ends in ▾ and opens just the servers; a pick switches
