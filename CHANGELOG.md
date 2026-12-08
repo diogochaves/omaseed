@@ -22,6 +22,10 @@ before it will tag a release.
   count while something needs you, and "?" while an agent asks. The popup is drawn in
   omaseed's own skin, Console included. Your share, Keeping alive and the hour of upload left
   the popup; ⋯ is gone, its rows now in view. (#367, #368, #369, #370, #371)
+- Every block of the popup **folds** from its header (or `space`; `z` for all) and keeps a
+  one-line summary ("burst until 19:32 · ↓ 9.80 ↑ 2.00 MB/s"); the widget remembers what you
+  folded. The key hints are hidden until you ask (`?`, or the foot's keys button), the
+  widget's settings are a gear beside open omaseed, and Quit omaseed is a button.
 - The widget's settings: **wake on needs you** replaces wake on errors (on by default; a saved
   choice carries over), **landed today** replaces Lately's rows, and **the count** on the mark
   can be turned off.
