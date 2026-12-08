@@ -39,7 +39,7 @@ optdepends=(
     'omabox: check a skin in every theme, in a desktop of its own'
 )
 source=("$pkgname-$pkgver.tar.gz::https://github.com/diogochaves/omaseed/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('745f567be24032d349d05fa6f3e4f0f0b63d87cc6e2c572a799149e2281f8093')
 
 # omaseed.install only speaks (DECISIONS C48 AS8, AS10): on install, and on the upgrade that
 # crosses 0.16.0, it says how to link the agent skill (omaseed skill link); before removal, that
