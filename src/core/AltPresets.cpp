@@ -214,6 +214,33 @@ qint64 AltPresets::burstUp() const
     return qMax<qint64>(0, entry().value(QStringLiteral("burstUp")).toInteger(kDefaultBurstUp));
 }
 
+qint64 AltPresets::offDl() const
+{
+    return qMax<qint64>(0, serverLimit("dl_limit"));
+}
+
+qint64 AltPresets::offUp() const
+{
+    return qMax<qint64>(0, serverLimit("up_limit"));
+}
+
+QString AltPresets::burstThen() const
+{
+    // As endBurst decides it: the schedule's mode at the moment the burst ends.
+    QDateTime at;
+    if (burstOn())
+        at = burstUntil();
+    else if (burstMinutes() > 0)
+        at = now().addSecs(qint64(burstMinutes()) * 60);
+    if (!at.isValid())
+        at = now();
+    if (!m_preferences || !m_preferences->isLoaded())
+        return QStringLiteral("normal");
+    const AltSchedule schedule = AltSchedule::fromPreferences(m_preferences->values());
+    return schedule.known() && schedule.enabled() && schedule.onAt(at) ? QStringLiteral("turtle")
+                                                                       : QStringLiteral("normal");
+}
+
 QVariantMap AltPresets::values() const
 {
     if (!isLoaded())
@@ -355,36 +382,8 @@ bool AltPresets::pick(const QString &kind)
 {
     if (m_server.isEmpty() || !m_client)
         return false;
-    if (kind == QLatin1String("burst")) {
-        if (!isLoaded())
-            return false;
-        QJsonObject e = entry();
-        QJsonObject run = e.value(kRunning).toObject();
-        if (run.isEmpty()) {
-            // The turtle is saved before anything is sent: a crash from here on still finds it.
-            run.insert(QStringLiteral("turtleDl"), qMax<qint64>(0, serverLimit("alt_dl_limit")));
-            run.insert(QStringLiteral("turtleUp"), qMax<qint64>(0, serverLimit("alt_up_limit")));
-        }
-        run.insert(QStringLiteral("dl"), burstDl());
-        run.insert(QStringLiteral("up"), burstUp());
-        const int minutes = burstMinutes();
-        run.insert(QStringLiteral("until"),
-                   minutes > 0 ? now().addSecs(qint64(minutes) * 60).toString(Qt::ISODate)
-                               : QString());
-        e.insert(kRunning, run);
-        e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
-        m_recovered = true; // what runs is this run's own
-        setEntry(e);
-        armTimer();
-        const qint64 dl = burstDl();
-        const qint64 up = burstUp();
-        const QString server = m_server;
-        write(dl, up, true, [this, server, dl, up, minutes](bool ok) {
-            if (ok && server == m_server)
-                Q_EMIT picked(QStringLiteral("burst"), dl, up, minutes);
-        });
-        return true;
-    }
+    if (kind == QLatin1String("burst"))
+        return startBurst(burstMinutes());
     const bool on = kind == QLatin1String("turtle");
     if (!on && kind != QLatin1String("off"))
         return false;
@@ -412,6 +411,62 @@ bool AltPresets::pick(const QString &kind)
             m_client->toggleAltSpeed();
         landed();
     });
+    return true;
+}
+
+bool AltPresets::startBurst(int minutes)
+{
+    if (m_server.isEmpty() || !m_client || !isLoaded())
+        return false;
+    QJsonObject e = entry();
+    QJsonObject run = e.value(kRunning).toObject();
+    if (run.isEmpty()) {
+        // The turtle is saved before anything is sent: a crash from here on still finds it.
+        run.insert(QStringLiteral("turtleDl"), qMax<qint64>(0, serverLimit("alt_dl_limit")));
+        run.insert(QStringLiteral("turtleUp"), qMax<qint64>(0, serverLimit("alt_up_limit")));
+    }
+    run.insert(QStringLiteral("dl"), burstDl());
+    run.insert(QStringLiteral("up"), burstUp());
+    run.insert(QStringLiteral("until"),
+               minutes > 0 ? now().addSecs(qint64(minutes) * 60).toString(Qt::ISODate) : QString());
+    e.insert(kRunning, run);
+    e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
+    m_recovered = true; // what runs is this run's own
+    setEntry(e);
+    armTimer();
+    const qint64 dl = burstDl();
+    const qint64 up = burstUp();
+    const QString server = m_server;
+    write(dl, up, true, [this, server, dl, up, minutes](bool ok) {
+        if (ok && server == m_server)
+            Q_EMIT picked(QStringLiteral("burst"), dl, up, minutes);
+    });
+    return true;
+}
+
+bool AltPresets::pickFor(const QString &kind, int minutes)
+{
+    if (kind != QLatin1String("burst"))
+        return pick(kind);
+    if (minutes < 0 || m_server.isEmpty() || !m_client)
+        return false;
+    // A burst whose limits are off on the server (turned off elsewhere) is started again.
+    if (current() != QLatin1String("burst"))
+        return startBurst(minutes);
+    // C67 WT2 a: a running burst keeps its limits; only its end moves, counted from now.
+    QJsonObject e = entry();
+    QJsonObject run = e.value(kRunning).toObject();
+    run.insert(QStringLiteral("until"),
+               minutes > 0 ? now().addSecs(qint64(minutes) * 60).toString(Qt::ISODate) : QString());
+    e.insert(kRunning, run);
+    e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
+    setEntry(e);
+    armTimer();
+    // Nothing to send: the set already holds burst's limits, so it has landed.
+    Q_EMIT picked(QStringLiteral("burst"),
+                  run.value(QStringLiteral("dl")).toInteger(),
+                  run.value(QStringLiteral("up")).toInteger(),
+                  minutes);
     return true;
 }
 

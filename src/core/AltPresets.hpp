@@ -59,6 +59,13 @@ class AltPresets : public QObject
     Q_PROPERTY(qint64 turtleUp READ turtleUp NOTIFY changed)
     Q_PROPERTY(qint64 burstDl READ burstDl NOTIFY changed)
     Q_PROPERTY(qint64 burstUp READ burstUp NOTIFY changed)
+    /// Off's limits in bytes/s, 0 for none: the server's global set (DECISIONS C67 WT1).
+    Q_PROPERTY(qint64 offDl READ offDl NOTIFY changed)
+    Q_PROPERTY(qint64 offUp READ offUp NOTIFY changed)
+    /// "normal" or "turtle": what a burst hands back to when it ends, from the schedule at
+    /// its end (a running burst's, or one picked now for burstMinutes; now for one until it
+    /// is stopped). C67 WT1.
+    Q_PROPERTY(QString burstThen READ burstThen NOTIFY changed)
     /// Settings' rows (as ServerPreferences): `alt_dl_limit`, `alt_up_limit` (the turtle),
     /// `burst_dl_limit`, `burst_up_limit`, `burst_minutes`.
     Q_PROPERTY(QVariantMap values READ values NOTIFY changed)
@@ -94,6 +101,9 @@ public:
     qint64 turtleUp() const;
     qint64 burstDl() const;
     qint64 burstUp() const;
+    qint64 offDl() const;
+    qint64 offUp() const;
+    QString burstThen() const;
     QVariantMap values() const;
     bool isLoaded() const;
     QStringList pendingKeys() const;
@@ -108,6 +118,10 @@ public:
     /// "off", "turtle" or "burst". False when it can't be done yet (no server, the
     /// preferences not read).
     Q_INVOKABLE bool pick(const QString &kind);
+    /// DECISIONS C67 WT2 a: as pick, but a burst lasts `minutes` from now (0 until it is
+    /// stopped), and a running burst only has its end moved. The server's burstMinutes is not
+    /// changed. Turtle and off ignore `minutes`; false for a negative one.
+    Q_INVOKABLE bool pickFor(const QString &kind, int minutes);
     /// A: off while the alternative limits are on, else the last pick on.
     Q_INVOKABLE bool toggle();
     /// Ends a running burst now: the turtle written back, the alternative limits as the
@@ -129,6 +143,8 @@ Q_SIGNALS:
 
 private:
     QDateTime now() const;
+    /// pick("burst") for `minutes` (0 until it is stopped).
+    bool startBurst(int minutes);
     QJsonObject entry() const;
     void setEntry(const QJsonObject &entry);
     QJsonObject running() const;

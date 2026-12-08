@@ -23,6 +23,7 @@ private slots:
     void aRunningBurstKeepsTheTurtleAside();
     void aSetSomeoneElseWroteIsForgotten();
     void aSetAnEngineRoundedIsStillBursts();
+    void offsLimitsAndWhatABurstHandsBackTo();
 };
 
 namespace {
@@ -180,6 +181,53 @@ void TestAltPresets::aSetAnEngineRoundedIsStillBursts()
     QVERIFY(presets.burstOn());
     QCOMPARE(stored.count(), 0);
     QCOMPARE(presets.turtleDl(), 300 * 1024);
+}
+
+// DECISIONS C67 WT1: off's limits are the server's global set; a burst hands back to what
+// the schedule has at its end (a running one's `until`, else one picked now for the server's
+// length, else now). WT2: pickFor needs a server and a client, as pick does, and refuses a
+// negative length.
+void TestAltPresets::offsLimitsAndWhatABurstHandsBackTo()
+{
+    ServerPreferences prefs(nullptr);
+    QVariantMap values = serverValues(300 * 1024, 50 * 1024);
+    values.insert({{QStringLiteral("scheduler_enabled"), true},
+                   {QStringLiteral("schedule_from_hour"), 23},
+                   {QStringLiteral("schedule_from_min"), 0},
+                   {QStringLiteral("schedule_to_hour"), 7},
+                   {QStringLiteral("schedule_to_min"), 0},
+                   {QStringLiteral("scheduler_days"), 0}});
+    GlobalState state;
+    AltPresets presets;
+    const QDateTime at(QDate(2026, 12, 8), QTime(22, 20));
+    presets.setClock([at]() { return at; });
+    presets.setPreferences(&prefs);
+    presets.setGlobalState(&state);
+    QCOMPARE(presets.burstThen(), QStringLiteral("normal")); // nothing read
+    QVERIFY(!presets.pickFor(QStringLiteral("burst"), 30));  // no server, no client
+    presets.setServer(QStringLiteral("public"));
+    prefs.setOffline(values);
+    QVERIFY(!presets.pickFor(QStringLiteral("burst"), -1));
+
+    QCOMPARE(presets.offDl(), 0);
+    QCOMPARE(presets.offUp(), 4 * 1024 * 1024);
+    // An hour from 22:20 is in the schedule's 23:00–07:00; half an hour isn't.
+    QCOMPARE(presets.burstThen(), QStringLiteral("turtle"));
+    presets.setBurstMinutes(30);
+    QCOMPARE(presets.burstThen(), QStringLiteral("normal"));
+    presets.setBurstMinutes(0); // until stopped: the schedule now
+    QCOMPARE(presets.burstThen(), QStringLiteral("normal"));
+
+    // A running burst: its own end decides.
+    QJsonObject store = runningStore(0, 2 * 1024 * 1024);
+    QJsonObject entry = store.value(QStringLiteral("public")).toObject();
+    QJsonObject run = entry.value(QStringLiteral("running")).toObject();
+    run.insert(QStringLiteral("until"), at.addSecs(2 * 3600).toString(Qt::ISODate));
+    entry.insert(QStringLiteral("running"), run);
+    store.insert(QStringLiteral("public"), entry);
+    presets.setStore(store);
+    QVERIFY(presets.burstOn());
+    QCOMPARE(presets.burstThen(), QStringLiteral("turtle"));
 }
 
 QTEST_MAIN(TestAltPresets)
