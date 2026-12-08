@@ -8,7 +8,7 @@
 # or changing a `%n` string, then fill the new numerus forms (Qt Linguist, or by hand). The
 # build itself never writes the .ts. tests/i18n checks the forms and that the file is in sync
 # with the sources.
-qt_add_library(omaseed-i18n STATIC
+qt_add_library(omaseed-i18n ${OMASEED_LIBRARY_TYPE}
     Translations.cpp
     Translations.hpp
 )

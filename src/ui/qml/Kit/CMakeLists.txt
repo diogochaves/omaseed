@@ -2,6 +2,9 @@
 # Keep QML_FILES one per line and alphabetical. Theme is Theme.qml, a singleton over the C++
 # theme from omaseed-integration (registered into this module as ThemeBase by ThemeForeign.hpp).
 qt_add_library(omaseed-kit STATIC)
+# #364: Qt compiles each QML file to C++, and that generated code's full debug info made
+# every test linking it 219 MB. Line tables (-g1) keep file:line in a backtrace.
+target_compile_options(omaseed-kit PRIVATE "$<$<CONFIG:Debug,RelWithDebInfo>:-g1>")
 
 # `pragma Singleton` alone builds fine, but qmllint only trusts the type if qmldir says so too;
 # this must be set before qt_add_qml_module reads the source list.

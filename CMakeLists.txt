@@ -25,6 +25,27 @@ if(OMASEED_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
 endif()
 option(BUILD_TESTING "Build the unit and QML tests" ON)
 
+# #364: a development tree was 22-26 GB, every test a static copy of the app with full debug
+# info. Outside Release the four C++ libraries are shared, so their code is linked once, and
+# debug info goes once per object into a .dwo, never into each linked test. The package
+# (Release) stays one static binary.
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(omaseed_shared_default OFF)
+else()
+    set(omaseed_shared_default ON)
+endif()
+option(OMASEED_SHARED_LIBS "Build omaseed's C++ libraries shared (default outside Release)"
+    ${omaseed_shared_default})
+if(OMASEED_SHARED_LIBS)
+    set(OMASEED_LIBRARY_TYPE SHARED)
+else()
+    set(OMASEED_LIBRARY_TYPE STATIC)
+endif()
+option(OMASEED_SPLIT_DWARF "Keep debug info out of linked binaries (-gsplit-dwarf)" ON)
+if(OMASEED_SPLIT_DWARF AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options("$<$<CONFIG:Debug,RelWithDebInfo>:-gsplit-dwarf>")
+endif()
+
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Sql Qml Quick QuickControls2 QuickLayouts DBus Svg Widgets LinguistTools)
 if(BUILD_TESTING)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test QuickTest)

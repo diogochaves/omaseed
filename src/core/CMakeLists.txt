@@ -1,7 +1,7 @@
 # omaseed-core: pure Qt (Core + Network). No QML, no GUI, fully unit-tested.
 configure_file(BuildConfig.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/omaseed/core/BuildConfig.hpp" @ONLY)
 
-qt_add_library(omaseed-core STATIC
+qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     ActionOutcome.cpp
     ActionOutcome.hpp
     AgentAnswers.cpp

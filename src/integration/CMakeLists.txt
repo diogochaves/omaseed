@@ -1,5 +1,5 @@
 # omaseed-integration: the desktop glue (D-Bus, tray, notifications, theme, xdg).
-qt_add_library(omaseed-integration STATIC
+qt_add_library(omaseed-integration ${OMASEED_LIBRARY_TYPE}
     AgentBus.cpp
     AgentBus.hpp
     AgentClient.cpp

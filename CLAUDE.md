@@ -60,7 +60,7 @@ docs/                     architecture, decisions, the design (spec v2 and the b
 
 ```
 export PATH="/usr/lib/qt6/bin:$PATH"            # qmllint, qmlformat, qmlls, qmltestrunner
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug  # shared libs + split DWARF outside Release (#364); one build/ per checkout, reused, never a second tree
 cmake --build build
 ctest --test-dir build --output-on-failure        # unit + qml tests
 ctest --test-dir build -L skin-console            # the QML suite again, under the Console skin

@@ -1,6 +1,9 @@
 # Module Omaseed.Views: the screens, each fed by a model.
 # Keep QML_FILES one per line and alphabetical.
 qt_add_library(omaseed-views STATIC)
+# #364: Qt compiles each QML file to C++, and that generated code's full debug info made
+# every test linking it 219 MB. Line tables (-g1) keep file:line in a backtrace.
+target_compile_options(omaseed-views PRIVATE "$<$<CONFIG:Debug,RelWithDebInfo>:-g1>")
 
 qt_add_qml_module(omaseed-views
     URI Omaseed.Views
