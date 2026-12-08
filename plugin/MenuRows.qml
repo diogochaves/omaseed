@@ -151,7 +151,8 @@ Column {
 
         Text {
           readonly property string word: root.skin.kana(row.modelData.id)
-          visible: word !== ""
+          // Whole or not at all: a kana cut in half reads as another word.
+          visible: word !== "" && labelText.implicitWidth + parent.spacing + implicitWidth <= parent.width
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: word

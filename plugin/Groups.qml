@@ -116,6 +116,7 @@ Column {
 
       Text {
         id: headTitle
+        anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: head.title.toUpperCase()
         color: head.red ? root.urgent : root.dim
@@ -130,6 +131,7 @@ Column {
 
       Text {
         visible: head.kanaWord !== ""
+        anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: head.kanaWord
         color: root.dim
@@ -139,6 +141,7 @@ Column {
       }
 
       Text {
+        anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: root.skin.numeral(head.count)
         color: root.foreground
