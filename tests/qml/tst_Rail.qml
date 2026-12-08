@@ -1020,6 +1020,71 @@ TestCase {
         tryCompare(findChild(rail, "railEdgeTip"), "shown", false);
     }
 
+    // DECISIONS C59 PL1 a, PL3 a: on the window's right the inner edge flips: the hairline
+    // and the drag on the rail's left, dragging left widens, the tab straddles the left edge
+    // (› folds, ‹ unfolds), the tips sit left of it, and `h` hands the focus back.
+    function test_rightSideFlipsTheEdge() {
+        testCase.width = 900;
+        const rail = createTemporaryObject(railComponent, testCase, {
+                                               "height": 600,
+                                               "headHeight": Theme.titleBarHeight,
+                                               "side": "right"
+                                           });
+        rail.anchors.right = testCase.right;
+        const chosen = createTemporaryObject(spyComponent, testCase, {
+                                                 "target": rail,
+                                                 "signalName": "widthChosen"
+                                             });
+        const back = createTemporaryObject(spyComponent, testCase, {
+                                               "target": rail,
+                                               "signalName": "focusTable"
+                                           });
+        compare(rail.x + rail.width, testCase.width);
+        // The rows sit right of the hairline, flush with the window's edge.
+        verify(rail.markButton.x > 0);
+        compare(rail.markButton.x + rail.markButton.width, rail.width);
+        const edge = findChild(rail, "railEdge");
+        compare(edge.x, 0);
+
+        // Dragging left widens; the width tip sits left of the rail.
+        const y = edge.y + edge.height / 2;
+        const x0 = rail.x + Theme.space(3);
+        mousePress(rail, Theme.space(3), y);
+        mouseMove(testCase, x0 - 20, y);
+        mouseMove(testCase, x0 - 60, y);
+        verify(rail.resizing);
+        compare(rail.width, Theme.railWidth + 60);
+        compare(rail.x + rail.width, testCase.width);
+        const widthTip = findChild(rail, "railWidthTip");
+        verify(widthTip.x + widthTip.width < 0);
+        mouseRelease(testCase, x0 - 60, y);
+        compare(chosen.count, 1);
+        compare(chosen.signalArguments[0][0], Theme.railWidth + 60);
+
+        // The tab on the left edge: › folds, ‹ unfolds; its tip left of it.
+        const tab = findChild(rail, "railEdgeTab");
+        const glyph = findChild(rail, "railEdgeTabGlyph");
+        compare(tab.x + tab.width / 2, 0);
+        compare(glyph.text, Glyphs.chevronRight);
+        mouseMove(rail, rail.width / 2, 300);
+        mouseMove(tab, tab.width / 2, tab.height / 2);
+        const tip = findChild(rail, "railEdgeTip");
+        tryCompare(tip, "shown", true);
+        compare(tip.text, "fold the rail · ctrl+b");
+        verify(tip.panelItem.x + tip.panelItem.width <= tab.mapToItem(tip, 0, 0).x);
+        rail.compact = true;
+        compare(glyph.text, Glyphs.chevronLeft);
+        mouseMove(testCase, 2, testCase.height - 2);
+        tryCompare(tip, "shown", false);
+
+        // `h` hands the focus back; `l` points at the window's edge and does nothing.
+        rail.forceActiveFocus();
+        keyClick(Qt.Key_L);
+        compare(back.count, 0);
+        keyClick(Qt.Key_H);
+        compare(back.count, 1);
+    }
+
     // DECISIONS C32 D1 a: the rail's foot is a settings row under the servers, its key "," on
     // alt and in its tip; folded, the gear alone. Not a cursor stop.
     function test_the_foot_is_a_settings_row() {

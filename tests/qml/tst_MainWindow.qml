@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Omaseed
 import Omaseed.Kit
+import Omaseed.Views
 
 // #156: Main.qml's own sizes once Theme.space() follows the base size live. What is inside the
 // window follows it; the window keeps the size it opened at, so a tiled one never asks for more
@@ -10,12 +11,23 @@ TestCase {
     id: testCase
 
     name: "MainWindow"
+    // The MainView cases draw in the test's window: a rail in a hidden item reads as hidden.
+    visible: true
     when: windowShown
 
     Component {
         id: mainComponent
 
         Main {}
+    }
+
+    Component {
+        id: viewComponent
+
+        MainView {
+            height: 820
+            width: 1360
+        }
     }
 
     Component {
@@ -33,6 +45,77 @@ TestCase {
 
     function cleanup() {
         TestTheme.setBaseSize(0); // qmllint disable unqualified
+        App.layout.edit("rail.side", undefined);
+        App.layout.edit("details.placement", undefined);
+    }
+
+    function xOf(view: Item, item: Item): real {
+        return item.mapToItem(view, 0, 0).x;
+    }
+
+    // DECISIONS C59 PL1 a: under omarchy the rail is on the left, as it always was: the title
+    // bar, the body and the status line start at its edge and end at the window's.
+    function test_leftDrawsToday() {
+        App.loadDemo(4);
+        const view = createTemporaryObject(viewComponent, testCase) as MainView;
+        compare(App.layout.railSide, "left");
+        const rail = view.rail;
+        compare(rail.side, "left");
+        compare(rail.x, 0);
+        compare(testCase.xOf(view, view.titleBar), rail.width);
+        compare(testCase.xOf(view, view.titleBar) + view.titleBar.width, view.width);
+        compare(testCase.xOf(view, view.statusLine), rail.width);
+        compare(testCase.xOf(view, view.split) + view.split.width, view.width);
+    }
+
+    // C59 PL1 a, PL2 a, PL3 a: `rail.side: right` puts the rail on the window's right edge,
+    // full height; details on the right read list · details · rail; `l` walks table → details
+    // → rail and `h` back; folded details or details below, `l` goes from the table to the rail.
+    function test_rightOrder() {
+        App.loadDemo(4);
+        const view = createTemporaryObject(viewComponent, testCase) as MainView;
+        verify(App.layout.edit("rail.side", "right"));
+        verify(App.layout.edit("details.placement", "right"));
+        wait(0); // the view's startup state (Qt.callLater) takes the keys home first
+        const rail = view.rail;
+        compare(rail.side, "right");
+        compare(rail.x + rail.width, view.width);
+        compare(rail.y, 0);
+        compare(rail.height, view.height);
+        compare(testCase.xOf(view, view.titleBar), 0);
+        compare(testCase.xOf(view, view.titleBar) + view.titleBar.width, rail.x);
+        compare(testCase.xOf(view, view.statusLine) + view.statusLine.width, rail.x);
+        compare(testCase.xOf(view, view.split) + view.split.width, rail.x);
+        verify(view.split.docked);
+        const tableX = testCase.xOf(view, view.table);
+        const detailsX = testCase.xOf(view, view.details);
+        verify(tableX < detailsX, "the table is not left of the details");
+        verify(detailsX + view.details.width <= rail.x, "the details are not left of the rail");
+
+        view.setView("library");
+        view.table.forceActiveFocus();
+        verify(view.detailsColumnOpen);
+        keyClick(Qt.Key_L);
+        verify(view.details.activeFocus, "l from the table: not the details");
+        keyClick(Qt.Key_L);
+        verify(rail.activeFocus, "l from the details: not the rail");
+        keyClick(Qt.Key_L);
+        verify(rail.activeFocus, "l at the window's edge left the rail");
+        keyClick(Qt.Key_H);
+        verify(view.details.activeFocus, "h from the rail: not the details");
+        keyClick(Qt.Key_H);
+        verify(view.table.activeFocus, "h from the details: not the table");
+        keyClick(Qt.Key_H);
+        verify(view.table.activeFocus, "h from the table went somewhere");
+
+        // Details below: `l` from the table to the rail, `h` back to the table.
+        verify(App.layout.edit("details.placement", "bottom"));
+        verify(!view.detailsColumnOpen);
+        view.table.forceActiveFocus();
+        keyClick(Qt.Key_L);
+        verify(rail.activeFocus, "l with the details below: not the rail");
+        keyClick(Qt.Key_H);
+        verify(view.table.activeFocus, "h with the details below: not the table");
     }
 
     function test_a_base_size_change_keeps_the_window_size() {

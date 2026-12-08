@@ -54,6 +54,8 @@ Item {
     }
     /// `i` in Main: the pane folds away entirely.
     property bool collapsed: false
+    /// DECISIONS C59 PL3 a: a rail is drawn right of the pane, so `l` off a folder goes to it.
+    property bool railBeyond: false
     /// #201 F16: Main tells its columns apart (h / l move the keys across them): the current
     /// tab's line is lit while this pane has the keys (`keysHere`) and dim while it hasn't.
     property bool keysShown: false
@@ -150,6 +152,8 @@ Item {
     signal openFileRequested(string path)
     /// `h` on anything that is not an open folder hands the focus back to the table.
     signal focusTable
+    /// C59 PL3 a: `l` asks for the rail, drawn right of the pane.
+    signal focusRail
     /// `a` add, `d` remove, `R` reannounce. `urls`: what `d` removes, the tab's selection or
     /// else the cursor's row (#51 D15), never DHT, PeX or LSD; empty for add and reannounce.
     signal trackerAction(string action, var urls)
@@ -286,10 +290,13 @@ Item {
         return true;
     }
 
-    /// `l` on a folder row of the Files tab.
+    /// `l` on a folder row of the Files tab; anywhere else, on to a rail drawn right of the
+    /// pane (`railBeyond`, DECISIONS C59 PL3 a).
     function unfold() {
         if (root.currentTab === 1 && root.details.files.isFolder(root.filesCursor))
             root.details.files.setExpanded(root.filesCursor, true);
+        else if (root.railBeyond)
+            root.focusRail();
     }
 
     /// `h`: closes an open folder, and otherwise gives the focus back to the table.

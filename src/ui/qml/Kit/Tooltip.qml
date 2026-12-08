@@ -42,14 +42,16 @@ Item {
     property bool _open: false
 
     /// Ask for the panel at `x`, `y` (this item's coordinates, the pointer's position). The
-    /// panel is drawn below and right of it when there is room.
-    function showAt(x: int, y: int, text: string): void {
+    /// panel is drawn below and right of it when there is room; below and left with `leftward`.
+    function showAt(x: int, y: int, text: string, leftward = false): void {
         if (text.length === 0) {
             root.hide();
             return;
         }
         root.text = text;
         internal.below = false;
+        // A missing default reads undefined in a typed function (see showFor).
+        internal.leftward = leftward === true;
         internal.wantX = x;
         internal.wantY = y;
         if (root._open) // already up: follow the pointer without blinking
@@ -103,6 +105,9 @@ Item {
         property bool below: false
         /// `showFor(…, true)`: over the item first.
         property bool above: false
+        /// `showAt(…, true)`: left of the point, its gap away (DECISIONS C59 PL1 a: the tips
+        /// of a rail on the right).
+        property bool leftward: false
         property int wantX: 0
         property int wantY: 0
         property real itemX: 0
@@ -132,7 +137,8 @@ Item {
         readonly property int padding: Theme.space(6)
         readonly property real wantX: internal.below
                                       ? internal.itemX + (internal.itemWidth - panel.width) / 2
-                                      : internal.wantX + panel.gap
+                                      : internal.leftward ? internal.wantX - panel.gap - panel.width
+                                                          : internal.wantX + panel.gap
         readonly property real underY: internal.below
                                        ? internal.itemY + internal.itemHeight + panel.itemGap
                                        : internal.wantY + panel.gap

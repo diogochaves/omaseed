@@ -66,6 +66,9 @@ Item {
     /// `jointWidth` wide from the panel's left edge. The edge's top side is left open there,
     /// for the control's own outline to close the shape. -1: a whole outline.
     property int jointWidth: -1
+    /// The joint measured from the panel's right edge instead: the panel grows left out of a
+    /// control (DECISIONS C59 PL1 a: the mark of a rail on the right).
+    property bool jointRight: false
     /// A submenu's panel width (board 46 draws them narrower than the menu).
     property int submenuWidth: Theme.space(240)
     /// A dim caption under the rows, wrapped (docs/34 D5 a); empty draws none.
@@ -457,7 +460,7 @@ Item {
             objectName: "menuJointEdge"
             visible: root.jointWidth >= 0
             width: Math.max(0, panel.width - root.jointWidth)
-            x: root.jointWidth
+            x: root.jointRight ? 0 : root.jointWidth
         }
 
         // Before the rows in the tree (#91: a screen reader reads children in declaration

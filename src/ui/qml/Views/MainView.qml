@@ -962,10 +962,13 @@ Item {
             return;
         // Board 51 D14 b (DECISIONS C32): from the mark's bottom-left corner, its top side
         // open under the mark, whose ring closes the shape (the rail lights it while open).
+        // C59 PL1 a: with the rail on the right, from its bottom-right corner, growing left.
         const button = rail.markButton;
-        const corner = button.mapToItem(root, 0, button.height);
+        const corner = button.mapToItem(root, root.railRight ? button.width : 0, button.height);
         appMenu.jointWidth = Math.round(button.width) - Theme.menuEdgeWidth;
-        appMenu.openAt(Math.round(corner.x), Math.round(corner.y));
+        appMenu.jointRight = root.railRight;
+        appMenu.openAt(Math.round(root.railRight ? corner.x - appMenu.menuWidth : corner.x),
+                       Math.round(corner.y));
     }
 
     /// A row of the omaseed menu, which has closed and given the focus back. The window's own
@@ -1490,7 +1493,10 @@ Item {
                 seedConsole.scrollBy(shift ? seedConsole.contentHeight : -seedConsole.contentHeight);
                 event.accepted = true;
                 return;
-            case Qt.Key_H: // the rail, folded or not
+            case Qt.Key_H: // the rail, folded or not; `l` when it is on the right (C59 PL3 a)
+            case Qt.Key_L:
+                if (event.key === Qt.Key_H ? root.railRight : !root.railRight || shift)
+                    break;
                 rail.forceActiveFocus();
                 event.accepted = true;
                 return;
@@ -2325,8 +2331,11 @@ Item {
         id: rail
 
         anchors.bottom: parent.bottom
-        anchors.left: parent.left
+        // DECISIONS C59 PL1 a: the window's edge the layout says, still full height.
+        anchors.left: root.railRight ? undefined : parent.left
+        anchors.right: root.railRight ? parent.right : undefined
         anchors.top: parent.top
+        side: App.layout.railSide
         categories: App.categories
         // #167 assumed 4: ctrl+b folds it to its glyphs; C32 D9: so does a crowded window.
         compact: root.railCompact
@@ -2385,7 +2394,13 @@ Item {
         scrollHint: App.railScrollHint
         trackerHostStyle: App.trackerHostStyle
 
-        onFocusTable: table.forceActiveFocus()
+        // C59 PL3 a: on the right, `h` hands the focus back to what is drawn beside it.
+        onFocusTable: {
+            if (root.railRight && root.detailsColumnOpen)
+                details.forceActiveFocus();
+            else
+                table.forceActiveFocus();
+        }
         onGroupToggled: group => {
             // docs/33 D17: the servers block folds app-wide, not per server.
             if (group === "servers") {
@@ -2427,8 +2442,15 @@ Item {
         onViewPicked: view => root.setView(view)
     }
 
-    /// Where the column beside the rail starts.
-    readonly property real contentLeft: rail.visible ? rail.width : 0
+    /// DECISIONS C59 PL1 a: the rail sits on the window's right (the layout's `rail.side`).
+    readonly property bool railRight: App.layout.railSide === "right"
+    /// Where the column beside the rail starts, and how far short of the window's right it ends.
+    readonly property real contentLeft: rail.visible && !root.railRight ? rail.width : 0
+    readonly property real contentRight: rail.visible && root.railRight ? rail.width : 0
+    /// The details open as a column right of the list (C59 PL3 a: between the list and a rail
+    /// on the right, so `l` and `h` pass through it).
+    readonly property bool detailsColumnOpen: split.visible && split.docked && split.showSide
+                                              && !details.collapsed
 
     /// The title bar's title (board 46 `titleBar()`, DECISIONS C24 H5): the face, a move's
     /// torrents on show, the place the rail picked (folder, category, tag, tracker), the
@@ -2548,6 +2570,7 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: root.contentLeft
         anchors.right: parent.right
+        anchors.rightMargin: root.contentRight
         anchors.top: parent.top
         title: root.scopeTitle
         titleId: root.scopeTitleId
@@ -2634,7 +2657,7 @@ Item {
         id: banner
 
         anchors.left: titleBar.left
-        anchors.right: parent.right
+        anchors.right: titleBar.right
         anchors.top: titleBar.bottom
         animated: !App.reducedMotion
         listTime: App.torrents.count > 0 ? App.globalState.lastSyncText : ""
@@ -2657,7 +2680,7 @@ Item {
         id: moveBand
 
         anchors.left: titleBar.left
-        anchors.right: parent.right
+        anchors.right: titleBar.right
         anchors.top: banner.bottom
         animated: !App.reducedMotion
         band: App.move.band
@@ -2677,7 +2700,7 @@ Item {
         id: createBand
 
         anchors.left: titleBar.left
-        anchors.right: parent.right
+        anchors.right: titleBar.right
         anchors.top: moveBand.bottom
         animated: !App.reducedMotion
         band: App.createBand
@@ -2710,7 +2733,7 @@ Item {
         visible: !root.firstRun
         anchors.bottom: statusLine.top
         anchors.left: titleBar.left
-        anchors.right: parent.right
+        anchors.right: titleBar.right
         anchors.top: createBand.bottom
 
         SplitLayout {
@@ -2760,9 +2783,11 @@ Item {
             seed: App.console
             visible: root.consoleShown
 
+            // The rail's side of the console (C59 PL1 a).
             Hairline {
                 anchors.bottom: parent.bottom
-                anchors.left: parent.left
+                anchors.left: root.railRight ? undefined : parent.left
+                anchors.right: root.railRight ? parent.right : undefined
                 anchors.top: parent.top
                 vertical: true
                 visible: rail.visible
@@ -2909,11 +2934,19 @@ Item {
                     if (table.selectedCount === 0)
                         root.selectionHint = "";
                 }
+                // DECISIONS C59 PL3 a: `l` goes right, `h` left, in the order drawn. With the
+                // rail on the right, `l` reaches it past an open details column, and straight
+                // from the table when the details are folded or at the bottom.
                 onFocusDetails: {
-                    if (!details.collapsed)
+                    if (root.railRight && !root.detailsColumnOpen)
+                        rail.forceActiveFocus(); // folded or not (#167 assumed 4)
+                    else if (!details.collapsed)
                         details.forceActiveFocus();
                 }
-                onFocusRail: rail.forceActiveFocus() // folded or not (#167 assumed 4)
+                onFocusRail: {
+                    if (!root.railRight)
+                        rail.forceActiveFocus(); // folded or not (#167 assumed 4)
+                }
                 // The inline editor is the primary rename; the sheet (`renameSheetPanel`) is
                 // only the menu/multi-selection fallback, and space's `r` (#168 assumed 9).
                 onRenameRequested: (hash, name) => App.rename(hash, name)
@@ -3119,6 +3152,9 @@ Item {
             asksBeforeAutoManagement: true
             onAutoManagementRequested: (hashes, on) => root.setAutoManagement(hashes, on)
             onFocusTable: table.forceActiveFocus()
+            // C59 PL3 a: `l` past the column, to a rail on the right.
+            railBeyond: root.railRight && root.detailsColumnOpen
+            onFocusRail: rail.forceActiveFocus()
             onCopyRequested: text => root.copyText(text, qsTr("copied"))
             onOpenFileRequested: path => App.openTorrentFile(App.details.hash, path)
             onNoteRequested: text => root.flashFooterNote(text)
@@ -3209,7 +3245,7 @@ Item {
         anchors.bottomMargin: root.footerFailure.fromStrip === true && outcomeStrip.visible
                               ? root._outcomeBandLift : 0
         anchors.left: titleBar.left
-        anchors.right: parent.right
+        anchors.right: titleBar.right
         animated: !App.reducedMotion
         body: root.footerFailure.line || ""
         details: root.footerFailure.details || ""
@@ -3233,7 +3269,7 @@ Item {
 
         anchors.bottom: parent.bottom
         anchors.left: titleBar.left
-        anchors.right: parent.right
+        anchors.right: titleBar.right
         // C32 D17.3 a: it stays the server's while a selection is on; the action bar floats
         // over the list (supersedes C24 H8).
         visible: !root.firstRun

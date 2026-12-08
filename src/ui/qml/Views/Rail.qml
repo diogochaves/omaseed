@@ -3,8 +3,9 @@ import QtQuick
 import Omaseed
 import Omaseed.Kit
 
-// The left rail, the window's full height (board 46 `rail()`, DECISIONS C24 H2): the omaseed
-// mark on top (`markClicked`), the window's views (library, seed, log, search) under it, then,
+// The rail, the window's full height on its left (board 46 `rail()`, DECISIONS C24 H2) or right
+// (`side`, C59 PL1 a): the omaseed mark on top (`markClicked`), the window's views (library,
+// seed, log, search) under it, then,
 // scrolling, the five questions under "now" and the tracked groups (categories, folders,
 // tags, trackers), and the servers pinned at its foot when there is more than one. Every row is
 // a Kit `RailRow`; the rail owns no filter state of its own, it only reads and writes
@@ -13,8 +14,9 @@ import Omaseed.Kit
 // Keyboard: `j`/`k` move a cursor across every visible row of every group, the views first,
 // `g`/`G` jump to the first/last row, `enter`/`space` select the cursor row, `1`-`5` pick a
 // question and `0` the library (C24 H2; 6–9 do nothing), `l` hands focus to the table via
-// `focusTable()`. Cursor and selection are independent: the keys move the cursor alone, and a
-// click on a row selects it and moves the cursor there.
+// `focusTable()` (`h` with the rail on the right, DECISIONS C59 PL3 a). Cursor and selection
+// are independent: the keys move the cursor alone, and a click on a row selects it and moves
+// the cursor there.
 //
 // #167 (assumed 4): `compact` folds the rail to board 46's narrow column of glyphs (ctrl+b):
 // the mark, the views, the questions, one row standing for the other groups, the servers' dots.
@@ -134,6 +136,11 @@ Item {
     /// read; hiding it is the old "Show the Servers group" switch.
     property list<string> groupOrder: ["now", "categories", "folders", "tags", "trackers", "servers"]
     property list<string> hiddenGroups: []
+    /// DECISIONS C59 PL1 a: the window's side the rail sits on, left or right (the layout's
+    /// `rail.side`). Its inner edge flips with it: the hairline, the fold tab (› folds on the
+    /// right, ‹ unfolds), the drag (leftwards widens) and the tooltips beside it.
+    property string side: "left"
+    readonly property bool onRight: root.side === "right"
     /// DECISIONS C32 D3 a: the width open, as the edge was last dragged (the host keeps it).
     property int openWidth: Theme.railWidth
     /// D3 a: the drag's bounds (board 51 at its 13 px type: 160–360, folding under 120).
@@ -770,10 +777,12 @@ Item {
         if (hovering) {
             root._hideTips();
             const gap = edgeTip.panelItem.gap;
-            const point = edgeTab.mapToItem(edgeTip, edgeTab.width + Theme.railTipGap - gap,
+            // C59 PL1 a: on the side away from the rail.
+            const point = edgeTab.mapToItem(edgeTip, root.onRight ? -Theme.railTipGap + gap
+                                                                  : edgeTab.width + Theme.railTipGap - gap,
                                             (edgeTab.height - edgeTip.panelItem.height) / 2 - gap);
             edgeTip.showAt(point.x, point.y, root.compact ? qsTr("unfold the rail · %1").arg("ctrl+b")
-                                                          : qsTr("fold the rail · %1").arg("ctrl+b"));
+                                                          : qsTr("fold the rail · %1").arg("ctrl+b"), root.onRight);
         } else {
             edgeTip.hide();
         }
@@ -784,9 +793,11 @@ Item {
         if (hovering && root.compact) {
             // showAt() keeps the panel its gap right of and below the point: level with the row.
             const gap = compactTip.panelItem.gap;
-            const point = row.mapToItem(compactTip, row.width + Theme.railTipGap - gap,
+            // C59 PL1 a: beside the column, on the window's side of it.
+            const point = row.mapToItem(compactTip, root.onRight ? -Theme.railTipGap + gap
+                                                                 : row.width + Theme.railTipGap - gap,
                                         (row.height - compactTip.panelItem.height) / 2 - gap);
-            compactTip.showAt(point.x, point.y, text);
+            compactTip.showAt(point.x, point.y, text, root.onRight);
         } else {
             root._hideTips();
         }
@@ -861,7 +872,11 @@ Item {
             root.selectCursor();
             event.accepted = true;
             break;
+        case Qt.Key_H:
         case Qt.Key_L:
+            // C59 PL3 a: the key that points away from the window's edge hands the focus back.
+            if ((event.key === Qt.Key_H) !== root.onRight)
+                break;
             root.focusTable();
             event.accepted = true;
             break;
@@ -909,8 +924,8 @@ Item {
     // C32 D16 a: the tint, under everything the rail draws.
     Rectangle {
         anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: parent.top
         color: root.ground.fill
         objectName: "railTint"
@@ -927,8 +942,8 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.onPressAction: if (markButton.enabled)
                                       root.markClicked()
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: parent.top
         color: markInk.ground === root.ground ? "transparent" : markInk.fill
         height: root.headHeight
@@ -1041,8 +1056,8 @@ Item {
     Column {
         id: viewsBlock
 
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: markButton.bottom
         bottomPadding: Theme.railViewsPadding
         topPadding: Theme.railViewsPadding
@@ -1086,8 +1101,8 @@ Item {
     Hairline {
         id: viewsRule
 
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: viewsBlock.bottom
     }
 
@@ -1098,8 +1113,8 @@ Item {
         // filters (D18), the block keeps only its folded line's room.
         anchors.bottom: root.serversRowCount > 0 ? serversBlock.top : footBlock.top
         anchors.bottomMargin: root.serversOverlay ? -(serversBlock.height - root._serversFoldedHeight) : 0
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: viewsRule.bottom
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -1600,8 +1615,8 @@ Item {
         id: logFlick
 
         anchors.bottom: flick.bottom
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: viewsRule.bottom
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -1679,8 +1694,8 @@ Item {
         id: scrollHintOverlay
 
         anchors.bottom: flick.bottom
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: flick.top
         countAbove: root.rowsAbove
         countBelow: root.rowsBelow
@@ -1793,8 +1808,8 @@ Item {
         id: serversBlock
 
         anchors.bottom: footBlock.top
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         // D16 a: a band of its own, the idle fill under a hairline. Opened over the filters
         // (D18) it is opaque, with an accent edge, like a menu.
         border.color: Theme.accent
@@ -1997,8 +2012,8 @@ Item {
         id: footBlock
 
         anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         height: root._footHeight
         objectName: "railFoot"
         z: 5
@@ -2053,8 +2068,8 @@ Item {
     Rectangle {
         id: stuckHeader
 
-        anchors.left: parent.left
-        anchors.right: hairline.left
+        anchors.left: root.onRight ? hairline.right : parent.left
+        anchors.right: root.onRight ? parent.right : hairline.left
         anchors.top: flick.top
         anchors.topMargin: scrollHintOverlay.topInset
         color: root._opaqueGround
@@ -2100,7 +2115,9 @@ Item {
     Hairline {
         id: hairline
 
-        anchors.right: parent.right
+        // C59 PL1 a: on the inner edge, whichever side.
+        anchors.left: root.onRight ? parent.left : undefined
+        anchors.right: root.onRight ? undefined : parent.right
         anchors.bottom: parent.bottom
         anchors.top: parent.top
         // D3 a: the edge lights in the accent under the pointer, as the details' split does.
@@ -2127,7 +2144,8 @@ Item {
         property bool moved: false
 
         anchors.bottom: parent.bottom
-        anchors.right: parent.right
+        anchors.left: root.onRight ? parent.left : undefined
+        anchors.right: root.onRight ? undefined : parent.right
         anchors.top: parent.top
         anchors.topMargin: edgeTab.y + edgeTab.height
         cursorShape: Qt.SplitHCursor
@@ -2144,7 +2162,10 @@ Item {
         onPositionChanged: mouse => {
             if (!edgeGrip.pressed)
                 return;
-            const along = edgeGrip.mapToItem(root, mouse.x, mouse.y).x - edgeGrip.pressedX;
+            // In the window's coordinates: a rail on the right moves as it widens. C59 PL1 a:
+            // there, dragging left widens.
+            const moved = edgeGrip.mapToItem(null, mouse.x, mouse.y).x - edgeGrip.pressedX;
+            const along = root.onRight ? -moved : moved;
             if (!edgeGrip.moved) {
                 if (Math.abs(along) < Application.styleHints.startDragDistance)
                     return;
@@ -2156,7 +2177,7 @@ Item {
                 root.unfoldDragged();
         }
         onPressed: mouse => {
-            edgeGrip.pressedX = edgeGrip.mapToItem(root, mouse.x, mouse.y).x;
+            edgeGrip.pressedX = edgeGrip.mapToItem(null, mouse.x, mouse.y).x;
             edgeGrip.startWidth = root.width;
             edgeGrip.wanted = root.width;
             edgeGrip.moved = false;
@@ -2188,7 +2209,7 @@ Item {
         radius: Theme.cornerRadius
         visible: root.resizing
         width: widthTipText.implicitWidth + Theme.space(16)
-        x: root.width + Theme.space(8)
+        x: root.onRight ? -width - Theme.space(8) : root.width + Theme.space(8)
         y: Math.round(root.height * 0.46)
         z: 7
 
@@ -2219,15 +2240,17 @@ Item {
         objectName: "railEdgeTab"
         opacity: root.edgeHovered && !root.resizing ? 1 : 0
         width: Theme.space(14)
-        x: root.width - Math.round(width / 2)
+        x: root.onRight ? -Math.round(width / 2) : root.width - Math.round(width / 2)
         y: Math.round((root.headHeight - height) / 2)
         z: 8
 
         Glyph {
             anchors.centerIn: parent
             color: Theme.accent
+            objectName: "railEdgeTabGlyph"
             pixelSize: Theme.font.small
-            text: root.compact ? Glyphs.chevronRight : Glyphs.chevronLeft
+            // C59 PL1 a: the chevron points the way the rail goes.
+            text: root.compact !== root.onRight ? Glyphs.chevronRight : Glyphs.chevronLeft
         }
 
         MouseArea {
