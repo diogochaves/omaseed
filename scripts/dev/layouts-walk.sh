@@ -18,12 +18,17 @@
 #   6. A state.json from before layouts (no appearance.layout, the speeds in the status line,
 #      details at the bottom, the Servers group off): the next start writes `mine-2` with only
 #      those keys and chooses it.
+#   7. Placements (C59, #289): a layout with the rail on the right and the status line on top,
+#      chosen live with `layout use`: the library, the seed console and the log; a narrow window;
+#      the alt-speed choice opening downward from the chip; `l` walking table → details → rail
+#      and `h` handing the focus back.
 #
 #   scripts/dev/layouts-walk.sh [OUT_DIR]        # agents: a headless box; each word's answer
 #                                                # in OUT_DIR (NAME.json, NAME.txt, NAME.err), a
 #                                                # shot per window step, OUT_DIR/index.md
 #   scripts/dev/layouts-walk.sh --interactive    # Diogo: the box is a window on workspace 9;
 #                                                # each window step waits for enter
+#   OMASEED_LAYOUTS_WALK_FROM=placements scripts/dev/layouts-walk.sh [OUT_DIR]  # stage 7 alone
 #
 # The box is scripts/dev/app-box.sh up (the :8081 playground, started if it isn't up). Every
 # layout lives in the box's own ~/.config/omaseed/layouts/; nothing outside the box is written
@@ -47,6 +52,8 @@ BOX=layouts-walk
 BOX_HOME=/home/sbx
 INTERACTIVE=0
 OUT=""
+FROM="${OMASEED_LAYOUTS_WALK_FROM:-}"
+case "$FROM" in "" | placements) ;; *) echo "OMASEED_LAYOUTS_WALK_FROM: placements or unset" >&2; exit 2 ;; esac
 case "${1:-}" in
 --interactive) INTERACTIVE=1 ;;
 -h | --help) sed -n '2,/^set -e/p' "$0" | sed '$d'; exit 0 ;;
@@ -142,11 +149,11 @@ chosen() { jq -r '.appearance.layout // ""' "$(state_file)" 2>/dev/null || true;
 is_chosen() { [ "$(chosen)" = "$1" ] || { echo "  (appearance.layout is \"$(chosen)\")" >&2; return 1; }; }
 
 # put_layout NAME CONTENT: write the box's layouts/NAME/layout.json by rename, as an editor
-# (or an agent's tool) saves.
+# (or an agent's tool) saves; its folder made if it is new.
 put_layout() {
     # shellcheck disable=SC2016 # expanded by the box's shell, from its arguments
     omabox run -b "$BOX" -- sh -c 'f="$HOME/.config/omaseed/layouts/$1/layout.json" &&
-        printf "%s\n" "$2" >"$f.next" && mv "$f.next" "$f"' sh "$1" "$2"
+        mkdir -p "${f%/*}" && printf "%s\n" "$2" >"$f.next" && mv "$f.next" "$f"' sh "$1" "$2"
 }
 # edit_layout NAME JQ: the layout's file through a jq filter, saved by rename.
 edit_layout() { put_layout "$1" "$(jq "$2" "$(layout_file "$1")")"; }
@@ -215,6 +222,7 @@ APP_LOG="$(sed -n 's/.*(log: \(.*\))$/\1/p' <<<"$up" | tail -n 1)"
 home="$(omabox path -b "$BOX")/home"
 omabox pointer -b "$BOX" -- move 5 5 >/dev/null 2>&1 || true
 
+if [ "$FROM" != placements ]; then
 # ---- 1. a row edit makes mine ----------------------------------------------------------------
 echo "1. omarchy, then a row edit"
 word list0 layout list --json
@@ -365,6 +373,110 @@ word list2 layout list --json
 check "layout list: omarchy, mine, mine-2, roomy; mine-2 the choice" answered 0 list2.json \
     '[.layouts[].name] == ["omarchy", "mine", "mine-2", "roomy"] and .choice == "mine-2"'
 step "Migrated" "omaseed as v0.26 left it: speeds in the status line, the details below the table."
+fi
+
+# ---- 7. placements (C59 PL1–PL9, #289) --------------------------------------------------------
+echo "7. the rail on the right, the status line on top"
+# node NAME [ROLE]: "x y w h" of the window's first element named NAME (of ROLE), "" for none.
+node() {
+    omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null | python3 -c '
+import json, sys
+name, role = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""
+for n in json.load(sys.stdin):
+    if (n.get("name") or "") == name and (not role or n.get("role") == role) and n.get("w", 0) > 0:
+        print(n["x"], n["y"], n["w"], n["h"])
+        break' "$@"
+}
+# alt_chip: the status line's alt-speed chip, named by the set it switches (#78).
+alt_chip() {
+    local name at
+    for name in alt-speed turtle burst; do
+        at="$(node "$name" button)"
+        [ -z "$at" ] || { echo "$at"; return 0; }
+    done
+}
+# rail_right: the rail ('filters') ends at the window's right edge, in its right half.
+rail_right() {
+    local frame rail
+    read -r _ _ fw _ <<<"$(node omaseed frame)"
+    read -r rx _ rw _ <<<"$(node filters list)"
+    frame="$fw" rail="$rx $rw"
+    [ -n "${fw:-}" ] && [ -n "${rx:-}" ] && [ $((rx + rw)) = "$fw" ] && [ $((rx * 2)) -gt "$fw" ] ||
+        { echo "  (window ${frame:-?} wide, rail at ${rail:-none})" >&2; return 1; }
+}
+# status_top: the alt-speed chip sits above the list (the table's 'torrents').
+status_top() {
+    local cy ly
+    read -r _ cy _ _ <<<"$(alt_chip)"
+    read -r _ ly _ _ <<<"$(node torrents list)"
+    [ -n "${cy:-}" ] && [ -n "${ly:-}" ] && [ "$cy" -lt "$ly" ] ||
+        { echo "  (chip at y ${cy:-none}, list at y ${ly:-none})" >&2; return 1; }
+}
+# heading_is TEXT: the title bar's heading says TEXT (the view shown).
+heading_is() { [ -n "$(node "$1" heading)" ] || { echo "  (no heading \"$1\")" >&2; return 1; }; }
+# rail_focused: the rail holds the keyboard focus.
+rail_focused() {
+    omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null | python3 -c '
+import json, sys
+sys.exit(0 if any(n.get("name") == "filters" and "focused" in n.get("states", [])
+                  for n in json.load(sys.stdin)) else 1)'
+}
+rail_not_focused() { ! rail_focused; }
+
+put_layout sides '{"version": 1, "description": "The rail on the right, the status line on top.",
+ "rail": {"side": "right"}, "statusLine": "top"}'
+LINES="$(layout_lines)"
+word use-sides layout use sides --json
+check "layout use sides: drawn, live" answered 0 use-sides.json '.layout.drawn == true and .live == true'
+check "the window is drawn with sides" drawn_line "layout: sides" "$LINES"
+omabox pointer -b "$BOX" -- move 5 5 >/dev/null 2>&1 || true
+keys Escape 0
+check "the rail is on the window's right edge" rail_right
+check "the status line is on top: its alt-speed chip above the list" status_top
+step "Placements: library" "The rail on the right, its hairline on its left edge; the status line under the title bar, the list running to the window's foot."
+keys grave
+check "\` shows the seed console, the rail still right" heading_is "Seed console"
+step "Placements: seed console" "The console between the title bar and the rail; the status line on top."
+keys grave asciitilde
+check "~ shows the log" heading_is "Log"
+step "Placements: log" "The log under the status line, the rail on the right (the log's shows no filters, docs/32 L1)."
+keys asciitilde
+check "~ again: the library" heading_is "Library"
+omabox window -b "$BOX" --window "$APP_ID" --size 900x700 >/dev/null
+omabox wait -b "$BOX" --timeout 5s still >/dev/null || true
+check "narrow: the rail still on the right edge" rail_right
+check "narrow: the status line still on top" status_top
+step "Placements: narrow" "900 × 700: the status line's narrow steps on top, the rail on the right with its rows."
+read -r cx cy cw ch <<<"$(alt_chip)"
+if [ -n "${cx:-}" ]; then
+    omabox click -b "$BOX" --window "$APP_ID" $((cx + cw / 2)) $((cy + ch / 2)) >/dev/null
+    omabox pointer -b "$BOX" -- move 5 5 >/dev/null 2>&1 || true
+    omabox wait -b "$BOX" --timeout 5s still >/dev/null || true
+fi
+# menu_below: the alt-speed choice opens under the chip (C59 PL6 a).
+menu_below() {
+    local my
+    my="$(omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null | python3 -c '
+import json, sys
+for n in json.load(sys.stdin):
+    if n.get("role") == "popup menu" and (n.get("name") or "").startswith("Alternative speeds"):
+        print(n["y"])
+        break')"
+    [ -n "$my" ] && [ -n "${cy:-}" ] && [ "$my" -ge $((cy + ch)) ] ||
+        { echo "  (choice at y ${my:-none}, chip's foot at ${cy:-?}+${ch:-?})" >&2; return 1; }
+}
+check "the alt-speed choice opens downward, under the chip" menu_below
+step "Placements: alt speeds from the top" "The choice of off, turtle and burst hangs under the chip, the one in force checked."
+keys Escape
+# h/l by the screen (C59 PL3 a): from the table, l to the details, l to the rail; h back.
+keys l l
+check "l, l: table → details → the rail on the right" rail_focused
+keys l
+check "l at the window's edge stays in the rail" rail_focused
+step "Placements: l to the rail" "The rail holds the focus: its cursor row lit."
+keys h
+check "h in the rail hands the focus back" rail_not_focused
+step "Placements: h back" "The focus back in the details; the rail's cursor row unlit."
 
 if [ "$INTERACTIVE" = 0 ]; then
     printf '\n## Checks\n\n%s' "$CHECKS" >>"$OUT/index.md"
