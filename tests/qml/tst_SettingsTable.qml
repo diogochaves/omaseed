@@ -133,7 +133,7 @@ TestCase {
     function test_the_own_rows_per_pane_and_control() {
         const table = createTemporaryObject(tableComponent, testCase);
         const count = (pane, control) => table.ownRows.filter(row => row.pane === pane && row.control === control).length;
-        compare(table.ownRows.length, 41);
+        compare(table.ownRows.length, 43);
         compare(table.panes.map(pane => pane.id), ["general", "servers", "notifications", "keybindings", "appearance",
                                                    "backup", "about"]);
         const expected = {
@@ -141,7 +141,7 @@ TestCase {
             "servers": [0, 0, 0, 0],
             "notifications": [6, 0, 1, 0],
             "keybindings": [0, 0, 0, 0],
-            "appearance": [4, 10, 2, 3],
+            "appearance": [4, 12, 2, 3],
             "backup": [0, 1, 0, 2],
             "about": [0, 0, 0, 1]
         };
@@ -150,7 +150,7 @@ TestCase {
                     expected[pane], pane);
         }
         const all = control => table.ownRows.filter(row => row.control === control).length;
-        compare([all("switch"), all("choice"), all("number"), all("action")], [12, 18, 3, 8]);
+        compare([all("switch"), all("choice"), all("number"), all("action")], [12, 20, 3, 8]);
         // Every row is in a pane there is, and titled.
         for (const row of table.ownRows) {
             verify(table.panes.some(pane => pane.id === row.pane), row.id);
@@ -165,7 +165,7 @@ TestCase {
     function test_the_rows_a_pane_draws() {
         const table = createTemporaryObject(tableComponent, testCase);
         compare(["general", "notifications", "appearance", "backup", "about"].map(pane => table.paneRows(pane).length),
-                [5, 7, 19, 3, 1]);
+                [5, 7, 21, 3, 1]);
         compare(table.paneRows("general").map(row => row.id).indexOf("general.agents.reads"), -1);
         compare(table.ownRows.filter(row => row.within === "general.agents").length, 6);
         for (const row of table.ownRows) {
@@ -205,7 +205,9 @@ TestCase {
         compare(grouped, table.paneRows("appearance").map(row => row.id));
         compare(table.groupRows("appearance", "arrangement").map(row => row.id), ["appearance.layout",
                                                                                   "appearance.addWindow",
+                                                                                  "appearance.railSide",
                                                                                   "appearance.detailsPlacement",
+                                                                                  "appearance.statusLine",
                                                                                   "appearance.speedsPlace",
                                                                                   "appearance.serversGroup",
                                                                                   "appearance.tableColumns",
@@ -246,25 +248,25 @@ TestCase {
         const table = createTemporaryObject(tableComponent, testCase);
         compare(["general", "servers", "notifications", "keybindings", "backup", "about"].map(pane => table.count(pane)),
                 [11, 0, 7, 0, 3, 1]);
-        compare(table.count("appearance"), 18);
+        compare(table.count("appearance"), 20);
         compare(table.cursorOf("appearance.window"), 3);
         compare(table.cursorOf("appearance.windowAlpha"), -1);
         compare(table.cursorOf("appearance.addWindow"), 9);
-        compare(table.cursorOf("appearance.inTheBar"), 15);
-        compare(table.cursorOf("appearance.speedsPlace"), 11);
-        compare(table.rowAt("appearance", 15), "appearance.inTheBar");
+        compare(table.cursorOf("appearance.inTheBar"), 17);
+        compare(table.cursorOf("appearance.speedsPlace"), 13);
+        compare(table.rowAt("appearance", 17), "appearance.inTheBar");
         verify(table.row("appearance.windowAlpha") === null);
-        compare(table.rows().filter(row => !row.server).length, 40);
+        compare(table.rows().filter(row => !row.server).length, 42);
 
         App.windowGround = "translucent";
-        compare(table.count("appearance"), 19);
+        compare(table.count("appearance"), 21);
         compare(table.cursorOf("appearance.windowAlpha"), 4);
         compare(table.cursorOf("appearance.addWindow"), 10);
-        compare(table.cursorOf("appearance.inTheBar"), 16);
-        compare(table.cursorOf("appearance.speedsPlace"), 12);
+        compare(table.cursorOf("appearance.inTheBar"), 18);
+        compare(table.cursorOf("appearance.speedsPlace"), 14);
         compare(table.rowAt("appearance", 4), "appearance.windowAlpha");
         compare(table.row("appearance.windowAlpha").kind, "go");
-        compare(table.rows().filter(row => !row.server).length, 41);
+        compare(table.rows().filter(row => !row.server).length, 43);
 
         // Each pane's places are 0…count-1, in the table's order.
         for (const pane of table.panes) {
@@ -503,7 +505,7 @@ TestCase {
                                                 "connected": false
                                             });
         compare(table.serverRows().length, 0);
-        compare(table.rows().length, 40);
+        compare(table.rows().length, 42);
         verify(table.row("server.speed.dl_limit") === null);
         table.connected = true;
         verify(table.serverRows().length > 0);
