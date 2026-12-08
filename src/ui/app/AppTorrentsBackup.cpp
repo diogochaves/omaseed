@@ -546,8 +546,7 @@ void App::useTorrentFilesFolder(const QString &folder)
                          });
 }
 
-QString
-App::torrentsExportNames(const TorrentsExport::Outcome &o, bool nameBack, int partial) const
+QString App::torrentsExportNames(const TorrentsExport::Outcome &o, bool nameBack, int partial) const
 {
     using PartialNames = TorrentsImportPlan::PartialNames;
     // C66 PB2 off by the switch: the pane's line said so; the result says it again.
@@ -728,15 +727,12 @@ void App::exportTorrents(const QString &path, bool nameBack)
             exporter->setJournalPath(TorrentsImport::Journal::pathFor(m_server.id));
             exporter->setLocalPathFor(
                 [this](const QString &serverPath) { return m_freeSpace.localPathFor(serverPath); });
-            connect(exporter,
-                    &TransmissionTorrentsExport::checking,
-                    this,
-                    [this](int done, int total) {
-                        setTorrentsRunning(QStringLiteral("export"),
-                                           tr("checking unfinished torrents: %1 of %2 done…")
-                                               .arg(done)
-                                               .arg(total));
-                    });
+            connect(
+                exporter, &TransmissionTorrentsExport::checking, this, [this](int done, int total) {
+                    setTorrentsRunning(
+                        QStringLiteral("export"),
+                        tr("checking unfinished torrents: %1 of %2 done…").arg(done).arg(total));
+                });
         }
         run(exporter);
     } else if (deluge != nullptr) {
