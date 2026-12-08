@@ -55,6 +55,9 @@ void App::setUpLibraryDisplays()
         m_displaysUnsaved = true;
     } else {
         m_displays = LibraryDisplays::fromJson(saved, QStringLiteral("table"));
+        // #288 build call 6: a section that still says the library's (v0.27.x wrote it, the
+        // migration has read it) goes with the run's first write without it (saveDisplays).
+        m_displaysUnsaved = saved.contains(QLatin1String("library"));
     }
     // The walks pick their display explicitly (scripts/dev): every scope starts on it.
     const QString forced = LibraryDisplays::canonical(qEnvironmentVariable("OMASEED_DISPLAY"));
@@ -220,8 +223,7 @@ void App::setDisplay(const QString &display)
     if (!m_filtered->onlyHashes().isEmpty() || !m_displays.set(m_displayScope, display))
         return;
     // DECISIONS C49: the library's display is the layout's (`library.display`); each other
-    // scope's stays in state.json's `displays` (LY6 a), which still says the library's too
-    // during v0.27.x (#288 build call 6).
+    // scope's stays in state.json's `displays` (LY6 a).
     if (m_displayScope == LibraryDisplays::libraryKey())
         m_layout->set(QStringLiteral("library.display"), m_displays.library());
     saveDisplays();
@@ -247,7 +249,12 @@ void App::resetDisplays(bool existingInstall)
 void App::saveDisplays()
 {
     m_displaysUnsaved = false;
-    writeStateSection(kDisplaysKey, m_displays.toJson());
+    // DECISIONS C49 LY6 a: the library's display is the layout's (`library.display`); the
+    // section's `library`, written beside it during v0.27.x for an older omaseed, is not from
+    // v0.28.0 (#288 build call 6): only the migration reads it.
+    QJsonObject displays = m_displays.toJson();
+    displays.remove(QStringLiteral("library"));
+    writeStateSection(kDisplaysKey, displays);
 }
 
 void App::saveDisplaysFirst()

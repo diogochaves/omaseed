@@ -2,8 +2,9 @@
 // the migration on the first start without one (LY12 a), the first edit on omarchy cloning
 // `mine` (LY3 a, build call 4), a user layout's own key edited, OMASEED_LAYOUT pinning one and
 // writing nothing, a save redrawing, a broken file drawn as omarchy with the choice kept, the
-// old keys mirrored (build call 6) and the library's display in the layout while the other
-// scopes stay in state.json (LY6 a). Each case has its own scratch config folder.
+// old keys no longer written (build call 6, v0.28.0) and the library's display in the layout
+// while the other scopes stay in state.json (LY6 a). Each case has its own scratch config
+// folder.
 
 #include "core/StateFile.hpp"
 #include "ui/app/App.hpp"
@@ -40,7 +41,7 @@ private slots:
     void envPinsAndWritesNothing();
     void aSaveRedraws();
     void brokenFileDrawsOmarchyKeepsChoice();
-    void oldKeysMirrored();
+    void oldKeysNotWritten();
     void libraryDisplayInLayoutScopesInState();
 
 private:
@@ -327,35 +328,55 @@ void TestAppLayout::brokenFileDrawsOmarchyKeepsChoice()
     QCOMPARE(savedChoice(), QStringLiteral("tidy"));
 }
 
-// Build call 6: during v0.27.x the old keys are written from the layout in force.
-void TestAppLayout::oldKeysMirrored()
+// Build call 6, v0.28.0: the keys layouts replaced, and the three the hero left, are read only
+// by the migration. A state.json that still has them is migrated at the first write, which
+// drops them; the next start draws the same from the layout.
+void TestAppLayout::oldKeysNotWritten()
 {
-    App app;
-    app.setDetailsPlacement(QStringLiteral("bottom"));
-    app.setShowServersGroup(false);
-    app.setRailWidth(300);
-    app.setAddWindowLayout(QStringLiteral("one"));
-    app.setSpeedsPlace(QStringLiteral("status"));
+    StateFile::writeSection(
+        QStringLiteral("appearance"),
+        QJsonObject{{QStringLiteral("detailsPlacement"), QStringLiteral("bottom")},
+                    {QStringLiteral("railWidth"), 300},
+                    {QStringLiteral("addWindow"), QStringLiteral("one")},
+                    {QStringLiteral("speedsPlace"), QStringLiteral("status")},
+                    {QStringLiteral("speedsAlignment"), QStringLiteral("right")},
+                    {QStringLiteral("uploadTrend"), true},
+                    {QStringLiteral("downloadTrend"), true},
+                    {QStringLiteral("pulseRows"), true}});
+    StateFile::writeSection(QStringLiteral("general"),
+                            QJsonObject{{QStringLiteral("showServersGroup"), false}});
+    StateFile::writeSection(QStringLiteral("displays"),
+                            QJsonObject{{QStringLiteral("library"), QStringLiteral("table")}});
+    {
+        App app;
+        app.setRailHidden(true);
+    }
     const QJsonObject appearance = StateFile::readSection(QStringLiteral("appearance"));
-    QCOMPARE(appearance.value(QStringLiteral("detailsPlacement")).toString(),
-             QStringLiteral("bottom"));
-    QCOMPARE(appearance.value(QStringLiteral("railWidth")).toInt(), 300);
-    QCOMPARE(appearance.value(QStringLiteral("addWindow")).toString(), QStringLiteral("one"));
-    QCOMPARE(appearance.value(QStringLiteral("speedsPlace")).toString(), QStringLiteral("status"));
-    QCOMPARE(
-        StateFile::readSection(QStringLiteral("general")).value(QStringLiteral("showServersGroup")),
-        QJsonValue(false));
-    QVERIFY(fileJson(QStringLiteral("mine"))
-                .value(QStringLiteral("rail"))
-                .toObject()
-                .value(QStringLiteral("hidden"))
-                .toArray()
-                .contains(QJsonValue(QStringLiteral("servers"))));
-    QVERIFY(!app.showServersGroup());
+    for (const char *old : {"detailsPlacement",
+                            "railWidth",
+                            "addWindow",
+                            "speedsPlace",
+                            "speedsAlignment",
+                            "uploadTrend",
+                            "downloadTrend"})
+        QVERIFY2(!appearance.contains(QLatin1String(old)), old);
+    QCOMPARE(appearance.value(QStringLiteral("pulseRows")), QJsonValue(true));
+    QVERIFY(!StateFile::readSection(QStringLiteral("general"))
+                 .contains(QLatin1String("showServersGroup")));
+    QVERIFY(!StateFile::readSection(QStringLiteral("displays")).contains(QLatin1String("library")));
+
+    App again;
+    QCOMPARE(again.layoutChoice(), QStringLiteral("mine"));
+    QCOMPARE(again.detailsPlacement(), QStringLiteral("bottom"));
+    QCOMPARE(again.railWidth(), 300);
+    QCOMPARE(again.addWindowLayout(), QStringLiteral("one"));
+    QCOMPARE(again.speedsPlace(), QStringLiteral("status"));
+    QVERIFY(!again.showServersGroup());
+    QCOMPARE(again.display(), QStringLiteral("table"));
 }
 
 // LY6 a: the library's display is the layout's; each other scope's stays in state.json's
-// `displays`, which still says the library's (build call 6).
+// `displays`, which no longer says the library's (build call 6, v0.28.0).
 void TestAppLayout::libraryDisplayInLayoutScopesInState()
 {
     App app;
@@ -374,7 +395,7 @@ void TestAppLayout::libraryDisplayInLayoutScopesInState()
                  .value(QStringLiteral("display")),
              QJsonValue(QStringLiteral("table")));
     const QJsonObject displays = StateFile::readSection(QStringLiteral("displays"));
-    QCOMPARE(displays.value(QStringLiteral("library")).toString(), QStringLiteral("table"));
+    QVERIFY(!displays.contains(QLatin1String("library")));
     QCOMPARE(displays.value(QStringLiteral("scopes"))
                  .toObject()
                  .value(QStringLiteral("folder:/data/films"))

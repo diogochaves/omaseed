@@ -678,25 +678,6 @@ public:
     int windowAlphaOverride() const;
     void setWindowAlphaOverride(int percent);
 
-    /// Which side of the hero the download/upload pair sits on: "left" (the spec's own
-    /// placement, beside the server name) or "right" (against the search field). Anything
-    /// else is read back as "left". The hero went (DECISIONS C24 H5, #167 assumed 6): nothing
-    /// reads it or offers it any more; it is kept so state.json keeps the value.
-    Q_PROPERTY(QString speedsAlignment READ speedsAlignment WRITE setSpeedsAlignment NOTIFY
-                   settingsChanged)
-    QString speedsAlignment() const;
-    void setSpeedsAlignment(const QString &side);
-
-    /// #24 T2: the last 60 s of upload (and of download) drawn faintly behind the hero's ↑
-    /// (↓) number. Both off by default: Diogo found them crowding the figures (2026-10-03).
-    /// Kept but read by nothing since the hero went (#167 assumed 6), as speedsAlignment.
-    Q_PROPERTY(bool uploadTrend READ uploadTrend WRITE setUploadTrend NOTIFY settingsChanged)
-    bool uploadTrend() const;
-    void setUploadTrend(bool on);
-    Q_PROPERTY(bool downloadTrend READ downloadTrend WRITE setDownloadTrend NOTIFY settingsChanged)
-    bool downloadTrend() const;
-    void setDownloadTrend(bool on);
-
     /// #24 T5 (docs/22 §6): a row that is sending pulses, a 2 px tick at its left edge that
     /// breathes faster the more it uploads. Off by default (docs/DECISIONS.md C7).
     Q_PROPERTY(bool pulseRows READ pulseRows WRITE setPulseRows NOTIFY settingsChanged)
@@ -898,9 +879,6 @@ private:
     QString m_skinChoice = QStringLiteral("omarchy");
     QString m_trayIconMode = QStringLiteral("auto");
     bool m_launchHidden = false;
-    QString m_speedsAlignment = QStringLiteral("left");
-    bool m_uploadTrend = false;
-    bool m_downloadTrend = false;
     bool m_pulseRows = false;
     bool m_reducedMotion = false;
     QString m_railScrollHint = QStringLiteral("chevrons");
@@ -1192,9 +1170,9 @@ public:
     /// `"demo"` under `--demo`, or an empty string with no server (nothing persists then).
     Q_INVOKABLE QString tableStateKey() const;
     /// Writes a server's own table state (`sortRole`, `sortOrder`, the folds) under
-    /// `"tables"."<key>"` of `state.json`, with the columns and the details' sizes of the
-    /// chosen layout beside them for an older omaseed (#288 build call 6; the layout is what
-    /// the window reads, DECISIONS C49 LY7 a). A no-op when `tableStateKey()` is empty.
+    /// `"tables"."<key>"` of `state.json`; the columns and the details' sizes are the
+    /// layout's (DECISIONS C49 LY7 a), so the keys that held them before v0.27 are never
+    /// written (#288 build call 6, v0.28.0). A no-op when `tableStateKey()` is empty.
     Q_INVOKABLE void saveTableState(const QString &key, const QVariantMap &state);
     /// The map `saveTableState()` wrote for `key`, or an empty map.
     Q_INVOKABLE QVariantMap tableState(const QString &key) const;
@@ -3425,7 +3403,7 @@ private:
     void readLayoutChoice();
     /// The layout drawn read again: the pinned one, the migration's, or the choice's.
     void redrawLayout();
-    /// The layout the choice draws, the pin aside: what the old keys mirror (build call 6).
+    /// The layout the choice draws, the pin aside.
     core::Layout chosenLayout() const;
     /// Writes the migration's layout and chooses it, once, on a real run's first write
     /// (start(), writeStateSection(), the first edit); never for a demo or a pinned run.

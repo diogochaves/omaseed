@@ -4,7 +4,6 @@
 // `createCategory()`/`applyCategory()`/`createTag()`/`applyTags()` (they must not crash or
 // reach a client with no server configured).
 
-#include "core/LayoutBlocks.hpp"
 #include "core/OmaseedBackup.hpp"
 #include "core/ServerStore.hpp"
 #include "core/StateFile.hpp"
@@ -87,13 +86,11 @@ void TestAppTableState::saveThenLoadRoundTrips()
     const QVariantMap loaded = app.tableState(key);
     QCOMPARE(loaded.value(QStringLiteral("sortRole")).toString(), QStringLiteral("name"));
     QCOMPARE(loaded.value(QStringLiteral("sortOrder")).toInt(), int(Qt::AscendingOrder));
-    // #288 build call 6: the columns beside it are the chosen layout's (omarchy's here), for
-    // an older omaseed; the window reads them from the layout (DECISIONS C49 LY7 a).
-    const QStringList columns = loaded.value(QStringLiteral("columns")).toStringList();
-    QCOMPARE(columns, omaseed::core::LayoutBlocks::defaultColumns());
-    QCOMPARE(loaded.value(QStringLiteral("columnOrder")).toStringList(),
-             omaseed::core::LayoutBlocks::columns());
-    QCOMPARE(loaded.value(QStringLiteral("detailsWidth")).toInt(), 0);
+    // #288 build call 6, v0.28.0: the columns are the layout's (DECISIONS C49 LY7 a), so the
+    // keys that held them before v0.27 are not written, even when handed in.
+    for (const char *old :
+         {"columns", "columnOrder", "columnWidths", "detailsWidth", "detailsHeight"})
+        QVERIFY2(!loaded.contains(QLatin1String(old)), old);
 
     // APP-16: a demo keeps it in memory only. A second App, same XDG_CONFIG_HOME, does not
     // see it, and state.json was never written.

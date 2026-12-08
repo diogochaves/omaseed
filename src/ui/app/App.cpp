@@ -2204,23 +2204,13 @@ void App::saveTableState(const QString &key, const QVariantMap &state)
     if (key.isEmpty())
         return;
     // DECISIONS C49 LY7 a: the columns, their order and widths and the details' sizes are the
-    // layout's now, one for every server; a server keeps its sort and its folds. #288 build
-    // call 6: during v0.27.x the keys the layout replaced are still written here, from the
-    // layout the choice draws, so an older omaseed shows the same table.
+    // layout's, one for every server; a server keeps its sort and its folds. #288 build call
+    // 6: the keys that held them before v0.27 are never written from v0.28.0 (only the
+    // migration reads them), and this server's entry, rewritten whole, loses them.
     QJsonObject entry = QJsonObject::fromVariantMap(state);
-    const core::Layout chosen = chosenLayout();
-    QStringList shown;
-    for (const QString &column : chosen.table.order)
-        if (!chosen.table.hidden.contains(column))
-            shown << column;
-    entry.insert(QStringLiteral("columns"), QJsonArray::fromStringList(shown));
-    entry.insert(QStringLiteral("columnOrder"), QJsonArray::fromStringList(chosen.table.order));
-    QJsonObject widths;
-    for (auto it = chosen.tableWidths.constBegin(); it != chosen.tableWidths.constEnd(); ++it)
-        widths.insert(it.key(), it.value());
-    entry.insert(QStringLiteral("columnWidths"), widths);
-    entry.insert(QStringLiteral("detailsWidth"), chosen.detailsWidth.value_or(0));
-    entry.insert(QStringLiteral("detailsHeight"), chosen.detailsHeight.value_or(0));
+    for (const char *old :
+         {"columns", "columnOrder", "columnWidths", "detailsWidth", "detailsHeight"})
+        entry.remove(QLatin1String(old));
     QJsonObject section = stateSection(QStringLiteral("tables"));
     section.insert(key, entry);
     writeStateSection(QStringLiteral("tables"), section);
@@ -5778,56 +5768,6 @@ void App::setWindowAlphaOverride(int percent)
     Q_EMIT settingsChanged();
 }
 
-QString App::speedsAlignment() const
-{
-    const_cast<App *>(this)->loadSettings();
-    return m_speedsAlignment;
-}
-
-void App::setSpeedsAlignment(const QString &side)
-{
-    loadSettings();
-    const QString wanted =
-        side == QLatin1String("right") ? QStringLiteral("right") : QStringLiteral("left");
-    if (m_speedsAlignment == wanted)
-        return;
-    m_speedsAlignment = wanted;
-    saveSettings();
-    Q_EMIT settingsChanged();
-}
-
-bool App::uploadTrend() const
-{
-    const_cast<App *>(this)->loadSettings();
-    return m_uploadTrend;
-}
-
-void App::setUploadTrend(bool on)
-{
-    loadSettings();
-    if (m_uploadTrend == on)
-        return;
-    m_uploadTrend = on;
-    saveSettings();
-    Q_EMIT settingsChanged();
-}
-
-bool App::downloadTrend() const
-{
-    const_cast<App *>(this)->loadSettings();
-    return m_downloadTrend;
-}
-
-void App::setDownloadTrend(bool on)
-{
-    loadSettings();
-    if (m_downloadTrend == on)
-        return;
-    m_downloadTrend = on;
-    saveSettings();
-    Q_EMIT settingsChanged();
-}
-
 bool App::pulseRows() const
 {
     const_cast<App *>(this)->loadSettings();
@@ -6171,13 +6111,6 @@ void App::loadSettings()
             m_windowAlphaOverride > 0 ? QStringLiteral("translucent") : QStringLiteral("opaque");
     m_trayIconMode =
         oneOf(appearance.value(QStringLiteral("trayIconMode")).toString(), kTrayIconModes);
-    m_speedsAlignment =
-        appearance.value(QStringLiteral("speedsAlignment")).toString(QStringLiteral("left")) ==
-                QLatin1String("right")
-            ? QStringLiteral("right")
-            : QStringLiteral("left");
-    m_uploadTrend = appearance.value(QStringLiteral("uploadTrend")).toBool(false);
-    m_downloadTrend = appearance.value(QStringLiteral("downloadTrend")).toBool(false);
     m_pulseRows = appearance.value(QStringLiteral("pulseRows")).toBool(false);
     m_railScrollHint =
         oneOf(appearance.value(QStringLiteral("railScrollHint")).toString(), kRailScrollHints);
@@ -6189,14 +6122,12 @@ void App::loadSettings()
 
 void App::saveSettings()
 {
-    // #288 build call 6: during v0.27.x the keys layouts replaced are still written, from the
-    // layout the choice draws, so an older omaseed reads the same arrangement. The pin's
-    // layout is never written (design point 4), so they mirror the choice's.
-    const core::Layout chosen = chosenLayout();
-
+    // #288 build call 6: the keys layouts replaced (showServersGroup, speedsPlace, railWidth,
+    // detailsPlacement, addWindow) were written beside the layout during v0.27.x for an older
+    // omaseed; from v0.28.0 they are not, and only the migration reads them (C49 LY12 a), as
+    // the three the hero left behind (speedsAlignment, uploadTrend, downloadTrend, LY12).
+    // The section is rewritten whole, so a save drops them.
     QJsonObject general;
-    general[QStringLiteral("showServersGroup")] =
-        !chosen.rail.hidden.contains(QLatin1String("servers"));
     general[QStringLiteral("pathMapEnabled")] = m_pathMapEnabled;
     general[QStringLiteral("serversFolded")] = m_serversFolded;
     writeStateSection(QStringLiteral("general"), general);
@@ -6208,18 +6139,11 @@ void App::saveSettings()
     appearance[QStringLiteral("windowGround")] = m_windowGround;
     appearance[QStringLiteral("skin")] = m_skinChoice;
     appearance[QStringLiteral("trayIconMode")] = m_trayIconMode;
-    appearance[QStringLiteral("speedsAlignment")] = m_speedsAlignment;
-    appearance[QStringLiteral("uploadTrend")] = m_uploadTrend;
-    appearance[QStringLiteral("downloadTrend")] = m_downloadTrend;
     appearance[QStringLiteral("pulseRows")] = m_pulseRows;
     appearance[QStringLiteral("railScrollHint")] = m_railScrollHint;
     appearance[QStringLiteral("surfaceTint")] = m_surfaceTint;
-    appearance[QStringLiteral("speedsPlace")] = chosen.speeds;
     appearance[QStringLiteral("trackerHostStyle")] = m_trackerHostStyle;
     appearance[QStringLiteral("railHidden")] = m_railHidden;
-    appearance[QStringLiteral("railWidth")] = chosen.railWidth.value_or(0);
-    appearance[QStringLiteral("detailsPlacement")] = chosen.detailsPlacement;
-    appearance[QStringLiteral("addWindow")] = chosen.addWindow;
     // C49 design point 4: the choice; none until this run has one (the migration's is
     // written with its file, writeMigratedLayout()).
     if (!m_layoutChoice.isEmpty())

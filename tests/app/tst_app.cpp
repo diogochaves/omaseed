@@ -1015,8 +1015,8 @@ void TestApp::aNameThatFailsTheRuleIsOmarchy()
     }
 }
 
-// DECISIONS C47 I14: Appearance › Add window, two columns by default, saved in state.json's
-// appearance as "addWindow".
+// DECISIONS C47 I14: Appearance › Add window, two columns by default; saved in the layout
+// (C49), and no longer as state.json's appearance "addWindow" (#288 build call 6, v0.28.0).
 void TestApp::addWindowLayoutPersists()
 {
     QFile::remove(omaseed::core::StateFile::path());
@@ -1029,10 +1029,8 @@ void TestApp::addWindowLayoutPersists()
         app.setAddWindowLayout(QStringLiteral("one"));
         QCOMPARE(changed.count(), 1);
     }
-    QCOMPARE(omaseed::core::StateFile::readSection(QStringLiteral("appearance"))
-                 .value(QStringLiteral("addWindow"))
-                 .toString(),
-             QStringLiteral("one"));
+    QVERIFY(!omaseed::core::StateFile::readSection(QStringLiteral("appearance"))
+                 .contains(QLatin1String("addWindow")));
     App app;
     QCOMPARE(app.addWindowLayout(), QStringLiteral("one"));
 }
@@ -1065,10 +1063,12 @@ void TestApp::aNewInstallShowsRows()
         // Nothing written yet: the decision goes with the run's first write.
         QVERIFY(!QFile::exists(omaseed::core::StateFile::path()));
         app.setRailHidden(true);
-        QCOMPARE(omaseed::core::StateFile::readSection(QStringLiteral("displays"))
-                     .value(QStringLiteral("library"))
-                     .toString(),
-                 QStringLiteral("rows"));
+        // Written then; the library's display is the layout's (C49 LY6 a), so the section no
+        // longer says it (#288 build call 6, v0.28.0).
+        const QJsonObject displays =
+            omaseed::core::StateFile::readSection(QStringLiteral("displays"));
+        QVERIFY(!displays.isEmpty());
+        QVERIFY(!displays.contains(QLatin1String("library")));
     }
     // What the first run wrote (a setting) makes it no older.
     App app;

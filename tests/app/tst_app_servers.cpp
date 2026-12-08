@@ -299,19 +299,6 @@ void TestAppServers::appearanceOverridesReachTheTheme()
     app.setWindowAlphaOverride(5);
     QCOMPARE(app.windowAlphaOverride(), 0);
 
-    // Which side the hero's speed pair sits on; anything but "right" reads back as "left".
-    QCOMPARE(app.speedsAlignment(), QStringLiteral("left"));
-    app.setSpeedsAlignment(QStringLiteral("right"));
-    QCOMPARE(app.speedsAlignment(), QStringLiteral("right"));
-    app.setSpeedsAlignment(QStringLiteral("sideways"));
-    QCOMPARE(app.speedsAlignment(), QStringLiteral("left"));
-    app.setSpeedsAlignment(QStringLiteral("right"));
-
-    // #24 T2: the faint trends behind the ↓ and ↑ numbers are off until asked for.
-    QCOMPARE(app.uploadTrend(), false);
-    QCOMPARE(app.downloadTrend(), false);
-    app.setUploadTrend(true);
-
     // docs/08 §5: the rail's three looks and its hidden flag; unknown values read as the
     // defaults.
     QCOMPARE(app.railScrollHint(), QStringLiteral("chevrons"));
@@ -337,7 +324,7 @@ void TestAppServers::appearanceOverridesReachTheTheme()
     QCOMPARE(app.detailsPlacement(), QStringLiteral("auto"));
     app.setDetailsPlacement(QStringLiteral("bottom"));
 
-    // The General pane's two flags, the tray mode and the alignment round-trip through
+    // The General pane's two flags and the tray mode round-trip through
     // state.json.
     app.setShowServersGroup(false);
     app.setPathMapEnabled(false);
@@ -346,9 +333,6 @@ void TestAppServers::appearanceOverridesReachTheTheme()
     QCOMPARE(reopened.showServersGroup(), false);
     QCOMPARE(reopened.pathMapEnabled(), false);
     QCOMPARE(reopened.trayIconMode(), QStringLiteral("never"));
-    QCOMPARE(reopened.speedsAlignment(), QStringLiteral("right"));
-    QCOMPARE(reopened.uploadTrend(), true);
-    QCOMPARE(reopened.downloadTrend(), false);
     QCOMPARE(reopened.railScrollHint(), QStringLiteral("fade"));
     QCOMPARE(reopened.surfaceTint(), 8);
     QCOMPARE(reopened.trackerHostStyle(), QStringLiteral("left"));
