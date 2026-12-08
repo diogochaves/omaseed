@@ -3,7 +3,9 @@
 
     scripts/dev/widget-status.py STATE [OUT] [--keep] [--name=NAME] [--servers]
 
-STATE is one of: moving, seeding, idle, alt, error, unreachable, firewalled.
+STATE is one of: moving, seeding, idle, alt, turtle, burst, error, unreachable, firewalled.
+turtle is on by the schedule (23:00 to 07:00); burst was picked by hand for an hour and hands
+back to normal (DECISIONS C67 WT1: alt.limits, alt.burstMinutes, alt.then in every state).
 --name=NAME names the current server ("home" by default). --servers adds a second server
 and the app's shared menu (docs/33 §11): the popup's head gets ⋯ and its server line ▾.
 OUT is the file to write, $XDG_RUNTIME_DIR/omaseed/status.json by default (run it
@@ -34,7 +36,11 @@ def base(now):
                    "reachable": True, "error": "", "retryIn": 0},
         "reachable": "connected",
         "speed": {"dl": 1237319, "up": 2422210},
-        "alt": {"on": False, "dlLimit": 1 * M, "upLimit": 200 * K},
+        "alt": {"on": False, "dlLimit": 1 * M, "upLimit": 200 * K,
+                "limits": {"off": {"dl": 20 * M, "up": 6 * M},
+                           "turtle": {"dl": 1 * M, "up": 200 * K},
+                           "burst": {"dl": 0, "up": 2 * M}},
+                "burstMinutes": 60, "then": "normal"},
         "counts": {"all": 142, "downloading": 2, "seeding": 118, "completed": 121,
                    "stopped": 12, "stalled": 3, "checking": 0, "errored": 0},
         "disk": {"free": 1978765344768},
@@ -96,6 +102,18 @@ def status(state, now):
     elif state == "alt":
         s["alt"]["on"] = True
         s["speed"] = {"dl": 1 * M, "up": 200 * K}
+    elif state == "turtle":
+        # By the schedule, until 07:00.
+        s["alt"]["limits"]["turtle"] = {"dl": 2 * M, "up": 500 * K}
+        s["alt"].update(on=True, dlLimit=2 * M, upLimit=500 * K, kind="turtle", until="07:00",
+                        byHand=False, pick="turtle")
+        s["speed"] = {"dl": int(1.98 * M), "up": int(0.49 * M)}
+    elif state == "burst":
+        # By hand, for an hour from now; the schedule is off by then, so it hands back to normal.
+        s["alt"].update(on=True, dlLimit=0, upLimit=2 * M, kind="burst",
+                        until=time.strftime("%H:%M", time.localtime(now + 3600)), byHand=True,
+                        pick="burst", then="normal")
+        s["speed"] = {"dl": int(9.8 * M), "up": 2 * M}
     elif state == "error":
         s["counts"]["errored"] = 2
     elif state == "unreachable":
