@@ -133,8 +133,9 @@ tool beside the filter, remembered for each folder, category, tag and question:
 - **Rows**, grouped under the five questions, each torrent saying in words what matters now
   ("waiting · no seed", "ready in 3 min") before any figure.
 - **The table**, one sorted list with the columns you pick.
-- **Space**: a map of where the disk goes, by folder, then torrent; the folder under the cursor
-  can be moved from there.
+- **Space**: a map of where the disk goes, by folder, by drive or by tracker (`b` switches),
+  then torrent; the folder under the cursor can be moved from there, and a tracker's strip shows
+  the torrents only you still seed. `omaseed space` prints the same.
 
 The details tell a torrent's story, newest first: what went wrong, a move, a rename, a new
 category, when it finished, and its lines in the engine's log. Its files are grouped by kind
@@ -154,8 +155,10 @@ checked and removed only once they have landed. Before anything is sent, the she
 room on each drive, that the new place can be written, files already there and automatic
 management. Torrents go smallest first, a band under the title follows them until the last one
 lands (with pause and resume, even on a server whose disks omaseed can't see), and a summary
-ends it with **recheck** and **move back…**. `m` moves just the torrents you picked, to the places
-you moved things lately or the library's folders.
+ends it with **recheck** and **move back…**. When a torrent's files are already at the
+destination, the move points it at that copy, lets a recheck prove it, and only then deletes the
+source copy. `m` moves just the torrents you picked, to the places you moved things lately or the
+library's folders.
 
 **Move back** takes the last 20 moves, or 30 days of them, from a torrent's details, the log or
 `:`. A torrent goes back only if it is still where that move put it, and the files a folder move
@@ -173,27 +176,29 @@ you moved yourself, after checking every file is there at its size.
 ## Ask your agent
 
 Ask Claude Code, Codex, pi or Gemini why a download stopped, and it asks the running omaseed.
-Everything that changes a torrent is off until you turn it on, moves and removes always ask you
-first, and no command deletes a file.
+Everything that changes a torrent is off until you turn it on, and moves, removes, deletes and
+queueing always ask you first.
 
 <img src="docs/screenshots/agent-plan.png" alt="An agent asks to run a plan: omaseed's own window lists each line with its torrents ticked, where they go and what was checked, with refuse and allow these" width="100%">
 
-**What it may do** is Settings › General › Agents, four lines:
+**What it may do** is Settings › General › Agents, six lines:
 
 | Line | Levels | What it covers |
 |---|---|---|
 | Reads | on, off | `status`, `errors`, `log`, `moves` |
-| Fixes | off, ask, allow | retry, start here, recheck, reannounce, pause, resume, dismiss, locate |
+| Fixes | off, ask, allow | retry, start here, recheck, reannounce, dismiss, locate, stop, start, the queue's order; pause and resume the whole server |
 | Moves | off, ask | move to a folder, move back |
 | Remove | off, ask | a torrent whose files are gone, never its files |
+| Delete | off, ask | a torrent and its files, for good; refused while another torrent uses them |
+| Queueing | off, ask | qBittorrent's queueing on or off and how many at a time |
 
 `omaseed do <action> <hash…>` runs a fix the window offers, when its line allows it; `do
 --list` says what is allowed now, and `--dry-run` makes every check and does nothing. `do --plan
 FILE` checks a whole list first (one refused line runs nothing), then opens one window that asks
 for all of it, each torrent ticked so you can untick some. Esc refuses, and nothing happens if
 nobody answers in 2 minutes. What an agent did ends in "by an agent" on the strip and in the
-torrent's story, and a removed torrent is kept 30 days for **add back**. Deleting files,
-renaming, categories and tags, adds, settings and servers stay yours. `omaseed help do` lists
+torrent's story, and a removed torrent is kept 30 days for **add back** (a deleted one is not).
+Renaming, categories and tags, adds, other settings and servers stay yours. `omaseed help do` lists
 every action; `omaseed help agents` prints deny rules for your agent's own settings, filled in
 with your server, so the agent stays out of the server itself.
 
@@ -204,6 +209,8 @@ omaseed status    # the server, what it is doing, how many need you
 omaseed errors    # every torrent that needs you, why, and its fix
 omaseed log       # qBittorrent's log: warnings and worse, the last 50 lines
 omaseed moves     # moves running now, and the last ones that landed
+omaseed space     # what each drive holds, by tracker, and how well seeded
+omaseed files     # a torrent's files, and what no torrent owns in its folder
 ```
 
 Each prints a few lines in the window's words; `--json` prints one JSON object instead.
@@ -258,7 +265,9 @@ clipboard, a drag or your Downloads folder; one handed over from outside opens t
 small window on the workspace you are on. The sheet knows your library: your newest downloads
 wait in it, a torrent you already have is caught before it is added twice, and when another
 torrent already has the same files on disk, one click saves this one beside them so it seeds
-without downloading. It says what the torrent needs on that drive and what it leaves.
+without downloading. It says what the torrent needs on that drive and what it leaves, names a
+program hiding in a film or an album (with **skip it**), and guesses the category from the
+torrents you already have on that tracker, said as a guess you can clear.
 
 **When a torrent errors**, omaseed reads the engine's log, ties each line to its torrent and says
 it in plain words: the row reads the short cause ("disk full", "no access"), and the story opens
@@ -291,18 +300,33 @@ sending rows' pulse.
 
 ### The bar widget
 
-<img src="docs/screenshots/widget.png" alt="The Omaseed widget's popup under the Omarchy bar: upload speed with an hour's graph, .torrent files from Downloads ready to add, the session's share, the torrents kept alive, and what finished lately" width="420" align="right">
+<img src="docs/screenshots/widget.png" alt="The omaseed widget's popup in Tokyo Night: the speeds with Normal, Turtle and Burst, turtle lit until 07:00 by the schedule; Pause Torrents, Add Torrent with a .torrent file from today, Search Torrents and Settings; three arriving, one of them a move; one landed today; the keys button and quit omaseed at the foot" width="420" align="right">
 
-The widget, *Omaseed*, mirrors omaseed in the Omarchy bar: its arrows light while something
-downloads or uploads, and a click opens a popup with the speeds, an hour of upload, a list of
-`.torrent` files to add, today's share, the torrents you keep alive, and what is downloading
-and what finished. It never talks to qBittorrent itself; it reads what omaseed writes and
-asks omaseed to act. While it runs, the tray icon steps aside, and nothing goes with it: the
-popup's ⋯ is the tray's menu (the servers, alternative limits, pause or resume torrents,
-settings, quit). Pause Torrents stops what is running and remembers it; Resume Torrents starts
-exactly those again, never a torrent you had kept stopped.
-A speed picked from out here, or over the bus (`PickAltSpeed` off, turtle or burst), sends a
-notice once it has taken effect: what was picked and its limits.
+The widget is omaseed's menu under the mouse. Its mark in the Omarchy bar lights its arrows
+while something downloads or uploads, outlines its square in the theme's yellow for Turtle or
+green for Burst, and shows a count while something needs you ("?" while an agent asks). A
+middle click flips Turtle or Burst on and off.
+
+A click opens the popup, drawn in omaseed's own skin:
+
+- **Speeds:** Normal · Turtle · Burst, each with its limits, the one in force lit, and when it
+  ends and who chose it ("turtle until 07:00 · by the schedule"). One click switches; Burst
+  starts for your usual length, and while it runs, 30 min · 1 h · until I stop it move its end.
+- **Torrents:** the rows of Trigger › Torrents: Pause Torrents (it stops what is running and
+  remembers it; Resume Torrents starts exactly those again), Add Torrent (naming today's
+  `.torrent` files or a magnet on the clipboard, and opening the add window with them; `ctrl+v`
+  does the same with what you paste), Search Torrents and Settings.
+- **What is moving:** arriving (downloads, moves, rechecks) and landed today; needs you only
+  while anything does, each row going to its torrent in omaseed. An agent's ask waiting for an
+  answer shows at the top and brings its window forward.
+
+Every block folds from its header and keeps a line of summary; the widget remembers what you
+folded. Keys: `1` `2` `3` pick a speed, `p` pause, `a` add, `/` search, `?` shows the rest.
+The gear beside open omaseed is the widget's own settings (what it shows in the bar, the
+clicks, what wakes omarchy-console's rail). The widget never talks to the engine itself: it
+reads what omaseed writes and asks omaseed to act, and while it runs the tray icon steps
+aside. A speed picked from out here, or over the bus (`PickAltSpeed`, `PickAltSpeedFor`),
+sends a notice once it has taken effect.
 
 First run offers it, Settings › Appearance › In the bar chooses the widget, the tray icon,
 both or neither, and from a terminal:
@@ -401,6 +425,10 @@ one from any engine.
 - **The window is see-through.** By design: the theme's background at about 90 %, set in
   Settings › Appearance › Window transparency. If it looks more transparent than that, the
   Hyprland window rule above is not on.
+- **Downloads crawl though peers are fast.** When a hard disk under them is saturated, the
+  status line says the drive is the bottleneck, and its card links to the downloads on that
+  drive and to the queue settings, to run fewer at a time; `omaseed status` says the same for
+  an agent.
 - **No notifications.** They go through `org.freedesktop.Notifications`, so the shell's
   notification service has to be running.
 - **See the logs.** Qt logs go to the journal; `QT_FORCE_STDERR_LOGGING=1 omaseed` prints
