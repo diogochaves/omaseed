@@ -31,6 +31,8 @@ FocusScope {
     /// What the server can do (App.features): rows it lacks are left out (C14 E4), and the
     /// foot line names them (C25 K30). A test gives its own.
     property var features: App.features
+    /// DECISIONS C59 PL3 a: the layout's side for the rail; h l's line reads in that order.
+    property string railSide: App.layout.railSide
     /// The server's version, "" until the probe has read it; a test gives its own.
     property string serverVersion: App.globalState.serverVersion.replace(/^v/, "")
     /// K30: "Not on seedbox (Transmission 4.1.3): the log, search, …", "" for none. Nothing
@@ -95,7 +97,8 @@ FocusScope {
             return Keymap.sheetRows;
         if (column === "search")
             return Keymap.searchRows;
-        return column === "mouse" ? Keymap.mouseRows : Keymap.helpRows(column, root.altKind, root.features);
+        return column === "mouse" ? Keymap.mouseRows : Keymap.helpRows(column, root.altKind, root.features,
+                                                                       root.railSide);
     }
 
     function matches(row: var): bool {

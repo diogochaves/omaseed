@@ -125,6 +125,18 @@ TestCase {
         compare(sheet.matchedRows.map(row => row.action), ["mouse:middle"]);
     }
 
+    // DECISIONS C59 PL3 a: h l's line reads in the order drawn, from the layout's rail side.
+    function test_hlLineFollowsTheRailSide() {
+        const sheet = init();
+        const navigate = () => sheet.sections.find(section => section.key === "navigate");
+        const line = () => navigate().rows.find(row => row.helpKeys === "h l").help;
+        compare(sheet.railSide, App.layout.railSide);
+        sheet.railSide = "left";
+        compare(line(), "rail · table · details");
+        sheet.railSide = "right";
+        compare(line(), "table · details · rail");
+    }
+
     // DECISIONS C24 H10: what sheets' feet printed (v2's hints, C11 D4's "s next server") is
     // a block of its own, "in a sheet", after view: the first column's last, so "act on
     // torrents" still heads the second.

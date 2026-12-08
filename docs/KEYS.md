@@ -18,7 +18,7 @@ for the rest and "esc" at its end.
 |---|---|
 | `j` `k` | move down / up |
 | `g` `G` | first / last row |
-| `h` `l` | rail · table · details |
+| `h` `l` | left · right across the rail, table and details, in the order drawn |
 | `/` | filter (`is:stalled` and the like for any state) |
 | `1`–`5`, `0` | needs you, arriving, landed today, giving back, resting; the library |
 | `ctrl+k` | jump to a torrent by name, hash or tracker |

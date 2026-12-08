@@ -137,6 +137,19 @@ TestCase {
                                                        "super+t"]);
     }
 
+    // DECISIONS C59 PL3 a: h and l follow the screen, so their row names the blocks in the
+    // order drawn; only that row changes with the side.
+    function test_hlByScreen() {
+        const row = side => Keymap.helpRows("navigate", "alt", undefined, side).find(r => r.helpKeys === "h l");
+        compare(row(undefined).help, "rail · table · details");
+        compare(row("left").help, "rail · table · details");
+        compare(row("right").help, "table · details · rail");
+        compare(row("right").key, "h");
+        const others = side => Keymap.helpRows("navigate", "alt", undefined, side).filter(r => r.helpKeys !== "h l")
+        .map(r => r.help);
+        compare(others("right"), others("left"));
+    }
+
     // docs/08 §4: every row carries a sentence, and every section a heading.
     function test_every_sheet_row_has_a_sentence() {
         for (const column of Keymap.columns) {

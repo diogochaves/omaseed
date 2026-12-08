@@ -2991,11 +2991,25 @@ QtObject {
     /// "alt") words A's row for the way the alternative set goes (docs/31 S1). A row whose
     /// action the server can't do (`features`, C14 E4) is left out; its groups take the
     /// engine's words (C25 K13), and the act row led by C is led by t without categories.
-    function helpRows(column, altKind, features) {
+    /// `railSide` (the layout's `rail.side`, DECISIONS C59 PL3 a) words h l's row in the
+    /// order drawn.
+    function helpRows(column, altKind, features, railSide) {
         const shown = entry => root.offered(entry.action, features, entry.area === "log" ? "log" : "");
-        return root.entries.filter(entry => entry.column === column).map(entry => root.worded(entry, altKind,
-                                                                                               features)).filter(
+        return root.entries.filter(entry => entry.column === column).map(entry => root.sided(root.worded(entry,
+                                                                                                        altKind,
+                                                                                                        features),
+                                                                                             railSide)).filter(
                     shown).sort((a, b) => a.rank - b.rank);
+    }
+
+    /// C59 PL3 a: h and l follow the screen, so their row names the blocks in the order drawn,
+    /// the rail last when it sits on the right.
+    function sided(entry, railSide) {
+        if (entry.action !== "focusRail" || railSide !== "right")
+            return entry;
+        return Object.assign({}, entry, {
+                                 "help": qsTr("table · details · rail")
+                             });
     }
 
     /// C25 K13: the groups as the server's engine names them, from `features` (App.features):
