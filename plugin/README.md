@@ -93,7 +93,11 @@ From the top:
   rechecks as rows of their own.
 - **Landed today:** up to three (the `landedCount` option); ↵ opens its folder.
 - With nothing in any of the three, one calm line: "nothing arriving · 2 landed today".
-- **The foot:** **quit omaseed**.
+- **The foot:** one row, **keys ?** at the left and the **quit omaseed** button at the right
+  (while omaseed runs; the last `j` `k` stop, ↵ quits). **keys ?** (or `?` anywhere in the
+  popup) shows or hides the key lines under it. They are hidden at first; while hidden,
+  nothing of them is drawn. The widget remembers the choice in `folds.json` (`keys`). The key
+  lines never change with the cursor, so the popup doesn't jump as it moves.
 
 Every block folds from its head (▾ open, ▸ folded): a click, or `space` with the cursor on
 the head; `z` folds them all, or opens them all when all are folded. A folded block keeps its
@@ -112,8 +116,8 @@ each was left, across openings and shell restarts, in `folds.json` beside its st
 | `/` | Search Torrents |
 | `,` | omaseed's Settings |
 | `shift ,` | the widget's settings |
-| `j` `k` | move through the ask, the heads, the segments, the rows and the groups |
-| `↵` | act: pick the mode, run the row, show the torrent, open a landed one's folder, bring the ask forward, fold a head |
+| `j` `k` | move through the ask, the heads, the segments, the rows, the groups and quit |
+| `↵` | press what has the cursor: pick the mode, run the row, show the torrent, open a landed one's folder, bring the ask forward, fold a head, quit omaseed (the key lines say "↵ press" everywhere) |
 | `space` | fold or unfold the block whose head has the cursor |
 | `z` | fold all, or unfold all |
 | `s` | show the torrent in omaseed |
@@ -122,6 +126,7 @@ each was left, across openings and shell restarts, in `folds.json` beside its st
 | `r` | retry, while the server is unreachable |
 | `ctrl+s` | the servers, with two or more (the server line's ▾) |
 | `tab` | the next bar widget |
+| `?` | show or hide the key lines (hidden at first; remembered) |
 | `esc` | close |
 
 The cursor opens on Add Torrent, so ↵ right after opening never changes the speed mode or

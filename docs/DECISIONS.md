@@ -4360,4 +4360,7 @@ C4 D12 is kept (the square's outline still names the mode).
 - Amended 2026-12-08 by the maintainer after trying it: equal-height segments, ↓ over ↑ always;
   the widget's settings as a gear beside open omaseed (the foot keeps quit); every block folds
   from its head, remembered, with a one-line summary. (`space` and `z` come back for the folds;
-  the folds are `folds.json` again, beside the widget's state.)
+  the folds are `folds.json` again, beside the widget's state.) Then the key lines under the
+  foot are hidden by default behind a "keys" button and `?` (remembered in `folds.json` as
+  `keys`), ↵ has one word ("press") so they never re-wrap with the cursor, and quit omaseed is a
+  button, the last `j` `k` stop, beside "keys" in a one-row foot.
