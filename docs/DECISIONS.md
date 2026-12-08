@@ -3887,6 +3887,32 @@ the mark's menu, the same on the inner edge whichever side it is). Built after #
   seed, log, a narrow window, the alt-speed picker from the top, `h`/`l` walked) and visual
   baselines for both placements.
 
+**Built for v0.28.0 (#289).** PL1–PL10 as ruled, with C49's build call 6. What the build settled:
+
+- **`rail.side` is written after the rail's other keys**, not first as board 70's file shows;
+  a reader takes the keys in any order.
+- **An older omaseed** (v0.27) drops `statusLine` and `rail.side` as unknown keys, each with
+  its why, and draws its own window, as PL8 a says; `version` stays 1.
+- **The rail, its hairline and edge grip, the console's hairline and the status line are placed
+  by `x` or `y`**, not by a left/right (top/bottom) anchor pair whose sides flip: a live `layout
+  use` anchored both edges for a moment, and the size that set stayed once one let go, so the
+  rail drew no rows. The layouts walk found it; `tst_MainWindow`'s live flips test it.
+- **The MainView tests wait one turn (`wait(0)`)** after a layout edit before reading the
+  focus: the view's startup state is a `Qt.callLater` that takes the keys home first.
+- **`check --layout`'s picture is the same on every run:** the offscreen platform's pointer
+  rests at (10, 10), and the window shown over it was entered there, the rail's mark hovered
+  and its tooltip up 400 ms later, so a grab caught it or not by the machine's load. The check
+  parks the pointer off every screen before a window shows.
+- **Build call 6:** the keys layouts replaced (`general.showServersGroup`, `appearance`'s
+  `speedsPlace`, `railWidth`, `detailsPlacement` and `addWindow`, `displays.library`, and a
+  server table's `columns`, `columnOrder`, `columnWidths`, `detailsWidth`, `detailsHeight`)
+  are no longer written; only the migration reads them. `speedsAlignment`, `uploadTrend` and
+  `downloadTrend` are gone with their properties. A save rewrites its section without them,
+  and a `displays` that still says the library's is rewritten with the run's first write.
+- **The proof** is the layouts walk's stage 7 (`OMASEED_LAYOUTS_WALK_FROM=placements` alone).
+  PL10 a's visual baselines for both placements wait for the repo's baselines to be remade
+  (`.local/visual*`); the release's visual check compares against main's screens.
+
 ## C60 — When the drive is the bottleneck (board 71, ruled 2026-12-03)
 
 Board [71](71-when-the-drive-is-the-bottleneck.html), #328 with #123 folded in, BZ1–BZ8 all as

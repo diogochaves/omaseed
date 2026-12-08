@@ -339,7 +339,8 @@ with the topic `omaseed-skin`; to add someone's, read every file and `omaseed ch
 
 Where things sit is a layout, apart from the skin: the library's display, the order of the rows
 display's groups, the table's columns and their widths, the rail's groups, the details' tabs and
-size, the seed console's blocks, where the speeds are drawn and the add window's columns. The
+size, the seed console's blocks, where the speeds are drawn, the add window's columns, the
+rail's side (left or right) and the status line's place (at the foot or under the title bar). The
 built-in **omarchy** is the window as it comes. Change any of them in Settings › Appearance ›
 Arrangement (or drag a column, a grip, or press `I`) and omaseed saves your arrangement as the
 layout `mine` the first time, and says so under the Layout row. A layout is data too: a

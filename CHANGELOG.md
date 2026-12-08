@@ -7,6 +7,28 @@ before it will tag a release.
 
 ## Unreleased
 
+### Added
+
+- **The rail on the right, the status line on top.** Two new choices in Settings › Appearance ›
+  Arrangement: Rail (left or right) and Status line (bottom, or under the title bar). With the
+  rail on the right its edge, fold tab and drag flip with it, and `h` and `l` move across the
+  rail, table and details in the order they are drawn. With the status line on top, the
+  server palette, the alternative speeds and a note's details open downward from it. In a
+  layout file they are `rail.side` (`left` | `right`) and `statusLine` (`bottom` | `top`);
+  `omaseed check --layout` draws both. Under omarchy nothing moves. (#289)
+
+### Fixed
+
+- **`omaseed check --layout` draws the same picture every time.** It sometimes caught the
+  omaseed menu's tooltip, as if the pointer rested on the mark. (#289)
+
+### Removed
+
+- **Old settings in state.json.** The arrangement settings that layouts replaced in v0.27.0
+  (and three nothing had read for a long time) are no longer written there: your layout holds
+  them. Going back to a version before v0.27.0 after this one starts it with the window as it
+  comes. (#289)
+
 ## v0.27.0 — 2026-12-08
 
 ### Added
