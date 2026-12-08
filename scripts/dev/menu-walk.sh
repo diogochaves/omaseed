@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # omaseed — the shared-menu walkthrough (#73, docs/33 §11: D10, D24, D25). One menu, built once
-# in the app, shown by the tray, by the bar widget popup's ⋯ and by the window's mark (ctrl+.,
-# DECISIONS C24 H9): first run puts the widget in the bar; with one server the ⋯ and the
+# in the app, shown by the tray and by the window's mark (ctrl+.,
+# DECISIONS C24 H9): first run puts the widget in the bar; with one server the popup and the
 # window's menu have no servers and the server line no ▾ (D19); "private" is added; the
 # window's menu switches to private and back, and opens settings… by its key; the widget's
-# ctrl+. opens its menu and switches to private, ctrl+s opens the servers and a click goes
-# back to public; quit from the ⋯. Then "In the bar: both" (D25, read from the two old
-# settings), the tray's menu with its servers block, a switch from it, and quit from it. What
-# each action must leave is checked in servers.json and the process list, not only in shots.
+# ctrl+s opens the servers, switches to private and back (⋯ left the widget with C67 WT4),
+# and its foot's quit. Then "In the bar: both" (D25, read from the two old settings), the
+# tray's menu with its servers block, a switch from it, and quit from it. What each action
+# must leave is checked in servers.json and the process list, not only in shots.
 #
 #   scripts/dev/menu-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                             # OUT_DIR/index.md says what to look for in each
@@ -453,9 +453,8 @@ check "one server: no servers rows in the menu (D19)" \
     status_has 'not any(r["id"].startswith("server:") for r in s["menu"])'
 
 popup
-keys ctrl+period -s 600ms
-step "One server, the menu" "W1 with one server (T0): ⋯ lit in the head, the server line with no ▾; the menu: Alternative Speed Limits (or Turtle/Burst) with A, Pause Torrents, a hairline, Add Torrent… with m, omaseed Settings…, a hairline, Quit omaseed. No SERVERS." "$POPUP"
-keys ctrl+period -s 400ms Escape -s 600ms
+step "One server, the popup's rows" "DECISIONS C67 WT4 with one server: the head has open omaseed only, the server line no ▾ (D19); under the speed block Pause Torrents (p), Add Torrent (a), Search Torrents (/), Settings (,); the foot: widget settings shift , and quit omaseed. No ⋯, no SERVERS." "$POPUP"
+keys Escape -s 600ms
 
 # ---- the window: the mark's menu, C13's third place (DECISIONS C24 H9) ---------------------
 keys --window "$APP_ID" ctrl+period -s 600ms
@@ -487,22 +486,23 @@ keys --window "$APP_ID" ctrl+period -s 600ms comma -s 1200ms
 step "Settings, from the window's menu" "settings… picked by its key (,): Settings open over the window, on the pane it was last on (Servers, from adding private)."
 keys Escape -s 800ms
 
-# ---- the widget: ⋯ and ▾ -------------------------------------------------------------------
+# ---- the widget: ▾ (⋯ left with DECISIONS C67 WT4; its rows are the popup's rows) --------
 popup
-keys ctrl+period -s 600ms
-step "Two servers, the menu" "W1: SERVERS, ● public (0 torrents) and ○ private, a hairline, then the rows of the last shot. The server line ends in ▾. The cursor on public." "$POPUP"
+keys ctrl+s -s 600ms
+step "Two servers, the widget's servers" "W2: just the servers, ● public (0 torrents) and ○ private; the ▾ turned ▴ in the accent. The cursor on public." "$POPUP"
 keys j -s 300ms Return -s 3000ms
-check "the ⋯ menu switched to private" default_is private
-step "Switched from the widget" "The popup stayed open and refilled: PRIVATE · QBITTORRENT in the head, the menu closed, Add lists the Downloads files with \"already on private\"." "$POPUP"
+check "the servers part switched to private" default_is private
+step "Switched from the widget" "The popup stayed open and refilled: PRIVATE · QBITTORRENT in the head, the servers closed, Add Torrent saying the Downloads files only if private lacks them." "$POPUP"
 keys ctrl+s -s 600ms
 step "The server line's ▾" "W2: just the servers, ○ public 0 torrents, ● private 5 torrents (the cursor on it); the ▾ turned ▴ in the accent." "$POPUP"
 keys k -s 300ms Return -s 3000ms
 check "the servers part switched back to public" default_is public
-keys ctrl+period -s 600ms j j j j j j j -s 400ms
-step "Quit, from the widget" "The cursor on Quit omaseed, the menu's last row after a hairline (§11 change 2)." "$POPUP"
-keys Return
+keys Escape -s 600ms
+# The foot's quit omaseed makes this call (Invoke quit); it has no key to type.
+omabox run -b "$BOX" -- busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed \
+    io.github.diogochaves.omaseed.Status Invoke s quit >/dev/null
 gone
-check "quit from the widget: omaseed is gone" not_running
+check "quit as the widget's foot does it: omaseed is gone" not_running
 
 # ---- D25: "In the bar: both", from the old settings ----------------------------------------
 # The two old settings, as an earlier omaseed wrote them: the widget in the bar and the tray
