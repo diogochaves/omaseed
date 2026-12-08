@@ -447,8 +447,8 @@ unclip
 keys Tab Tab Return -s 1500ms Tab Return -s 1500ms Return -s 4000ms
 keys Return -s 3000ms
 check "the widget is in the bar: its plugin is linked" test -L "$home/.config/omarchy/plugins/chaves.omaseed"
-check "status.json lists one server and the menu (v stays 2)" \
-    status_has 's["v"] == 2 and len(s["servers"]) == 1 and s["menu"][-1]["id"] == "quit"'
+check "status.json lists one server and the menu (schema v3, C67 WT10)" \
+    status_has 's["v"] == 3 and len(s["servers"]) == 1 and s["menu"][-1]["id"] == "quit"'
 check "one server: no servers rows in the menu (D19)" \
     status_has 'not any(r["id"].startswith("server:") for r in s["menu"])'
 

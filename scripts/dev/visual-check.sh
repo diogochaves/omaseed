@@ -341,19 +341,17 @@ for i in "${!sections[@]}"; do
 done
 key Escape
 
-# The bar widget's popup and its ⋯ menu, over an empty workspace (holes show only over the wallpaper).
+# The bar widget's popup (C67: no ⋯ since board 74), over an empty workspace (holes show only over
+# the wallpaper).
 omabox hyprctl dispatch 'hl.dsp.focus({workspace = 2})' >/dev/null
 omabox run -- omarchy-shell shell summon chaves.omaseed >/dev/null
 omabox check point popup
-omabox keys --wait ctrl+period >/dev/null
-omabox check point popup-menu
 
 # ---- the states the walk above never reaches (#171) ---------------------------------------------
 # Last, so no checkpoint above changes: a torrent that needs you (its fix on the row, its error
 # block in the story), a partly downloaded one (the pieces), the trackers tab, picked rows apart
 # from the cursor, a refused action's outcome strip, and two servers in the rail. Board 46 draws
 # each in Console; both skins take them, each into its own baseline.
-omabox keys --wait Escape >/dev/null || true # the popup's menu
 omabox keys --wait Escape >/dev/null || true # the popup
 omabox hyprctl dispatch 'hl.dsp.focus({workspace = 1})' >/dev/null
 
