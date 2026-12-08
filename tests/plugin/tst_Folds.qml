@@ -90,7 +90,7 @@ Item {
         // the folds of before C67 and anything not a boolean dropped.
         function test_folds_as_saved() {
             var fresh = Status.foldsFrom(null);
-            compare(Object.keys(fresh).sort(), Status.FOLD_IDS.slice().sort());
+            compare(Object.keys(fresh).sort(), Status.FOLD_IDS.concat([Status.KEYS_FOLD]).sort());
             for (var i = 0; i < Status.FOLD_IDS.length; i++)
                 verify(!fresh[Status.FOLD_IDS[i]]);
             var left = Status.toggleFold(Status.toggleFold(fresh, "speed"), "torrents");
@@ -103,6 +103,55 @@ Item {
             verify(!old.speed);
             verify(old.landed);
             compare(Status.foldsFrom(Status.parse("not json")), fresh);
+        }
+
+        // The key lines under the foot (C67, amended 2026-12-08): folded at first, `?` or the
+        // foot's "keys" button shows them, folds.json remembers it; `z` leaves them alone.
+        function test_the_keys_hidden_at_first_and_remembered() {
+            var fresh = Status.foldsFrom(null);
+            verify(Status.folded(fresh, "keys"), "hidden at first");
+            verify(Status.folded(Status.foldsFrom(Status.parse('{"speed": true}')), "keys"), "a folds.json from before");
+            var shown = Status.toggleFold(fresh, Status.KEYS_FOLD);
+            verify(!Status.folded(shown, "keys"));
+            var back = Status.foldsFrom(Status.parse(JSON.stringify(shown) + "\n"));
+            verify(!Status.folded(back, "keys"), "shown, read back shown");
+            verify(Status.folded(Status.toggleFold(back, "keys"), "keys"));
+            var all = Status.foldAll(back, ["speed", "torrents"]);
+            verify(all.speed && all.torrents && !all.keys, "z folds the blocks, not the keys");
+        }
+
+        // The key lines never follow the cursor, so they never re-wrap as it moves: one word
+        // for ↵ (a head, a segment, a row, the ask, a torrent, quit), `s` listed everywhere.
+        function test_the_key_lines_never_follow_the_cursor() {
+            var base = { page: "main", running: true, menuOpen: false, paused: false, needsYou: true,
+                         reachable: true, canSwitch: true };
+            var keys = Status.popupKeys(base);
+            var enter = keys.filter(function (k) {
+                return k[0] === "↵";
+            });
+            compare(enter, [["↵", "press"]]);
+            verify(keys.some(function (k) {
+                return k[0] === "s" && k[1] === "show";
+            }));
+            verify(keys.some(function (k) {
+                return k[0] === "?" && k[1] === "keys";
+            }));
+            var targets = ["fold:speed", "seg:turtle", "len:1h", "row:add", "ask", "needs:more", "landed:a", "arr:d", "quit", ""];
+            for (var i = 0; i < targets.length; i++) {
+                var p = JSON.parse(JSON.stringify(base));
+                p.cursor = targets[i];
+                p.hash = targets[i] === "arr:d" ? "d" : "";
+                compare(Status.popupKeys(p), keys, targets[i]);
+            }
+            // `?` on every page.
+            ["settings", "main"].forEach(function (page) {
+                verify(Status.popupKeys({ page: page, running: true }).some(function (k) {
+                    return k[0] === "?";
+                }), page);
+            });
+            verify(Status.popupKeys({ page: "main", running: true, menuOpen: true }).some(function (k) {
+                return k[0] === "?";
+            }));
         }
 
         // `space` and ↵ on a head: one block. `z`: every block drawn, or all open again.
@@ -136,6 +185,10 @@ Item {
             compare(s[7].hash, "d");
             var asked = Status.popupStops({ ask: true, folds: {} });
             compare(keysOf(asked), ["ask", "fold:speed", "fold:torrents"]);
+            // Quit omaseed, the foot's button, is the last stop while omaseed runs.
+            var withQuit = Status.popupStops({ folds: { speed: true, torrents: true }, quit: true });
+            compare(keysOf(withQuit), ["fold:speed", "fold:torrents", "quit"]);
+            compare(withQuit[2].section, "foot");
         }
 
         // The cursor opens on Add (MenuRows.openingKey), never on a head; with the rows folded,

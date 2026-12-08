@@ -786,6 +786,27 @@ function headButtons(page, running) {
   return out
 }
 
+// The key lines under the foot (the popup's hints), as [key, word] pairs: every key the popup
+// answers on this page. C67, amended 2026-12-08: nothing in them follows the cursor, so they
+// never re-wrap and the popup never jumps as the cursor moves. ↵ has one word for every stop
+// (a head, a segment, a row, the ask, a torrent, quit), and `s` stays listed off a torrent.
+// `p` { page, running, menuOpen, paused, needsYou, reachable, canSwitch }.
+function popupKeys(p) {
+  var o = obj(p)
+  if (o.page === "settings")
+    return [["j k", "move"], ["space ↵", "change"], ["h l", "step"], ["o", "omaseed settings"], ["?", "keys"], ["esc", "back"]]
+  if (o.running !== true) return [["↵", "start"], ["?", "keys"], ["esc", "close"]]
+  if (o.menuOpen === true) return [["j k", "move"], ["↵", "pick"], ["ctrl+s", "close"], ["?", "keys"], ["esc", "back"]]
+  var out = [["1 2 3", "speeds"], ["p", o.paused === true ? "resume" : "pause"], ["a", "add"], ["/", "search"],
+             ["o", "omaseed"], ["j k", "move"], ["↵", "press"], ["space", "fold"], ["z", "fold all"], ["s", "show"]]
+  if (o.needsYou === true && o.reachable === true) out.push(["n", "needs you"])
+  if (o.reachable !== true) out.push(["r", "retry"])
+  if (o.canSwitch === true) out.push(["ctrl+s", "servers"])
+  out.push(["?", "keys"])
+  out.push(["esc", "close"])
+  return out
+}
+
 // The popup's keys for the rows and the foot (board 74 §8), by the text a key typed:
 // "row:<id>" for a row's key (`p` is pause or resume, whichever the row is), "widget-settings"
 // for shift+, (the text "<" on most layouts, ";" on some; `shifted` says shift was held), ""
@@ -921,7 +942,10 @@ function askWaitLine(status, now) {
 //   torrents  the launcher's rows, head "torrents"
 //   needs, arriving, landed   the groups, under their own heads
 // A head's cursor stop is "fold:<id>". All open at first.
+// The key lines under the foot fold the same way, under the foot's "keys" button and `?`
+// (C67, amended 2026-12-08): `keys`, folded (hidden) at first, unlike the blocks.
 var FOLD_IDS = ["speed", "torrents", "needs", "arriving", "landed"]
+var KEYS_FOLD = "keys"
 var FOLD_TITLES = { speed: "speeds", torrents: "torrents" }
 
 // The folds as saved (folds.json's text parsed, or anything): one boolean per block, the
@@ -930,6 +954,7 @@ function foldsFrom(saved) {
   var o = obj(saved)
   var out = {}
   for (var i = 0; i < FOLD_IDS.length; i++) out[FOLD_IDS[i]] = o[FOLD_IDS[i]] === true
+  out[KEYS_FOLD] = o[KEYS_FOLD] !== false
   return out
 }
 
@@ -948,7 +973,7 @@ function foldOf(key) {
 
 function toggleFold(folds, id) {
   var next = foldsFrom(folds)
-  if (FOLD_IDS.indexOf(id) >= 0) next[id] = !next[id]
+  if (FOLD_IDS.indexOf(id) >= 0 || id === KEYS_FOLD) next[id] = !next[id]
   return next
 }
 
@@ -963,8 +988,9 @@ function foldAll(folds, ids) {
 
 // The popup's cursor stops, in order: the ask band, the speed block's head then its stops
 // while open, the rows' head then the rows while open, then the groups' (heads and rows, as
-// Groups.qml gives them, already without a folded group's rows). Each { key, section, block,
-// hash }: section "fold" for a head, else "ask", "speed", "menu" or "groups".
+// Groups.qml gives them, already without a folded group's rows), then the foot's quit button
+// while `quit` (omaseed runs). Each { key, section, block, hash }: section "fold" for a head,
+// else "ask", "speed", "menu", "groups" or "foot".
 function popupStops(parts) {
   var p = obj(parts)
   var folds = foldsFrom(p.folds)
@@ -980,6 +1006,7 @@ function popupStops(parts) {
     out.push({ key: String(o.key || ""), section: head !== "" ? "fold" : "groups", block: String(o.block || head),
                hash: String(o.hash || "") })
   })
+  if (p.quit === true) out.push({ key: "quit", section: "foot", block: "", hash: "" })
   return out
 }
 
