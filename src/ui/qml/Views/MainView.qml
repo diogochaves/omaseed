@@ -2444,6 +2444,8 @@ Item {
 
     /// DECISIONS C59 PL1 a: the rail sits on the window's right (the layout's `rail.side`).
     readonly property bool railRight: App.layout.railSide === "right"
+    /// DECISIONS C59 PL5 a: the status line under the title bar (the layout's `statusLine`).
+    readonly property bool statusOnTop: App.layout.statusLine === "top"
     /// Where the column beside the rail starts, and how far short of the window's right it ends.
     readonly property real contentLeft: rail.visible && !root.railRight ? rail.width : 0
     readonly property real contentRight: rail.visible && root.railRight ? rail.width : 0
@@ -2658,7 +2660,8 @@ Item {
 
         anchors.left: titleBar.left
         anchors.right: titleBar.right
-        anchors.top: titleBar.bottom
+        // C59 PL5 a: under the status line when it is on top.
+        anchors.top: root.statusOnTop ? statusLine.bottom : titleBar.bottom
         animated: !App.reducedMotion
         listTime: App.torrents.count > 0 ? App.globalState.lastSyncText : ""
         multiServer: root.multiServer
@@ -2731,7 +2734,7 @@ Item {
 
         // The first-run page (T4.6) stands in for the whole body, not over it.
         visible: !root.firstRun
-        anchors.bottom: statusLine.top
+        anchors.bottom: root.statusOnTop ? parent.bottom : statusLine.top
         anchors.left: titleBar.left
         anchors.right: titleBar.right
         anchors.top: createBand.bottom
@@ -3239,7 +3242,12 @@ Item {
     Notice {
         id: footerNotice
 
-        anchors.bottom: statusLine.top
+        // C59 PL6 a: the note's details open downward from a line on top; a table action's
+        // stay over the list's foot, where the strip is.
+        readonly property bool _underLine: root.statusOnTop && root.footerFailure.fromStrip !== true
+
+        anchors.bottom: footerNotice._underLine ? undefined : root.statusOnTop ? body.bottom : statusLine.top
+        anchors.top: footerNotice._underLine ? statusLine.bottom : undefined
         // DECISIONS C18 D2 (changes docs/35 N8): a table action's details open above the
         // strip, the same band one line higher.
         anchors.bottomMargin: root.footerFailure.fromStrip === true && outcomeStrip.visible
@@ -3250,7 +3258,7 @@ Item {
         body: root.footerFailure.line || ""
         details: root.footerFailure.details || ""
         detailsOpen: true
-        edge: "top"
+        edge: footerNotice._underLine ? "bottom" : "top"
         kind: "error"
         objectName: "footerNotice"
         opaque: true
@@ -3267,7 +3275,10 @@ Item {
     StatusLine {
         id: statusLine
 
-        anchors.bottom: parent.bottom
+        // C59 PL5 a: under the title bar, beside the rail, when the layout says top.
+        atTop: root.statusOnTop
+        anchors.bottom: root.statusOnTop ? undefined : parent.bottom
+        anchors.top: root.statusOnTop ? titleBar.bottom : undefined
         anchors.left: titleBar.left
         anchors.right: titleBar.right
         // C32 D17.3 a: it stays the server's while a selection is on; the action bar floats
@@ -3445,7 +3456,10 @@ Item {
             "fromStrip": true
         };
         const top = outcomeStrip.mapToItem(statusLine.parent, 0, 0).y;
-        root._outcomeBandLift = Math.max(0, statusLine.y - top + Theme.space(6));
+        // The foot the band sits on: the status line's top, or the list's foot with the line
+        // on top (C59 PL6 a).
+        const foot = root.statusOnTop ? body.y + body.height : statusLine.y;
+        root._outcomeBandLift = Math.max(0, foot - top + Theme.space(6));
         root.footerNoticeOpen = true;
     }
 
@@ -3758,10 +3772,16 @@ Item {
         if (!App.hasServer || root.serverLost)
             return;
         const chip = statusLine.altChip;
-        const corner = statusLine.visible && chip.visible ? chip.mapToItem(root, 0, 0)
-                                                          : Qt.point(statusLine.mapToItem(root, 0, 0).x
-                                                                     + Theme.statusLineInsetStart, root.height - statusLine.height);
-        altSpeedMenu.openAbove(Math.round(corner.x - Theme.space(40)), Math.round(corner.y - Theme.railMenuGap));
+        const line = statusLine.mapToItem(root, 0, 0);
+        const shown = statusLine.visible && chip.visible;
+        const corner = shown ? chip.mapToItem(root, 0, 0) : Qt.point(line.x + Theme.statusLineInsetStart, line.y);
+        const x = Math.round(corner.x - Theme.space(40));
+        // C59 PL6 a: from a line on top the choice opens downward, under the chip.
+        if (root.statusOnTop)
+            altSpeedMenu.openAt(x, Math.round((shown ? corner.y + chip.height : line.y + statusLine.height)
+                                              + Theme.railMenuGap));
+        else
+            altSpeedMenu.openAbove(x, Math.round(corner.y - Theme.railMenuGap));
         // The cursor on the one in force.
         altSpeedMenu.cursorIndex = Math.max(0, ["off", "turtle", "burst"].indexOf(App.altPresets.current));
     }

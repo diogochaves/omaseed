@@ -47,6 +47,7 @@ TestCase {
         TestTheme.setBaseSize(0); // qmllint disable unqualified
         App.layout.edit("rail.side", undefined);
         App.layout.edit("details.placement", undefined);
+        App.layout.edit("statusLine", undefined);
     }
 
     function xOf(view: Item, item: Item): real {
@@ -116,6 +117,52 @@ TestCase {
         verify(rail.activeFocus, "l with the details below: not the rail");
         keyClick(Qt.Key_H);
         verify(view.table.activeFocus, "h with the details below: not the table");
+    }
+
+    function yOf(view: Item, item: Item): real {
+        return item.mapToItem(view, 0, 0).y;
+    }
+
+    // DECISIONS C59 PL5 a, PL6 a: `statusLine: top` puts the line right under the title bar,
+    // as wide as it, beside the rail; the list runs to the window's foot. The alt-speed
+    // choice and the note's details open downward from it. Under omarchy it is at the foot.
+    function test_statusLineOnTop() {
+        App.loadDemo(4);
+        const view = createTemporaryObject(viewComponent, testCase) as MainView;
+        compare(App.layout.statusLine, "bottom");
+        compare(testCase.yOf(view, view.statusLine) + view.statusLine.height, view.height);
+        verify(!view.statusLine.atTop);
+
+        verify(App.layout.edit("statusLine", "top"));
+        wait(0); // the view's startup state (Qt.callLater) takes the keys home first
+        const line = view.statusLine;
+        verify(line.atTop);
+        compare(testCase.yOf(view, line), testCase.yOf(view, view.titleBar) + view.titleBar.height);
+        compare(testCase.xOf(view, line), testCase.xOf(view, view.titleBar));
+        compare(line.width, view.titleBar.width);
+        compare(testCase.xOf(view, line), view.rail.width);
+        verify(testCase.yOf(view, view.split) >= testCase.yOf(view, line) + line.height);
+        compare(testCase.yOf(view, view.split) + view.split.height, view.height);
+
+        view.openAltSpeedMenu();
+        const menu = findChild(view, "altSpeedMenu");
+        verify(menu.opened);
+        const chip = line.altChip;
+        verify(menu.panel.mapToItem(view, 0, 0).y >= testCase.yOf(view, chip) + chip.height,
+               "the alt-speed choice does not open under the chip");
+        keyClick(Qt.Key_Escape);
+        verify(!menu.opened);
+
+        view.footerFailure = {
+            "headline": "Couldn't pause",
+            "line": "The server said no.",
+            "details": "HTTP 403"
+        };
+        view.footerNoticeOpen = true;
+        const notice = view.footerNoticeItem;
+        compare(notice.edge, "bottom");
+        compare(testCase.yOf(view, notice), testCase.yOf(view, line) + line.height);
+        view.footerNoticeOpen = false;
     }
 
     function test_a_base_size_change_keeps_the_window_size() {

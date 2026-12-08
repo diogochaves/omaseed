@@ -52,7 +52,7 @@ TestCase {
 
     function make(props) {
         const line = createTemporaryObject(lineComponent, testCase, props || {});
-        waitForItemPolished(line.children[1]);
+        waitForItemPolished(findChild(line, "statusRow"));
         return line;
     }
 
@@ -183,7 +183,7 @@ TestCase {
         compare(line.networkLabel.text, "port 26999 not reachable");
         compare(line.networkLabel.Accessible.role, Accessible.AlertMessage);
         verify(line.networkLabel.Accessible.description.indexOf("UPnP") >= 0);
-        waitForItemPolished(line.children[1]);
+        waitForItemPolished(findChild(line, "statusRow"));
         verify(line.networkLabel.mapToItem(line, 0, 0).x > findChild(line, "statusAlt").mapToItem(line, 0, 0).x);
         line.anonymousWarning = true;
         compare(line.networkText, "port 26999 not reachable · anonymous mode");
@@ -327,7 +327,7 @@ TestCase {
         // Down to the window's floor with the rail open (560 px at base 14, 280 at base 12).
         for (const w of [1400, 1000, 800, 600, 400, 280]) {
             line.width = Theme.space(w);
-            waitForItemPolished(line.children[1]);
+            waitForItemPolished(findChild(line, "statusRow"));
             const keys = findChild(line, "statusKeys");
             const right = keys.mapToItem(line, 0, 0).x + keys.width;
             verify(right <= line.width - Theme.statusLineInsetEnd + 0.5, "at " + w + " the keys end at "
@@ -376,14 +376,14 @@ TestCase {
         compare(note.color, Theme.accent);
         compare(note.Accessible.role, Accessible.AlertMessage);
         compare(note.Accessible.name, "copied");
-        waitForItemPolished(line.children[1]);
+        waitForItemPolished(findChild(line, "statusRow"));
         verify(note.mapToItem(line, 0, 0).x > findChild(line, "statusFacts").mapToItem(line, 0, 0).x);
         // With room to spare the note is whole, not elided, whatever fraction of a pixel its
         // words end on.
         verify(!note.truncated);
         for (const words of ["copied", "copied name", "reannounced", "nothing to copy"]) {
             line.noteText = words;
-            waitForItemPolished(line.children[1]);
+            waitForItemPolished(findChild(line, "statusRow"));
             verify(!note.truncated, words + " elided at " + note.width + " of " + note.implicitWidth);
         }
         line.noteText = "copied";
@@ -500,7 +500,7 @@ TestCase {
         const word = line.driveWord;
         verify(!word.visible);
         line.slowDrive = slowDrive();
-        waitForItemPolished(line.children[1]);
+        waitForItemPolished(findChild(line, "statusRow"));
         verify(word.visible);
         compare(findChild(word, "statusDriveText").text, "/data/archive 98 % busy");
         compare(findChild(word, "statusDriveText").color, Theme.on.warning.yellow);
@@ -541,7 +541,7 @@ TestCase {
         compare(mark.color, Theme.yellow);
         compare(line.driveSlowedText, "slowed by /data/archive, 98 % busy");
         compare(findChild(line, "statusDown").Accessible.description, "4.21 MB/s · slowed by /data/archive, 98 % busy");
-        waitForItemPolished(line.children[1]);
+        waitForItemPolished(findChild(line, "statusRow"));
         const down = findChild(line, "statusDown");
         mouseMove(down, 4, down.height / 2);
         tryVerify(() => line.tip.shown, 2000, "the tip never opened");
@@ -561,7 +561,7 @@ TestCase {
                               "driveCheckingSize": "412 GB"
                           });
         line.slowDrive = slowDrive();
-        waitForItemPolished(line.children[1]);
+        waitForItemPolished(findChild(line, "statusRow"));
         const word = line.driveWord;
         const card = line.driveCard;
         verify(!card.visible);
@@ -613,6 +613,45 @@ TestCase {
         verify(!line.driveCardPinned);
     }
 
+    // DECISIONS C59 PL5 a, PL6 a: on top, the line lies on the idle fill with its hairline
+    // under it, and what it opens opens downward: the tips and the drive card. Its parts and
+    // its steps are the same.
+    function test_menusOpenDown() {
+        const foot = make({
+                              "y": 150
+                          });
+        verify(!findChild(foot, "statusLineFill").visible);
+        compare(findChild(foot, "statusLineHairline").y, 0);
+        verify(foot.tipsAbove);
+
+        const line = make({
+                              "atTop": true,
+                              "serverSwitchable": true,
+                              "engineName": "qBittorrent"
+                          });
+        const fill = findChild(line, "statusLineFill");
+        verify(fill.visible);
+        compare(fill.color, Theme.on.idle.fill);
+        const hairline = findChild(line, "statusLineHairline");
+        compare(hairline.y + hairline.height, line.height);
+        verify(!line.tipsAbove);
+        compare(line.level, foot.level);
+
+        mouseMove(line.serverLane, 4, line.serverLane.height / 2);
+        tryVerify(() => line.tip.shown, 2000, "the tip never opened");
+        const lane = line.serverLane.mapToItem(line.tip, 0, 0);
+        verify(line.tip.panelItem.y >= lane.y + line.serverLane.height, "the tip opens under the lane");
+        mouseMove(testCase, testCase.width - 1, testCase.height - 1);
+        tryVerify(() => !line.tip.shown);
+
+        line.slowDrive = slowDrive();
+        waitForItemPolished(findChild(line, "statusRow"));
+        mouseClick(line.driveWord);
+        verify(line.driveCard.visible);
+        verify(line.driveCard.y >= line.height, "the card sits under the line");
+        mouseClick(line.driveWord);
+    }
+
     // The word gives way on a narrow line: the keys stay on it.
     function test_the_drive_word_never_pushes_the_keys_out() {
         const line = make({
@@ -623,7 +662,7 @@ TestCase {
         line.slowDrive = drive;
         for (const w of [1400, 1000, 800, 600, 400, 280]) {
             line.width = Theme.space(w);
-            waitForItemPolished(line.children[1]);
+            waitForItemPolished(findChild(line, "statusRow"));
             const keys = findChild(line, "statusKeys");
             const right = keys.mapToItem(line, 0, 0).x + keys.width;
             verify(right <= line.width - Theme.statusLineInsetEnd + 0.5, "at " + w + " the keys end at "

@@ -206,6 +206,15 @@ Item {
     /// two servers (one has nothing to switch to, docs/33 D19).
     property bool keysShown: false
 
+    /// DECISIONS C59 PL5 a: the line under the title bar instead of at the window's foot. It
+    /// keeps its height, its order and its four narrow steps; its hairline goes under it and it
+    /// lies on the idle fill, a quiet band. PL6 a: what it opens opens downward.
+    property bool atTop: false
+    /// The tooltips and the drive card open away from the window's edge the line is on.
+    readonly property bool tipsAbove: !root.atTop
+    /// The ground the line's words lie on: the window's at the foot, the idle fill on top.
+    readonly property ThemeInk ground: root.atTop ? Theme.on.idle : Theme.on.window
+
     /// The parts tests and the walks read.
     readonly property alias serverLane: lane
     readonly property alias altChip: altChip
@@ -256,15 +265,25 @@ Item {
     implicitHeight: Theme.statusLineHeight
     implicitWidth: Theme.space(900)
 
+    Rectangle {
+        anchors.fill: parent
+        color: root.ground.fill
+        objectName: "statusLineFill"
+        visible: root.atTop
+    }
+
+    // At the foot, over the line; on top (C59 PL5 a), under it.
     Hairline {
+        objectName: "statusLineHairline"
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: parent.top
+        y: root.atTop ? root.height - height : 0
     }
 
     RowLayout {
         id: row
 
+        objectName: "statusRow"
         anchors.fill: parent
         anchors.leftMargin: Theme.statusLineInsetStart
         anchors.rightMargin: Theme.statusLineInsetEnd
@@ -329,8 +348,8 @@ Item {
                 id: laneInk
 
                 animated: false
-                ground: root.serverSwitchable && laneMouse.containsMouse ? Theme.on.hover
-                                                                          : Theme.on.window
+                ground: Theme.within(root.ground, root.serverSwitchable && laneMouse.containsMouse
+                                                  ? Theme.on.hover : Theme.on.window)
             }
 
             Rectangle {
@@ -401,7 +420,7 @@ Item {
 
                 onClicked: if (root.serverSwitchable)
                                root.serverClicked()
-                onContainsMouseChanged: laneMouse.containsMouse ? tip.showFor(lane, root.serverTipText, true)
+                onContainsMouseChanged: laneMouse.containsMouse ? tip.showFor(lane, root.serverTipText, root.tipsAbove)
                                                                 : tip.hide()
             }
 
@@ -438,7 +457,7 @@ Item {
                 enabled: root.driveSlow
 
                 onHoveredChanged: downHover.hovered ? tip.showFor(downText, root.downSpeed + "\n"
-                                                                  + root.driveSlowedText, true) : tip.hide()
+                                                                  + root.driveSlowedText, root.tipsAbove) : tip.hide()
             }
         }
 
@@ -488,7 +507,7 @@ Item {
                                root.upClicked()
                 onContainsMouseChanged: upMouse.containsMouse && root.upOpensSeed
                                         ? tip.showFor(upText, [qsTr("seed console · `"), root.upNote].filter(
-                                                          part => part.length > 0).join("\n"), true)
+                                                          part => part.length > 0).join("\n"), root.tipsAbove)
                                         : tip.hide()
             }
         }
@@ -591,7 +610,7 @@ Item {
                 hoverEnabled: true
 
                 onClicked: root.altSpeedClicked()
-                onContainsMouseChanged: altMouse.containsMouse ? tip.showFor(altChip, altChip.tooltip, true)
+                onContainsMouseChanged: altMouse.containsMouse ? tip.showFor(altChip, altChip.tooltip, root.tipsAbove)
                                                                : tip.hide()
             }
         }
@@ -621,7 +640,7 @@ Item {
             visible: root.networkText.length > 0
 
             HoverHandler {
-                onHoveredChanged: hovered ? tip.showFor(networkLabel, root.networkAdvice, true) : tip.hide()
+                onHoveredChanged: hovered ? tip.showFor(networkLabel, root.networkAdvice, root.tipsAbove) : tip.hide()
             }
         }
 
@@ -953,7 +972,7 @@ Item {
                 hoverEnabled: true
 
                 onClicked: root.keysClicked()
-                onContainsMouseChanged: keysMouse.containsMouse ? tip.showFor(keys, qsTr("keys and help · ?"), true)
+                onContainsMouseChanged: keysMouse.containsMouse ? tip.showFor(keys, qsTr("keys and help · ?"), root.tipsAbove)
                                                                 : tip.hide()
             }
         }
@@ -969,7 +988,8 @@ Item {
 
         x: Math.round(Math.max(0, Math.min(row.x + driveWord.x,
                                            root.width - driveCard.width)))
-        y: -driveCard.height - Theme.space(8)
+        // C59 PL6 a: under the word when the line is on top.
+        y: root.atTop ? root.height + Theme.space(8) : -driveCard.height - Theme.space(8)
         width: Math.min(driveCard.implicitWidth, root.width - Theme.space(24))
         height: driveCard.implicitHeight
         visible: root.driveCardShown
