@@ -1,5 +1,7 @@
 # Companion bar widget — build contract
 
+> Superseded in part by DECISIONS C67 and [board 74](74-the-widget-under-the-mouse.html): its popup, its §2 error square (now needs you, with a count) and the status schema v2 (now v3, `plugin/STATUS.md`).
+
 Status: **settled 2026-10-02 and built** (#12–#17, shipped in v0.1.0). Every decision below was
 made across Q6–Q12 and four rounds of `docs/19-companion-widget.html`.
 
