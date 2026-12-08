@@ -1767,10 +1767,17 @@ PathMap App::serverPathMap() const
 void App::updateFreeSpace()
 {
     const QString savePath = m_prefs->value(QStringLiteral("save_path")).toString();
+    const bool sawDisks = m_freeSpace.seesServerDisks();
     m_freeSpace.setServer(
         savePath, m_engine->globalState()->freeSpaceOnDisk(), serverPathMap(), pathMapEnabled());
     ++m_freeSpaceRevision;
     Q_EMIT freeSpaceChanged();
+    // C66 PB1: the Backup pane's .part count reads the disks only where omaseed sees them, and
+    // that is known once the daemon's free space has been read: a count asked before then
+    // (the pane opened at start) is asked again when it changes.
+    if (m_torrentsPartialAsk > 0 && m_freeSpace.seesServerDisks() != sawDisks &&
+        transmissionEngine() != nullptr)
+        refreshTorrentsPartial();
 }
 
 QVariantMap App::freeSpaceFor(const QString &savePath) const

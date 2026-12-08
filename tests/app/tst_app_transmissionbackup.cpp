@@ -22,6 +22,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -66,6 +67,7 @@ private Q_SLOTS:
     void aQbittorrentAsksNothing();
     void oneTorrentIsKeptForAnAgentsRemove();
     void shortTorrentsAreCountedForThePane();
+    void theCountIsAskedAgainOnceTheDisksAreSeen();
     void namesBackWithTheSettingHeldOff();
     void namesBackWithTheSettingAlreadyOff();
     void theSwitchOffTouchesNothing();
@@ -92,6 +94,7 @@ private:
     QStringList m_verified;   ///< torrent_verify's ids, in order
     QList<bool> m_settingSet; ///< each rename_partial_files session_set sent
     int m_checkingGets = 0;   ///< torrent_gets until the checks asked end
+    QString m_freeLocal;      ///< free_space answered from this folder's drive; "" the fixture's
 };
 
 void TestAppTransmissionBackup::initTestCase()
@@ -117,8 +120,15 @@ void TestAppTransmissionBackup::init()
     m_verified.clear();
     m_settingSet.clear();
     m_checkingGets = 0;
+    m_freeLocal.clear();
     m_wire->answer = [this](const QString &method, const QJsonObject &params) {
         const QJsonArray ids = params.value(QStringLiteral("ids")).toArray();
+        // The daemon's folder is this machine's, so omaseed sees its disks (C14 E11).
+        if (method == QLatin1String("free_space") && !m_freeLocal.isEmpty())
+            return QJsonObject{
+                {QStringLiteral("path"), params.value(QStringLiteral("path"))},
+                {QStringLiteral("size_bytes"), QStorageInfo(m_freeLocal).bytesAvailable()},
+                {QStringLiteral("total_size"), QStorageInfo(m_freeLocal).bytesTotal()}};
         // C66 PB2: the setting, and checks that last two torrent_gets.
         if (method == QLatin1String("session_set")) {
             for (auto it = params.begin(); it != params.end(); ++it)
@@ -510,6 +520,60 @@ void TestAppTransmissionBackup::shortTorrentsAreCountedForThePane()
     demo.loadDemo(4);
     demo.refreshTorrentFilesReach();
     QCOMPARE(demo.torrentsPartialCount(), 0);
+}
+
+// C66 PB1: the pane opened before omaseed has read the daemon's free space counts every short
+// torrent as unseen; once it reads that it sees the disks (C14 E11), it asks again and finds
+// the .part file (found by the partback walk: the pane opened right after a start).
+void TestAppTransmissionBackup::theCountIsAskedAgainOnceTheDisksAreSeen()
+{
+    fill(m_folder);
+    for (QJsonObject &t : m_library.torrents)
+        t.insert(QStringLiteral("percent_done"), 1.0);
+    const QString single = TorrentFile::parse(torrentBytes("single_file_v1.torrent")).infoHashV1;
+    QJsonObject &shortOne = m_library.byHash(single);
+    shortOne.insert(QStringLiteral("percent_done"), 0.5);
+    shortOne.insert(QStringLiteral("download_dir"), QStringLiteral("/srv/data"));
+    shortOne.insert(QStringLiteral("files"),
+                    QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("short.bin")}}});
+    m_library.sessionGet.insert(QStringLiteral("download_dir"), QStringLiteral("/srv/data"));
+    // /srv is m_home/srv here, and the unfinished file is named .part there.
+    const QString local = m_home->filePath(QStringLiteral("srv"));
+    QVERIFY(QDir().mkpath(local + QStringLiteral("/data")));
+    QFile part(local + QStringLiteral("/data/short.bin.part"));
+    QVERIFY(part.open(QIODevice::WriteOnly));
+    part.close();
+    Server server;
+    server.id = Server::newId();
+    server.name = QStringLiteral("seedbox");
+    QUrl url = m_server->url();
+    url.setPath(QStringLiteral("/transmission/web/"));
+    server.url = url;
+    server.engine = EngineKind::Transmission;
+    server.pathMap.append({QStringLiteral("/srv"), local});
+    {
+        ServerStore store;
+        QVERIFY(store.add(server));
+    }
+    App app;
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    QVERIFY(QTest::qWaitFor([&app]() { return app.torrents()->count() == 3; }, 5000));
+    QVERIFY(!app.freeSpaceProbe().seesServerDisks());
+    // The pane shows: one short torrent, its folder not seen yet.
+    app.refreshTorrentFilesReach();
+    QVERIFY(QTest::qWaitFor(
+        [&app] { return app.torrentsPartialCount() == 1 && !app.torrentsPartialDisksSeen(); },
+        5000));
+    // The daemon's free space is this machine's: seen, and counted again from the disk.
+    m_freeLocal = local;
+    QVERIFY(QTest::qWaitFor([&app]() { return app.freeSpaceProbe().seesServerDisks(); }, 5000));
+    QVERIFY(QTest::qWaitFor(
+        [&app] { return app.torrentsPartialCount() == 1 && app.torrentsPartialDisksSeen(); },
+        5000));
+    QVERIFY(m_verified.isEmpty());
+    app.engine()->stop();
 }
 
 // C66 PB2, PB4: the switch on with the setting on. Off before the check of that one torrent,
