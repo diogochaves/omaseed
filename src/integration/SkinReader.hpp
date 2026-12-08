@@ -143,6 +143,12 @@ public:
     /// beside AGENTS.md; a clone points at it with `$schema`.
     static QJsonObject schema();
 
+    /// `skin` as the file it is drawn from, resolved (DECISIONS C67 WT9): `skin`, `version`,
+    /// `roles` (all four), the grounds it sets and every token group it set, with nothing
+    /// dropped left in. A skin not drawn gives Omarchy's. The widget reads this one file
+    /// with none of parse()'s rules.
+    static QJsonObject resolvedJson(const Skin &skin);
+
     /// Every ground's recipe under `skin`: Omarchy's, with the skin's laid over it. A skin
     /// recipe that would paint a ground over itself, through any chain of `over`, is
     /// dropped for Omarchy's, so the chain always ends on the window.

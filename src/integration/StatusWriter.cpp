@@ -202,13 +202,28 @@ void StatusWriter::setAsk(bool open, const QString &words, qint64 since)
     markDirty();
 }
 
-void StatusWriter::setSkin(const QString &name, const QString &path)
+void StatusWriter::setSkin(const QString &name, const QJsonObject &resolved)
 {
-    if (m_skinName == name && m_skinPath == path)
+    const QByteArray json =
+        resolved.isEmpty() ? QByteArray() : QJsonDocument(resolved).toJson(QJsonDocument::Indented);
+    if (m_skinName == name && m_skinJson == json)
         return;
     m_skinName = name;
-    m_skinPath = path;
+    m_skinJson = json;
     markDirty();
+}
+
+QString StatusWriter::skinPath() const
+{
+    return QFileInfo(m_path).absolutePath() + QStringLiteral("/skin.json");
+}
+
+void StatusWriter::writeSkinFile()
+{
+    if (m_skinJson.isEmpty() || m_skinJson == m_skinWritten)
+        return;
+    if (writeAtomic(skinPath(), m_skinJson))
+        m_skinWritten = m_skinJson;
 }
 
 void StatusWriter::setMenu(const BarMenu *menu)
@@ -357,6 +372,11 @@ void StatusWriter::removeFile()
     m_started = false;
     QFile::remove(m_path);
     QFile::remove(m_path + QStringLiteral(".tmp"));
+    if (!m_skinWritten.isEmpty()) {
+        QFile::remove(skinPath());
+        QFile::remove(skinPath() + QStringLiteral(".tmp"));
+        m_skinWritten.clear();
+    }
 }
 
 void StatusWriter::markDirty()
@@ -391,6 +411,8 @@ void StatusWriter::write(bool force)
     if (next == m_lastContent && !force && m_sinceWrite.isValid())
         return;
 
+    // The skin file first, so the status never names a file that isn't there yet.
+    writeSkinFile();
     QJsonObject document = next;
     document.insert(QStringLiteral("t"), now().toSecsSinceEpoch());
     if (!writeFile(QJsonDocument(document).toJson(QJsonDocument::Compact)))
@@ -533,14 +555,19 @@ void StatusWriter::saveServerState()
 
 bool StatusWriter::writeFile(const QByteArray &bytes)
 {
-    const QFileInfo info(m_path);
+    return writeAtomic(m_path, bytes);
+}
+
+bool StatusWriter::writeAtomic(const QString &path, const QByteArray &bytes)
+{
+    const QFileInfo info(path);
     const QString dir = info.absolutePath();
     if (!QDir().mkpath(dir))
         return false;
     QFile::setPermissions(dir,
                           QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
 
-    const QString temporary = m_path + QStringLiteral(".tmp");
+    const QString temporary = path + QStringLiteral(".tmp");
     QFile file(temporary);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate,
                    QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
@@ -556,7 +583,7 @@ bool StatusWriter::writeFile(const QByteArray &bytes)
     }
     // rename(2) replaces the old file in one step; QFile::rename would refuse to overwrite.
     return std::rename(QFile::encodeName(temporary).constData(),
-                       QFile::encodeName(m_path).constData()) == 0;
+                       QFile::encodeName(path).constData()) == 0;
 }
 
 QJsonObject StatusWriter::snapshot() const
@@ -783,7 +810,7 @@ QJsonObject StatusWriter::content() const
     document.insert(QStringLiteral("skin"),
                     QJsonObject{
                         {QStringLiteral("name"), m_skinName},
-                        {QStringLiteral("path"), m_skinPath},
+                        {QStringLiteral("path"), m_skinJson.isEmpty() ? QString() : skinPath()},
                     });
 
     // Add: the categories with the folder a torrent lands in, and the server's defaults.

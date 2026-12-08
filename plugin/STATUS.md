@@ -128,10 +128,14 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
   // headline, and since when (unix seconds); "" and 0 while none is.
   "ask": { "open": false, "words": "", "since": 0 },
 
-  // The skin in force (C67 WT9): "omarchy", "console" or a user skin's name, and that skin's
-  // skin.json; "" for a built-in, which is compiled into omaseed. A user skin whose folder is
-  // gone is drawn as Omarchy's and named so.
-  "skin": { "name": "omarchy", "path": "" },
+  // The skin in force (C67 WT9): "omarchy", "console" or a user skin's name, and the
+  // skin.json it is drawn from as omaseed resolved it, kept beside this file (0600, written
+  // atomically, rewritten only when the skin changes, removed with this file on a clean
+  // quit): a built-in's (compiled into omaseed, so it has no other file), a user skin's
+  // without the tokens it dropped, or Omarchy's for a user skin that is broken or gone, named
+  // so. Read it as it is: it needs none of omaseed's rules for skin files; ignore keys you
+  // don't know. "" only before the app has said which skin it draws.
+  "skin": { "name": "omarchy", "path": "/run/user/1000/omaseed/skin.json" },
 
   // Add: the server's categories, and what the add uses when no category is picked.
   "categories": [ { "name": "linux", "savePath": "/data/linux" } ],

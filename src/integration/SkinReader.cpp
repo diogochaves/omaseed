@@ -1074,6 +1074,30 @@ QJsonObject openGroup(Kind kind, const QJsonObject &properties, const QString &d
 
 } // namespace
 
+QJsonObject SkinReader::resolvedJson(const Skin &skin)
+{
+    const Skin drawn = skin.drawn() ? skin : builtIn(QStringLiteral("omarchy"));
+    QJsonObject out = QJsonObject::fromVariantMap(drawn.tokens);
+    out.insert(QStringLiteral("skin"), drawn.name);
+    out.insert(QStringLiteral("version"), drawn.version);
+    QJsonObject roles;
+    for (auto it = drawn.roles.cbegin(); it != drawn.roles.cend(); ++it)
+        roles.insert(it.key(), it.value());
+    out.insert(QStringLiteral("roles"), roles);
+    if (!drawn.grounds.isEmpty()) {
+        QJsonObject grounds;
+        for (auto it = drawn.grounds.cbegin(); it != drawn.grounds.cend(); ++it)
+            grounds.insert(it.key(),
+                           QJsonObject{{QStringLiteral("tint"), it.value().tint},
+                                       {QStringLiteral("alpha"),
+                                        it.value().shellAlpha ? QJsonValue(QStringLiteral("shell"))
+                                                              : QJsonValue(it.value().alpha)},
+                                       {QStringLiteral("over"), it.value().over}});
+        out.insert(QStringLiteral("grounds"), grounds);
+    }
+    return out;
+}
+
 QJsonObject SkinReader::schema()
 {
     const QVariantMap &omarchy = omarchyTokens();

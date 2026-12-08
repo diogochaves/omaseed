@@ -4354,3 +4354,6 @@ C4 D12 is kept (the square's outline still names the mode).
   settings; `shift ,` the widget's), `j` `k` `↵` `s`, `n`, `o` `r` `ctrl+s` `tab` `esc`.
   Gone: `ctrl+.`, `b`, `x`, `m`, `shift ↵`, `space`, `z`.
 - Built in the board's §9 order; the speed block (steps 1–2) ships on its own first.
+- WT9 as built: a built-in skin has no file on disk, so omaseed writes the skin it draws,
+  resolved (built-in, user, or Omarchy's for a broken one), to `$XDG_RUNTIME_DIR/omaseed/skin.json`
+  (0600, atomic, at start and on a change, removed on a clean quit), and `skin.path` names it.

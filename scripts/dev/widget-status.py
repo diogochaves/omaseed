@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write a made-up omaseed status file (plugin/STATUS.md, schema v3) for the bar widget.
 
-    scripts/dev/widget-status.py STATE [OUT] [--keep] [--name=NAME] [--servers]
+    scripts/dev/widget-status.py STATE [OUT] [--keep] [--name=NAME] [--servers] [--skin=FILE]
 
 STATE is one of: moving, seeding, idle, alt, turtle, burst, error, needs, ask, unreachable,
 firewalled.
@@ -13,6 +13,8 @@ popup's band, the mark's "?"), waiting since the script started. Every state has
 sentence, needsYou, arriving (two downloads and a move), landed, ask and skin (C67 WT10).
 --name=NAME names the current server ("home" by default). --servers adds a second server
 and the app's shared menu (docs/33 §11): the popup's head gets ⋯ and its server line ▾.
+--skin=FILE copies a skin.json (src/ui/skins/console/skin.json, say) to skin.json beside OUT,
+as the app writes the skin it draws (C67 WT9), and names it in the status file's `skin`.
 OUT is the file to write, $XDG_RUNTIME_DIR/omaseed/status.json by default (run it
 inside an omabox: `omabox run -d -- scripts/dev/widget-status.py moving --keep`); the parent
 directory is made 0700 and the file 0600, written atomically like the app does.
@@ -190,6 +192,14 @@ def main():
     keep = "--keep" in sys.argv
     name = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--name=")), "")
     servers = "--servers" in sys.argv
+    skin_file = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--skin=")), "")
+    skin = None
+    if skin_file:
+        with open(skin_file, encoding="utf-8") as f:
+            resolved = json.load(f)
+        skin_path = os.path.join(os.path.dirname(os.path.abspath(out)), "skin.json")
+        write(skin_path, resolved)
+        skin = {"name": resolved.get("skin", "omarchy"), "path": skin_path}
     while True:
         now = int(time.time())
         s = status(state, now)
@@ -197,6 +207,8 @@ def main():
             s["server"]["name"] = name
         if servers:
             s = with_servers(s, now)
+        if skin:
+            s["skin"] = skin
         write(out, s)
         if not keep:
             return

@@ -6953,21 +6953,13 @@ void App::updateStatusSkin()
 {
     if (m_statusWriter.isNull())
         return;
-    QString name = m_themeReader ? m_themeReader->skinName() : QStringLiteral("omarchy");
-    QString path;
-    // C67 WT9: a user skin's file; a built-in has none on disk (it is compiled in), and a
-    // user skin whose folder is gone is drawn as Omarchy's.
-    if (!omaseed::integration::SkinReader::builtInNames().contains(name)) {
-        const QString dir = skinsDir();
-        const QString file = dir.isEmpty()
-                                 ? QString()
-                                 : dir + QLatin1Char('/') + name + QStringLiteral("/skin.json");
-        if (!file.isEmpty() && QFileInfo::exists(file))
-            path = file;
-        else
-            name = QStringLiteral("omarchy");
-    }
-    m_statusWriter->setSkin(name, path);
+    // C67 WT9: the skin drawn, resolved into the one file the widget reads (a built-in has
+    // none on disk, and a broken user skin is drawn as Omarchy's).
+    const omaseed::integration::Skin skin =
+        m_themeReader ? m_themeReader->readSkin(m_themeReader->skinName())
+                      : omaseed::integration::SkinReader::builtIn(QStringLiteral("omarchy"));
+    const QJsonObject resolved = omaseed::integration::SkinReader::resolvedJson(skin);
+    m_statusWriter->setSkin(resolved.value(QStringLiteral("skin")).toString(), resolved);
 }
 
 void App::updateStatusServer()

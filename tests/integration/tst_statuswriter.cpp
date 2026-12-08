@@ -11,6 +11,7 @@
 #include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
 #include "integration/BarMenu.hpp"
+#include "integration/SkinReader.hpp"
 #include "integration/StatusWriter.hpp"
 
 #include <QDir>
@@ -782,8 +783,10 @@ void TestStatusWriter::jobsAskAndSkin()
                            {QStringLiteral("progress"), 0.52}};
     writer.setJobs(QJsonArray{move});
     writer.setAsk(true, QStringLiteral("An agent asks to recheck a torrent"), 1'789'346'580);
-    writer.setSkin(QStringLiteral("warm"),
-                   QStringLiteral("/home/u/.config/omaseed/skins/warm/skin.json"));
+    const QJsonObject warm{{QStringLiteral("skin"), QStringLiteral("warm")},
+                           {QStringLiteral("version"), 1},
+                           {QStringLiteral("radius"), 3}};
+    writer.setSkin(QStringLiteral("warm"), warm);
     QSignalSpy written(&writer, &StatusWriter::written);
     QVERIFY(written.wait(2000));
 
@@ -800,8 +803,34 @@ void TestStatusWriter::jobsAskAndSkin()
     QCOMPARE(ask.value(QStringLiteral("since")).toInteger(), qint64(1'789'346'580));
     const QJsonObject skin = status.value(QStringLiteral("skin")).toObject();
     QCOMPARE(skin.value(QStringLiteral("name")).toString(), QStringLiteral("warm"));
-    QCOMPARE(skin.value(QStringLiteral("path")).toString(),
-             QStringLiteral("/home/u/.config/omaseed/skins/warm/skin.json"));
+    // C67 WT9 as built: the resolved skin.json beside the status file, 0600.
+    const QString skinFile = m_runtime.filePath(QStringLiteral("omaseed/skin.json"));
+    QCOMPARE(skin.value(QStringLiteral("path")).toString(), skinFile);
+    QCOMPARE(writer.skinPath(), skinFile);
+    QCOMPARE(readStatus(skinFile), warm);
+    QCOMPARE(QFileInfo(skinFile).permissions() &
+                 (QFileDevice::ReadGroup | QFileDevice::ReadOther | QFileDevice::WriteGroup |
+                  QFileDevice::WriteOther),
+             QFileDevice::Permissions());
+    QVERIFY(!QFile::exists(skinFile + QStringLiteral(".tmp")));
+
+    // Rewritten only when the skin changes: a status write alone leaves it be.
+    QFile::remove(skinFile);
+    writer.setSkin(QStringLiteral("warm"), warm);
+    writer.setAsk(true, QStringLiteral("Another ask"), 1'789'346'581);
+    QVERIFY(written.wait(2000));
+    QVERIFY(!QFile::exists(skinFile));
+    const QJsonObject console = omaseed::integration::SkinReader::resolvedJson(
+        omaseed::integration::SkinReader::builtIn(QStringLiteral("console")));
+    writer.setSkin(QStringLiteral("console"), console);
+    QVERIFY(written.wait(2000));
+    QCOMPARE(readStatus(skinFile), console);
+    QCOMPARE(console.value(QStringLiteral("radius")).toInt(), 0);
+    QCOMPARE(console.value(QStringLiteral("labels")).toObject().value(QStringLiteral("needsYou")),
+             QJsonValue(QStringLiteral("要対応")));
+    // A clean quit takes it away with the status file.
+    writer.removeFile();
+    QVERIFY(!QFile::exists(skinFile));
 
     // A closed ask says nothing more.
     writer.setAsk(false, QStringLiteral("stale"), 5);

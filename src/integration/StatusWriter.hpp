@@ -96,9 +96,14 @@ public:
     /// C67 WT10: the agent's ask (AgentAsk): whether one is open, its words and since when
     /// (unix seconds).
     void setAsk(bool open, const QString &words, qint64 since);
-    /// C67 WT9, WT10: the skin in force and its skin.json ("" for a built-in, which has no
-    /// file on disk).
-    void setSkin(const QString &name, const QString &path);
+    /// C67 WT9, WT10: the skin in force, and the skin.json it is drawn from as the app
+    /// resolved it (SkinReader::resolvedJson: a built-in's, a user skin's without its dropped
+    /// tokens, or Omarchy's for a broken one). The writer keeps that file beside the status
+    /// file (skinPath()), 0600 and atomic, rewritten only when it changes, and names it in
+    /// `skin.path`; removeFile() takes it away too. An empty `resolved` writes no file.
+    void setSkin(const QString &name, const QJsonObject &resolved);
+    /// Where the resolved skin.json is kept: `skin.json` beside the status file.
+    QString skinPath() const;
     /// docs/33 §11 (D24, DECISIONS C13): the shared menu, written as `servers` and `menu`
     /// (added within v2). Without one both lists are empty and the widget shows no ⋯.
     void setMenu(const BarMenu *menu);
@@ -167,6 +172,10 @@ private:
     void saveServerState();
     void pushRecent(const QJsonObject &entry);
     bool writeFile(const QByteArray &bytes);
+    /// The resolved skin.json, when it differs from what is on disk (C67 WT9).
+    void writeSkinFile();
+    /// `bytes` to `path` through a .tmp beside it and rename(2), 0600, its folder 0700.
+    static bool writeAtomic(const QString &path, const QByteArray &bytes);
     QJsonObject content() const;
     QString serverKey() const;
 
@@ -198,7 +207,8 @@ private:
     QString m_askWords;
     qint64 m_askSince = 0;
     QString m_skinName = QStringLiteral("omarchy");
-    QString m_skinPath;
+    QByteArray m_skinJson;
+    QByteArray m_skinWritten;
     QString m_serverId;
     QString m_serverName;
     QString m_serverEngine;
