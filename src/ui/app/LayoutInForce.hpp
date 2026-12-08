@@ -76,6 +76,8 @@ class LayoutInForce : public QObject
     /// `console.columns`: a list of up to three lists of block names.
     Q_PROPERTY(QVariantList consoleColumns READ consoleColumns NOTIFY changed FINAL)
     Q_PROPERTY(QStringList consoleHidden READ consoleHidden NOTIFY changed FINAL)
+    /// `statusLine`: bottom or top (DECISIONS C59 PL5).
+    Q_PROPERTY(QString statusLine READ statusLine NOTIFY changed FINAL)
     /// `speeds`: title or status.
     Q_PROPERTY(QString speeds READ speeds NOTIFY changed FINAL)
     /// `addWindow`: two or one.
@@ -119,6 +121,7 @@ public:
     int detailsHeight() const { return m_layout.detailsHeight.value_or(0); }
     QVariantList consoleColumns() const;
     QStringList consoleHidden() const { return m_layout.consoleHidden; }
+    QString statusLine() const { return m_layout.statusLine; }
     QString speeds() const { return m_layout.speeds; }
     QString addWindow() const { return m_layout.addWindow; }
 

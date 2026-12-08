@@ -304,6 +304,39 @@ private slots:
         QCOMPARE(LayoutReader::resolved(layout).railSide, QStringLiteral("left"));
     }
 
+    void statusLineKey()
+    {
+        // DECISIONS C59 PL8: statusLine, a top-level string; missing is bottom.
+        QCOMPARE(LayoutReader::omarchy().statusLine, QStringLiteral("bottom"));
+        const Layout layout = readBody(R"("statusLine": "top")");
+        QVERIFY(layout.drops.isEmpty());
+        QCOMPARE(layout.statusLine, QStringLiteral("top"));
+        QCOMPARE(LayoutReader::resolved(layout).statusLine, QStringLiteral("top"));
+        QCOMPARE(LayoutReader::toJson(layout).value(QStringLiteral("statusLine")),
+                 QJsonValue(QStringLiteral("top")));
+        QVERIFY(LayoutReader::toJson(readBody(R"("speeds": "status")"))
+                    .value(QStringLiteral("statusLine"))
+                    .isUndefined());
+        QVERIFY(LayoutReader::schema()
+                    .value(QStringLiteral("properties"))
+                    .toObject()
+                    .contains(QStringLiteral("statusLine")));
+    }
+
+    void badStatusLineDropped()
+    {
+        // C59 PL8: any other value is dropped with why, the rest drawn.
+        const Layout layout = readBody(R"("statusLine": "left", "speeds": "status")");
+        QVERIFY(layout.drawn());
+        QVERIFY(layout.statusLine.isEmpty());
+        QCOMPARE(layout.speeds, QStringLiteral("status"));
+        QVERIFY(layout.drops.contains(LayoutDrop{QStringLiteral("statusLine"),
+                                                 QStringLiteral("left"),
+                                                 QStringLiteral("not bottom or top")}));
+        QCOMPARE(layout.drops.size(), 1);
+        QCOMPARE(LayoutReader::resolved(layout).statusLine, QStringLiteral("bottom"));
+    }
+
     void oneDetailsTabShows()
     {
         // #288 build call 1: hiding every tab drops the last hide.

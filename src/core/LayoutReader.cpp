@@ -224,6 +224,11 @@ Layout LayoutReader::parse(const QByteArray &json, int appVersion)
                 drop(key, value, QStringLiteral("not {\"layout\": a name, \"version\": a number}"));
             continue;
         }
+        // C59 PL8: bottom or top, a top-level string as speeds is.
+        if (key == QLatin1String("statusLine")) {
+            layout.statusLine = oneOf(key, value, LayoutBlocks::statusLinePlaces());
+            continue;
+        }
         if (key == QLatin1String("speeds")) {
             layout.speeds = oneOf(key, value, LayoutBlocks::speedsPlaces());
             continue;
@@ -537,6 +542,8 @@ Layout LayoutReader::resolved(const Layout &file)
     if (out.detailsPlacement.isEmpty())
         out.detailsPlacement = LayoutBlocks::detailsPlacements().constFirst();
     out.details = resolved(out.details, LayoutBlocks::detailsTabs());
+    if (out.statusLine.isEmpty())
+        out.statusLine = LayoutBlocks::statusLinePlaces().constFirst();
     if (out.speeds.isEmpty())
         out.speeds = LayoutBlocks::speedsPlaces().constFirst();
     if (out.addWindow.isEmpty())
@@ -640,6 +647,8 @@ QJsonObject LayoutReader::toJson(const Layout &given, bool everyKey)
         console.insert(QStringLiteral("hidden"), names(layout.consoleHidden));
     put(root, QStringLiteral("console"), console);
 
+    if (!layout.statusLine.isEmpty())
+        root.insert(QStringLiteral("statusLine"), layout.statusLine);
     if (!layout.speeds.isEmpty())
         root.insert(QStringLiteral("speeds"), layout.speeds);
     if (!layout.addWindow.isEmpty())
@@ -834,6 +843,10 @@ QJsonObject LayoutReader::schema()
               {QStringLiteral("hidden"),
                described(namesSchema(LayoutBlocks::consoleBlocks(), omarchy.consoleHidden),
                          kHidden)}})},
+        {QStringLiteral("statusLine"),
+         oneOfSchema(LayoutBlocks::statusLinePlaces(),
+                     QStringLiteral("Where the status line goes: at the window's foot or under "
+                                    "the title bar."))},
         {QStringLiteral("speeds"),
          oneOfSchema(LayoutBlocks::speedsPlaces(),
                      QStringLiteral("Where the speeds go: the title bar or the status line."))},

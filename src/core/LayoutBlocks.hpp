@@ -49,6 +49,8 @@ public:
     static const QStringList &speedsPlaces();
     /// The rail's side (C59 PL1, PL8): left (the default) or right.
     static const QStringList &railSides();
+    /// The status line's place (C59 PL5, PL8): bottom (the default) or top.
+    static const QStringList &statusLinePlaces();
     /// The add window (C47 I14): two columns or one.
     static const QStringList &addWindowLayouts();
 

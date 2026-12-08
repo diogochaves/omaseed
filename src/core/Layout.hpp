@@ -81,6 +81,8 @@ struct Layout
     QList<QStringList> consoleColumns;
     /// `console.hidden`.
     QStringList consoleHidden;
+    /// `statusLine`: bottom or top (DECISIONS C59 PL5, PL8); "" when the file leaves it.
+    QString statusLine;
     /// `speeds`: title or status; "" when the file leaves it.
     QString speeds;
     /// `addWindow`: two or one; "" when the file leaves it.

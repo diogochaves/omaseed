@@ -139,6 +139,12 @@ const QStringList &LayoutBlocks::railSides()
     return names;
 }
 
+const QStringList &LayoutBlocks::statusLinePlaces()
+{
+    static const QStringList names{QStringLiteral("bottom"), QStringLiteral("top")};
+    return names;
+}
+
 const QStringList &LayoutBlocks::addWindowLayouts()
 {
     static const QStringList names{QStringLiteral("two"), QStringLiteral("one")};

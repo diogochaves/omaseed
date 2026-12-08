@@ -26,10 +26,11 @@ const QStringList &keyOrder()
         QStringLiteral("$schema"),     QStringLiteral("layout"),      QStringLiteral("version"),
         QStringLiteral("cloned_from"), QStringLiteral("description"), QStringLiteral("library"),
         QStringLiteral("rows"),        QStringLiteral("table"),       QStringLiteral("rail"),
-        QStringLiteral("details"),     QStringLiteral("console"),     QStringLiteral("speeds"),
-        QStringLiteral("addWindow"),   QStringLiteral("display"),     QStringLiteral("placement"),
-        QStringLiteral("columns"),     QStringLiteral("order"),       QStringLiteral("hidden"),
-        QStringLiteral("widths"),      QStringLiteral("width"),       QStringLiteral("height")};
+        QStringLiteral("details"),     QStringLiteral("console"),     QStringLiteral("statusLine"),
+        QStringLiteral("speeds"),      QStringLiteral("addWindow"),   QStringLiteral("display"),
+        QStringLiteral("placement"),   QStringLiteral("columns"),     QStringLiteral("order"),
+        QStringLiteral("hidden"),      QStringLiteral("widths"),      QStringLiteral("width"),
+        QStringLiteral("height")};
     return order;
 }
 
