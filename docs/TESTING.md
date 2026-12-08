@@ -125,6 +125,10 @@ step, so it is checked every time after.
   sparse. Data a check reads back stays as small as the check allows. A copy that must be
   seen growing goes into a tmpfs, from a tmpfs or a sparse file (`move-walk.sh`'s big folder,
   `deluge-walk.sh`'s big move, `transmission-walk.sh`'s move that copies), never onto a drive.
+  Every test binary's scratch files are in RAM too (#365): `tests/OffscreenDefault.cpp` points
+  `TMPDIR` at `/dev/shm` when that is a tmpfs with 1 GiB free, so `QDir::tempPath()` and each
+  `QTemporaryDir` are there whatever `TMPDIR` the caller had (a container's small `/dev/shm`
+  is left alone; `OMASEED_TEST_TMPDIR` names another folder on purpose).
 - **Stalls are measured, not guessed.** `OMASEED_STALL_LOG=FILE` starts a probe on omaseed's
   main thread: a 20 ms timer whose every late tick past `OMASEED_STALL_MS` (default 200) appends
   `stall N ms at T ms · WHAT` to FILE (the gap, the ms since start, and what ran during it:

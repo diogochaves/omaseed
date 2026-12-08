@@ -18,9 +18,19 @@
 // input focus from the window he was typing in, so his dead keys dropped in every app (one
 // tst_qml run sent ~13 400 focus calls, 2026-11-12; #261). No test types through an input
 // method, so none loads one, whatever the platform.
+//
+// And for scratch files (#365). A test's QTemporaryDir, and whatever a helper it starts writes
+// there, goes under QDir::tempPath(), which is TMPDIR: on disk wherever TMPDIR points to one,
+// and a live test writes its torrents' data and its export files there. So TMPDIR is pointed
+// at /dev/shm when that is a tmpfs with room (1 GiB free; a container's 64 MiB one is left
+// alone), so a test writes only to RAM (DECISIONS C63). OMASEED_TEST_TMPDIR names another
+// folder on purpose.
 
 #include <QByteArray>
 #include <QtGlobal>
+
+#include <sys/vfs.h>
+#include <unistd.h>
 
 namespace {
 
@@ -28,6 +38,27 @@ void keepInsideBuild(const char *name, const QByteArray &fallback)
 {
     if (!qgetenv(name).startsWith(QByteArrayLiteral(OMASEED_TEST_BUILD_DIR)))
         qputenv(name, fallback);
+}
+
+/// TMPFS_MAGIC, linux/magic.h.
+constexpr unsigned long kTmpfs = 0x01021994;
+constexpr unsigned long long kRoom = 1ULL << 30;
+
+void tempInRam()
+{
+    const QByteArray wanted = qgetenv("OMASEED_TEST_TMPDIR");
+    if (!wanted.isEmpty()) {
+        qputenv("TMPDIR", wanted);
+        return;
+    }
+    struct statfs fs{};
+    if (statfs("/dev/shm", &fs) != 0 || static_cast<unsigned long>(fs.f_type) != kTmpfs ||
+        access("/dev/shm", W_OK | X_OK) != 0)
+        return;
+    if (static_cast<unsigned long long>(fs.f_bavail) * static_cast<unsigned long long>(fs.f_bsize) <
+        kRoom)
+        return;
+    qputenv("TMPDIR", QByteArrayLiteral("/dev/shm"));
 }
 
 const bool offscreenByDefault = [] {
@@ -46,6 +77,7 @@ const bool offscreenByDefault = [] {
         qputenv("OMASEED_OMARCHY", "omaseed-tests-have-no-omarchy");
     if (!qEnvironmentVariableIsSet("OMASEED_OMARCHY_SHELL"))
         qputenv("OMASEED_OMARCHY_SHELL", "omaseed-tests-have-no-omarchy");
+    tempInRam();
     return true;
 }();
 
