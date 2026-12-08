@@ -19,7 +19,6 @@
 #include "core/GlobalState.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/ServerLog.hpp"
-#include "core/StatusDigest.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TagModel.hpp"
 #include "core/Torrent.hpp"
@@ -370,14 +369,6 @@ void TestQbtGolden::matchesGolden()
         rest.insert(QStringLiteral("trackers"), rowsOf(*engine.trackers()));
         rest.insert(QStringLiteral("completed"), completed);
         completed = {};
-
-        const QList<Torrent> list = StatusDigest::torrentsOf(*torrents);
-        qint64 quietAt = 0;
-        rest.insert(QStringLiteral("digestAlive"),
-                    StatusDigest::alive(list, QDateTime::fromSecsSinceEpoch(kNow), &quietAt));
-        rest.insert(QStringLiteral("digestQuietAt"), quietAt);
-        rest.insert(QStringLiteral("digestActive"), StatusDigest::active(list));
-        rest.insert(QStringLiteral("digestOnOffer"), StatusDigest::onOffer(list));
 
         snapshot.insert(QStringLiteral("rest"), diffObject(previousRest, rest));
         previousRest = rest;

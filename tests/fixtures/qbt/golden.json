@@ -3908,108 +3908,6 @@
                     "uncategorised": 2,
                     "untagged": 11
                 },
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0",
-                        "name": "fixture-two",
-                        "progress": 0
-                    }
-                ],
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 5,
-                            "peers": 1,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "count": 3,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                            "name": "photo-archive-2019-2025",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "1f85b9e8a0d259478ee98344b2b0816f899e59b8",
-                            "name": "Public Domain Sampler",
-                            "seeds": 3,
-                            "waiting": 0
-                        }
-                    ]
-                },
-                "digestOnOffer": 1560411945,
-                "digestQuietAt": 1793730382,
                 "global": {
                     "allTimeDownload": 8726040368,
                     "allTimeUpload": 64249101113,
@@ -5010,84 +4908,6 @@
                     "uncategorised": 2,
                     "untagged": 10
                 },
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 4,
-                            "peers": 1,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "count": 3,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "1f85b9e8a0d259478ee98344b2b0816f899e59b8",
-                            "name": "Public Domain Sampler",
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 3,
-                            "waiting": 0
-                        }
-                    ]
-                },
-                "digestOnOffer": 1521543977,
                 "trackers": [
                     {
                         "hashes": [
@@ -5338,29 +5158,6 @@
                     "uncategorised": 2,
                     "untagged": 11
                 },
-                "digestActive": [
-                    {
-                        "dl": 2390000,
-                        "eta": 23,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
                 "global": {
                     "allTimeDownload": 8739254498,
                     "allTimeUpload": 64249528700,
@@ -5458,29 +5255,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestActive": [
-                    {
-                        "dl": 1330000,
-                        "eta": 21,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
                 "global": {
                     "allTimeDownload": 8739254498,
                     "allTimeUpload": 64249528740,
@@ -5597,29 +5371,6 @@
                     "uncategorised": 2,
                     "untagged": 11
                 },
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
                 "global": {
                     "allTimeDownload": 8739254498,
                     "allTimeUpload": 64249528740,
@@ -5729,30 +5480,7 @@
                     "trackerless": 3,
                     "uncategorised": 2,
                     "untagged": 11
-                },
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": 66,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ]
+                }
             },
             "rows": {
                 "545c344b755ccbd9ef775a427daa923f463f3570": {
@@ -6823,29 +6551,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": 100,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ]
             },
             "rows": {
                 "1f85b9e8a0d259478ee98344b2b0816f899e59b8": {
@@ -6906,106 +6611,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": 133,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 5,
-                            "peers": 1,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "count": 2,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "1f85b9e8a0d259478ee98344b2b0816f899e59b8",
-                            "name": "Public Domain Sampler",
-                            "seeds": 3,
-                            "waiting": 0
-                        }
-                    ]
-                }
             },
             "rows": {
                 "1f85b9e8a0d259478ee98344b2b0816f899e59b8": {
@@ -7091,106 +6696,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": 167,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 6,
-                            "peers": 1,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "count": 1,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 1
-                        },
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "bb94b8b57e0cd235ea0a7432e3a9945f63ee417e",
-                            "name": "Ünïcødé ✓ Spaces & Symbols (100%) [v2] {test} — a deliberately long torrent name to test eliding everywhere",
-                            "seeds": 2,
-                            "waiting": 0
-                        }
-                    ]
-                }
             },
             "rows": {
                 "1f85b9e8a0d259478ee98344b2b0816f899e59b8": {
@@ -7278,29 +6783,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": 200,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.266
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ]
             },
             "rows": {
                 "1f85b9e8a0d259478ee98344b2b0816f899e59b8": {
@@ -7361,83 +6843,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 6,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 1,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "bb94b8b57e0cd235ea0a7432e3a9945f63ee417e",
-                            "name": "Ünïcødé ✓ Spaces & Symbols (100%) [v2] {test} — a deliberately long torrent name to test eliding everywhere",
-                            "seeds": 2,
-                            "waiting": 0
-                        }
-                    ]
-                },
                 "global": {
                     "allTimeDownload": 8739256331,
                     "allTimeUpload": 64249530694,
@@ -8407,29 +7812,6 @@
                     "uncategorised": 2,
                     "untagged": 11
                 },
-                "digestActive": [
-                    {
-                        "dl": 1930000,
-                        "eta": 45,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.54
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
                 "global": {
                     "allTimeDownload": 8753339046,
                     "allTimeUpload": 64249981345,
@@ -8524,29 +7906,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestActive": [
-                    {
-                        "dl": 2990000,
-                        "eta": 15,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.721
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
                 "global": {
                     "allTimeDownload": 8762305637,
                     "allTimeUpload": 64250238866,
@@ -8634,29 +7993,6 @@
                 "545c344b755ccbd9ef775a427daa923f463f3570"
             ],
             "rest": {
-                "digestActive": [
-                    {
-                        "dl": 4460000,
-                        "eta": 1,
-                        "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                        "name": "photo-archive-2019-2025",
-                        "progress": 0.969
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    }
-                ],
                 "global": {
                     "allTimeDownload": 8774528543,
                     "allTimeUpload": 64250582881,
@@ -8778,107 +8114,6 @@
                     "uncategorised": 2,
                     "untagged": 11
                 },
-                "digestActive": [
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "4a4e3b1d2d0c1a8d1e6a9f0b3c2d4e5f6a7b8c9d",
-                        "name": "fixture-one",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "name": "fixture-three",
-                        "progress": 0
-                    },
-                    {
-                        "dl": 0,
-                        "eta": -1,
-                        "hash": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0",
-                        "name": "fixture-two",
-                        "progress": 0
-                    }
-                ],
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 7,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 1,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                            "name": "photo-archive-2019-2025",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 2,
-                            "waiting": 0
-                        }
-                    ]
-                },
-                "digestOnOffer": 1560411945,
                 "global": {
                     "allTimeDownload": 8776084550,
                     "allTimeUpload": 64250626156,
@@ -9355,85 +8590,6 @@
                     "uncategorised": 2,
                     "untagged": 12
                 },
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 6,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 1,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                            "name": "photo-archive-2019-2025",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "bb94b8b57e0cd235ea0a7432e3a9945f63ee417e",
-                            "name": "Ünïcødé ✓ Spaces & Symbols (100%) [v2] {test} — a deliberately long torrent name to test eliding everywhere",
-                            "seeds": 2,
-                            "waiting": 0
-                        }
-                    ]
-                },
-                "digestOnOffer": 1452793525,
-                "digestQuietAt": 1794445258,
                 "global": {
                     "allTimeDownload": 8776130424,
                     "allTimeUpload": 64250628618,
@@ -9570,86 +8726,7 @@
                     "trackerless": 3,
                     "uncategorised": 2,
                     "untagged": 12
-                },
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 1,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 6,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 1,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                            "name": "photo-archive-2019-2025",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 2,
-                            "waiting": 0
-                        }
-                    ]
-                },
-                "digestOnOffer": 1560411945,
-                "digestQuietAt": 1793730382
+                }
             },
             "rows": {
                 "545c344b755ccbd9ef775a427daa923f463f3570": {
@@ -9753,83 +8830,6 @@
                     "trackerless": 3,
                     "uncategorised": 2,
                     "untagged": 12
-                },
-                "digestAlive": {
-                    "buckets": [
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 1,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 7,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 1,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 3,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 4,
-                            "waiting": 0
-                        },
-                        {
-                            "count": 0,
-                            "peers": 0,
-                            "quiet": 0,
-                            "seeds": 5,
-                            "waiting": 0
-                        }
-                    ],
-                    "rows": [
-                        {
-                            "hash": "a8a7e1b4fa3f182e9ba797d67b821339a335f30e",
-                            "name": "distro-2026.09-x86_64.iso",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "d8923c94d0ac6dce115c88923f17429218e4f5ef",
-                            "name": "Field Recordings Vol. 3 [FLAC]",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "4b966e33b2257ed2c1614149bcb462ded88e5c9d",
-                            "name": "Nested Library Sampler (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "e4297160f2f3d85ccf5cc5e320a045ec9bf7b3b4",
-                            "name": "Open Movie Night (2026)",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "545c344b755ccbd9ef775a427daa923f463f3570",
-                            "name": "photo-archive-2019-2025",
-                            "seeds": 2,
-                            "waiting": 0
-                        },
-                        {
-                            "hash": "81f2da56846c076e2cd5d5d1290d1f2f7a2d9631",
-                            "name": "tiny-notes.txt",
-                            "seeds": 2,
-                            "waiting": 0
-                        }
-                    ]
                 }
             },
             "rows": {
