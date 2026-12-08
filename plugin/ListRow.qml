@@ -119,7 +119,7 @@ CursorSurface {
 
         // Room for the name and its aside: up to the badge or the fact.
         readonly property real room: (badgeBox.visible ? badgeBox.x : (metaText.visible ? metaText.x : width)) - Style.space(10)
-        readonly property real asideRoom: asideText.visible ? Math.min(asideText.implicitWidth, room * 0.4) + Style.space(8) : 0
+        readonly property real asideRoom: asideText.visible ? Math.min(asideText.implicitWidth, room * 0.3) + Style.space(8) : 0
 
         Text {
           id: titleText

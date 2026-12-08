@@ -76,8 +76,9 @@ Item {
     readonly property real textSize: Math.max(8, Math.round(root.size * 0.62))
     height: textSize + 2
     width: Math.max(height, badgeText.implicitWidth + 4)
-    x: root.width - width / 2
-    y: -height / 2
+    // Mostly past the top-right corner, so the arrows stay readable.
+    x: root.width - width / 4
+    y: -height * 3 / 4
     color: root.badgeColor
 
     Text {
