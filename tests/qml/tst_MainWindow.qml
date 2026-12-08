@@ -165,6 +165,35 @@ TestCase {
         view.footerNoticeOpen = false;
     }
 
+    // #289: a live `layout use` flips the side and the line both ways and back; nothing is left
+    // stretched. Flipping a left/right (top/bottom) anchor pair anchored both edges for a moment:
+    // the rail stayed as wide as the window, its hairline over it and its rows drawn nowhere.
+    function test_liveFlipsKeepSizes() {
+        App.loadDemo(4);
+        const view = createTemporaryObject(viewComponent, testCase) as MainView;
+        wait(0); // the view's startup state (Qt.callLater) takes the keys home first
+        const rail = view.rail;
+        const width = rail.width;
+        const mark = findChild(rail, "railMark");
+        const edge = findChild(rail, "railEdge");
+        const edgeWidth = edge.width;
+        const lineHeight = view.statusLine.height;
+        verify(width > 0 && width < view.width / 2);
+        for (const side of ["right", "left", "right", "left"]) {
+            verify(App.layout.edit("rail.side", side));
+            verify(App.layout.edit("statusLine", side === "right" ? "top" : "bottom"));
+            compare(rail.width, width, side);
+            compare(rail.x, side === "right" ? view.width - width : 0, side);
+            compare(edge.width, edgeWidth, side);
+            compare(edge.x, side === "right" ? 0 : width - edgeWidth, side);
+            verify(mark.width > width / 2, side + ": the rail's mark is drawn " + mark.width + " wide");
+            compare(view.statusLine.height, lineHeight, side);
+            compare(testCase.yOf(view, view.statusLine), side === "right"
+                    ? testCase.yOf(view, view.titleBar) + view.titleBar.height
+                    : view.height - lineHeight, side);
+        }
+    }
+
     function test_a_base_size_change_keeps_the_window_size() {
         App.loadDemo(4); // past setup: first run's window is sized by setupSize instead
         const window = createTemporaryObject(mainComponent, null, {

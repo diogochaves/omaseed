@@ -2331,9 +2331,10 @@ Item {
         id: rail
 
         anchors.bottom: parent.bottom
-        // DECISIONS C59 PL1 a: the window's edge the layout says, still full height.
-        anchors.left: root.railRight ? undefined : parent.left
-        anchors.right: root.railRight ? parent.right : undefined
+        // DECISIONS C59 PL1 a: the window's edge the layout says, still full height. By x, not
+        // a left or right anchor that flips: a live `layout use` anchored both edges for a
+        // moment and left the rail as wide as the window (#289).
+        x: root.railRight ? parent.width - width : 0
         anchors.top: parent.top
         side: App.layout.railSide
         categories: App.categories
@@ -2789,11 +2790,11 @@ Item {
             // The rail's side of the console (C59 PL1 a).
             Hairline {
                 anchors.bottom: parent.bottom
-                anchors.left: root.railRight ? undefined : parent.left
-                anchors.right: root.railRight ? parent.right : undefined
                 anchors.top: parent.top
                 vertical: true
                 visible: rail.visible
+                // By x, as the rail (#289: a flipping anchor pair stretched it).
+                x: root.railRight ? parent.width - width : 0
             }
 
             onAttentionRequested: host => {
@@ -3277,8 +3278,9 @@ Item {
 
         // C59 PL5 a: under the title bar, beside the rail, when the layout says top.
         atTop: root.statusOnTop
-        anchors.bottom: root.statusOnTop ? undefined : parent.bottom
-        anchors.top: root.statusOnTop ? titleBar.bottom : undefined
+        // By y, not a top or bottom anchor that flips: a live `layout use` anchored both for a
+        // moment and left the line as tall as the window below the title bar (#289).
+        y: root.statusOnTop ? titleBar.y + titleBar.height : parent.height - height
         anchors.left: titleBar.left
         anchors.right: titleBar.right
         // C32 D17.3 a: it stays the server's while a selection is on; the action bar floats

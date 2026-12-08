@@ -2115,9 +2115,10 @@ Item {
     Hairline {
         id: hairline
 
-        // C59 PL1 a: on the inner edge, whichever side.
-        anchors.left: root.onRight ? parent.left : undefined
-        anchors.right: root.onRight ? undefined : parent.right
+        // C59 PL1 a: on the inner edge, whichever side. Placed by x, not by a left or right
+        // anchor that flips: a live flip anchored both edges for a moment, stretched it over
+        // the rail, and the rows (anchored to it) drew nothing (#289).
+        x: root.onRight ? 0 : parent.width - width
         anchors.bottom: parent.bottom
         anchors.top: parent.top
         // D3 a: the edge lights in the accent under the pointer, as the details' split does.
@@ -2143,9 +2144,9 @@ Item {
         property int startWidth: 0
         property bool moved: false
 
+        // C59 PL1 a: by x, as the hairline (a flipping anchor pair stretched it, #289).
+        x: root.onRight ? 0 : parent.width - width
         anchors.bottom: parent.bottom
-        anchors.left: root.onRight ? parent.left : undefined
-        anchors.right: root.onRight ? undefined : parent.right
         anchors.top: parent.top
         anchors.topMargin: edgeTab.y + edgeTab.height
         cursorShape: Qt.SplitHCursor
