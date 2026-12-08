@@ -76,6 +76,17 @@ a schema change is one commit touching both sides. Design: `docs/20-companion-wi
                                       // off), "turtle" (on, the server's own set) or "burst"
                                       // (on, omaseed's burst written over the set). What
                                       // PickAltSpeed takes; Omarchy's Speeds › ticks it
+    // DECISIONS C67 WT1, WT2 (added within v2; missing: the widget draws no limits):
+    "limits": {                       // each preset's limits, bytes/s, 0 = none; all 0 until
+      "off":    { "dl": 20971520, "up": 6291456 },  // the server's preferences are read.
+      "turtle": { "dl": 2097152,  "up": 512000 },   // off: the server's global limits;
+      "burst":  { "dl": 0,        "up": 2097152 }   // turtle: the set at rest; burst: omaseed's
+    },
+    "burstMinutes": 60,               // the server's burst length (Settings): 30, 60, or 0 =
+                                      // until I stop it. PickAltSpeedFor doesn't change it
+    "then": "normal"                  // what a burst hands back to when it ends: "normal" or
+                                      // "turtle", as the schedule has it at the burst's end
+                                      // (a running one's `until`; else one picked now)
   },
   "counts": { "all": 142, "downloading": 6, "seeding": 118, "completed": 121,
               "stopped": 12, "stalled": 3, "checking": 1, "errored": 2 },
@@ -200,6 +211,7 @@ busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed 
 | `ToggleAltSpeed` | `() → b` | flips alternative speed limits; returns the state asked for |
 | `SetAltSpeed` | `(b on) → b` | sets them; returns `on` (the current state when there is no server) |
 | `PickAltSpeed` | `(s kind) → b` | picks a preset (DECISIONS C36 M8, C32 D8 a): `off`, `turtle` or `burst`, as `alt.pick` names them; false for another word, the demo, no server, or a pick that can't be made yet (the server's preferences not read) |
+| `PickAltSpeedFor` | `(s kind, i minutes) → b` | as `PickAltSpeed`, with a burst's length (DECISIONS C67 WT2): burst for `minutes` from now, 0 until stopped; a running burst only has its end moved. The server's `alt.burstMinutes` is not changed. `turtle` and `off` ignore `minutes`; false where `PickAltSpeed` would be, and for a negative length |
 | `DescribeSources` | `(as sources) → s` | JSON, below: pasted or browsed sources, before they are listed |
 | `AddSources` | `(as sources, s category, b stopped) → s` | adds them; JSON, below. Never raises the window |
 | `OpenAddSheet` | `(as sources)` | raises omaseed on its own add sheet with these sources (`m`); none: the sheet as `a` opens it |
@@ -208,7 +220,7 @@ busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed 
 | `SwitchServer` | `(s id) → b` | moves the app onto that server (docs/33 D24); false for an unknown id |
 | `Invoke` | `(s id) → b` | a row of `menu`, by its id; false for an unknown or disabled row. `pause` stops what runs and holds it, `resume` starts exactly those again (only while a pause is held); `stop-all` and `start-all` are their old ids, still taken. `quit` quits the app after answering |
 
-A speed picked through the bus (`ToggleAltSpeed`, `SetAltSpeed`, `PickAltSpeed`, `Invoke` of
+A speed picked through the bus (`ToggleAltSpeed`, `SetAltSpeed`, `PickAltSpeed`, `PickAltSpeedFor`, `Invoke` of
 `alt-speed`) sends a desktop notice once it has taken effect: what was picked and its limits
 (DECISIONS C36 M9). The window's own picks send none.
 

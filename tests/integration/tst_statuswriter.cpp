@@ -153,6 +153,7 @@ private slots:
     void neverStartedRemovesNothing();
     void altNamesTheSet();
     void altNamesThePick();
+    void altCarriesThePresets();
     void serversAndTheSharedMenu();
     void pausedCountsTheHold();
 
@@ -1017,6 +1018,73 @@ void TestStatusWriter::altNamesThePick()
     qbtfeed::demo(engine, partial(QJsonObject{{QStringLiteral("use_alt_speed_limits"), false}}));
     QVERIFY(written.wait(2000));
     QCOMPARE(pick(), QStringLiteral("off"));
+}
+
+// DECISIONS C67 WT1, WT2 (added within v2): alt.limits (each preset's, all 0 until the
+// server's preferences are read), alt.burstMinutes (the server's length) and alt.then (what a
+// burst hands back to, from the schedule at its end).
+void TestStatusWriter::altCarriesThePresets()
+{
+    SyncEngine engine;
+    engine.globalState()->setConnected(true);
+    qbtfeed::demo(engine, fullUpdate());
+    omaseed::core::ServerPreferences preferences(nullptr);
+    omaseed::core::AltPresets presets;
+    const QDateTime at(QDate(2026, 12, 8), QTime(22, 40));
+    presets.setClock([at]() { return at; });
+    presets.setPreferences(&preferences);
+    presets.setGlobalState(engine.globalState());
+    StatusWriter writer;
+    writer.setIntervals(0, 10000);
+    writer.setAltPresets(&presets);
+    startWriter(writer, engine);
+
+    bool ok = false;
+    const auto alt = [this, &ok]() {
+        return readStatus(statusPath(), &ok).value(QStringLiteral("alt")).toObject();
+    };
+    const auto pair = [](qint64 dl, qint64 up) {
+        return QJsonObject{{QStringLiteral("dl"), dl}, {QStringLiteral("up"), up}};
+    };
+    QJsonObject json = alt();
+    QVERIFY(ok);
+    QCOMPARE(json.value(QStringLiteral("limits")).toObject(),
+             (QJsonObject{{QStringLiteral("off"), pair(0, 0)},
+                          {QStringLiteral("turtle"), pair(0, 0)},
+                          {QStringLiteral("burst"), pair(0, 0)}}));
+    QCOMPARE(json.value(QStringLiteral("burstMinutes")).toInt(), 60);
+    QCOMPARE(json.value(QStringLiteral("then")).toString(), QStringLiteral("normal"));
+
+    QSignalSpy written(&writer, &StatusWriter::written);
+    presets.setServer(QStringLiteral("public"));
+    preferences.setOffline({
+        {QStringLiteral("dl_limit"), 20 * 1024 * 1024},
+        {QStringLiteral("up_limit"), -1},
+        {QStringLiteral("alt_dl_limit"), 2 * 1024 * 1024},
+        {QStringLiteral("alt_up_limit"), 500 * 1024},
+        {QStringLiteral("scheduler_enabled"), true},
+        {QStringLiteral("schedule_from_hour"), 23},
+        {QStringLiteral("schedule_from_min"), 0},
+        {QStringLiteral("schedule_to_hour"), 7},
+        {QStringLiteral("schedule_to_min"), 0},
+        {QStringLiteral("scheduler_days"), 0},
+    });
+    QVERIFY(written.wait(2000));
+    json = alt();
+    QCOMPARE(json.value(QStringLiteral("limits")).toObject(),
+             (QJsonObject{
+                 {QStringLiteral("off"), pair(20 * 1024 * 1024, 0)},
+                 {QStringLiteral("turtle"), pair(2 * 1024 * 1024, 500 * 1024)},
+                 {QStringLiteral("burst"), pair(0, omaseed::core::AltPresets::kDefaultBurstUp)}}));
+    // An hour from 22:40 ends inside the 23:00–07:00 schedule.
+    QCOMPARE(json.value(QStringLiteral("then")).toString(), QStringLiteral("turtle"));
+
+    written.clear();
+    presets.setBurstMinutes(0);
+    QVERIFY(written.wait(2000));
+    json = alt();
+    QCOMPARE(json.value(QStringLiteral("burstMinutes")).toInt(), 0);
+    QCOMPARE(json.value(QStringLiteral("then")).toString(), QStringLiteral("normal"));
 }
 
 // docs/33 §11 change 5 (D24, DECISIONS C13): `servers` and `menu`, added within v2. Without a

@@ -154,6 +154,7 @@ private slots:
     void aDemoAddSkipsDuplicatesAndNonsense();
     void altSpeedWithoutAServerKeepsTheState();
     void pickAltSpeedGoesThroughThePresets();
+    void pickAltSpeedForSetsTheBurstsLength();
     void openAddSheetRaisesTheWindowAndQueuesTheSources();
     void showTorrentGoesWhereANoticeGoes();
 
@@ -405,6 +406,74 @@ void TestStatusService::pickAltSpeedGoesThroughThePresets()
     QCOMPARE(landing(), (Landing{QStringLiteral("off"), 0, 0, 0}));
     QTest::qWait(300);
     QVERIFY(landed.isEmpty()); // once per pick
+}
+
+// DECISIONS C67 WT2 a: PickAltSpeedFor(burst, N) starts a burst for N minutes from now and,
+// while one runs, only moves its end (nothing sent); the server's length is never changed.
+// Each lands with its length (the notice's words, C36 M9). Turtle and off ignore minutes.
+void TestStatusService::pickAltSpeedForSetsTheBurstsLength()
+{
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+    AltServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("OMASEED_SERVER_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    struct Unset
+    {
+        ~Unset() { qunsetenv("OMASEED_SERVER_URL"); }
+    } unset;
+
+    App app;
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    StatusService service(&app);
+    omaseed::core::AltPresets *presets = app.altPresets();
+    QTRY_VERIFY_WITH_TIMEOUT(app.hasServer() && presets->isLoaded(), 5000);
+
+    QVERIFY(!service.pickAltSpeedFor(QStringLiteral("fast"), 30));
+    QVERIFY(!service.pickAltSpeedFor(QStringLiteral("burst"), -5));
+    QVERIFY(server.sets.isEmpty());
+
+    QSignalSpy landed(presets, &omaseed::core::AltPresets::picked);
+    const auto minutesLanded = [&landed]() { return landed.takeFirst().at(3).toInt(); };
+
+    const QDateTime before = QDateTime::currentDateTime();
+    QVERIFY(service.pickAltSpeedFor(QStringLiteral("burst"), 30));
+    QTRY_COMPARE_WITH_TIMEOUT(presets->current(), QStringLiteral("burst"), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(landed.size(), 1, 5000);
+    QCOMPARE(minutesLanded(), 30);
+    QCOMPARE(server.sets.size(), 1);
+    QVERIFY(qAbs(before.secsTo(presets->burstUntil()) - 30 * 60) < 5);
+    QCOMPARE(presets->burstMinutes(), omaseed::core::AltPresets::kDefaultBurstMinutes);
+
+    // While it runs: the end moves, nothing is written, it lands at once.
+    QVERIFY(service.pickAltSpeedFor(QStringLiteral("burst"), 0));
+    QCOMPARE(landed.size(), 1);
+    QCOMPARE(minutesLanded(), 0);
+    QVERIFY(!presets->burstUntil().isValid());
+    QVERIFY(presets->burstOn());
+    QVERIFY(service.pickAltSpeedFor(QStringLiteral("burst"), 60));
+    QCOMPARE(minutesLanded(), 60);
+    QVERIFY(qAbs(QDateTime::currentDateTime().secsTo(presets->burstUntil()) - 3600) < 5);
+    QTest::qWait(300);
+    QCOMPARE(server.sets.size(), 1);
+    QCOMPARE(presets->burstMinutes(), omaseed::core::AltPresets::kDefaultBurstMinutes);
+
+    // Off ignores the minutes: the turtle back, the limits off.
+    QVERIFY(service.pickAltSpeedFor(QStringLiteral("off"), 30));
+    QTRY_COMPARE_WITH_TIMEOUT(presets->current(), QStringLiteral("off"), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!presets->burstOn(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(landed.size(), 1, 5000);
+    QCOMPARE(minutesLanded(), 0);
+
+    // The demo refuses, as PickAltSpeed does.
+    App demo;
+    demo.startDemo(4);
+    StatusService demoService(&demo);
+    QVERIFY(!demoService.pickAltSpeedFor(QStringLiteral("burst"), 30));
 }
 
 void TestStatusService::openAddSheetRaisesTheWindowAndQueuesTheSources()

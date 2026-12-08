@@ -116,6 +116,16 @@ bool StatusService::pickAltSpeed(const QString &kind)
     return m_app->pickAltSpeed(kind, /*outside=*/true);
 }
 
+bool StatusService::pickAltSpeedFor(const QString &kind, int minutes)
+{
+    // DECISIONS C67 WT2 a: the widget's burst chips; turtle and off as pickAltSpeed.
+    static const QStringList kinds{
+        QStringLiteral("off"), QStringLiteral("turtle"), QStringLiteral("burst")};
+    if (!kinds.contains(kind) || minutes < 0)
+        return false;
+    return m_app->pickAltSpeedFor(kind, minutes, /*outside=*/true);
+}
+
 // --- sources --------------------------------------------------------------------------------
 
 StatusService::Source StatusService::parseSource(const QString &text)

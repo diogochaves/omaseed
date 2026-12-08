@@ -104,6 +104,7 @@ public:
     bool toggleAltSpeed() override { return false; }
     bool setAltSpeed(bool) override { return false; }
     bool pickAltSpeed(const QString &) override { return false; }
+    bool pickAltSpeedFor(const QString &, int) override { return false; }
     void describeSources(const QStringList &, Reply reply) override { reply(QStringLiteral("[]")); }
     void addSources(const QStringList &, const QString &, bool, Reply reply) override
     {

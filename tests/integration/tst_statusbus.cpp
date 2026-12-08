@@ -50,6 +50,11 @@ public:
         calls << QStringLiteral("pick ") + kind;
         return kind != QLatin1String("bogus");
     }
+    bool pickAltSpeedFor(const QString &kind, int minutes) override
+    {
+        calls << QStringLiteral("pick %1 for %2").arg(kind).arg(minutes);
+        return kind != QLatin1String("bogus");
+    }
     void describeSources(const QStringList &sources, Reply reply) override
     {
         calls << QStringLiteral("describe %1").arg(sources.join(QLatin1Char(',')));
@@ -192,13 +197,14 @@ void TestStatusBus::introspectionShowsTheInterface()
         xml.contains(QStringLiteral("interface name=\"io.github.diogochaves.omaseed.Status\"")));
 
     // Exactly the methods of docs/20 §5, board 33 §11 change 6 (SwitchServer, Invoke) and
-    // DECISIONS C36 M8 (PickAltSpeed), and
+    // DECISIONS C36 M8 (PickAltSpeed), C67 WT2 (PickAltSpeedFor), and
     // nothing that pauses or reads the clipboard.
     const QString status = xml.mid(xml.indexOf(QStringLiteral("omaseed.Status")));
     const QString block = status.left(status.indexOf(QStringLiteral("</interface>")));
     for (const char *method : {"ToggleAltSpeed",
                                "SetAltSpeed",
                                "PickAltSpeed",
+                               "PickAltSpeedFor",
                                "DescribeSources",
                                "AddSources",
                                "OpenAddSheet",
@@ -208,7 +214,7 @@ void TestStatusBus::introspectionShowsTheInterface()
                                "Invoke"})
         QVERIFY2(block.contains(QStringLiteral("method name=\"%1\"").arg(QLatin1String(method))),
                  method);
-    QCOMPARE(block.count(QStringLiteral("<method ")), 10);
+    QCOMPARE(block.count(QStringLiteral("<method ")), 11);
     QVERIFY(!block.contains(QStringLiteral("PauseAll")));
     QVERIFY(!block.contains(QStringLiteral("AddFromClipboard")));
     QVERIFY(!block.contains(QStringLiteral("<property")));
@@ -239,11 +245,17 @@ void TestStatusBus::altSpeedAnswersAtOnce()
     reply = call(QStringLiteral("PickAltSpeed"), {QStringLiteral("bogus")});
     QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
     QCOMPARE(reply.arguments().value(0).toBool(), false);
+    // DECISIONS C67 WT2: PickAltSpeedFor(s, i) → b, the same, with the length passed on.
+    reply = call(QStringLiteral("PickAltSpeedFor"), {QStringLiteral("burst"), 30});
+    QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+    QCOMPARE(reply.signature(), QStringLiteral("b"));
+    QCOMPARE(reply.arguments().value(0).toBool(), true);
     QCOMPARE(m_handler.calls,
              QStringList({QStringLiteral("toggle"),
                           QStringLiteral("set 0"),
                           QStringLiteral("pick turtle"),
-                          QStringLiteral("pick bogus")}));
+                          QStringLiteral("pick bogus"),
+                          QStringLiteral("pick burst for 30")}));
 }
 
 void TestStatusBus::describeAndAddAnswerLater()

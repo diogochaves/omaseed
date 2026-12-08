@@ -32,6 +32,21 @@ namespace omaseed::integration {
 
 namespace {
 
+/// C67 WT1: each preset's limits in bytes/s, 0 for none; all 0 until the presets have read
+/// the server.
+QJsonObject altLimits(const omaseed::core::AltPresets *presets)
+{
+    const auto pair = [](qint64 dl, qint64 up) {
+        return QJsonObject{{QStringLiteral("dl"), dl}, {QStringLiteral("up"), up}};
+    };
+    const bool known = presets && presets->isLoaded();
+    return {{QStringLiteral("off"), known ? pair(presets->offDl(), presets->offUp()) : pair(0, 0)},
+            {QStringLiteral("turtle"),
+             known ? pair(presets->turtleDl(), presets->turtleUp()) : pair(0, 0)},
+            {QStringLiteral("burst"),
+             known ? pair(presets->burstDl(), presets->burstUp()) : pair(0, 0)}};
+}
+
 constexpr int kRecentLimit = 5;
 constexpr int kDownloadsLimit = 5;
 /// The week is saved to state.json at most this often while it changes (and on a clean quit).
@@ -664,6 +679,15 @@ QJsonObject StatusWriter::content() const
                          m_altPresets ? m_altPresets->current()
                          : altOn      ? QStringLiteral("turtle")
                                       : QStringLiteral("off")},
+                        // DECISIONS C67 WT1, WT2 (added within v2): what the widget's three
+                        // segments draw, the server's burst length and what a burst hands
+                        // back to.
+                        {QStringLiteral("limits"), altLimits(m_altPresets)},
+                        {QStringLiteral("burstMinutes"),
+                         m_altPresets ? m_altPresets->burstMinutes()
+                                      : omaseed::core::AltPresets::kDefaultBurstMinutes},
+                        {QStringLiteral("then"),
+                         m_altPresets ? m_altPresets->burstThen() : QStringLiteral("normal")},
                     });
     document.insert(QStringLiteral("counts"),
                     QJsonObject{

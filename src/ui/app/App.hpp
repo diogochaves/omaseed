@@ -279,6 +279,9 @@ public Q_SLOTS:
     /// (C36 M8). False in the demo, with no server, or when the presets can't make it yet.
     /// `outside` as for toggleAltSpeed.
     Q_INVOKABLE bool pickAltSpeed(const QString &kind, bool outside = false);
+    /// DECISIONS C67 WT2 a: as pickAltSpeed, a burst for `minutes` from now (0 until it is
+    /// stopped) or a running one's end moved, the server's length kept (AltPresets::pickFor).
+    bool pickAltSpeedFor(const QString &kind, int minutes, bool outside = false);
     /// DECISIONS C36 M10: stops what runs on the current server and holds it (PauseHold).
     void pauseTorrents();
     /// C36 M10: starts again exactly what the current server's pause holds.

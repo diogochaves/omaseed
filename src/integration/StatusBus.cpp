@@ -35,6 +35,11 @@ public Q_SLOTS:
 
     bool PickAltSpeed(const QString &kind) { return m_handler->pickAltSpeed(kind); }
 
+    bool PickAltSpeedFor(const QString &kind, int minutes)
+    {
+        return m_handler->pickAltSpeedFor(kind, minutes);
+    }
+
     QString DescribeSources(const QStringList &sources, const QDBusMessage &message)
     {
         m_handler->describeSources(sources, delayedReply(message));

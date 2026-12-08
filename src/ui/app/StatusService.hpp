@@ -33,6 +33,7 @@ public:
     bool toggleAltSpeed() override;
     bool setAltSpeed(bool on) override;
     bool pickAltSpeed(const QString &kind) override;
+    bool pickAltSpeedFor(const QString &kind, int minutes) override;
     void describeSources(const QStringList &sources, Reply reply) override;
     void addSources(const QStringList &sources,
                     const QString &category,

@@ -1029,6 +1029,21 @@ bool App::pickAltSpeed(const QString &kind, bool outside)
     return false;
 }
 
+bool App::pickAltSpeedFor(const QString &kind, int minutes, bool outside)
+{
+    if (m_demoMode || !m_hasServer)
+        return false;
+    // The notice is armed first: moving a running burst's end lands at once.
+    const QString before = m_altNoticeFor;
+    m_altNoticeFor = outside ? kind : QString();
+    if (m_altPresets->pickFor(kind, minutes))
+        return true;
+    m_altNoticeFor = before;
+    qWarning().noquote()
+        << QStringLiteral("alt-speed: %1 for %2 min can't be picked yet").arg(kind).arg(minutes);
+    return false;
+}
+
 void App::pauseTorrents()
 {
     pauseTorrents(AgentAct());
