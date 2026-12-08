@@ -34,6 +34,8 @@ Column {
   property color blue: accent
   property color green: foreground
   property string fontFamily: Style.font.family
+  // omaseed's skin (Skin.qml, C67 WT9); Omarchy's without one.
+  property Skin skin: Skin {}
 
   readonly property var needsRows: Status.needsYouRows(status)
   readonly property int needsCount: Status.needsYouCount(status)
@@ -87,9 +89,12 @@ Column {
   component GroupHead: Item {
     id: head
     property string title: ""
+    // The skin's kana word for the group (`needsYou`, `arriving`, `landed`).
+    property string kanaId: ""
     property int count: 0
     property string aside: ""
     property bool red: false
+    readonly property string kanaWord: root.skin.kana(kanaId)
 
     width: root.width
     implicitHeight: headTitle.implicitHeight
@@ -99,23 +104,45 @@ Column {
       anchors.leftMargin: Style.space(4)
       spacing: Style.space(6)
 
+      // The skin's bar before the title (board 74 `.pop.console .gh::before`), red for needs
+      // you where the skin edges what needs you.
+      Rectangle {
+        visible: root.skin.headBar > 0
+        anchors.verticalCenter: parent.verticalCenter
+        width: root.skin.headBar
+        height: root.skin.headBarHeight
+        color: head.red && root.skin.needsEdge ? root.urgent : root.dim
+      }
+
       Text {
         id: headTitle
         textFormat: Text.PlainText
         text: head.title.toUpperCase()
         color: head.red ? root.urgent : root.dim
-        font.family: root.fontFamily
+        font.family: root.skin.labelFamily(root.fontFamily)
         font.pixelSize: Style.font.caption
-        font.letterSpacing: Style.space(1)
+        font.weight: root.skin.captionWeight(Font.Normal)
+        font.letterSpacing: root.skin.token("label", "captionTrack", -1) >= 0
+                            ? root.skin.track(root.skin.captionTrack(0), Style.font.caption) : Style.space(1)
         Accessible.role: Accessible.Heading
         Accessible.name: head.title + ", " + head.count
       }
 
       Text {
+        visible: head.kanaWord !== ""
         textFormat: Text.PlainText
-        text: String(head.count)
+        text: head.kanaWord
+        color: root.dim
+        font.family: root.skin.kanaFamily(root.fontFamily)
+        font.pixelSize: Style.font.caption
+        Accessible.ignored: true
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        text: root.skin.numeral(head.count)
         color: root.foreground
-        font.family: root.fontFamily
+        font.family: root.skin.valueFamily(root.fontFamily)
         font.pixelSize: Style.font.caption
       }
     }
@@ -146,6 +173,9 @@ Column {
     glyph: modelData.glyph
     progress: modelData.progress
     readOnly: modelData.key === "" || !root.reachable
+    stacked: true
+    skin: root.skin
+    cursorColor: root.accent
     hasCursor: modelData.key !== "" && root.cursorKey === modelData.key
     foreground: root.foreground
     dim: root.dim
@@ -164,11 +194,11 @@ Column {
     width: root.width
     spacing: Style.space(2)
 
-    GroupHead { title: "needs you"; count: root.needsCount; aside: Status.needsYouAside(root.status); red: true }
+    GroupHead { title: "needs you"; kanaId: "needsYou"; count: root.needsCount; aside: Status.needsYouAside(root.status); red: true }
 
     Repeater {
       model: root.needsRows
-      delegate: TorrentRow { glyphColor: root.urgent; factColor: root.urgent }
+      delegate: TorrentRow { glyphColor: root.urgent; factColor: root.urgent; edgeColor: root.urgent }
     }
 
     CursorSurface {
@@ -179,6 +209,8 @@ Column {
       hasCursor: root.cursorKey === "needs:more"
       foreground: root.foreground
       onHasCursorChanged: if (hasCursor) root.cursorItem(moreRow)
+
+      CursorMark { shown: moreRow.hasCursor && root.skin.cursorMark; color: root.accent }
 
       Accessible.role: Accessible.Button
       Accessible.name: Status.spoken(root.moreText.replace(" ›", ""))
@@ -227,7 +259,7 @@ Column {
     width: root.width
     spacing: Style.space(2)
 
-    GroupHead { title: "arriving"; count: root.arrivingRows.length }
+    GroupHead { title: "arriving"; kanaId: "arriving"; count: root.arrivingRows.length }
 
     Repeater {
       model: root.arrivingRows
@@ -245,7 +277,7 @@ Column {
     width: root.width
     spacing: Style.space(2)
 
-    GroupHead { title: "landed today"; count: root.landedRows.length }
+    GroupHead { title: "landed today"; kanaId: "landed"; count: root.landedRows.length }
 
     Repeater {
       model: root.landedRows

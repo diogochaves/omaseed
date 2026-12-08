@@ -785,6 +785,12 @@ function launcherKey(text, shifted, rows) {
 
 var NEEDS_YOU_ROWS = 3
 
+// C67 WT9: the skin.json omaseed draws from, as it resolved it ("" for none: Omarchy's).
+function skinPath(status) {
+  var path = obj(status && status.skin).path
+  return typeof path === "string" ? path : ""
+}
+
 function needsYouRows(status) {
   return list(obj(status && status.needsYou).rows).slice(0, NEEDS_YOU_ROWS).map(function(r) {
     var o = obj(r)

@@ -12,6 +12,9 @@ Item {
   property color dim: Qt.darker(Commons.Color.foreground, 1.55)
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
+  // omaseed's skin (Skin.qml, C67 WT9): its label voice; Omarchy's without one.
+  property Skin skin: Skin {}
+  readonly property string labelFamily: skin.labelFamily(fontFamily)
 
   signal widgetSettings()
   signal quit()
@@ -22,9 +25,11 @@ Item {
     id: settingsLink
     anchors.left: parent.left
     textFormat: Text.StyledText
-    text: "widget settings <font color=\"" + root.accent + "\">shift ,</font>"
+    text: root.skin.cased("widget settings", root.skin.labelUpper) + " <font color=\"" + root.accent + "\">shift ,</font>"
     color: root.dim
-    font.family: root.fontFamily
+    font.family: root.labelFamily
+    font.weight: root.skin.labelWeight
+    font.letterSpacing: root.skin.track(root.skin.labelTrack, Style.font.caption)
     font.pixelSize: Style.font.caption
     // A screen reader (#80): a button, its key in the description.
     Accessible.role: Accessible.Button
@@ -44,9 +49,11 @@ Item {
     visible: root.running
     anchors.right: parent.right
     textFormat: Text.PlainText
-    text: "quit omaseed"
+    text: root.skin.cased("quit omaseed", root.skin.labelUpper)
     color: root.dim
-    font.family: root.fontFamily
+    font.family: root.labelFamily
+    font.weight: root.skin.labelWeight
+    font.letterSpacing: root.skin.track(root.skin.labelTrack, Style.font.caption)
     font.pixelSize: Style.font.caption
     Accessible.role: Accessible.Button
     Accessible.name: "Quit omaseed"

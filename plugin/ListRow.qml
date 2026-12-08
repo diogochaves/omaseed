@@ -35,6 +35,18 @@ CursorSurface {
   property bool readOnly: false
   property color dim: Qt.darker(foreground, 1.55)
   property string fontFamily: Style.font.family
+  // The rows display's layout (board 74 `row()`): the name over the sentence, the fact over
+  // its caption in a column at the right spanning both lines. Off: the fact and caption at
+  // the right of the name's line (the Add rows).
+  property bool stacked: false
+  // omaseed's skin (Skin.qml, C67 WT9); Omarchy's without one.
+  property Skin skin: Skin {}
+  property color cursorColor: Commons.Color.accent
+  // The alert edge down the row's left side, where the skin edges what needs you.
+  property color edgeColor: "transparent"
+  readonly property string nameFamily: skin.labelFamily(fontFamily)
+  readonly property string labelFamily: skin.labelFamily(fontFamily)
+  readonly property string valueFamily: skin.valueFamily(fontFamily)
 
   signal clicked()
   signal hovered()
@@ -45,7 +57,7 @@ CursorSurface {
   }
 
   width: parent ? parent.width : implicitWidth
-  implicitHeight: Math.max(Style.spacing.popupRowHeight, body.implicitHeight + Style.space(8))
+  implicitHeight: Math.max(Style.spacing.popupRowHeight, body.implicitHeight + Style.space(root.stacked ? 12 : 8))
   opacity: readOnly ? 0.45 : 1
 
   // A screen reader (#80): a list item named by its title, the right-hand fact, second line
@@ -63,6 +75,20 @@ CursorSurface {
   Accessible.onPressAction: root.activate()
   // a11y-ignore A9: as the press: the kit has no toggle for a row
   Accessible.onToggleAction: root.activate()
+
+  // The Console skin's brackets in place of the kit's cursor fill alone (Skin.qml).
+  CursorMark {
+    shown: root.hasCursor && root.skin.cursorMark
+    color: root.cursorColor
+  }
+
+  // What needs you, edged in the alert where the skin says so (`line.needsEdge`).
+  Rectangle {
+    visible: root.edgeColor.a > 0 && root.skin.needsEdge
+    width: 2
+    height: parent.height
+    color: root.edgeColor
+  }
 
   Row {
     id: body
@@ -110,16 +136,19 @@ CursorSurface {
     }
 
     Column {
+      id: left
       width: parent.width - (lead.visible ? lead.width + parent.spacing : 0)
+             - (factColumn.visible ? factColumn.width + parent.spacing : 0)
       spacing: Style.space(3)
 
       Item {
         width: parent.width
-        height: Math.max(titleText.implicitHeight, metaText.implicitHeight, badgeBox.visible ? badgeBox.height : 0)
+        height: Math.max(titleText.implicitHeight, metaText.visible ? metaText.implicitHeight : 0, badgeBox.visible ? badgeBox.height : 0)
 
-        // Room for the name and its aside: up to the badge or the fact.
-        readonly property real room: (badgeBox.visible ? badgeBox.x : (metaText.visible ? metaText.x : width)) - Style.space(10)
-        readonly property real asideRoom: asideText.visible ? Math.min(asideText.implicitWidth, room * 0.3) + Style.space(8) : 0
+        // Room for the name and its aside: up to the badge or the fact. Stacked, the name
+        // has the whole line and the aside gives way first (board 74 `row()`).
+        readonly property real room: (badgeBox.visible ? badgeBox.x : (metaText.visible ? metaText.x : width)) - (root.stacked ? 0 : Style.space(10))
+        readonly property real asideRoom: root.stacked || !asideText.visible ? 0 : Math.min(asideText.implicitWidth, room * 0.3) + Style.space(8)
 
         Text {
           id: titleText
@@ -127,16 +156,18 @@ CursorSurface {
           width: Math.max(0, Math.min(implicitWidth, parent.room - parent.asideRoom))
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
-          text: root.title
+          text: root.skin.cased(root.title, root.skin.rowUpper)
           color: root.foreground
-          font.family: root.fontFamily
+          font.family: root.nameFamily
           font.pixelSize: Style.font.body
+          font.weight: root.skin.nameWeight
+          font.letterSpacing: root.skin.track(root.skin.nameTrack, Style.font.body)
           elide: Text.ElideRight
         }
 
         Text {
           id: asideText
-          visible: root.aside !== ""
+          visible: root.aside !== "" && width > Style.space(12)
           anchors.left: titleText.right
           anchors.leftMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
@@ -144,7 +175,7 @@ CursorSurface {
           textFormat: Text.PlainText
           text: root.aside
           color: root.dim
-          font.family: root.fontFamily
+          font.family: root.valueFamily
           font.pixelSize: Style.font.bodySmall
           elide: Text.ElideRight
         }
@@ -163,7 +194,7 @@ CursorSurface {
 
         Text {
           id: metaText
-          visible: root.meta !== "" && !badgeBox.visible
+          visible: root.meta !== "" && !badgeBox.visible && !root.stacked
           anchors.right: captionText.visible ? captionText.left : parent.right
           anchors.rightMargin: captionText.visible ? Style.space(6) : 0
           anchors.verticalCenter: parent.verticalCenter
@@ -187,7 +218,7 @@ CursorSurface {
           color: "transparent"
           border.width: 1
           border.color: root.badgeColor
-          radius: Style.cornerRadius
+          radius: root.skin.cornerRadius(Style.cornerRadius)
 
           Text {
             id: badgeText
@@ -207,23 +238,87 @@ CursorSurface {
         textFormat: Text.PlainText
         text: root.subline
         color: root.dim
-        font.family: root.fontFamily
+        font.family: root.stacked ? root.valueFamily : root.fontFamily
         font.pixelSize: Style.font.bodySmall
         elide: Text.ElideRight
       }
 
-      // 2 px on a 12 % track.
-      Rectangle {
+      // 2 px on a 12 % track; cells where the skin's meter has them.
+      Item {
         visible: root.progress >= 0
         width: parent.width
-        height: Style.space(2)
-        color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12)
+        height: root.skin.meterDots ? Style.space(4) : Style.space(2)
+        readonly property color track: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12)
+        readonly property real fraction: Math.max(0, Math.min(1, root.progress))
 
         Rectangle {
-          width: parent.width * Math.max(0, Math.min(1, root.progress))
-          height: parent.height
-          color: root.progressColor
+          visible: !root.skin.meterDots
+          anchors.fill: parent
+          color: parent.track
+
+          Rectangle {
+            width: parent.width * parent.parent.fraction
+            height: parent.height
+            color: root.progressColor
+          }
         }
+
+        Row {
+          id: cells
+          visible: root.skin.meterDots
+          spacing: 2
+          readonly property int count: Math.max(1, Math.floor((parent.width + spacing) / (3 + spacing)))
+          readonly property int have: Math.floor(parent.fraction * count)
+
+          Repeater {
+            model: cells.visible ? cells.count : 0
+            delegate: Rectangle {
+              required property int index
+              width: 3
+              height: Style.space(4)
+              color: index < cells.have ? root.progressColor : cells.parent.track
+            }
+          }
+        }
+      }
+    }
+
+    // Stacked: the fact (big) over its caption (small caps), spanning both lines (board 74
+    // `.row .fx`).
+    Column {
+      id: factColumn
+      visible: root.stacked && (root.meta !== "" || root.caption !== "")
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(Math.max(factText.implicitWidth, factCaption.implicitWidth), body.width * 0.4)
+      spacing: 0
+
+      Text {
+        id: factText
+        anchors.right: parent.right
+        width: Math.min(implicitWidth, parent.width)
+        horizontalAlignment: Text.AlignRight
+        textFormat: Text.PlainText
+        text: root.meta
+        color: root.metaColor
+        font.family: root.valueFamily
+        font.pixelSize: Style.font.body
+        elide: Text.ElideLeft
+      }
+
+      Text {
+        id: factCaption
+        visible: root.caption !== ""
+        anchors.right: parent.right
+        width: Math.min(implicitWidth, parent.width)
+        horizontalAlignment: Text.AlignRight
+        textFormat: Text.PlainText
+        text: root.caption.toUpperCase()
+        color: root.dim
+        font.family: root.labelFamily
+        font.pixelSize: Style.font.caption
+        font.weight: root.skin.captionWeight(Font.Normal)
+        font.letterSpacing: root.skin.track(root.skin.captionTrack(0.14), Style.font.caption)
+        elide: Text.ElideRight
       }
     }
   }

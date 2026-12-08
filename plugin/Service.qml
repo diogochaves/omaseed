@@ -78,6 +78,24 @@ Item {
     }
   }
 
+  // ------------------------------------------------------------- skin
+
+  // C67 WT9: omaseed's skin, from the skin.json the status file names (Skin.qml). None, or
+  // omaseed not running: Omarchy's.
+  readonly property string skinPath: running ? Status.skinPath(status) : ""
+  readonly property Skin skin: Skin {}
+
+  FileView {
+    id: skinFile
+    path: root.skinPath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.skin.read(text())
+    onLoadFailed: root.skin.clear()
+  }
+  onSkinPathChanged: if (skinPath === "") skin.clear()
+
   // ------------------------------------------------------------- heartbeat
 
   // Q7: while this file is under 90 s old, omaseed hides its own tray icon, so the bar

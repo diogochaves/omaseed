@@ -34,6 +34,8 @@ Column {
   property color downInk: accent
   property color upInk: accent
   property string fontFamily: Style.font.family
+  // omaseed's skin (Skin.qml, C67 WT9); Omarchy's without one.
+  property Skin skin: Skin {}
 
   // The length this popup last asked a running burst for (minutes, -1 none): the status
   // file carries the end, not the length, so a chip stays lit for what was asked.
@@ -130,7 +132,7 @@ Column {
           textFormat: Text.PlainText
           text: root.reachable ? Format.speed(Number((root.speed || {})[now.modelData[2]]) || 0) : "—"
           color: root.held ? root.yellow : root.foreground
-          font.family: root.fontFamily
+          font.family: root.skin.valueFamily(root.fontFamily)
           font.pixelSize: Style.font.title
         }
       }
@@ -138,12 +140,17 @@ Column {
   }
 
   // Normal · Turtle · Burst.
-  Rectangle {
+  // The skin's cut corner on the block and on each segment (board 74 `.pop.console .seg`).
+  Item {
     width: root.width
     height: segRow.height + 2
-    color: "transparent"
-    border.width: 1
-    border.color: root.hairline
+
+    CutFrame {
+      anchors.fill: parent
+      cut: root.skin.cutKey
+      stroke: root.hairline
+      strokeWidth: 1
+    }
 
     Row {
       id: segRow
@@ -164,7 +171,13 @@ Column {
 
           width: (root.width - 2) / 3
           height: Math.max(Style.space(44), segText.implicitHeight + Style.space(12))
-          color: seg.on ? root.tint(seg.tone, seg.modelData === "off" ? 0.08 : 0.18) : "transparent"
+          color: "transparent"
+
+          CutFrame {
+            anchors.fill: parent
+            cut: root.skin.cutKey
+            fill: seg.on ? root.tint(seg.tone, seg.modelData === "off" ? 0.08 : 0.18) : "transparent"
+          }
 
           onHasCursorChanged: if (hasCursor) root.cursorItem(seg)
 
@@ -194,10 +207,12 @@ Column {
 
             Text {
               textFormat: Text.PlainText
-              text: Status.SPEED_MODE_NAMES[seg.modelData]
+              text: root.skin.cased(Status.SPEED_MODE_NAMES[seg.modelData], root.skin.labelUpper)
               color: seg.on ? seg.tone : root.foreground
-              font.family: root.fontFamily
+              font.family: root.skin.labelFamily(root.fontFamily)
               font.pixelSize: Style.font.bodySmall
+              font.weight: root.skin.labelWeight
+              font.letterSpacing: root.skin.track(root.skin.labelTrack, Style.font.bodySmall)
             }
 
             Text {
@@ -223,9 +238,11 @@ Column {
             color: seg.tone
           }
 
-          // The cursor.
+          // The cursor: the skin's brackets, or a hairline inside the segment.
+          CursorMark { shown: seg.hasCursor && root.skin.cursorMark; color: root.accent }
+
           Rectangle {
-            visible: seg.hasCursor
+            visible: seg.hasCursor && !root.skin.cursorMark
             anchors.fill: parent
             anchors.margins: 2
             color: "transparent"
@@ -274,6 +291,7 @@ Column {
         color: chip.on ? root.tint(root.green, 0.08) : "transparent"
         border.width: 1
         border.color: chip.hasCursor ? root.accent : (chip.on ? root.green : root.hairline)
+        radius: root.skin.cornerRadius(0)
 
         onHasCursorChanged: if (hasCursor) root.cursorItem(chip)
 

@@ -34,6 +34,8 @@ Column {
   property color dim: Qt.darker(foreground, 1.55)
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
+  // omaseed's skin (Skin.qml, C67 WT9); Omarchy's without one.
+  property Skin skin: Skin {}
 
   readonly property var rows: Status.launcherRows(status, clipboard, reachable).map(function(r) {
     if (r.id !== "add" || note === "") return r
@@ -94,6 +96,8 @@ Column {
       opacity: row.modelData.live ? 1 : 0.45
       onHasCursorChanged: if (hasCursor) root.cursorItem(row)
 
+      CursorMark { shown: row.hasCursor && root.skin.cursorMark; color: root.accent }
+
       // A screen reader (#80): a button named by the launcher's words, its detail and key as
       // the description. Not `accessibleName` (an Omarchy without PR #13212 would fail to load
       // the widget); `ignored`: with #13212 the kit leaves an unnamed CursorSurface out. The
@@ -120,18 +124,42 @@ Column {
         font.pixelSize: Style.font.body
       }
 
-      Text {
+      // The launcher's words in the skin's label voice, and its kana word where it has one
+      // (board 74 `.pop.console .mrow .lb`, `.kana`): Add, Search and Settings; none is
+      // invented for Pause or Resume.
+      Row {
         anchors.left: glyph.right
         anchors.leftMargin: Style.space(10)
-        anchors.right: aside.left
-        anchors.rightMargin: Style.space(10)
         anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: row.modelData.label
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        elide: Text.ElideRight
+        width: Math.max(0, aside.x - x - Style.space(10))
+        clip: true
+        spacing: Style.space(6)
+
+        Text {
+          id: labelText
+          width: Math.min(implicitWidth, parent.width)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: root.skin.cased(row.modelData.label, root.skin.labelUpper)
+          color: root.foreground
+          font.family: root.skin.labelFamily(root.fontFamily)
+          font.pixelSize: Style.font.body
+          font.weight: root.skin.labelWeight
+          font.letterSpacing: root.skin.track(root.skin.labelTrack, Style.font.body)
+          elide: Text.ElideRight
+        }
+
+        Text {
+          readonly property string word: root.skin.kana(row.modelData.id)
+          visible: word !== ""
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: word
+          color: root.dim
+          font.family: root.skin.kanaFamily(root.fontFamily)
+          font.pixelSize: Style.font.bodySmall
+          Accessible.ignored: true
+        }
       }
 
       Row {

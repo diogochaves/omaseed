@@ -22,6 +22,8 @@ CursorSurface {
   // `foreground` and `accent` are the kit's own (CursorSurface).
   property color dim: Qt.darker(foreground, 1.55)
   property string fontFamily: Style.font.family
+  // omaseed's skin (Skin.qml, C67 WT9); Omarchy's without one.
+  property Skin skin: Skin {}
 
   readonly property bool open: Status.askOpen(status)
   readonly property string words: Status.askWords(status)
@@ -56,10 +58,14 @@ CursorSurface {
   Accessible.onPressAction: root.activate()
 
   // The band's tint, a child: the kit's own `color` is the cursor's fill.
-  Rectangle {
+  // The skin's cut corner on it (board 74 `.pop.console .band`).
+  CutFrame {
     anchors.fill: parent
-    color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.06)
+    cut: root.skin.cutKey
+    fill: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.06)
   }
+
+  CursorMark { shown: root.hasCursor && root.skin.cursorMark; color: root.accent }
 
   // The band's rule, in the accent.
   Rectangle {
@@ -96,9 +102,11 @@ CursorSurface {
       Text {
         width: parent.width
         textFormat: Text.PlainText
-        text: root.words
+        text: root.skin.cased(root.words, root.skin.rowUpper)
         color: root.foreground
-        font.family: root.fontFamily
+        font.family: root.skin.labelFamily(root.fontFamily)
+        font.weight: root.skin.nameWeight
+        font.letterSpacing: root.skin.track(root.skin.nameTrack, Style.font.bodySmall)
         font.pixelSize: Style.font.bodySmall
         wrapMode: Text.WordWrap
       }
@@ -108,7 +116,7 @@ CursorSurface {
         textFormat: Text.PlainText
         text: root.waitLine
         color: root.dim
-        font.family: root.fontFamily
+        font.family: root.skin.valueFamily(root.fontFamily)
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap
       }
@@ -117,10 +125,12 @@ CursorSurface {
     Text {
       id: go
       textFormat: Text.PlainText
-      text: "show the ask ↵"
+      text: root.skin.cased("show the ask", root.skin.labelUpper) + " ↵"
       color: root.accent
-      font.family: root.fontFamily
+      font.family: root.skin.labelFamily(root.fontFamily)
       font.pixelSize: Style.font.caption
+      font.weight: root.skin.labelWeight
+      font.letterSpacing: root.skin.track(root.skin.labelTrack, Style.font.caption)
     }
   }
 

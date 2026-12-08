@@ -59,6 +59,9 @@ Panel {
   readonly property color accent: Commons.Color.accent
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  // omaseed's skin (Skin.qml, C67 WT9), read by the Service; Omarchy's without one.
+  readonly property Skin skin: service ? service.skin : omarchySkin
+  readonly property Skin omarchySkin: Skin {}
   readonly property color blue: service ? service.blue : accent
   readonly property color green: service ? service.green : foreground
   readonly property color yellow: service ? service.yellow : urgent
@@ -100,6 +103,7 @@ Panel {
       // It starts on the first row that changes nothing (MenuRows.openingKey: Add Torrent),
       // past the speed block and Pause or Resume, so ↵ right after opening never changes
       // the speed mode or stops anything.
+      root.cursorMoved = false
       root.cursorKey = root.openingKey()
     })
   }
@@ -314,7 +318,25 @@ Panel {
     return i >= 0 ? targets[i] : null
   }
 
+  // The person moved the cursor (a key or the mouse): the opening key no longer follows.
+  property bool cursorMoved: false
+  function moveCursorTo(key) {
+    cursorMoved = true
+    cursorKey = key
+  }
+
+  // Opened before the status arrived (omaseed starting), the cursor sat on Settings, the only
+  // row live then: once the status comes, it goes where an opening puts it, unless the
+  // person has moved it since.
+  Connections {
+    target: menuRows
+    function onOpeningKeyChanged() {
+      if (root.opened && root.page === "main" && !root.cursorMoved) root.cursorKey = root.openingKey()
+    }
+  }
+
   function moveCursor(dy) {
+    cursorMoved = true
     if (targets.length === 0) return
     var i = targetIndex(cursorKey)
     i = i < 0 ? 0 : Math.max(0, Math.min(targets.length - 1, i + dy))
@@ -549,11 +571,12 @@ Panel {
                 Text {
                   id: titleText
                   textFormat: Text.PlainText
-                  text: root.page === "settings" ? "Widget settings" : "omaseed"
+                  text: root.skin.cased(root.page === "settings" ? "Widget settings" : "omaseed", root.skin.titleUpper)
                   color: root.foreground
-                  font.family: root.fontFamily
+                  font.family: root.skin.labelFamily(root.fontFamily)
                   font.pixelSize: Style.font.title
-                  font.bold: true
+                  font.weight: root.skin.titleWeight
+                  font.letterSpacing: root.skin.track(root.skin.titleTrack, Style.font.title)
                   // Its click opens omaseed, as the open button does: a screen reader has that
                   // button, so the title is the heading it reads.
                   Accessible.role: Accessible.Heading
@@ -794,6 +817,7 @@ Panel {
           // Board 74 §3 (DECISIONS C67 WT7): an agent's ask, above the speed block.
           AskBand {
             id: askBand
+            skin: root.skin
             visible: root.page === "main" && root.askOpen
             width: parent.width
             status: root.status
@@ -804,7 +828,7 @@ Panel {
             dim: root.dim
             accent: root.accent
             fontFamily: root.fontFamily
-            onHovered: function(key) { root.cursorKey = key }
+            onHovered: function(key) { root.moveCursorTo(key) }
             onCursorItem: function(item) { root.reveal(item) }
             onRan: root.close()
           }
@@ -814,6 +838,7 @@ Panel {
           // Board 74 §2 (DECISIONS C67 WT1–WT3): ↓ ↑ and Normal · Turtle · Burst.
           SpeedMode {
             id: speedMode
+            skin: root.skin
             visible: root.page === "main" && root.running
             width: parent.width
             status: root.status
@@ -829,7 +854,7 @@ Panel {
             downInk: root.downInk
             upInk: root.upInk
             fontFamily: root.fontFamily
-            onHovered: function(key) { root.cursorKey = key }
+            onHovered: function(key) { root.moveCursorTo(key) }
             onCursorItem: function(item) { root.reveal(item) }
           }
 
@@ -853,6 +878,7 @@ Panel {
           // Board 74 §3 (DECISIONS C67 WT4): Pause or Resume, Add, Search, Settings.
           MenuRows {
             id: menuRows
+            skin: root.skin
             visible: root.page === "main" && root.running
             width: parent.width
             status: root.status
@@ -865,7 +891,7 @@ Panel {
             dim: root.dim
             accent: root.accent
             fontFamily: root.fontFamily
-            onHovered: function(key) { root.cursorKey = key }
+            onHovered: function(key) { root.moveCursorTo(key) }
             onCursorItem: function(item) { root.reveal(item) }
             onRan: function(id) { root.rowRan(id) }
           }
@@ -875,6 +901,7 @@ Panel {
           // Board 74 §3 (DECISIONS C67 WT5, WT6): needs you, arriving, landed today.
           Groups {
             id: groups
+            skin: root.skin
             visible: root.page === "main" && root.running
             width: parent.width
             status: root.status
@@ -889,7 +916,7 @@ Panel {
             blue: root.blue
             green: root.green
             fontFamily: root.fontFamily
-            onHovered: function(key) { root.cursorKey = key }
+            onHovered: function(key) { root.moveCursorTo(key) }
             onCursorItem: function(item) { root.reveal(item) }
             onRan: root.close()
           }
@@ -926,6 +953,7 @@ Panel {
 
           // Board 74 `popup()`: widget settings (shift+,) and quit omaseed, where ⋯ had them.
           Foot {
+            skin: root.skin
             visible: root.page === "main"
             width: parent.width
             running: root.running
