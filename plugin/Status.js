@@ -456,6 +456,15 @@ function presetLimits(status, mode) {
   return "↓ " + Format.limit(num(l.dl)) + " ↑ " + Format.limit(num(l.up))
 }
 
+// The same as the segment draws it since the amendment of 2026-12-08 (C67): ↓ on one line,
+// ↑ on the next, always, so the three segments are one height. [] without `alt.limits`.
+function presetLimitLines(status, mode) {
+  var both = presetLimits(status, mode)
+  if (both === "") return []
+  var at = both.indexOf(" ↑ ")
+  return [both.slice(0, at), both.slice(at + 1)]
+}
+
 // The server's burst length in minutes (Settings: 30, 60, 0 = until I stop it); 60 when the
 // app writes none.
 function burstMinutes(status) {

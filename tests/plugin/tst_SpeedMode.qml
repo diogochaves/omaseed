@@ -122,6 +122,40 @@ Item {
             compare(Status.presetLimits({ alt: { on: false } }, "turtle"), "");
         }
 
+        // Amended 2026-12-08: ↓ over ↑ in every segment, and one height for the three, with
+        // Burst's ∞ as with long values that would have wrapped one segment and not another.
+        function test_segments_are_one_height_data() {
+            return [
+                { tag: "infinite burst", limits: { off: { dl: 20971520, up: 6291456 }, turtle: { dl: 2097152, up: 512000 }, burst: { dl: 0, up: 30723277 } } },
+                { tag: "long values", limits: { off: { dl: 1048471142, up: 1048471142 }, turtle: { dl: 524288, up: 0 }, burst: { dl: 0, up: 0 } } },
+                { tag: "no limits", limits: undefined }
+            ];
+        }
+
+        function test_segments_are_one_height(data) {
+            var b = createTemporaryObject(block, stage, { status: alt({ limits: data.limits }) });
+            var segs = ["Normal", "Turtle", "Burst"].map(function (n) {
+                return button(b, n);
+            });
+            compare(segs[1].height, segs[0].height);
+            compare(segs[2].height, segs[0].height);
+            for (var i = 0; i < 3; i++) {
+                var lines = Status.presetLimitLines(b.status, Status.SPEED_MODES[i]);
+                if (data.limits === undefined) {
+                    compare(lines, []);
+                    continue;
+                }
+                compare(lines.length, 2);
+                verify(lines[0].indexOf("↓ ") === 0 && lines[1].indexOf("↑ ") === 0, lines.join("|"));
+                var drawn = findAll(segs[i], function (it) {
+                    return it.text === lines[0] || it.text === lines[1];
+                });
+                compare(drawn.length, 2);
+                verify(drawn[1].y > drawn[0].y);
+            }
+            compare(Status.presetLimitLines(b.status, "burst")[0], data.limits === undefined ? undefined : "↓ ∞");
+        }
+
         function test_end_line_data() {
             return [
                 { tag: "turtle by the schedule", alt: { pick: "turtle", on: true, until: "07:00" }, line: "turtle until 07:00 · by the schedule" },

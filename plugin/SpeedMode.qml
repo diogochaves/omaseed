@@ -168,8 +168,11 @@ Column {
           readonly property color tone: root.toneOf(seg.modelData)
           readonly property bool hasCursor: root.cursorKey === "seg:" + seg.modelData
           readonly property string limits: Status.presetLimits(root.status, seg.modelData)
+          readonly property var lines: Status.presetLimitLines(root.status, seg.modelData)
 
           width: (root.width - 2) / 3
+          // One height for the row: every segment has its name and the same two lines, in the
+          // same fonts, so each measures what the others do.
           height: Math.max(Style.space(44), segText.implicitHeight + Style.space(12))
           color: "transparent"
 
@@ -215,17 +218,22 @@ Column {
               font.letterSpacing: root.skin.track(root.skin.labelTrack, Style.font.bodySmall)
             }
 
-            Text {
-              visible: seg.limits !== ""
-              width: parent.width
-              textFormat: Text.PlainText
-              // A narrow segment puts ↑ under ↓ rather than cut it: each half keeps its
-              // spaces unbroken.
-              text: seg.limits.replace(/ /g, "\u00a0").replace("\u00a0↑", " ↑")
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.Wrap
+            // ↓ on one line and ↑ on the next, always (C67, amended 2026-12-08): each line
+            // is drawn even while empty and never wraps, so every segment is as tall as the
+            // others whatever its values.
+            Repeater {
+              model: 2
+
+              delegate: Text {
+                required property int index
+                width: segText.width
+                textFormat: Text.PlainText
+                text: seg.lines.length > index ? seg.lines[index] : ""
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                elide: Text.ElideRight
+              }
             }
           }
 
