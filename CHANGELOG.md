@@ -7,6 +7,8 @@ before it will tag a release.
 
 ## Unreleased
 
+## v0.27.0 — 2026-12-08
+
 ### Added
 
 - **Your own layout.** Where things sit in the window is now a layout of its own, apart from
