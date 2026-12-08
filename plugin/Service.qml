@@ -9,7 +9,7 @@ import "Status.js" as Status
 //
 // Read: the status file omaseed writes (plugin/STATUS.md), watched, never polled; the
 // theme's blue, green and yellow from its colors.toml (contract §1 C4: the shell's
-// palette has no such roles); the popup's fold states, which the widget remembers itself.
+// palette has no such roles).
 //
 // Act: methods on omaseed's `io.github.diogochaves.omaseed.Status` D-Bus interface,
 // fire-and-forget, the result arriving with the next write of the file (contract §5).
@@ -17,7 +17,7 @@ import "Status.js" as Status
 // they run as a Process and are read back.
 //
 // A bar surface exists per monitor, so there may be several of these: each is a reader,
-// and the only thing they write (the heartbeat, the folds) is idempotent.
+// and the only thing they write (the heartbeat) is idempotent.
 Item {
   id: root
 
@@ -123,39 +123,6 @@ Item {
     themeBlue = found.blue || found.color4 || "transparent"
     themeGreen = found.green || found.color2 || "transparent"
     themeYellow = found.yellow || found.color3 || "transparent"
-  }
-
-  // ------------------------------------------------------------- folds
-
-  // C3: Add and In flight open the first time, the rest folded; afterwards the popup
-  // opens the way it was left. Kept in the widget's own state, not in shell.json.
-  readonly property var defaultFolds: ({ share: true, alive: true, flight: false, lately: true })
-  property var folds: defaultFolds
-
-  FileView {
-    id: foldFile
-    path: root.stateDir + "/folds.json"
-    atomicWrites: true
-    printErrors: false
-    onLoaded: {
-      var saved = Status.parse(text())
-      var next = {}
-      for (var key in root.defaultFolds)
-        next[key] = saved && typeof saved[key] === "boolean" ? saved[key] : root.defaultFolds[key]
-      root.folds = next
-    }
-  }
-
-  function setFolds(next) {
-    folds = next
-    Quickshell.execDetached(["mkdir", "-p", root.stateDir])
-    foldWrite.restart()
-  }
-
-  Timer {
-    id: foldWrite
-    interval: 300
-    onTriggered: foldFile.setText(JSON.stringify(root.folds) + "\n")
   }
 
   // ------------------------------------------------------------- acting

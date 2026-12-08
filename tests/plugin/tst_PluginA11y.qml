@@ -92,27 +92,6 @@ Item {
         }
 
         Component {
-            id: section
-            Section {
-                property int toggles: 0
-                width: 300
-                title: "Your share"
-                summary: "14.2 GB given"
-                onToggled: toggles++
-            }
-        }
-
-        function test_section_header_folds_once() {
-            var s = createTemporaryObject(section, stage, { folded: true });
-            var header = byName(s, Accessible.Button, "Your share");
-            compare(header.Accessible.description, "folded: 14.2 GB given");
-            header.Accessible.pressAction();
-            compare(s.toggles, 1);
-            s.folded = false;
-            compare(header.Accessible.description, "unfolded");
-        }
-
-        Component {
             id: menuList
             MenuList {
                 property var pickedRows: []
@@ -238,21 +217,6 @@ Item {
             compare("accessibleName" in retry, PluginKit === "pr-13212");
             retry.Accessible.pressAction();
             compare(n.actions, 1);
-        }
-
-        Component {
-            id: stat
-            Stat {
-                caption: "Download"
-                value: "1.18 MB/s"
-                arrow: "↓"
-            }
-        }
-
-        function test_a_stat_is_one_label_without_its_arrow() {
-            var s = createTemporaryObject(stat, stage);
-            compare(s.Accessible.role, Accessible.StaticText);
-            compare(s.Accessible.name, "Download 1.18 MB/s");
         }
     }
 }

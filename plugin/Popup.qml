@@ -4,7 +4,6 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "Format.js" as Format
 import "Status.js" as Status
 
 // The popup behind the mark (docs/20 §3, board 74 §3): one view, in the shell's card style.
@@ -12,17 +11,18 @@ import "Status.js" as Status
 //   head      the live mark, "omaseed ↗", the server line (▾ with two servers or more:
 //             the servers, ctrl+s) and open omaseed
 //   speed     ↓ and ↑, Normal · Turtle · Burst and when the mode ends (SpeedMode.qml,
-//             DECISIONS C67 WT1–WT3; `1` `2` `3` pick), then an hour of upload
+//             DECISIONS C67 WT1–WT3; `1` `2` `3` pick)
 //   rows      the launcher's rows (MenuRows.qml, C67 WT4): Pause Torrents or Resume Torrents,
 //             Add Torrent with what is ready, Search Torrents, Settings; `p` `a` `/` `,`
-//   sections  Your share, Keeping alive, In flight, Lately; each folds by its header or
-//             `space`, keeps one line while folded, and is remembered
 //   foot      widget settings (shift+,) and quit omaseed
+//
+// What is below the rows (needs you, arriving, landed today, C67 WT5–WT7) comes with status
+// v3's groups; Your share, Keeping alive, In flight, Lately and the hour of upload are gone.
 //
 // Add Torrent opens omaseed's add window with today's .torrent files in ~/Downloads and what
 // was on the clipboard when the popup opened; ctrl+v anywhere opens it with what is pasted.
 //
-// Widget settings swaps the sections for the widget's settings page (SettingsPage.qml,
+// Widget settings swaps the main page for the widget's settings page (SettingsPage.qml,
 // docs/21): the manifest's settings, saved through Widget.qml as they change, and a row for
 // omaseed's own Settings. `esc` comes back.
 //
@@ -63,13 +63,12 @@ Panel {
 
   readonly property var server: status && status.server ? status.server : ({})
   readonly property string serverName: String(server.name || "omaseed")
-  readonly property var folds: service ? service.folds : ({ share: true, alive: true, flight: false, lately: true })
 
   // ------------------------------------------------------------- open / close
 
   function openPanel() {
     if (service) service.now = Date.now() / 1000
-    // Each opening starts on the sections; `omarchy-shell chaves.omaseed settings` asks
+    // Each opening starts on the main page; `omarchy-shell chaves.omaseed settings` asks
     // for the page after this.
     page = "main"
     menuPart = ""
@@ -81,10 +80,10 @@ Panel {
       keys.forceActiveFocus()
       // Each opening shows the top (onOpenedChanged), so the cursor starts there too: one
       // left on a row further down would be out of sight, and j k would seem to do nothing.
-      // The speed block's stops come first but the cursor starts past them, on the first
-      // of the launcher's rows (board 74 `menuRows()`), so ↵ right after opening never
-      // changes the speed mode.
-      root.cursorKey = root.firstSectionKey()
+      // It starts on the first row that changes nothing (MenuRows.openingKey: Add Torrent),
+      // past the speed block and Pause or Resume, so ↵ right after opening never changes
+      // the speed mode or stops anything.
+      root.cursorKey = root.openingKey()
     })
   }
 
@@ -164,7 +163,7 @@ Panel {
 
   // ------------------------------------------------------------- settings page
 
-  // "main" (the sections) or "settings" (the widget's own settings page).
+  // "main" (the speed block and the rows) or "settings" (the widget's own settings page).
   property string page: "main"
   property int settingsCursor: 0
   property string settingsNote: ""
@@ -215,54 +214,9 @@ Panel {
     close()
   }
 
-  // ------------------------------------------------------------- folds
-
-  function folded(id) { return folds[id] === true }
-
-  function setFolded(id, value) {
-    if (!service) return
-    var next = {}
-    for (var k in folds) next[k] = folds[k]
-    next[id] = value
-    service.setFolds(next)
-  }
-
-  function toggleFold(id) {
-    setFolded(id, !folded(id))
-    cursorKey = "h:" + id
-  }
-
-  // `z`: fold every section, or unfold them all when all are folded already.
-  function toggleAllFolds() {
-    if (!service) return
-    var anyOpen = false
-    var ids = visibleSections()
-    for (var i = 0; i < ids.length; i++) if (!folded(ids[i])) anyOpen = true
-    var next = {}
-    for (var k in folds) next[k] = folds[k]
-    for (var j = 0; j < ids.length; j++) next[ids[j]] = anyOpen
-    service.setFolds(next)
-    var t = targetAt(cursorKey)
-    if (t && t.section !== "speed" && t.section !== "menu") cursorKey = "h:" + t.section
-  }
-
-  function visibleSections() {
-    if (!running) return []
-    var ids = ["share", "alive", "flight"]
-    if (cfg.recentCount > 0) ids.push("lately")
-    return ids
-  }
-
   // ------------------------------------------------------------- data
 
   readonly property var speedNow: status && status.speed ? status.speed : ({ dl: 0, up: 0 })
-  readonly property var share: status && status.share ? status.share : ({})
-  readonly property var weekBars: Status.weekBars(status ? status.week : [])
-  readonly property var hour: status && Array.isArray(status.uploadHour) ? status.uploadHour : []
-  readonly property var aliveInfo: Status.alive(status, cfg.rareSeeds)
-  readonly property var activeRows: status && Array.isArray(status.active) ? status.active.slice(0, 3) : []
-  readonly property var recentRows: Status.recent(status, cfg.recentCount)
-  readonly property var topRows: status && Array.isArray(status.topSeeders) ? status.topSeeders.slice(0, 2) : []
 
   // ------------------------------------------------------------- add, pause, quit
 
@@ -307,8 +261,8 @@ Panel {
 
   // ------------------------------------------------------------- cursor
 
-  // Every cursor stop in order: the speed block's segments and chips (C67 WT3), then each
-  // section's header, then its rows while unfolded.
+  // Every cursor stop in order: the speed block's segments and chips (C67 WT3), then the
+  // launcher's rows. A stop with a `hash` is a torrent's row (`s` shows it).
   readonly property var targets: {
     var out = []
     if (!running) return out
@@ -316,32 +270,17 @@ Panel {
     for (var s = 0; s < speedKeys.length; s++) out.push({ key: speedKeys[s], section: "speed", hash: "" })
     var rowKeys = menuRows ? menuRows.targets : []
     for (var m = 0; m < rowKeys.length; m++) out.push({ key: rowKeys[m], section: "menu", hash: "" })
-    var ids = visibleSections()
-    for (var i = 0; i < ids.length; i++) {
-      var id = ids[i]
-      out.push({ key: "h:" + id, section: id, hash: "" })
-      if (folded(id)) continue
-      if (id === "share")
-        for (var t = 0; t < topRows.length; t++) out.push({ key: "top:" + topRows[t].hash, section: id, hash: topRows[t].hash })
-      else if (id === "alive")
-        for (var v = 0; v < aliveInfo.rows.length; v++) out.push({ key: "alive:" + aliveInfo.rows[v].hash, section: id, hash: aliveInfo.rows[v].hash })
-      else if (id === "flight")
-        for (var f = 0; f < activeRows.length; f++) out.push({ key: "flight:" + activeRows[f].hash, section: id, hash: activeRows[f].hash })
-      else if (id === "lately")
-        for (var l = 0; l < recentRows.length; l++) out.push({ key: latelyKey(recentRows[l]), section: id, hash: recentRows[l].hash })
-    }
     return out
   }
 
   property string cursorKey: ""
-  // While the shared menu is open its cursor is the only one drawn; the sections keep theirs.
+  // While the shared menu is open its cursor is the only one drawn; the rows keep theirs.
   readonly property string shownCursorKey: menuPart === "" ? cursorKey : ""
 
-  function latelyKey(row) { return "lately:" + row.kind + ":" + row.hash }
-
-  function firstSectionKey() {
-    for (var i = 0; i < targets.length; i++) if (targets[i].section !== "speed") return targets[i].key
-    return targets.length > 0 ? targets[0].key : ""
+  // Where the cursor opens: the first of the launcher's rows that changes nothing, never a
+  // speed segment or Pause/Resume; with none of those, nowhere.
+  function openingKey() {
+    return menuRows ? menuRows.openingKey : ""
   }
 
   function targetIndex(key) {
@@ -371,18 +310,13 @@ Panel {
       flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height), p.y + item.height + margin - flick.height)
   }
 
-  // ↵: a speed mode or a burst's length on the speed block; a launcher's row runs; open the
-  // folder on a Lately row; show the torrent on any other row; fold on any other header.
+  // ↵: a speed mode or a burst's length on the speed block; a launcher's row runs.
   function activate() {
     if (!running) { openApp(); return }
     var t = targetAt(cursorKey)
     if (!t) return
     if (t.section === "speed") { if (speedMode) speedMode.activate(t.key); return }
     if (t.section === "menu") { if (menuRows) menuRows.activate(t.key); return }
-    if (t.key.indexOf("h:") === 0) { toggleFold(t.section); return }
-    if (!reachable) return
-    if (t.section === "lately") { service.openFolder(t.hash); close() }
-    else { service.showTorrent(t.hash); close() }
   }
 
   function showCursorTorrent() {
@@ -390,11 +324,6 @@ Panel {
     if (!t || !t.hash || !reachable) return
     service.showTorrent(t.hash)
     close()
-  }
-
-  function foldCursorSection() {
-    var t = targetAt(cursorKey)
-    if (t && t.section !== "speed" && t.section !== "menu") toggleFold(t.section)
   }
 
   // The key line under the card: every key the popup answers, the ↵ word following the
@@ -410,10 +339,9 @@ Panel {
     } else {
       var t = targetAt(cursorKey)
       var enter = !t ? "" : (t.section === "speed" ? (t.key.indexOf("len:") === 0 ? "length" : "pick")
-                  : t.section === "menu" ? "run" : (t.key.indexOf("h:") === 0 ? "fold"
-                  : (t.section === "lately" ? "folder" : "show")))
+                  : t.section === "menu" ? "run" : "")
       list = [["1 2 3", "speeds"], ["p", Status.pausedCount(status) > 0 ? "resume" : "pause"], ["a", "add"],
-              ["/", "search"], ["o", "omaseed"], ["j k", "move"], ["space", "fold"], ["z", "fold all"]]
+              ["/", "search"], ["o", "omaseed"], ["j k", "move"]]
       if (enter !== "") list.push(["↵", enter])
       if (t && t.hash) list.push(["s", "show"])
       if (!reachable) list.push(["r", "retry"])
@@ -489,12 +417,10 @@ Panel {
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activate()
         else if (event.key === Qt.Key_Down || event.text === "j") root.moveCursor(1)
         else if (event.key === Qt.Key_Up || event.text === "k") root.moveCursor(-1)
-        else if (event.key === Qt.Key_Space) root.foldCursorSection()
         else if (event.text === "o") root.openApp()
         else if (event.text === "A") { if (root.service && root.reachable) root.service.toggleAltSpeed() }
         else if (event.text === "1" || event.text === "2" || event.text === "3")
           speedMode.pick(Status.SPEED_MODES[Number(event.text) - 1])
-        else if (event.text === "z") root.toggleAllFolds()
         // Board 74 §8: p a / , run the launcher's rows; shift+, the widget's settings.
         else if (launcher === "widget-settings") root.openSettingsPage()
         else if (launcher !== "") root.runRow(launcher.slice(4))
@@ -829,73 +755,26 @@ Panel {
 
           // ====================================================== speed
 
-          Column {
+          // Board 74 §2 (DECISIONS C67 WT1–WT3): ↓ ↑ and Normal · Turtle · Burst.
+          SpeedMode {
+            id: speedMode
             visible: root.page === "main" && root.running
             width: parent.width
-            spacing: Style.space(10)
-
-            // Board 74 §2 (DECISIONS C67 WT1–WT3): ↓ ↑ and Normal · Turtle · Burst.
-            SpeedMode {
-              id: speedMode
-              width: parent.width
-              status: root.status
-              reachable: root.reachable
-              speed: root.speedNow
-              service: root.service
-              cursorKey: root.shownCursorKey
-              foreground: root.foreground
-              dim: root.dim
-              accent: root.accent
-              green: root.green
-              yellow: root.yellow
-              downInk: root.downInk
-              upInk: root.upInk
-              fontFamily: root.fontFamily
-              onHovered: function(key) { root.cursorKey = key }
-              onCursorItem: function(item) { root.reveal(item) }
-            }
-
-            Column {
-              visible: root.reachable && Status.sparkVisible(root.hour)
-              width: parent.width
-              spacing: Style.space(4)
-
-              Sparkline {
-                width: parent.width
-                height: Style.space(34)
-                points: root.hour
-                color: root.upInk
-              }
-
-              Item {
-                width: parent.width
-                height: sparkCaption.implicitHeight
-                // The two lines under the sparkline, in words; the sparkline draws the same.
-                Accessible.role: Accessible.StaticText
-                // a11y-ignore A6: a label, not a control; a screen reader reads it when it gets there, and its changes are not announced
-                Accessible.name: "upload, last hour: now " + Format.speed(root.hour.length > 0 ? root.hour[root.hour.length - 1] : 0)
-                                 + ", peak " + Format.speed(Status.peak(root.hour))
-
-                Text {
-                  id: sparkCaption
-                  textFormat: Text.PlainText
-                  text: "upload · last hour"
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-
-                Text {
-                  anchors.right: parent.right
-                  textFormat: Text.PlainText
-                  text: "now " + Format.speed(root.hour.length > 0 ? root.hour[root.hour.length - 1] : 0)
-                        + " · peak " + Format.speed(Status.peak(root.hour))
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-              }
-            }
+            status: root.status
+            reachable: root.reachable
+            speed: root.speedNow
+            service: root.service
+            cursorKey: root.shownCursorKey
+            foreground: root.foreground
+            dim: root.dim
+            accent: root.accent
+            green: root.green
+            yellow: root.yellow
+            downInk: root.downInk
+            upInk: root.upInk
+            fontFamily: root.fontFamily
+            onHovered: function(key) { root.cursorKey = key }
+            onCursorItem: function(item) { root.reveal(item) }
           }
 
           // ====================================================== the launcher's rows
@@ -946,29 +825,6 @@ Panel {
             onActionClicked: if (root.service) root.service.retry()
           }
 
-          // ====================================================== sections
-
-          Repeater {
-            model: root.page === "main" ? root.visibleSections() : []
-
-            delegate: Column {
-              id: sectionBlock
-              required property string modelData
-              width: column.width
-              spacing: Style.space(12)
-
-              PanelSeparator { width: parent.width; foreground: root.foreground }
-
-              Loader {
-                width: parent.width
-                sourceComponent: sectionBlock.modelData === "share" ? shareSection
-                  : sectionBlock.modelData === "alive" ? aliveSection
-                  : sectionBlock.modelData === "flight" ? flightSection
-                  : latelySection
-              }
-            }
-          }
-
           PanelSeparator { visible: root.page === "main"; width: parent.width; foreground: root.foreground }
 
           // ====================================================== foot
@@ -996,349 +852,6 @@ Panel {
             wrapMode: Text.WordWrap
             lineHeight: 1.3
           }
-        }
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- Your share
-
-  Component {
-    id: shareSection
-
-    Section {
-      title: "Your share"
-      summary: Status.shareSummary(root.status)
-      folded: root.folded("share")
-      hasCursor: root.shownCursorKey === "h:share"
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      onToggled: root.toggleFold("share")
-      onHovered: root.cursorKey = "h:share"
-      onHasCursorChanged: if (hasCursor) root.reveal(this)
-
-      Row {
-        spacing: Style.space(28)
-        opacity: root.reachable ? 1 : 0.45
-
-        Stat {
-          value: Format.size(root.share.sessionUp)
-          caption: "Given"
-          valueSize: Style.font.title
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-        }
-
-        Stat {
-          value: Format.size(root.share.sessionDown)
-          caption: "Taken"
-          valueSize: Style.font.title
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-        }
-
-        Stat {
-          value: Format.ratio(root.share.sessionRatio)
-          caption: "Ratio"
-          valueSize: Style.font.title
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-        }
-      }
-
-      // The week: seven days of upload, today in the accent.
-      Row {
-        id: week
-        visible: root.weekBars.length > 0
-        width: parent.width
-        spacing: Style.space(4)
-        opacity: root.reachable ? 1 : 0.45
-        readonly property real barWidth: (width - spacing * (Math.max(1, root.weekBars.length) - 1)) / Math.max(1, root.weekBars.length)
-
-        Repeater {
-          model: root.weekBars
-          delegate: Column {
-            required property var modelData
-            width: week.barWidth
-            spacing: Style.space(4)
-
-            Item {
-              width: parent.width
-              height: Style.space(32)
-
-              Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: Math.max(Style.space(2), parent.height * modelData.height)
-                color: modelData.today ? root.upInk : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.18)
-              }
-            }
-
-            Text {
-              width: parent.width
-              horizontalAlignment: Text.AlignHCenter
-              textFormat: Text.PlainText
-              text: modelData.day
-              color: modelData.today ? root.foreground : root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
-        }
-      }
-
-      Text {
-        width: parent.width
-        textFormat: Text.PlainText
-        text: Status.shareFacts(root.status)
-        color: root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        wrapMode: Text.WordWrap
-        opacity: root.reachable ? 1 : 0.45
-        Accessible.role: Accessible.StaticText
-        // a11y-ignore A6: a label, not a control; a screen reader reads it when it gets there, and its changes are not announced
-        Accessible.name: Status.spoken(text)
-      }
-
-      Text {
-        visible: root.topRows.length > 0
-        textFormat: Text.PlainText
-        text: "TOP SEEDERS TODAY"
-        color: root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-        font.letterSpacing: Style.space(1)
-        Accessible.role: Accessible.Heading
-        Accessible.name: "Top seeders today"
-      }
-
-      Repeater {
-        model: root.topRows
-        delegate: ListRow {
-          required property var modelData
-          title: String(modelData.name || "")
-          meta: Format.size(modelData.uploaded) + " · ratio " + Format.ratio(modelData.ratio)
-          readOnly: !root.reachable
-          hasCursor: root.shownCursorKey === "top:" + modelData.hash
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-          onHovered: root.cursorKey = "top:" + modelData.hash
-          onClicked: { root.service.showTorrent(modelData.hash); root.close() }
-          onHasCursorChanged: if (hasCursor) root.reveal(this)
-        }
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- Keeping alive
-
-  Component {
-    id: aliveSection
-
-    Section {
-      title: "Keeping alive"
-      summary: Status.aliveSummary(root.aliveInfo)
-      folded: root.folded("alive")
-      hasCursor: root.shownCursorKey === "h:alive"
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      onToggled: root.toggleFold("alive")
-      onHovered: root.cursorKey = "h:alive"
-      onHasCursorChanged: if (hasCursor) root.reveal(this)
-
-      Row {
-        spacing: Style.space(8)
-        opacity: root.reachable ? 1 : 0.45
-        Accessible.role: Accessible.StaticText
-        Accessible.name: String(root.aliveInfo.held) + " " + heldWords.text
-
-        Text {
-          anchors.baseline: heldWords.baseline
-          textFormat: Text.PlainText
-          text: String(root.aliveInfo.held)
-          color: root.accent
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.heading
-        }
-
-        Text {
-          id: heldWords
-          textFormat: Text.PlainText
-          text: (root.aliveInfo.held === 1 ? "torrent" : "torrents") + " you hold with "
-                + root.cfg.rareSeeds + " or fewer seeds"
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
-      }
-
-      Flow {
-        visible: root.aliveInfo.held > 0
-        width: parent.width
-        spacing: Style.space(6)
-        opacity: root.reachable ? 1 : 0.45
-
-        Repeater {
-          model: [
-            { n: root.aliveInfo.onlyYou, words: "only you" },
-            { n: root.aliveInfo.plusOne, words: "you + one" },
-            { n: root.aliveInfo.peers, words: "peers waiting" },
-            { n: root.aliveInfo.quiet, words: "nobody has asked for in a month" }
-          ]
-          delegate: Rectangle {
-            required property var modelData
-            Accessible.role: Accessible.StaticText
-            Accessible.name: String(modelData.n) + " " + modelData.words
-            width: tallyRow.implicitWidth + Style.space(12)
-            height: tallyRow.implicitHeight + Style.space(6)
-            color: "transparent"
-            border.width: 1
-            border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.25)
-            radius: Style.cornerRadius
-
-            Row {
-              id: tallyRow
-              anchors.centerIn: parent
-              spacing: Style.space(5)
-
-              Text {
-                textFormat: Text.PlainText
-                text: String(modelData.n)
-                color: root.accent
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.bodySmall
-              }
-
-              Text {
-                textFormat: Text.PlainText
-                text: modelData.words
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.bodySmall
-              }
-            }
-          }
-        }
-      }
-
-      Repeater {
-        model: root.aliveInfo.rows
-        delegate: ListRow {
-          required property var modelData
-          title: String(modelData.name || "")
-          meta: Status.aliveRowText(modelData)
-          metaColor: modelData.seeds <= 1 ? root.accent : root.dim
-          readOnly: !root.reachable
-          hasCursor: root.shownCursorKey === "alive:" + modelData.hash
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-          onHovered: root.cursorKey = "alive:" + modelData.hash
-          onClicked: { root.service.showTorrent(modelData.hash); root.close() }
-          onHasCursorChanged: if (hasCursor) root.reveal(this)
-        }
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- In flight
-
-  Component {
-    id: flightSection
-
-    Section {
-      title: "In flight"
-      summary: Status.activeSummary(root.status)
-      folded: root.folded("flight")
-      hasCursor: root.shownCursorKey === "h:flight"
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      onToggled: root.toggleFold("flight")
-      onHovered: root.cursorKey = "h:flight"
-      onHasCursorChanged: if (hasCursor) root.reveal(this)
-
-      Text {
-        visible: root.activeRows.length === 0
-        textFormat: Text.PlainText
-        text: "nothing in flight"
-        color: root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        leftPadding: Style.space(8)
-        Accessible.role: Accessible.StaticText
-        Accessible.name: text
-      }
-
-      Repeater {
-        model: root.activeRows
-        delegate: ListRow {
-          required property var modelData
-          title: String(modelData.name || "")
-          meta: Format.percent(modelData.progress) + " · " + Format.eta(modelData.eta)
-          progress: Number(modelData.progress) || 0
-          progressColor: root.altSlows ? root.yellow : root.downInk
-          readOnly: !root.reachable
-          hasCursor: root.shownCursorKey === "flight:" + modelData.hash
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-          onHovered: root.cursorKey = "flight:" + modelData.hash
-          onClicked: { root.service.showTorrent(modelData.hash); root.close() }
-          onHasCursorChanged: if (hasCursor) root.reveal(this)
-        }
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- Lately
-
-  Component {
-    id: latelySection
-
-    Section {
-      title: "Lately"
-      summary: Status.recentSummary(root.status, root.cfg.recentCount, root.now)
-      folded: root.folded("lately")
-      hasCursor: root.shownCursorKey === "h:lately"
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      onToggled: root.toggleFold("lately")
-      onHovered: root.cursorKey = "h:lately"
-      onHasCursorChanged: if (hasCursor) root.reveal(this)
-
-      Text {
-        visible: root.recentRows.length === 0
-        textFormat: Text.PlainText
-        text: "nothing finished yet"
-        color: root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        leftPadding: Style.space(8)
-        Accessible.role: Accessible.StaticText
-        Accessible.name: text
-      }
-
-      Repeater {
-        model: root.recentRows
-        delegate: ListRow {
-          required property var modelData
-          readonly property string key: root.latelyKey(modelData)
-          title: String(modelData.name || "")
-          subline: Status.recentMeta(modelData, root.now)
-          leading: modelData.kind === "milestone" ? "mark" : "check"
-          leadingColor: modelData.kind === "milestone" ? root.upInk : root.green
-          badge: modelData.kind === "milestone" ? Format.milestone(Number(modelData.ratio)) : ""
-          badgeColor: root.accent
-          readOnly: !root.reachable
-          hasCursor: root.shownCursorKey === key
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-          onHovered: root.cursorKey = key
-          onClicked: {
-            if (modelData.path) root.service.openFolder(modelData.hash)
-            else root.service.showTorrent(modelData.hash)
-            root.close()
-          }
-          onHasCursorChanged: if (hasCursor) root.reveal(this)
         }
       }
     }

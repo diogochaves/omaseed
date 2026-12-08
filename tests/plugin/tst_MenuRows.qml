@@ -143,6 +143,8 @@ Item {
                 ran.push(id);
             });
             compare(b.targets, ["row:pause", "row:add", "row:search", "row:settings"]);
+            // The popup's cursor opens on the first row that changes nothing (C67 WT4).
+            compare(b.openingKey, "row:add");
             verify(b.activate("row:pause"));
             verify(b.activate("row:add"));
             verify(b.activate("row:search"));
@@ -172,10 +174,23 @@ Item {
             compare(bus.calls, [["ActivateAction", "search"]]);
         }
 
+        // ↵ right after opening never stops or resumes anything: the cursor opens past Pause
+        // or Resume, on Add Torrent.
+        function test_the_cursor_opens_on_a_row_that_changes_nothing() {
+            var b = createTemporaryObject(block, stage);
+            b.status = status({});
+            compare(b.targets[0], "row:pause");
+            compare(b.openingKey, "row:add");
+            b.status = status({ paused: { count: 3 } });
+            compare(b.targets[0], "row:resume");
+            compare(b.openingKey, "row:add");
+        }
+
         // While the server doesn't answer, only Settings runs.
         function test_unreachable_leaves_only_settings() {
             var b = createTemporaryObject(block, stage, { status: status({}), reachable: false });
             compare(b.targets, ["row:settings"]);
+            compare(b.openingKey, "row:settings");
             verify(!b.run("pause"));
             verify(!b.run("add"));
             verify(!b.run("search"));

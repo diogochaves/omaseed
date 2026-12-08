@@ -3,8 +3,8 @@ import QtTest
 import "../../plugin/Status.js" as Status
 
 // #15. What the widget reads off the status file (plugin/STATUS.md, schema v2): the
-// not-running rule (Q12, 30 s), the states, the mark, the options' one cross rule, the
-// keeping-alive sums for `rareSeeds`, and what Add accepts.
+// not-running rule (Q12, 30 s), the states, the mark, the options' one cross rule, and what
+// Add accepts.
 TestCase {
     name: "PluginStatus"
 
@@ -203,26 +203,6 @@ TestCase {
         compare(o.middleClick, "altSpeed");
     }
 
-    function test_keeping_alive_sums_up_to_the_threshold() {
-        var a = Status.alive(sample(), 2);
-        compare(a.held, 7);
-        compare(a.onlyYou, 2);
-        compare(a.plusOne, 5);
-        compare(a.waiting, 5);
-        compare(a.peers, 41);
-        compare(a.quiet, 3);
-        compare(a.rows.length, 3);
-        compare(a.rows[0].name, "Prelinger");
-        compare(Status.aliveSummary(a), "7 with 2 or fewer seeds · 2 only you");
-        compare(Status.aliveRowText(a.rows[2]), "you + 1 · 14 waiting");
-        a = Status.alive(sample(), 1);
-        compare(a.held, 2);
-        compare(a.rows.length, 2);
-        a = Status.alive(sample(), 3);
-        compare(a.held, 16);
-        compare(a.rows.length, 3);
-    }
-
     function test_tooltip() {
         var s = sample();
         var lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
@@ -335,29 +315,8 @@ TestCase {
         compare(middle.options[0][1], "alt-speed");
     }
 
-    function test_section_summaries() {
-        var s = sample();
-        compare(Status.serverLine(s), "HOME · QBITTORRENT 5.2.3");
-        compare(Status.shareSummary(s), "14.2 GB given this session · ratio 4.58");
-        compare(Status.activeSummary(s), "1 · archlinux 48.9 %");
-        compare(Status.recentSummary(s, 3, now), "ubuntu finished 12 min ago");
-        compare(Status.recentMeta(s.recent[0], now), "finished · 6.11 GB · linux · 12 min ago");
-        compare(Status.recentMeta(s.recent[1], now), "reached ratio 1.0 · 1 h ago");
-        compare(Status.recent(s, 1).length, 1);
-        compare(Status.recent(s, 0).length, 0);
-        var bars = Status.weekBars(s.week);
-        compare(bars.length, 2);
-        compare(bars[1].height, 1);
-        compare(bars[0].height, 0.5);
-        verify(bars[1].today);
-        compare(bars[0].day, "Sat");
-    }
-
-    function test_sparkline_hides_after_an_hour_of_nothing() {
-        verify(Status.sparkVisible([0, 0, 1]));
-        verify(!Status.sparkVisible([0, 0, 0]));
-        verify(!Status.sparkVisible(undefined));
-        compare(Status.peak([3, 9, 2]), 9);
+    function test_server_line() {
+        compare(Status.serverLine(sample()), "HOME · QBITTORRENT 5.2.3");
     }
 
     function test_addable_keeps_torrent_sources_only() {

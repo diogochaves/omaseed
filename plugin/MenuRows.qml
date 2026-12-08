@@ -15,7 +15,8 @@ import "Status.js" as Status
 // never is.
 //
 // The cursor's stops are `targets` ("row:pause" or "row:resume", "row:add", "row:search",
-// "row:settings"); the popup puts them after the speed block's and hands ↵ to `activate`.
+// "row:settings"); the popup puts them after the speed block's, opens on `openingKey` and
+// hands ↵ to `activate`.
 Column {
   id: root
 
@@ -39,6 +40,14 @@ Column {
     return Object.assign({}, r, { detail: note, ready: false })
   })
   readonly property var targets: rows.filter(function(r) { return r.live }).map(function(r) { return "row:" + r.id })
+  // Where the popup's cursor opens: the first row that changes nothing (Add Torrent; Settings
+  // while the server doesn't answer), never Pause or Resume, so ↵ right after opening
+  // stops nothing. "" with none.
+  readonly property string openingKey: {
+    for (var i = 0; i < targets.length; i++)
+      if (targets[i] !== "row:pause" && targets[i] !== "row:resume") return targets[i]
+    return ""
+  }
 
   signal hovered(string key)
   signal cursorItem(var item)
