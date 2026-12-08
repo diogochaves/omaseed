@@ -12,9 +12,10 @@ import "Status.js" as Status
 //
 // The exchange mark is the activity readout: its lower arrow lights while something
 // downloads, its upper arrow while something uploads, and its square carries the link
-// (an outline in the alt-speed colour under alternative limits, urgent with torrents in
-// error, an urgent outline while the server is unreachable, everything at 45 % when the
-// app is not running). The speeds are a second, independent switch: beside the mark in a
+// (an outline in the mode's colour under turtle or burst, urgent while anything needs you,
+// an urgent outline while the server is unreachable, everything at 45 % when the app is not
+// running). A count at its corner says how many need you, "?" while an agent asks
+// (DECISIONS C67 WT8, option `showBadge`). The speeds are a second, independent switch: beside the mark in a
 // horizontal bar, stacked under it in a vertical one. Every slot is measured once in the
 // bar's font, so the widget never changes width.
 //
@@ -33,8 +34,8 @@ BarWidget {
   readonly property var status: service.status
   readonly property var mark: service.markState
   // The console convention (omarchy-console DESIGN.md §6), read in place by its rail: awake
-  // for what the "omarchy-console's rail" settings choose, and while the server is
-  // unreachable (Status.consoleReading).
+  // for what the "omarchy-console's rail" settings choose ("2 need you", "an agent asks",
+  // C67 WT11), and while the server is unreachable (Status.consoleReading).
   readonly property var consoleReading: Status.consoleReading(root.status, service.now, root.cfg)
   readonly property bool consoleAwake: consoleReading.awake
   readonly property string consoleState: consoleReading.state
@@ -256,7 +257,12 @@ BarWidget {
         offColor: root.mark.dim ? root.foreground : root.offInk
         squareOutline: root.mark.square === "alt" || root.mark.square === "burst" || root.mark.square === "unreachable"
         squareColor: root.mark.square === "alt" ? service.yellow : root.mark.square === "burst" ? service.green
-          : (root.mark.square === "error" || root.mark.square === "unreachable" ? root.urgent : root.foreground)
+          : (root.mark.square === "needsYou" || root.mark.square === "unreachable" ? root.urgent : root.foreground)
+        // C67 WT8: the corner's count (urgent), "?" in the accent while an agent asks.
+        badge: root.cfg.showBadge ? root.mark.badge : ""
+        badgeColor: root.mark.ask ? Commons.Color.accent : root.urgent
+        badgeInk: Commons.Color.background
+        fontFamily: root.fontFamily
       }
 
       SpeedField {

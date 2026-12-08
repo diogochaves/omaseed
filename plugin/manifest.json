@@ -5,14 +5,14 @@
   "version": "0.29.0",
   "author": "Diogo Chaves",
   "license": "MIT",
-  "description": "Torrent activity, alternative speed limits, adding and seeding stats from the Omaseed app, in the bar.",
+  "description": "Torrent activity, the speed mode, Omaseed's menu and what needs you, from the Omaseed app, in the bar.",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "Widget.qml"
   },
   "barWidget": {
     "displayName": "Omaseed",
-    "description": "Omaseed's mark as the activity readout, with optional speeds. Left click opens the popup: speeds, add, your share, keeping alive, in flight and lately. Needs the Omaseed app.",
+    "description": "Omaseed's mark as the activity readout, with optional speeds and a count of what needs you. Left click opens the popup: Normal, Turtle and Burst, Omaseed's menu, what needs you, arriving and landed today. Needs the Omaseed app.",
     "category": "Files",
     "allowMultiple": false,
     "defaultSection": "right",
@@ -22,27 +22,27 @@
       "speedMetric": "both",
       "markColor": "directions",
       "hideWhenIdle": false,
-      "rareSeeds": 2,
-      "recentCount": 3,
+      "showBadge": true,
+      "landedCount": 3,
       "middleClick": "altSpeed",
       "rightClick": "openApp",
       "wakeOnDownload": true,
       "wakeOnUpload": false,
-      "wakeOnError": false
+      "wakeOnNeedsYou": true
     },
     "schema": [
       { "key": "showMark", "type": "bool", "label": "Show the mark", "defaultValue": true, "description": "The Omaseed mark as the activity readout: the lower arrow lights while downloading, the upper one while uploading. Mark and speed can both be on, never both off: with both off the mark shows." },
       { "key": "showSpeed", "type": "bool", "label": "Show the speed", "defaultValue": false, "description": "The speed beside the mark in a horizontal bar, under it in a vertical one." },
       { "key": "speedMetric", "type": "enum", "label": "Speed shows", "options": ["down", "up", "both"], "defaultValue": "both" },
       { "key": "markColor", "type": "enum", "label": "Mark colour", "options": ["directions", "single"], "defaultValue": "directions", "description": "directions: the theme's blue for in and green for out, as the app's arrows. single: the accent for both." },
-      { "key": "hideWhenIdle", "type": "bool", "label": "Hide while nothing moves", "defaultValue": false, "description": "The widget leaves the bar while nothing downloads or uploads. An unreachable server still shows." },
-      { "key": "rareSeeds", "type": "integer", "label": "Few seeds means at most", "min": 1, "max": 5, "step": 1, "defaultValue": 2, "description": "What \"keeping alive\" counts: complete torrents whose swarm has this many seeds or fewer, you included." },
-      { "key": "recentCount", "type": "integer", "label": "Rows in lately", "min": 0, "max": 5, "step": 1, "defaultValue": 3, "description": "Completions and ratio milestones in the popup. 0 hides the section." },
-      { "key": "middleClick", "type": "enum", "label": "Middle click", "options": ["altSpeed", "openApp", "none"], "defaultValue": "altSpeed", "description": "Toggle the alternative speed limits, open Omaseed, or nothing." },
+      { "key": "hideWhenIdle", "type": "bool", "label": "Hide while nothing moves", "defaultValue": false, "description": "The widget leaves the bar while nothing downloads or uploads. Turtle or burst in force, anything that needs you, an agent's ask and an unreachable server still show." },
+      { "key": "showBadge", "type": "bool", "label": "Count at the mark's corner", "defaultValue": true, "description": "How many torrents need you, at the mark's corner; ? while an agent asks." },
+      { "key": "landedCount", "type": "integer", "label": "Rows in landed today", "min": 0, "max": 5, "step": 1, "defaultValue": 3, "description": "Today's finished downloads in the popup. 0 hides the group." },
+      { "key": "middleClick", "type": "enum", "label": "Middle click", "options": ["altSpeed", "openApp", "none"], "defaultValue": "altSpeed", "description": "Flip the last speed mode picked (normal and turtle or burst), open Omaseed, or nothing." },
       { "key": "rightClick", "type": "enum", "label": "Right click", "options": ["openApp", "altSpeed", "none"], "defaultValue": "openApp" },
       { "key": "wakeOnDownload", "type": "bool", "label": "Downloads wake the console rail", "defaultValue": true, "description": "For omarchy-console's rail: the widget moves to its running zone while anything receives data. qBittorrent unreachable always wakes it, as a failure. Nothing else reads this." },
       { "key": "wakeOnUpload", "type": "bool", "label": "Uploads wake the console rail", "defaultValue": false, "description": "For omarchy-console's rail: awake while anything sends data. A library that always seeds stays up." },
-      { "key": "wakeOnError", "type": "bool", "label": "Errors wake the console rail", "defaultValue": false, "description": "For omarchy-console's rail: awake as a failure (\"2 errored\") while torrents are in error. A failure wins over a download." }
+      { "key": "wakeOnNeedsYou", "type": "bool", "label": "Needs you wakes the console rail", "defaultValue": true, "description": "For omarchy-console's rail: awake as a failure (\"2 need you\") while anything needs you, and (\"an agent asks\") while an agent's ask waits. A failure wins over a download." }
     ]
   }
 }

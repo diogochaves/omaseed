@@ -59,8 +59,11 @@ TestCase {
         var s = sample();
         s.speed = { dl: 0, up: 0 };
         compare(Status.state(s, now), "idle");
+        // C67 WT8: needs you, not the count in error, is the state.
         s.counts.errored = 2;
-        compare(Status.state(s, now), "error");
+        compare(Status.state(s, now), "idle");
+        s.needsYou = { count: 2, rows: [] };
+        compare(Status.state(s, now), "needsYou");
         s.server.reachable = false;
         compare(Status.state(s, now), "unreachable");
     }
@@ -75,8 +78,8 @@ TestCase {
         verify(!m.down && m.up);
         s.alt.on = true;
         compare(Status.markState(s, now).square, "alt");
-        s.counts.errored = 1;
-        compare(Status.markState(s, now).square, "error");
+        s.needsYou = { count: 1, rows: [] };
+        compare(Status.markState(s, now).square, "needsYou");
         s.server.reachable = false;
         m = Status.markState(s, now);
         compare(m.square, "unreachable");
@@ -86,12 +89,13 @@ TestCase {
     }
 
     // omarchy-console's rail moves a widget to its running zone while consoleAwake. With the
-    // defaults (and with no options at all), today's rule: downloads and an unreachable server.
+    // defaults (and with no options at all): downloads, what needs you, an agent's ask (C67
+    // WT11) and an unreachable server.
     function test_console_reading_wakes_on_downloads_and_an_unreachable_server() {
         var defaults = Status.barOptions({});
         verify(defaults.wakeOnDownload);
         verify(!defaults.wakeOnUpload);
-        verify(!defaults.wakeOnError);
+        verify(defaults.wakeOnNeedsYou);
         [undefined, defaults].forEach(function(o) {
             var s = sample();
             var r = Status.consoleReading(s, now, o);
@@ -104,9 +108,16 @@ TestCase {
             verify(!r.awake);
             compare(r.state, "");
             compare(r.value, "\u2193 0 \u2191 2.3M");
-            // Torrents in error (missing files can last for months) do not wake it either.
+            // Torrents in error alone (the count, not needs you) do not wake it.
             s.counts.errored = 5;
             verify(!Status.consoleReading(s, now, o).awake);
+            // What needs you does, as a failure in the rail's words.
+            s.needsYou = { count: 2, rows: [] };
+            r = Status.consoleReading(s, now, o);
+            verify(r.awake);
+            compare(r.state, "failed");
+            compare(r.reason, "2 need you");
+            s.needsYou = { count: 0, rows: [] };
             // The server out of reach is a failure, with its reason.
             s.server.reachable = false;
             r = Status.consoleReading(s, now, o);
@@ -136,32 +147,61 @@ TestCase {
         verify(Status.consoleReading(s, now, up).awake);
         verify(!Status.consoleReading(s, now, Status.barOptions({})).awake);
 
-        var err = Status.barOptions({ wakeOnDownload: false, wakeOnError: true });
+        var needs = Status.barOptions({ wakeOnDownload: false, wakeOnNeedsYou: true });
         s = sample();
-        verify(!Status.consoleReading(s, now, err).awake);
-        s.counts.errored = 2;
-        r = Status.consoleReading(s, now, err);
+        verify(!Status.consoleReading(s, now, needs).awake);
+        s.needsYou = { count: 1, rows: [] };
+        r = Status.consoleReading(s, now, needs);
         verify(r.awake);
         compare(r.state, "failed");
-        compare(r.reason, "2 errored");
+        compare(r.reason, "1 needs you");
         compare(r.value, "\u2193 1.2M \u2191 2.3M");
+        // Off: nothing needs you as far as the rail goes.
+        verify(!Status.consoleReading(s, now, Status.barOptions({ wakeOnDownload: false, wakeOnNeedsYou: false })).awake);
     }
 
-    // D15 a: errors and a download at once read as the failure.
-    function test_console_reading_errors_win_over_a_download() {
+    // D15 a: what needs you and a download at once read as the failure; an agent's ask wins
+    // over both (C67 WT11), and the same switch turns both off.
+    function test_console_reading_needs_you_and_the_ask_win_over_a_download() {
         var s = sample();
-        s.counts.errored = 1;
-        var r = Status.consoleReading(s, now, Status.barOptions({ wakeOnError: true }));
+        s.needsYou = { count: 3, rows: [] };
+        var r = Status.consoleReading(s, now, Status.barOptions({}));
         compare(r.state, "failed");
-        compare(r.reason, "1 errored");
+        compare(r.reason, "3 need you");
+        s.ask = { open: true, words: "Claude asks to move 3 torrents to films", since: now - 42 };
+        r = Status.consoleReading(s, now, Status.barOptions({}));
+        compare(r.state, "failed");
+        compare(r.reason, "an agent asks");
         // Switched off (as `omarchy bar set` may store it): the download wakes it as before.
-        r = Status.consoleReading(s, now, Status.barOptions({ wakeOnError: "false" }));
+        r = Status.consoleReading(s, now, Status.barOptions({ wakeOnNeedsYou: "false" }));
         compare(r.state, "running");
+    }
+
+    // C67 WT11: a saved `wakeOnError` is read as `wakeOnNeedsYou` until that is saved.
+    function test_wake_on_needs_you_reads_a_saved_wake_on_error() {
+        verify(Status.barOptions({}).wakeOnNeedsYou);
+        verify(!Status.barOptions({ wakeOnError: false }).wakeOnNeedsYou);
+        verify(!Status.barOptions({ wakeOnError: "false" }).wakeOnNeedsYou);
+        verify(Status.barOptions({ wakeOnError: true }).wakeOnNeedsYou);
+        verify(Status.barOptions({ wakeOnError: false, wakeOnNeedsYou: true }).wakeOnNeedsYou);
+        verify(!Status.barOptions({ wakeOnError: true, wakeOnNeedsYou: false }).wakeOnNeedsYou);
+        verify(!("wakeOnError" in Status.barOptions({ wakeOnError: true })));
+    }
+
+    // C67 WT11: `recentCount` is read as `landedCount`; `rareSeeds` is gone.
+    function test_landed_count_reads_a_saved_recent_count() {
+        compare(Status.barOptions({}).landedCount, 3);
+        compare(Status.barOptions({ recentCount: 1 }).landedCount, 1);
+        compare(Status.barOptions({ recentCount: "0" }).landedCount, 0);
+        compare(Status.barOptions({ recentCount: 1, landedCount: 5 }).landedCount, 5);
+        compare(Status.barOptions({ landedCount: 9 }).landedCount, 5);
+        verify(!("rareSeeds" in Status.barOptions({ rareSeeds: 3 })));
+        verify(!("recentCount" in Status.barOptions({ recentCount: 3 })));
     }
 
     // An unreachable server wakes it whatever the switches say.
     function test_console_reading_unreachable_always_wakes() {
-        var off = Status.barOptions({ wakeOnDownload: false, wakeOnUpload: false, wakeOnError: false });
+        var off = Status.barOptions({ wakeOnDownload: false, wakeOnUpload: false, wakeOnNeedsYou: false });
         var s = sample();
         s.server.reachable = false;
         var r = Status.consoleReading(s, now, off);
@@ -170,13 +210,28 @@ TestCase {
         compare(r.reason, "qBittorrent unreachable");
     }
 
+    // C67 WT11: idle hides it, unless turtle or burst is on, anything needs you or an agent
+    // asks; an unreachable server always shows.
     function test_hide_when_idle_keeps_news() {
         var s = sample();
         verify(!Status.hiddenWhenIdle(s, now));
         s.speed = { dl: 0, up: 0 };
         verify(Status.hiddenWhenIdle(s, now));
+        s.alt = { on: true, pick: "turtle", kind: "turtle" };
+        verify(!Status.hiddenWhenIdle(s, now));
+        s.alt = { on: true, pick: "burst", kind: "burst" };
+        verify(!Status.hiddenWhenIdle(s, now));
+        s.alt = { on: false, pick: "off" };
+        verify(Status.hiddenWhenIdle(s, now));
+        s.needsYou = { count: 1, rows: [] };
+        verify(!Status.hiddenWhenIdle(s, now));
+        s.needsYou = { count: 0, rows: [] };
+        s.ask = { open: true, words: "", since: 0 };
+        verify(!Status.hiddenWhenIdle(s, now));
+        s.ask = { open: false };
         s.server.reachable = false;
         verify(!Status.hiddenWhenIdle(s, now));
+        verify(Status.hiddenWhenIdle(null, now));
     }
 
     function test_mark_and_speed_never_both_off() {
@@ -186,35 +241,46 @@ TestCase {
         compare(o.markColor, "directions");
         compare(o.middleClick, "altSpeed");
         compare(o.rightClick, "openApp");
-        compare(o.rareSeeds, 2);
-        compare(o.recentCount, 3);
+        compare(o.landedCount, 3);
+        verify(o.showBadge);
         o = Status.barOptions({ showMark: false, showSpeed: false });
         verify(o.showMark && !o.showSpeed);
         o = Status.barOptions({ showMark: false, showSpeed: true });
         verify(!o.showMark && o.showSpeed);
-        o = Status.barOptions({ rareSeeds: 9, recentCount: -2, middleClick: "pauseAll" });
-        compare(o.rareSeeds, 5);
-        compare(o.recentCount, 0);
+        o = Status.barOptions({ landedCount: -2, showBadge: "false", middleClick: "pauseAll" });
+        compare(o.landedCount, 0);
+        verify(!o.showBadge);
         compare(o.middleClick, "altSpeed");
     }
 
+    // Board 74 §4: the server, the mode and its end, the speeds; the sentence, the ask; the
+    // click map last.
     function test_tooltip() {
         var s = sample();
         var lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
-        compare(lines[0], "home · ↓ 1.18 MB/s ↑ 2.31 MB/s · 6 downloading · 118 seeding");
-        // v3 has no session share: the line that said it is gone (C67 WT10).
-        compare(lines[1], "L: panel  M: alt-speed  R: open omaseed");
-        s.alt.on = true;
+        compare(lines, ["home · ↓ 1.18 MB/s · ↑ 2.31 MB/s", "1 arriving · giving back 2.31 MB/s",
+                        "L: popup · M: alt-speed · R: omaseed"]);
+        s.alt = { on: true, pick: "turtle", kind: "turtle", until: "07:00", byHand: false };
+        s.sentence = "2 need you · 2 arriving · giving back 0.49 MB/s";
+        s.ask = { open: true, words: "Claude asks to move 3 torrents to films", since: now - 42 };
+        lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
+        compare(lines, ["home · turtle until 07:00, by the schedule · ↓ 1.18 MB/s · ↑ 2.31 MB/s",
+                        "2 need you · 2 arriving · giving back 0.49 MB/s",
+                        "Claude asks to move 3 torrents to films",
+                        "L: popup · M: normal · R: omaseed"]);
+        s.ask = { open: false };
+        s.alt = { on: true, pick: "burst", kind: "burst", until: "00:40", byHand: true };
         lines = Status.tooltip(s, now, Status.barOptions({ middleClick: "none" })).split("\n");
-        compare(lines[1], "alternative limits · ↓ 1 MB/s · ↑ 200 KB/s");
-        compare(lines[2], "L: panel  R: open omaseed");
+        compare(lines[0], "home · burst until 00:40, by hand · ↓ 1.18 MB/s · ↑ 2.31 MB/s");
+        compare(lines[2], "L: popup · R: omaseed");
         s.server.reachable = false;
         s.server.error = "connection refused";
         s.server.retryIn = 7;
         lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
+        compare(lines[0], "home · burst until 00:40, by hand");
         compare(lines[1], "unreachable · connection refused · retrying in 7 s");
         lines = Status.tooltip(null, now, Status.barOptions({})).split("\n");
-        compare(lines[0], "omaseed is not running");
+        compare(lines, ["omaseed is not running", "L: popup · M: alt-speed · R: omaseed"]);
     }
 
     // #80: the bar button's accessible description says the state in words that change only
@@ -230,8 +296,10 @@ TestCase {
         compare(Status.barDescription(s, now), "home: idle, burst on");
         s.alt = { on: true };
         compare(Status.barDescription(s, now), "home: idle, alternative speed limits on");
-        s.counts.errored = 1;
-        compare(Status.barDescription(s, now), "home: torrents in error, alternative speed limits on");
+        s.needsYou = { count: 2, rows: [] };
+        compare(Status.barDescription(s, now), "home: 2 need you, alternative speed limits on");
+        s.ask = { open: true, words: "", since: 0 };
+        compare(Status.barDescription(s, now), "home: an agent asks, 2 need you, alternative speed limits on");
         s.server.reachable = false;
         compare(Status.barDescription(s, now), "home: unreachable");
         compare(Status.barDescription(null, now), "not running");
@@ -290,13 +358,14 @@ TestCase {
         compare(Status.altUntilText(s), "· until 07:00");
         compare(Status.markState(s, now).square, "burst");
         var lines = Status.tooltip(s, now, Status.barOptions({})).split("\n");
-        compare(lines[1], "burst · ↓ ∞ · ↑ ∞ · until 07:00");
-        compare(lines[2], "L: panel  M: burst  R: open omaseed");
+        compare(lines[0], "home · burst until 07:00, by hand · ↓ 1.18 MB/s · ↑ 2.31 MB/s");
+        // C67 WT3: the click flips the last pick, so under burst it says normal.
+        compare(lines[2], "L: popup · M: normal · R: omaseed");
         // Off, the click is still named by what it does.
         s.alt.on = false;
         compare(Status.markState(s, now).square, "plain");
         lines = Status.tooltip(s, now, Status.barOptions({ rightClick: "altSpeed", middleClick: "none" })).split("\n");
-        compare(lines[1], "L: panel  R: burst");
+        compare(lines[2], "L: popup · R: burst");
 
         s.alt = { on: true, dlLimit: 10240, upLimit: 10240, kind: "turtle", until: "", byHand: false };
         compare(Status.altLine(s), "turtle · ↓ 10 KB/s · ↑ 10 KB/s");
@@ -304,7 +373,7 @@ TestCase {
         compare(Status.markState(s, now).square, "alt");
         // Not running: today's words in the click map.
         lines = Status.tooltip(null, now, Status.barOptions({})).split("\n");
-        compare(lines[1], "L: panel  M: alt-speed  R: open omaseed");
+        compare(lines[1], "L: popup · M: alt-speed · R: omaseed");
         // Settings keeps "alt-speed" as the option's name.
         var middle = Status.settingRows().find(function(row) { return row.key === "middleClick" });
         compare(middle.options[0][1], "alt-speed");
@@ -359,21 +428,21 @@ TestCase {
     // `omarchy bar set` without --json stores text: the widget reads it as meant (docs/21).
     function test_options_read_text_values() {
         var o = Status.barOptions({ showSpeed: "true", showMark: "false", hideWhenIdle: "true",
-                                    rareSeeds: "4", recentCount: "0" });
+                                    landedCount: "4", wakeOnNeedsYou: "false" });
         compare(o.showSpeed, true);
         compare(o.showMark, false);
         compare(o.hideWhenIdle, true);
-        compare(o.rareSeeds, 4);
-        compare(o.recentCount, 0);
+        compare(o.landedCount, 4);
+        compare(o.wakeOnNeedsYou, false);
         compare(Status.barOptions({ showMark: "nonsense" }).showMark, true);
     }
 
     function test_setting_rows_are_the_manifests_twelve() {
         var rows = Status.settingRows();
         var keys = rows.map(function(r) { return r.key });
-        compare(keys, ["showMark", "showSpeed", "speedMetric", "markColor", "hideWhenIdle",
-                       "middleClick", "rightClick", "rareSeeds", "recentCount",
-                       "wakeOnDownload", "wakeOnUpload", "wakeOnError"]);
+        compare(keys, ["showMark", "showSpeed", "speedMetric", "markColor", "hideWhenIdle", "showBadge",
+                       "middleClick", "rightClick", "landedCount",
+                       "wakeOnDownload", "wakeOnUpload", "wakeOnNeedsYou"]);
         // The rail's three are the last group, switches, with a line saying who reads them.
         compare(rows[9].group, "omarchy-console's rail");
         compare(rows[11].group, "omarchy-console's rail");
@@ -383,6 +452,7 @@ TestCase {
         // A switch flips, and a value stored as text by `omarchy bar set` reads the same.
         compare(Status.settingStep(rows[10], Status.barOptions({}), 1), true);
         compare(Status.settingStep(rows[9], Status.barOptions({}), 1), false);
+        compare(Status.settingStep(rows[11], Status.barOptions({}), 1), false);
         verify(Status.barOptions({ wakeOnUpload: "true" }).wakeOnUpload);
     }
 
@@ -426,11 +496,12 @@ TestCase {
         var cfg = Status.barOptions({ showSpeed: true });
         compare(Status.settingStep(rows[2], cfg, 1), "down");   // both → down (wraps)
         compare(Status.settingStep(rows[2], cfg, -1), "up");
-        compare(Status.settingStep(rows[5], cfg, 1), "openApp");
-        compare(Status.settingStep(rows[7], cfg, 1), 3);
-        compare(Status.settingStep(rows[7], cfg, -1), 1);
-        compare(Status.settingStep(rows[7], Status.barOptions({ rareSeeds: 5 }), 1), null);
-        compare(Status.settingStep(rows[8], Status.barOptions({ recentCount: 0 }), -1), null);
+        compare(Status.settingStep(rows[5], cfg, 1), false);    // showBadge, on by default
+        compare(Status.settingStep(rows[6], cfg, 1), "openApp");
+        compare(Status.settingStep(rows[8], cfg, 1), 4);
+        compare(Status.settingStep(rows[8], cfg, -1), 2);
+        compare(Status.settingStep(rows[8], Status.barOptions({ landedCount: 5 }), 1), null);
+        compare(Status.settingStep(rows[8], Status.barOptions({ landedCount: 0 }), -1), null);
     }
 
     function test_settings_with_keeps_the_rest_of_the_entry() {
@@ -520,5 +591,105 @@ TestCase {
         compare(Status.menuKey("alt-speed"), "A");
         compare(Status.menuKey("add"), "");
         compare(Status.menuKey("quit"), "");
+    }
+
+    // C67 WT8: a count at the mark's corner while anything needs you, "?" while an agent
+    // asks; the square urgent only for needs you, else the mode's outline.
+    function test_the_marks_corner() {
+        var s = sample();
+        var m = Status.markState(s, now);
+        compare(m.badge, "");
+        verify(!m.ask);
+        s.alt = { on: true, pick: "turtle", kind: "turtle" };
+        s.needsYou = { count: 2, rows: [] };
+        m = Status.markState(s, now);
+        compare(m.badge, "2");
+        compare(m.square, "needsYou");
+        s.needsYou = { count: 140, rows: [] };
+        compare(Status.markState(s, now).badge, "99+");
+        s.needsYou = { count: 0, rows: [] };
+        s.ask = { open: true, words: "", since: 0 };
+        m = Status.markState(s, now);
+        compare(m.badge, "?");
+        verify(m.ask);
+        compare(m.square, "alt");
+        s.needsYou = { count: 2, rows: [] };
+        compare(Status.markState(s, now).badge, "?");
+        compare(Status.markState(null, now).badge, "");
+    }
+
+    // C67 WT5: needs you, up to three rows by name, then "and N more in omaseed ›".
+    function test_needs_you_rows_and_the_rest() {
+        var s = sample();
+        compare(Status.needsYouRows(s), []);
+        compare(Status.needsYouMoreText(s), "");
+        var row = function(h) {
+            return { hash: h, name: "n" + h, meta: "films · 2.10 GB", fact: "missing files", caption: "needs you",
+                     sentence: "Its files aren't where qBittorrent left them.", fix: "problem:locate", fixWords: "locate…" };
+        };
+        s.needsYou = { count: 5, rows: [row("a"), row("b"), row("c")] };
+        var rows = Status.needsYouRows(s);
+        compare(rows.map(function(r) { return r.key; }), ["needs:a", "needs:b", "needs:c"]);
+        compare([rows[0].glyph, rows[0].name, rows[0].meta, rows[0].fact, rows[0].caption, rows[0].progress],
+                ["!", "na", "films · 2.10 GB", "missing files", "needs you", -1]);
+        compare(Status.needsYouMore(s), 2);
+        compare(Status.needsYouMoreText(s), "and 2 more in omaseed ›");
+        compare(Status.needsYouAside(s), "5 fixes wait");
+        s.needsYou = { count: 1, rows: [row("a")] };
+        compare(Status.needsYouMoreText(s), "");
+        compare(Status.needsYouAside(s), "1 fix waits");
+    }
+
+    // C67 WT5: arriving downloads (a cursor stop each) and the app's jobs (none).
+    function test_arriving_rows() {
+        var s = sample();
+        s.arriving = s.arriving.concat([
+            { kind: "move", job: "folder", name: "films", meta: "to /data/films-new", fact: "52 %", caption: "moving", sentence: "21 of 34", progress: 0.52 },
+            { kind: "recheck", job: "recheck", name: "rechecks", meta: "", fact: "2 left", caption: "checking", sentence: "", progress: -1 }]);
+        var rows = Status.arrivingRows(s);
+        compare(rows.map(function(r) { return [r.key, r.glyph, r.progress]; }),
+                [["arr:x", "↓", 0.489], ["", "→", 0.52], ["", "↻", -1]]);
+        compare(rows[0].sentence, "48.9 % of 1.40 GB");
+        compare(Status.arrivingRows(null), []);
+    }
+
+    // C67 WT5: today's landed, `landedCount` of them, at what time; ↵ opens the folder.
+    function test_landed_rows() {
+        var s = sample();
+        var d = new Date((now - 720) * 1000);
+        var hhmm = (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
+        var rows = Status.landedRows(s, 3);
+        compare(rows.length, 1);
+        compare([rows[0].key, rows[0].glyph, rows[0].fact, rows[0].caption, rows[0].sentence],
+                ["landed:r", "✓", hhmm, "landed", "in linux · ↵ opens its folder"]);
+        compare(Status.landedRows(s, 0), []);
+        s.landed[0].meta = "6.56 GB";
+        compare(Status.landedRows(s, 3)[0].sentence, "↵ opens its folder");
+    }
+
+    // C67 WT5: one line while every group is empty.
+    function test_the_calm_line() {
+        var s = sample();
+        s.arriving = [];
+        compare(Status.calmLine(s), "nothing arriving · 1 landed today");
+        s.landed = [];
+        compare(Status.calmLine(s), "nothing arriving · nothing landed today");
+        s.paused = { count: 14 };
+        compare(Status.calmLine(s), "14 held by Pause Torrents · nothing arriving · nothing landed today");
+    }
+
+    // C67 WT7: the ask's words and its wait.
+    function test_the_ask() {
+        var s = sample();
+        verify(!Status.askOpen(s));
+        s.ask = { open: true, words: "Claude asks to move 3 torrents to films", since: now - 42 };
+        verify(Status.askOpen(s));
+        compare(Status.askWords(s), "Claude asks to move 3 torrents to films");
+        compare(Status.askWait(s, now), "0:42");
+        compare(Status.askWaitLine(s, now), "waiting 0:42 · answered in the ask window");
+        compare(Status.askWait(s, now + 3600), "1:00:42");
+        s.ask = { open: true, words: "", since: 0 };
+        compare(Status.askWords(s), "an agent asks");
+        compare(Status.askWaitLine(s, now), "answered in the ask window");
     }
 }

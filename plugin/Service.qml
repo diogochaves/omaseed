@@ -159,6 +159,10 @@ Item {
   function openSettings() { appAction("settings") }
   // C67 WT4: Search Torrents, as `omaseed --open search` asks a running omaseed (C36 M5).
   function openSearch() { appAction("search") }
+  // C67 WT7: the ask band's ↵, the open ask's window brought forward (never an answer).
+  function openAsk() { appAction("ask") }
+  // C67 WT5: "and N more in omaseed ›" and `n`, omaseed on its needs-you group.
+  function openNeedsYou() { appAction("needs-you") }
 
   // A setting of the widget's own, where the shell's scoped call is missing (Widget.qml).
   function barSet(id, key, value) {

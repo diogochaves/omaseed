@@ -3,11 +3,14 @@
 
     scripts/dev/widget-status.py STATE [OUT] [--keep] [--name=NAME] [--servers]
 
-STATE is one of: moving, seeding, idle, alt, turtle, burst, error, unreachable, firewalled.
+STATE is one of: moving, seeding, idle, alt, turtle, burst, error, needs, ask, unreachable,
+firewalled.
 turtle is on by the schedule (23:00 to 07:00); burst was picked by hand for an hour and hands
 back to normal (DECISIONS C67 WT1: alt.limits, alt.burstMinutes, alt.then in every state).
-error has two torrents that need you; every state has v3's sentence, needsYou, arriving (two
-downloads and a move), landed, ask and skin (C67 WT10).
+error has two torrents that need you; needs has five under turtle (three rows: the popup's
+"and 2 more in omaseed ›", the mark's count 5); ask has an agent's ask open under turtle (the
+popup's band, the mark's "?"), waiting since the script started. Every state has v3's
+sentence, needsYou, arriving (two downloads and a move), landed, ask and skin (C67 WT10).
 --name=NAME names the current server ("home" by default). --servers adds a second server
 and the app's shared menu (docs/33 §11): the popup's head gets ⋯ and its server line ▾.
 OUT is the file to write, $XDG_RUNTIME_DIR/omaseed/status.json by default (run it
@@ -26,6 +29,9 @@ import time
 G = 1024 ** 3
 M = 1024 ** 2
 K = 1024
+
+# When the ask in the `ask` state opened: 42 s before the script started, so its wait counts on.
+ASK_SINCE = int(time.time()) - 42
 
 
 def base(now):
@@ -118,6 +124,19 @@ def status(state, now):
              "fact": "no access", "caption": "stopped",
              "sentence": "qBittorrent can't write to its folder.",
              "fix": "problem:retry", "fixWords": "retry"}]}
+    elif state in ("needs", "ask"):
+        s = status("turtle", now)
+        if state == "needs":
+            rows = status("error", now)["needsYou"]["rows"]
+            rows.append({"hash": "e3", "name": "Kansas City Confidential (1952) [1080p]",
+                         "meta": "movies · 1.78 GB", "fact": "tracker error", "caption": "stalled",
+                         "sentence": "Its tracker refuses it: unregistered torrent.",
+                         "fix": "problem:reannounce", "fixWords": "ask again"})
+            s["needsYou"] = {"count": 5, "rows": rows}
+            s["sentence"] = "5 need you · " + s["sentence"]
+        else:
+            s["ask"] = {"open": True, "words": "Claude asks to move 3 torrents to movies",
+                        "since": ASK_SINCE}
     elif state == "unreachable":
         s["server"].update(reachable=False, error="connection refused", retryIn=7)
         s["speed"] = {"dl": 0, "up": 0}

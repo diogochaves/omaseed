@@ -34,8 +34,12 @@ function obj(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {}
 }
 
+// An array, or a list that came through a C++ property (a sequence, not an Array): as an
+// Array either way.
 function list(value) {
-  return Array.isArray(value) ? value : []
+  if (Array.isArray(value)) return value
+  if (value && typeof value === "object" && typeof value.length === "number") return Array.prototype.slice.call(value)
+  return []
 }
 
 function num(value) {
@@ -45,14 +49,30 @@ function num(value) {
 // One word for what the widget draws:
 //   "notRunning"   no live file
 //   "unreachable"  the app cannot reach its server
-//   "error"        torrents in error
+//   "needsYou"     torrents need you (C24 H2's question: in error, or a problem or failure
+//                  the log found; DECISIONS C67 WT8 widens docs/20 §2's error to it)
 //   "moving"       something downloads or uploads
 //   "idle"         connected, nothing moving
 function state(status, now) {
   if (!live(status, now)) return "notRunning"
   if (obj(status.server).reachable === false) return "unreachable"
-  if (num(obj(status.counts).errored) > 0) return "error"
+  if (needsYouCount(status) > 0) return "needsYou"
   return moving(status) ? "moving" : "idle"
+}
+
+// How many torrents need you (`needsYou.count`), 0 for none.
+function needsYouCount(status) {
+  return Math.max(0, Math.floor(num(obj(status && status.needsYou).count)))
+}
+
+// "1 needs you", "2 need you".
+function needsYouWords(count) {
+  return count + (count === 1 ? " needs you" : " need you")
+}
+
+// An agent's ask is open in omaseed's window (C45 V17, C67 WT7).
+function askOpen(status) {
+  return obj(status && status.ask).open === true
 }
 
 function moving(status) {
@@ -87,22 +107,29 @@ function altButtonName(status) {
   return "Alternative speed limits"
 }
 
-// The mark as the bar readout (contract §2): which arrows are lit and what the
-// square says.
+// The mark as the bar readout (contract §2, DECISIONS C67 WT8): which arrows are lit, what
+// the square says and the count at its corner.
 //   down, up   lit while that direction moves
 //   square     "plain" | "alt" (outline, alt-speed colour) | "burst" (outline, green,
-//              docs/31 W1) | "error" (urgent) | "unreachable" (urgent outline)
+//              docs/31 W1) | "needsYou" (urgent) | "unreachable" (urgent outline)
+//   badge      the corner's count: "?" while an agent asks, else how many need you ("2",
+//              "99+"), "" for nothing; the widget's `showBadge` decides whether it is drawn
+//   ask        the badge is the ask's "?" (drawn in the accent, a count in urgent)
 //   dim        the app is not running: the whole mark at 45 %
 function markState(status, now) {
   var s = state(status, now)
-  if (s === "notRunning") return { down: false, up: false, square: "plain", dim: true }
+  if (s === "notRunning") return { down: false, up: false, square: "plain", badge: "", ask: false, dim: true }
   var speed = obj(status.speed)
   var reachable = s !== "unreachable"
+  var count = needsYouCount(status)
+  var ask = askOpen(status)
   return {
     down: reachable && num(speed.dl) > 0,
     up: reachable && num(speed.up) > 0,
-    square: s === "unreachable" ? "unreachable" : (s === "error" ? "error"
+    square: s === "unreachable" ? "unreachable" : (s === "needsYou" ? "needsYou"
       : (altOn(status) ? (altKind(status) === "burst" ? "burst" : "alt") : "plain")),
+    badge: ask ? "?" : (count > 99 ? "99+" : (count > 0 ? String(count) : "")),
+    ask: ask,
     dim: false
   }
 }
@@ -110,12 +137,13 @@ function markState(status, now) {
 // The console convention (omarchy-console DESIGN.md §6: consoleAwake, consoleState,
 // consoleReason, consoleValue), read by its rail to move a widget into its running zone.
 // What wakes it is the user's (docs/27 D14-D16, the "omarchy-console's rail" settings):
-// downloads (on by default: there is something to wait for), uploads and torrents in error
-// (off by default: a library that seeds all day, or keeps a few torrents with missing files
-// for months, would never leave the running zone). An unreachable server always wakes it,
-// and a failure wins over a download. "Downloads" and "uploads" mean data moving now (speed
-// above 0), not a torrent's state. The value is both speeds, awake or not; nothing while the
-// app is not running.
+// downloads (on by default: there is something to wait for), what needs you and an agent's
+// ask (on by default, DECISIONS C67 WT11: each wants a person), uploads (off by default: a
+// library that seeds all day would never leave the running zone). An unreachable server
+// always wakes it, and a failure wins over a download; an ask wins over what needs you, as
+// an agent is waiting on it. "Downloads" and "uploads" mean data moving now (speed above
+// 0), not a torrent's state. The value is both speeds, awake or not; nothing while the app
+// is not running.
 function consoleReading(status, now, options) {
   var o = options || barOptions({})
   var s = state(status, now)
@@ -123,19 +151,24 @@ function consoleReading(status, now, options) {
   var speed = obj(status.speed)
   var value = "↓ " + Format.barValue(num(speed.dl)) + " ↑ " + Format.barValue(num(speed.up))
   if (s === "unreachable") return { awake: true, state: "failed", reason: "qBittorrent unreachable", value: "" }
-  var errored = num(obj(status.counts).errored)
-  if (o.wakeOnError && errored > 0)
-    return { awake: true, state: "failed", reason: errored + " errored", value: value }
+  if (o.wakeOnNeedsYou && askOpen(status))
+    return { awake: true, state: "failed", reason: "an agent asks", value: value }
+  var count = needsYouCount(status)
+  if (o.wakeOnNeedsYou && count > 0)
+    return { awake: true, state: "failed", reason: needsYouWords(count), value: value }
   if ((o.wakeOnDownload && num(speed.dl) > 0) || (o.wakeOnUpload && num(speed.up) > 0))
     return { awake: true, state: "running", reason: "", value: value }
   return { awake: false, state: "", reason: "", value: value }
 }
 
-// `hideWhenIdle`: the widget leaves the bar while nothing moves. An unreachable
-// server is news and stays; so are torrents in error.
+// `hideWhenIdle`: the widget leaves the bar while nothing moves. An unreachable server is
+// news and stays; so do turtle or burst in force, anything that needs you and an agent's ask
+// (DECISIONS C67 WT11).
 function hiddenWhenIdle(status, now) {
   var s = state(status, now)
-  return s === "idle" || s === "notRunning"
+  if (s === "notRunning") return true
+  if (s !== "idle") return false
+  return speedMode(status) === "off" && !askOpen(status)
 }
 
 // The bar options with the one rule the shell's form cannot express: mark and
@@ -160,13 +193,15 @@ function barOptions(settings) {
     speedMetric: metric,
     markColor: s.markColor === "single" ? "single" : "directions",
     hideWhenIdle: flag(s.hideWhenIdle) === true,
-    rareSeeds: clampInt(s.rareSeeds, 1, 5, 2),
-    recentCount: clampInt(s.recentCount, 0, 5, 3),
+    showBadge: flag(s.showBadge) !== false,
+    // C67 WT11: `recentCount` (Lately's rows) is read as `landedCount` until one is saved.
+    landedCount: clampInt(s.landedCount !== undefined && s.landedCount !== null ? s.landedCount : s.recentCount, 0, 5, 3),
     middleClick: ["altSpeed", "openApp", "none"].indexOf(s.middleClick) >= 0 ? s.middleClick : "altSpeed",
     rightClick: ["openApp", "altSpeed", "none"].indexOf(s.rightClick) >= 0 ? s.rightClick : "openApp",
     wakeOnDownload: flag(s.wakeOnDownload) !== false,
     wakeOnUpload: flag(s.wakeOnUpload) === true,
-    wakeOnError: flag(s.wakeOnError) === true
+    // C67 WT11: on unless switched off; a saved `wakeOnError` is read as it.
+    wakeOnNeedsYou: (flag(s.wakeOnNeedsYou) !== null ? flag(s.wakeOnNeedsYou) : flag(s.wakeOnError)) !== false
   }
 }
 
@@ -178,7 +213,8 @@ function clampInt(value, lo, hi, fallback) {
 
 // ------------------------------------------------------------------ settings page
 
-// The widget's own settings page (docs/21, docs/27): the manifest's twelve, in four groups. A row
+// The widget's own settings page (docs/21, docs/27, DECISIONS C67 WT11): the manifest's
+// twelve, in four groups. A row
 // is a switch ("bool"), a pick of a few values ("enum") or a small number ("int"). `needs`
 // names the switch a row only means something with.
 function settingRows() {
@@ -193,21 +229,21 @@ function settingRows() {
       detail: "the theme's blue and green, or its accent for both",
       options: [["directions", "blue and green"], ["single", "one"]] },
     { key: "hideWhenIdle", group: "In the bar", title: "Hide while nothing moves", type: "bool",
-      detail: "back when something moves; an unreachable server still shows" },
+      detail: "back when something moves; turtle or burst, anything that needs you, an agent's ask and an unreachable server still show" },
+    { key: "showBadge", group: "In the bar", title: "Count at the mark's corner", type: "bool",
+      detail: "how many need you; ? while an agent asks" },
     { key: "middleClick", group: "Clicks on the mark", title: "Middle click", type: "enum",
       detail: "", options: [["altSpeed", "alt-speed"], ["openApp", "omaseed"], ["none", "nothing"]] },
     { key: "rightClick", group: "Clicks on the mark", title: "Right click", type: "enum",
       detail: "", options: [["openApp", "omaseed"], ["altSpeed", "alt-speed"], ["none", "nothing"]] },
-    { key: "rareSeeds", group: "In the popup", title: "Few seeds means", type: "int", min: 1, max: 5,
-      detail: "Keeping alive counts torrents with this many seeds or fewer" },
-    { key: "recentCount", group: "In the popup", title: "Rows in Lately", type: "int", min: 0, max: 5,
-      detail: "finished downloads and milestones; 0 hides the section" },
+    { key: "landedCount", group: "In the popup", title: "Rows in landed today", type: "int", min: 0, max: 5,
+      detail: "today's finished downloads; 0 hides the group" },
     { key: "wakeOnDownload", group: "omarchy-console's rail", title: "Downloads wake it", type: "bool",
       detail: "while anything receives data" },
     { key: "wakeOnUpload", group: "omarchy-console's rail", title: "Uploads wake it", type: "bool",
       detail: "while anything sends data; a library that always seeds stays up" },
-    { key: "wakeOnError", group: "omarchy-console's rail", title: "Errors wake it", type: "bool",
-      detail: "as a failure, \"2 errored\"" }
+    { key: "wakeOnNeedsYou", group: "omarchy-console's rail", title: "Needs you wakes it", type: "bool",
+      detail: "as a failure, \"2 need you\", and \"an agent asks\" while an ask waits" }
   ]
 }
 
@@ -283,17 +319,33 @@ function settingsWith(current, key, value) {
 
 // ------------------------------------------------------------------ tooltip
 
-var CLICK_WORDS = { altSpeed: "alt-speed", openApp: "open omaseed", none: "" }
+var CLICK_WORDS = { altSpeed: "alt-speed", openApp: "omaseed", none: "" }
 
-// A click's words in the tooltip: the alt-speed click named by what it does now, "burst" or
-// "turtle" (docs/31 W3). Widget Settings keeps "alt-speed" as the option's name.
+// A click's words in the tooltip: the alt-speed click named by what it does now (DECISIONS
+// C67 WT3: it flips the last pick), "normal" while turtle or burst is on, else "burst" or
+// "turtle" (docs/31 W3); "alt-speed" when the app doesn't say. Widget Settings keeps
+// "alt-speed" as the option's name.
 function clickWord(action, status) {
-  if (action === "altSpeed" && altKind(status) !== "alt") return altKind(status)
+  if (action === "altSpeed" && status) {
+    if (speedMode(status) !== "off") return "normal"
+    if (altKind(status) !== "alt") return altKind(status)
+  }
   return CLICK_WORDS[action] || ""
 }
 
-// Line 1 the numbers, a news line only when there is news, the click map last (contract
-// §2 Tooltip; v3 has no session share, C67 WT10).
+// The mode in force and its end, for the tooltip's first line (board 74 §4): "turtle until
+// 07:00, by the schedule", "burst until 00:40, by hand", "turtle, by hand"; "" for normal.
+function modeWords(status) {
+  var mode = speedMode(status)
+  if (mode === "off") return ""
+  var word = altKind(status) === "alt" && mode === "turtle" ? "alternative limits" : mode
+  var until = altUntil(status)
+  var byHand = obj(status && status.alt).byHand === true || mode === "burst"
+  return word + (until !== "" ? " until " + until : "") + (byHand ? ", by hand" : (until !== "" ? ", by the schedule" : ""))
+}
+
+// Board 74 §4: the server, the mode and its end, the speeds; then the news (unreachable, the
+// library's sentence, an agent's ask); the click map last.
 function tooltip(status, now, options) {
   var lines = []
   var s = state(status, now)
@@ -301,24 +353,22 @@ function tooltip(status, now, options) {
     lines.push("omaseed is not running")
   } else {
     var server = obj(status.server)
-    var counts = obj(status.counts)
     var speed = obj(status.speed)
-    var name = String(server.name || "omaseed")
-    if (s === "unreachable") {
-      lines.push(name + " · " + num(counts.downloading) + " downloading · " + num(counts.seeding) + " seeding")
-    } else {
-      lines.push(name + " · ↓ " + Format.speed(num(speed.dl)) + " ↑ " + Format.speed(num(speed.up))
-                 + " · " + num(counts.downloading) + " downloading · " + num(counts.seeding) + " seeding")
-    }
+    var first = [String(server.name || "omaseed")]
+    var mode = modeWords(status)
+    if (mode !== "") first.push(mode)
+    if (s !== "unreachable") first.push("↓ " + Format.speed(num(speed.dl)) + " · ↑ " + Format.speed(num(speed.up)))
+    lines.push(first.join(" · "))
     if (s === "unreachable") lines.push(unreachableLine(server))
-    else if (altOn(status)) lines.push(altLine(status))
+    else if (typeof status.sentence === "string" && status.sentence !== "") lines.push(status.sentence)
+    if (askOpen(status)) lines.push(askWords(status))
   }
-  var clicks = ["L: panel"]
+  var clicks = ["L: popup"]
   var o = options || barOptions({})
   var known = s === "notRunning" ? null : status
   if (clickWord(o.middleClick, known)) clicks.push("M: " + clickWord(o.middleClick, known))
   if (clickWord(o.rightClick, known)) clicks.push("R: " + clickWord(o.rightClick, known))
-  lines.push(clicks.join("  "))
+  lines.push(clicks.join(" · "))
   return lines.join("\n")
 }
 
@@ -333,7 +383,8 @@ function barDescription(status, now) {
     parts.push("unreachable")
   } else {
     var speed = obj(status.speed)
-    if (s === "error") parts.push("torrents in error")
+    if (askOpen(status)) parts.push("an agent asks")
+    if (s === "needsYou") parts.push(needsYouWords(needsYouCount(status)))
     if (num(speed.dl) > 0) parts.push("downloading")
     if (num(speed.up) > 0) parts.push("uploading")
     if (s === "idle") parts.push("idle")
@@ -719,4 +770,113 @@ function launcherKey(text, shifted, rows) {
   var r = list(rows)
   for (var i = 0; i < r.length; i++) if (r[i] && r[i].key === text) return "row:" + r[i].id
   return ""
+}
+
+// ------------------------------------------------------------------ below the rows
+
+// DECISIONS C67 WT5–WT7, board 74 §3: needs you (only while any; up to 3 rows, then "and N
+// more in omaseed ›"), arriving, landed today, each hidden while empty, one calm line when
+// all are; the ask band at the top. Each row in the app's own words (RowWords), with:
+//   key       the popup's cursor stop ("needs:<hash>", "arr:<hash>", "landed:<hash>"); ""
+//             for a row ↵ does nothing on (a move, a recheck)
+//   hash      for ShowTorrent (`s`)
+//   glyph     "!" needs you, "↓" a download, "→" a move, "↻" a recheck, "✓" landed
+//   progress  0..1, -1 for no bar
+
+var NEEDS_YOU_ROWS = 3
+
+function needsYouRows(status) {
+  return list(obj(status && status.needsYou).rows).slice(0, NEEDS_YOU_ROWS).map(function(r) {
+    var o = obj(r)
+    var hash = String(o.hash || "")
+    return { key: hash !== "" ? "needs:" + hash : "", hash: hash, glyph: "!", name: String(o.name || ""),
+             meta: String(o.meta || ""), fact: String(o.fact || ""), caption: String(o.caption || ""),
+             sentence: String(o.sentence || ""), progress: -1 }
+  })
+}
+
+// How many need you past the rows shown: "and N more in omaseed ›" says them.
+function needsYouMore(status) {
+  return Math.max(0, needsYouCount(status) - needsYouRows(status).length)
+}
+
+function needsYouMoreText(status) {
+  var n = needsYouMore(status)
+  return n > 0 ? "and " + n + " more in omaseed ›" : ""
+}
+
+// The needs-you head's right side, the rail's words: "1 fix waits", "2 fixes wait".
+function needsYouAside(status) {
+  var n = needsYouCount(status)
+  return n === 1 ? "1 fix waits" : n + " fixes wait"
+}
+
+var ARRIVING_GLYPHS = { download: "↓", move: "→", recheck: "↻" }
+
+function arrivingRows(status) {
+  return list(status && status.arriving).map(function(r) {
+    var o = obj(r)
+    var kind = String(o.kind || "")
+    var hash = kind === "download" ? String(o.hash || "") : ""
+    var p = typeof o.progress === "number" && isFinite(o.progress) && o.progress >= 0 ? Math.min(1, o.progress) : -1
+    return { key: hash !== "" ? "arr:" + hash : "", hash: hash, kind: kind, glyph: ARRIVING_GLYPHS[kind] || "·",
+             name: String(o.name || ""), meta: String(o.meta || ""), fact: String(o.fact || ""),
+             caption: String(o.caption || ""), sentence: String(o.sentence || ""), progress: p }
+  })
+}
+
+// "22:14", local time.
+function clockTime(at) {
+  var d = new Date(num(at) * 1000)
+  function two(n) { return (n < 10 ? "0" : "") + n }
+  return two(d.getHours()) + ":" + two(d.getMinutes())
+}
+
+// Today's landed rows, `count` of them (the widget's `landedCount`): at what time, and that ↵
+// opens its folder ("in films · ↵ opens its folder" when its meta names a category).
+function landedRows(status, count) {
+  var n = Math.max(0, Math.floor(num(count)))
+  return list(status && status.landed).slice(0, n).map(function(r) {
+    var o = obj(r)
+    var hash = String(o.hash || "")
+    var meta = String(o.meta || "")
+    var parts = meta.split(" · ")
+    var where = parts.length > 1 && parts[0] !== "" ? "in " + parts[0] + " · " : ""
+    return { key: hash !== "" ? "landed:" + hash : "", hash: hash, glyph: "✓", name: String(o.name || ""),
+             meta: meta, fact: num(o.at) > 0 ? clockTime(o.at) : "", caption: "landed",
+             sentence: where + "↵ opens its folder", progress: -1 }
+  })
+}
+
+// The one line while needs you, arriving and landed today are all empty (or landed hidden):
+// "nothing arriving · 2 landed today", "14 held by Pause Torrents · nothing arriving".
+function calmLine(status) {
+  var parts = []
+  var held = pausedCount(status)
+  if (held > 0) parts.push(held + " held by Pause Torrents")
+  parts.push("nothing arriving")
+  var landed = list(status && status.landed).length
+  parts.push(landed > 0 ? landed + " landed today" : "nothing landed today")
+  return parts.join(" · ")
+}
+
+// The ask band (C67 WT7): the ask window's own words, and how long it has waited.
+function askWords(status) {
+  var w = obj(status && status.ask).words
+  return typeof w === "string" && w !== "" ? w : "an agent asks"
+}
+
+// "0:42", "12:05", "1:02:09" since the ask opened; "" when it doesn't say.
+function askWait(status, now) {
+  var since = num(obj(status && status.ask).since)
+  if (since <= 0) return ""
+  var s = Math.max(0, Math.floor(num(now) - since))
+  function two(n) { return (n < 10 ? "0" : "") + n }
+  var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
+  return h > 0 ? h + ":" + two(m) + ":" + two(sec) : m + ":" + two(sec)
+}
+
+function askWaitLine(status, now) {
+  var wait = askWait(status, now)
+  return (wait !== "" ? "waiting " + wait + " · " : "") + "answered in the ask window"
 }

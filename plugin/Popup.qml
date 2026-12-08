@@ -10,14 +10,18 @@ import "Status.js" as Status
 //
 //   head      the live mark, "omaseed ↗", the server line (▾ with two servers or more:
 //             the servers, ctrl+s) and open omaseed
+//   ask       while an agent asks: its words and wait, "show the ask ↵" (AskBand.qml,
+//             DECISIONS C67 WT7); never an answer
 //   speed     ↓ and ↑, Normal · Turtle · Burst and when the mode ends (SpeedMode.qml,
-//             DECISIONS C67 WT1–WT3; `1` `2` `3` pick)
+//             C67 WT1–WT3; `1` `2` `3` pick), and the library's sentence under it
 //   rows      the launcher's rows (MenuRows.qml, C67 WT4): Pause Torrents or Resume Torrents,
 //             Add Torrent with what is ready, Search Torrents, Settings; `p` `a` `/` `,`
+//   groups    needs you (only while any; `n` the rest in omaseed), arriving, landed today,
+//             or one calm line (Groups.qml, C67 WT5, WT6); ↵ shows a torrent or opens a
+//             landed one's folder, `s` shows it
 //   foot      widget settings (shift+,) and quit omaseed
 //
-// What is below the rows (needs you, arriving, landed today, C67 WT5–WT7) comes with status
-// v3's groups; Your share, Keeping alive, In flight, Lately and the hour of upload are gone.
+// Your share, Keeping alive, In flight, Lately and the hour of upload are gone (WT5).
 //
 // Add Torrent opens omaseed's add window with today's .torrent files in ~/Downloads and what
 // was on the clipboard when the popup opened; ctrl+v anywhere opens it with what is pasted.
@@ -62,6 +66,19 @@ Panel {
   readonly property color upInk: cfg.markColor === "single" ? accent : green
 
   readonly property var server: status && status.server ? status.server : ({})
+  readonly property bool askOpen: running && Status.askOpen(status)
+  readonly property int needsYouCount: running ? Status.needsYouCount(status) : 0
+
+  // The ask band's wait counts in seconds while the popup shows it; the status file is
+  // written only when something changes.
+  property real clock: now
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.opened && root.askOpen
+    triggeredOnStart: true
+    onTriggered: root.clock = Date.now() / 1000
+  }
   readonly property string serverName: String(server.name || "omaseed")
 
   // ------------------------------------------------------------- open / close
@@ -261,15 +278,19 @@ Panel {
 
   // ------------------------------------------------------------- cursor
 
-  // Every cursor stop in order: the speed block's segments and chips (C67 WT3), then the
-  // launcher's rows. A stop with a `hash` is a torrent's row (`s` shows it).
+  // Every cursor stop in order: the ask band, the speed block's segments and chips (C67
+  // WT3), the launcher's rows, then the groups' rows. A stop with a `hash` is a torrent's row
+  // (`s` shows it).
   readonly property var targets: {
     var out = []
     if (!running) return out
+    if (askOpen) out.push({ key: "ask", section: "ask", hash: "" })
     var speedKeys = speedMode ? speedMode.targets : []
     for (var s = 0; s < speedKeys.length; s++) out.push({ key: speedKeys[s], section: "speed", hash: "" })
     var rowKeys = menuRows ? menuRows.targets : []
     for (var m = 0; m < rowKeys.length; m++) out.push({ key: rowKeys[m], section: "menu", hash: "" })
+    var groupStops = groups ? groups.targets : []
+    for (var g = 0; g < groupStops.length; g++) out.push({ key: groupStops[g].key, section: "groups", hash: groupStops[g].hash })
     return out
   }
 
@@ -310,19 +331,28 @@ Panel {
       flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height), p.y + item.height + margin - flick.height)
   }
 
-  // ↵: a speed mode or a burst's length on the speed block; a launcher's row runs.
+  // ↵: a speed mode or a burst's length on the speed block; a launcher's row runs; the ask
+  // band brings the ask forward; a group's row shows its torrent or opens its folder.
   function activate() {
     if (!running) { openApp(); return }
     var t = targetAt(cursorKey)
     if (!t) return
+    if (t.section === "ask") { askBand.activate(); return }
     if (t.section === "speed") { if (speedMode) speedMode.activate(t.key); return }
     if (t.section === "menu") { if (menuRows) menuRows.activate(t.key); return }
+    if (t.section === "groups") { groups.activate(t.key); return }
   }
 
   function showCursorTorrent() {
     var t = targetAt(cursorKey)
     if (!t || !t.hash || !reachable) return
-    service.showTorrent(t.hash)
+    groups.show(t.key)
+  }
+
+  // `n` (C67 WT5): omaseed on its needs-you group, while anything needs you.
+  function openNeedsYou() {
+    if (!service || !reachable || needsYouCount === 0) return
+    service.openNeedsYou()
     close()
   }
 
@@ -339,11 +369,16 @@ Panel {
     } else {
       var t = targetAt(cursorKey)
       var enter = !t ? "" : (t.section === "speed" ? (t.key.indexOf("len:") === 0 ? "length" : "pick")
-                  : t.section === "menu" ? "run" : "")
+                  : t.section === "menu" ? "run"
+                  : t.section === "ask" ? "show the ask"
+                  : t.key === "needs:more" ? "omaseed"
+                  : t.key.indexOf("landed:") === 0 ? "open folder"
+                  : t.section === "groups" ? "show" : "")
       list = [["1 2 3", "speeds"], ["p", Status.pausedCount(status) > 0 ? "resume" : "pause"], ["a", "add"],
               ["/", "search"], ["o", "omaseed"], ["j k", "move"]]
       if (enter !== "") list.push(["↵", enter])
       if (t && t.hash) list.push(["s", "show"])
+      if (needsYouCount > 0 && reachable) list.push(["n", "needs you"])
       if (!reachable) list.push(["r", "retry"])
       if (canSwitch) list.push(["ctrl+s", "servers"])
       list.push(["esc", "close"])
@@ -425,6 +460,7 @@ Panel {
         else if (launcher === "widget-settings") root.openSettingsPage()
         else if (launcher !== "") root.runRow(launcher.slice(4))
         else if (event.text === "s") root.showCursorTorrent()
+        else if (event.text === "n") root.openNeedsYou()
         else if (event.text === "r") { if (root.service && root.running && !root.reachable) root.service.retry() }
         else handled = false
         event.accepted = handled
@@ -495,7 +531,7 @@ Panel {
               offColor: root.mark.dim ? root.foreground : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3)
               squareOutline: root.mark.square === "alt" || root.mark.square === "burst" || root.mark.square === "unreachable"
               squareColor: root.mark.square === "alt" ? root.yellow : root.mark.square === "burst" ? root.green
-                : (root.mark.square === "error" || root.mark.square === "unreachable" ? root.urgent : root.foreground)
+                : (root.mark.square === "needsYou" || root.mark.square === "unreachable" ? root.urgent : root.foreground)
             }
 
             Column {
@@ -753,6 +789,26 @@ Panel {
             }
           }
 
+          // ====================================================== the ask
+
+          // Board 74 §3 (DECISIONS C67 WT7): an agent's ask, above the speed block.
+          AskBand {
+            id: askBand
+            visible: root.page === "main" && root.askOpen
+            width: parent.width
+            status: root.status
+            now: root.clock
+            service: root.service
+            cursorKey: root.shownCursorKey
+            foreground: root.foreground
+            dim: root.dim
+            accent: root.accent
+            fontFamily: root.fontFamily
+            onHovered: function(key) { root.cursorKey = key }
+            onCursorItem: function(item) { root.reveal(item) }
+            onRan: root.close()
+          }
+
           // ====================================================== speed
 
           // Board 74 §2 (DECISIONS C67 WT1–WT3): ↓ ↑ and Normal · Turtle · Burst.
@@ -777,6 +833,21 @@ Panel {
             onCursorItem: function(item) { root.reveal(item) }
           }
 
+          // The library's sentence, in the app's words (ScopeSentence; C67 WT10's `sentence`).
+          Text {
+            visible: root.page === "main" && root.reachable && text !== ""
+            width: parent.width
+            leftPadding: Style.space(8)
+            textFormat: Text.PlainText
+            text: root.status && typeof root.status.sentence === "string" ? root.status.sentence : ""
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StaticText
+            Accessible.name: Status.spoken(text)
+          }
+
           // ====================================================== the launcher's rows
 
           // Board 74 §3 (DECISIONS C67 WT4): Pause or Resume, Add, Search, Settings.
@@ -797,6 +868,30 @@ Panel {
             onHovered: function(key) { root.cursorKey = key }
             onCursorItem: function(item) { root.reveal(item) }
             onRan: function(id) { root.rowRan(id) }
+          }
+
+          // ====================================================== below the rows
+
+          // Board 74 §3 (DECISIONS C67 WT5, WT6): needs you, arriving, landed today.
+          Groups {
+            id: groups
+            visible: root.page === "main" && root.running
+            width: parent.width
+            status: root.status
+            reachable: root.reachable
+            landedCount: root.cfg.landedCount
+            service: root.service
+            cursorKey: root.shownCursorKey
+            foreground: root.foreground
+            dim: root.dim
+            accent: root.accent
+            urgent: root.urgent
+            blue: root.blue
+            green: root.green
+            fontFamily: root.fontFamily
+            onHovered: function(key) { root.cursorKey = key }
+            onCursorItem: function(item) { root.reveal(item) }
+            onRan: root.close()
           }
 
           // ====================================================== warnings

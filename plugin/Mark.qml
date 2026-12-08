@@ -6,7 +6,10 @@ import QtQuick.Shapes
 //   the lower-left arrow  lights while downloading
 //   the upper-right arrow lights while uploading
 //   the square            carries the link: plain, an outline (alt-speed, or an
-//                         unreachable server), or solid urgent (torrents in error)
+//                         unreachable server), or solid urgent (torrents that need you)
+//   the corner            a small count while anything needs you, "?" while an agent asks
+//                         (DECISIONS C67 WT8); drawn over the bar, outside the mark's box,
+//                         so it never changes the widget's size
 Item {
   id: root
 
@@ -20,6 +23,11 @@ Item {
   property color squareColor: "white"
   // true draws the square as an outline in `squareColor`.
   property bool squareOutline: false
+  // The corner's text ("2", "?"), "" for none; its fill, and the ink on it (the bar's ground).
+  property string badge: ""
+  property color badgeColor: "red"
+  property color badgeInk: "black"
+  property string fontFamily: ""
 
   implicitWidth: size
   implicitHeight: size
@@ -59,6 +67,28 @@ Item {
       fillRule: ShapePath.OddEvenFill
       fillColor: root.squareColor
       PathSvg { path: root.squareOutline ? "M9 9 H15 V15 H9 Z M10.6 10.6 H13.4 V13.4 H10.6 Z" : "M9 9 H15 V15 H9 Z" }
+    }
+  }
+
+  Rectangle {
+    id: badgeBox
+    visible: root.badge !== ""
+    readonly property real textSize: Math.max(8, Math.round(root.size * 0.62))
+    height: textSize + 2
+    width: Math.max(height, badgeText.implicitWidth + 4)
+    x: root.width - width / 2
+    y: -height / 2
+    color: root.badgeColor
+
+    Text {
+      id: badgeText
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: root.badge
+      color: root.badgeInk
+      font.family: root.fontFamily
+      font.pixelSize: badgeBox.textSize
+      font.bold: true
     }
   }
 }
