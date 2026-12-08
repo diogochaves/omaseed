@@ -304,6 +304,10 @@ Q_SIGNALS:
     /// The widget's ask band (DECISIONS C67 WT7, WT10: `ActivateAction("ask")`): Main.qml
     /// brings the open ask's window forward; nothing without one. The main window stays put.
     void askForwardRequested();
+    /// The widget's "and N more in omaseed ›" and its `n` (DECISIONS C67 WT5:
+    /// `ActivateAction("needs-you")`): MainView selects the rail's needs you; main.cpp brings
+    /// the window up.
+    void showNeedsYouRequested();
     /// The add sheet in the main window, blank: the hero's `+`, `a` and "+ add" from inside
     /// it, and `requestAdd`'s `main` route for the shared menu and the bus (C35 W2, W6).
     /// MainView opens the sheet (or holds it during first run).

@@ -100,8 +100,9 @@ public slots:
                         const QVariantMap &platform_data)
     {
         // The bar widget's actions (docs/20 §3): "settings" (the popup's gear), "retry"
-        // (`r` while the server is unreachable) and "ask" (the open ask's window brought
-        // forward, DECISIONS C67 WT10); `omaseed --quit`'s "quit" (#128); and
+        // (`r` while the server is unreachable), "ask" (the open ask's window brought
+        // forward, DECISIONS C67 WT10) and "needs-you" (the window on its needs-you group,
+        // C67 WT5); `omaseed --quit`'s "quit" (#128); and
         // `omaseed --open`'s "add", "search", "settings" (DECISIONS C36 M5). Any
         // other name is accepted and ignored, as the spec allows. The tray and the notices
         // talk to the running process directly.
@@ -490,7 +491,8 @@ void SingleInstance::handleActivateAction(const QString &name, const QVariantMap
 {
     // "add" and "search" join "settings" for `omaseed --open` (C36 M5).
     if (!openPages().contains(name) && name != QLatin1String("retry") &&
-        name != QLatin1String("quit") && name != QLatin1String("ask")) {
+        name != QLatin1String("quit") && name != QLatin1String("ask") &&
+        name != QLatin1String("needs-you")) {
         qCInfo(lcInstance).noquote() << QStringLiteral("unknown action %1 ignored").arg(name);
         return;
     }

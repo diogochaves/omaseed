@@ -253,6 +253,7 @@ these actions from the widget; any other name is ignored:
 | `search` | raises omaseed on its search (Search Torrents, C67 WT4) |
 | `retry` | polls an unreachable server now, as the app's "retry now" does (`r`); no window |
 | `ask` | brings the open ask's window forward (C67 WT7, WT10); nothing without one, and the main window stays where it is |
+| `needs-you` | raises omaseed on its needs-you group (the popup's "and N more in omaseed ›" and `n`, C67 WT5) |
 
 ```
 busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed \

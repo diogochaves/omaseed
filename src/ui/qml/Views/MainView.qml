@@ -2202,6 +2202,15 @@ Item {
             root._openPendingSearch();
         }
 
+        /// The widget's "and N more in omaseed ›" and `n` (DECISIONS C67 WT5): the library on
+        /// the rail's needs you, as `1` picks it. First run has no library to show.
+        function onShowNeedsYouRequested(): void {
+            if (root.firstRun)
+                return;
+            root.setView("library");
+            root.selectQuestion(TorrentFilterModel.NeedsYou);
+        }
+
         /// The first answer, or a failure: a held `--open search` is settled.
         function onFeaturesChanged(): void {
             Qt.callLater(root._openPendingSearch);

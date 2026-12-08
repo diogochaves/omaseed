@@ -100,9 +100,10 @@ signals:
     void openRequested(const QStringList &uris, bool atLaunch);
     /// `org.freedesktop.Application.ActivateAction` with a known action, from the bar widget:
     /// "settings" (the popup's gear) raises the window on omaseed's settings, "retry" polls an
-    /// unreachable server now, with no window; from `omaseed --quit` (#128), "quit"; and from
-    /// `omaseed --open` (C36 M5), "add", "search" and "settings". `atLaunch` is true for this
-    /// process's own `--open`, which C35 routes as a launch's own URIs.
+    /// unreachable server now, with no window, "ask" brings the open ask forward and
+    /// "needs-you" raises the window on its needs-you group (DECISIONS C67 WT5, WT7); from `omaseed
+    /// --quit` (#128), "quit"; and from `omaseed --open` (C36 M5), "add", "search" and "settings".
+    /// `atLaunch` is true for this process's own `--open`, which C35 routes as a launch's own URIs.
     void actionRequested(const QString &name, bool atLaunch);
 
 private:

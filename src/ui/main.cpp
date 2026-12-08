@@ -863,6 +863,7 @@ int main(int argc, char *argv[])
     // brings the window up for them.
     QObject::connect(&omaseedApp, &omaseed::app::App::openSettings, &app, showWindow);
     QObject::connect(&omaseedApp, &omaseed::app::App::openSearchRequested, &app, showWindow);
+    QObject::connect(&omaseedApp, &omaseed::app::App::showNeedsYouRequested, &app, showWindow);
 
     // Notifications (spec §6): the tray icon already reflects the same events through
     // App::updateTray; this is the desktop toast side. Xdg is attached so "open folder" can
@@ -997,6 +998,9 @@ int main(int argc, char *argv[])
                 applyActivationToken(singleInstance);
                 Q_EMIT omaseedApp.askForwardRequested();
             }
+            // C67 WT5: the widget's "and N more in omaseed ›" and `n`.
+            else if (name == QLatin1String("needs-you"))
+                Q_EMIT omaseedApp.showNeedsYouRequested();
         });
     // A widget add remembered its category: the next status write carries it at once.
     QObject::connect(&statusService,
