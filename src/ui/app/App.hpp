@@ -2241,7 +2241,11 @@ public:
     /// The portal's save dialog, proposing `~/torrents-<server>-<date>.omaseed-torrents`.
     Q_INVOKABLE QString pickTorrentsExportPath() const;
     /// Writes every torrent of the server to `path`; `torrentsExportFinished` says how it went.
-    Q_INVOKABLE void exportTorrents(const QString &path);
+    /// `nameBack` (a Transmission's alone, DECISIONS C66 PB2: the pane's "name unfinished files
+    /// back"): the torrents `torrentsPartialCount` counts are checked first with "Add .part to
+    /// unfinished files" held off, so Transmission names their files back from NAME.part; the
+    /// result says what became of the setting (PB4).
+    Q_INVOKABLE void exportTorrents(const QString &path, bool nameBack = false);
     /// The portal's open dialog for a torrents export.
     Q_INVOKABLE QString pickTorrentsImportFile() const;
     /// Reads `path` and what the server has, then hands the sheet its rows through
@@ -2283,6 +2287,9 @@ public:
     void finishLinksIn(const QString &journal);
     /// How long between two looks at the journal's links; a test shortens it.
     void setLinksInterval(std::chrono::milliseconds interval) { m_linksInterval = interval; }
+    /// How often a Transmission export's name-back checks are polled (C66 PB2); 0 keeps the
+    /// exporter's own. A test shortens it.
+    void setExportPollMs(int ms) { m_exportPollMs = ms; }
 
     // docs/DECISIONS.md C50 GT6 (#295): a torrent an agent removes is kept 30 days to add back
     // (core/RemovedKeep). `do remove` and the Agents row's add back… use these.
@@ -2325,8 +2332,26 @@ public:
     /// "" otherwise.
     Q_PROPERTY(QString torrentFilesNote READ torrentFilesNote NOTIFY torrentFilesChanged)
     QString torrentFilesNote() const { return m_torrentFilesNote; }
-    /// Asks the daemon where its .torrent files are and tries them from here.
+    /// Asks the daemon where its .torrent files are and tries them from here; on a
+    /// Transmission, counts the torrents that would leave with .part names too
+    /// (refreshTorrentsPartial).
     Q_INVOKABLE void refreshTorrentFilesReach();
+    /// DECISIONS C66 PB1, a Transmission's alone (0 elsewhere): the torrents an export would
+    /// write with unfinished files named NAME.part (TransmissionTorrentsExport::partialFiles):
+    /// those short of 100 %, or, where this machine sees every short one's folder, those with
+    /// a .part file. Asked with refreshTorrentFilesReach() and again after an export.
+    Q_PROPERTY(int torrentsPartialCount READ torrentsPartialCount NOTIFY torrentsPartialChanged)
+    int torrentsPartialCount() const { return m_torrentsPartialCount; }
+    /// The count is of torrents with a .part file found on disk, not of short ones.
+    Q_PROPERTY(
+        bool torrentsPartialDisksSeen READ torrentsPartialDisksSeen NOTIFY torrentsPartialChanged)
+    bool torrentsPartialDisksSeen() const { return m_torrentsPartialDisksSeen; }
+    /// The daemon's "Add .part to unfinished files" (`rename_partial_files`) at the last count.
+    Q_PROPERTY(
+        bool torrentsPartialSetting READ torrentsPartialSetting NOTIFY torrentsPartialChanged)
+    bool torrentsPartialSetting() const { return m_torrentsPartialSetting; }
+    /// Counts them again; clears the count on any engine but Transmission, or away.
+    void refreshTorrentsPartial();
     /// "their folder…": the portal's folder chooser, then useTorrentFilesFolder().
     Q_INVOKABLE void pickTorrentFilesFolder();
     /// Checks `folder` against the daemon's torrents: theirs, it is remembered for this
@@ -2336,6 +2361,7 @@ public:
 
 Q_SIGNALS:
     void torrentFilesChanged();
+    void torrentsPartialChanged();
     void torrentsBackupChanged();
     void torrentsExportFinished(const QString &text, bool ok);
     void torrentsImportRead(const QVariantMap &info);
@@ -2372,6 +2398,16 @@ private:
     /// The folder the last reach found the files under; "" for where the daemon says.
     QString m_torrentFilesFrom;
     int m_torrentFilesAsk = 0; ///< the ask on its way; an older one's answer is dropped
+    /// C66 PB1: the last count of torrents that would leave with .part names.
+    int m_torrentsPartialCount = 0;
+    bool m_torrentsPartialDisksSeen = false;
+    bool m_torrentsPartialSetting = false;
+    int m_torrentsPartialAsk = 0; ///< the count on its way; an older one's answer is dropped
+    int m_exportPollMs = 0;       ///< setExportPollMs
+    /// The words after an export's name-back run (C66 PB4), "" when there was none to say.
+    QString torrentsExportNames(const omaseed::core::TorrentsExport::Outcome &outcome,
+                                bool nameBack,
+                                int partial) const;
     QPointer<omaseed::core::TorrentsImport> m_torrentsImport;
     QPointer<omaseed::core::TransmissionTorrentsImport> m_transmissionImport;
     /// The run finishing imported links (C40 X7), while one is on its way.

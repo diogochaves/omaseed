@@ -108,10 +108,11 @@ omaseed_add_test(tst_app_transmission
 )
 
 # #88 (C40 X1, X3): Settings › Transmission › Backup's export in the app: the engine's exporter,
-# whether its .torrent files are read from here, the folder given for them.
+# whether its .torrent files are read from here, the folder given for them; C66's name-back,
+# its words read with the English catalogue (C41).
 omaseed_add_test(tst_app_transmissionbackup
     SOURCES tst_app_transmissionbackup.cpp
-    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    LIBRARIES omaseed::app omaseed::core omaseed::i18n omaseed::integration Qt6::Network
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 

@@ -106,14 +106,16 @@ TestCase {
     // folder. A daemon that doesn't tell where they are is out of sight from the first answer,
     // with no folder to show: the warning lead and both buttons, at once.
     function test_a_deluge_says_label_and_may_tell_no_folder() {
-        const summary = "214 torrents with their folders, label, limits and renames, in one private file.";
+        const summary
+              = "214 torrents with their folders, label, limits and renames, in one private file.";
         const pane = testCase.make({
                                        "folder": "~/.config/deluge/state",
                                        "serverName": "cellar",
                                        "summary": summary
                                    });
         const row = testCase.childNamed(pane, "engineExportRow");
-        compare(row.description, summary + " Its .torrent files are read from ~/.config/deluge/state.");
+        compare(row.description, summary
+                + " Its .torrent files are read from ~/.config/deluge/state.");
         compare(row.lead, "");
         verify(!testCase.childNamed(pane, "engineFolderButton").visible);
         compare(testCase.childNamed(pane, "engineExportButton").text, "export…");
@@ -122,7 +124,8 @@ TestCase {
         pane.reach = "unreadable";
         verify(pane.unseen);
         compare(row.lead, "omaseed can't see cellar's .torrent files");
-        verify(row.description.indexOf("Give their folder as this machine sees it, or export links") >= 0);
+        verify(row.description.indexOf(
+                   "Give their folder as this machine sees it, or export links") >= 0);
         const folder = testCase.childNamed(pane, "engineFolderButton");
         verify(folder.visible);
         compare(folder.text, "their folder…");
@@ -310,5 +313,101 @@ TestCase {
         const note = testCase.childNamed(pane, "engineBackupNote");
         verify(note.visible);
         compare(note.text, pane.note);
+    }
+
+    // C66 PB1: N short of 100 % on a Transmission. A yellow line under the export row, its
+    // switch "name unfinished files back" on; nothing new at 0, while an export runs or away.
+    function test_the_part_line_shows_for_short_torrents() {
+        const pane = testCase.make();
+        const line = testCase.childNamed(pane, "engineNameBackLine");
+        verify(!line.visible);
+        compare(pane.cursorCount, 2);
+        compare(pane.importCursor, 1);
+        compare(pane.nameBackCursor, -1);
+
+        pane.partialCount = 3;
+        verify(line.visible);
+        const text = testCase.childNamed(pane, "engineNameBackText");
+        compare(text.text,
+                "3 are short of 100 %: Transmission may have named their unfinished files .part, and qBittorrent or Deluge would not find them. omaseed checks those 3 first; they pause while they are checked, and Transmission names the files back.");
+        compare(testCase.childNamed(pane, "engineNameBackMark").color, Theme.yellow);
+        // Under the export row, above the import row.
+        const exportRow = testCase.childNamed(pane, "engineExportRow");
+        const importRow = testCase.childNamed(pane, "engineImportRow");
+        // The layout places the line at its next polish.
+        tryVerify(() => exportRow.mapToItem(pane, 0, 0).y < line.mapToItem(pane, 0, 0).y);
+        tryVerify(() => line.mapToItem(pane, 0, 0).y < importRow.mapToItem(pane, 0, 0).y);
+
+        // Where the disks are seen, the count is of .part files.
+        pane.partialDisksSeen = true;
+        pane.partialCount = 1;
+        compare(text.text,
+                "1 has unfinished files named .part: qBittorrent or Deluge would not find them. omaseed checks it first; it pauses while it is checked, and Transmission names the files back.");
+
+        pane.running = "export";
+        verify(!line.visible);
+        pane.running = "";
+        verify(line.visible);
+        pane.connected = false;
+        verify(!line.visible);
+        pane.connected = true;
+        pane.partialCount = 0;
+        verify(!line.visible);
+    }
+
+    // C66 PB1: the switch, on by default, and the cost said only while it is on; the modal's
+    // cursor reaches it between the two rows, and the choice goes with the export.
+    function test_the_switch_and_the_choice() {
+        const pane = testCase.make({
+                                       "partialCount": 2
+                                   });
+        const toggle = testCase.childNamed(pane, "engineNameBackSwitch");
+        const text = testCase.childNamed(pane, "engineNameBackText");
+        verify(toggle.visible);
+        compare(toggle.text, "name unfinished files back");
+        verify(toggle.checked);
+        verify(pane.nameBack);
+        compare(pane.cursorCount, 3);
+        compare(pane.nameBackCursor, 1);
+        compare(pane.importCursor, 2);
+        pane.cursor = 1;
+        verify(toggle.hasCursor);
+        verify(!testCase.childNamed(pane, "engineImportRow").hasCursor);
+        pane.cursor = 2;
+        verify(testCase.childNamed(pane, "engineImportRow").hasCursor);
+
+        testCase.childNamed(pane, "engineExportButton").clicked();
+        compare(exportSpy.count, 1);
+        compare(exportSpy.signalArguments[0][0], true);
+
+        // Off by a click: the cost goes, the line stays as a warning.
+        mouseClick(toggle);
+        verify(!pane.nameBack);
+        verify(!toggle.checked);
+        compare(rowSpy.signalArguments[rowSpy.count - 1][0], 1);
+        compare(text.text,
+                "2 are short of 100 %: Transmission may have named their unfinished files .part, and qBittorrent or Deluge would not find them.");
+        testCase.childNamed(pane, "engineExportRow").clicked();
+        compare(exportSpy.count, 2);
+        compare(exportSpy.signalArguments[1][0], false);
+
+        // The modal's enter or space: back on.
+        pane.toggleNameBack();
+        verify(toggle.checked);
+        testCase.childNamed(pane, "engineExportButton").clicked();
+        compare(exportSpy.signalArguments[2][0], true);
+
+        // Nothing short: no choice to send.
+        pane.partialCount = 0;
+        testCase.childNamed(pane, "engineExportButton").clicked();
+        compare(exportSpy.signalArguments[3][0], false);
+        compare(pane.cursorCount, 2);
+
+        // Another server: on again.
+        pane.partialCount = 2;
+        pane.toggleNameBack();
+        verify(!pane.nameBack);
+        pane.serverName = "cellar";
+        verify(pane.nameBack);
     }
 }

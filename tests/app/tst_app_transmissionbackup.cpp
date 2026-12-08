@@ -15,6 +15,7 @@
 #include "core/TorrentModel.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "ui/app/App.hpp"
+#include "ui/i18n/Translations.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -54,6 +55,7 @@ class TestAppTransmissionBackup : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase();
     void init();
     void cleanup();
 
@@ -63,6 +65,10 @@ private Q_SLOTS:
     void aRememberedFolderThatWentFallsBack();
     void aQbittorrentAsksNothing();
     void oneTorrentIsKeptForAnAgentsRemove();
+    void shortTorrentsAreCountedForThePane();
+    void namesBackWithTheSettingHeldOff();
+    void namesBackWithTheSettingAlreadyOff();
+    void theSwitchOffTouchesNothing();
 
 private:
     /// A recorded row as the torrent of `fixtureName`, its .torrent in `m_folder`, the daemon
@@ -74,14 +80,25 @@ private:
     /// Saves the daemon as "seedbox", starts `app` on it and waits for its torrents.
     QString startOn(App &app);
     bool settled(App &app, const QString &reach);
-    QString exportTo(App &app, const QString &path);
+    QString exportTo(App &app, const QString &path, bool nameBack = false);
+    /// fill(m_folder) with the single file at 50 %, then `app` on it with the count asked.
+    QString startShort(App &app);
 
     std::unique_ptr<QTemporaryDir> m_home;
     std::unique_ptr<FakeServer> m_server;
     std::unique_ptr<FakeTransmission> m_wire;
     PollAnswers m_library;
     QString m_folder;
+    QStringList m_verified;   ///< torrent_verify's ids, in order
+    QList<bool> m_settingSet; ///< each rename_partial_files session_set sent
+    int m_checkingGets = 0;   ///< torrent_gets until the checks asked end
 };
+
+void TestAppTransmissionBackup::initTestCase()
+{
+    // The `%n` lines read as people read them (DECISIONS C41).
+    QVERIFY(omaseed::i18n::installTranslations(QCoreApplication::instance()));
+}
 
 void TestAppTransmissionBackup::init()
 {
@@ -97,8 +114,31 @@ void TestAppTransmissionBackup::init()
     m_server = std::make_unique<FakeServer>();
     m_wire = std::make_unique<FakeTransmission>();
     m_server->setHandler(m_wire->handler());
+    m_verified.clear();
+    m_settingSet.clear();
+    m_checkingGets = 0;
     m_wire->answer = [this](const QString &method, const QJsonObject &params) {
         const QJsonArray ids = params.value(QStringLiteral("ids")).toArray();
+        // C66 PB2: the setting, and checks that last two torrent_gets.
+        if (method == QLatin1String("session_set")) {
+            for (auto it = params.begin(); it != params.end(); ++it)
+                m_library.sessionGet.insert(it.key(), it.value());
+            if (params.contains(QStringLiteral("rename_partial_files")))
+                m_settingSet.append(params.value(QStringLiteral("rename_partial_files")).toBool());
+            return QJsonObject();
+        }
+        if (method == QLatin1String("torrent_verify")) {
+            for (const QJsonValue &id : ids) {
+                m_verified.append(id.toString());
+                m_library.byHash(id.toString()).insert(QStringLiteral("status"), 2);
+            }
+            m_checkingGets = 2;
+            return QJsonObject();
+        }
+        if (method == QLatin1String("torrent_get") && m_checkingGets > 0 && --m_checkingGets == 0) {
+            for (const QString &hash : std::as_const(m_verified))
+                m_library.byHash(hash).insert(QStringLiteral("status"), 0);
+        }
         if (method != QLatin1String("torrent_get") || ids.isEmpty())
             return m_library.answer(method, params);
         // Only those asked for, as Transmission does with hashes for ids.
@@ -183,10 +223,28 @@ bool TestAppTransmissionBackup::settled(App &app, const QString &reach)
     return QTest::qWaitFor([&app, &reach]() { return app.torrentFilesReach() == reach; }, 5000);
 }
 
-QString TestAppTransmissionBackup::exportTo(App &app, const QString &path)
+QString TestAppTransmissionBackup::startShort(App &app)
+{
+    fill(m_folder);
+    for (QJsonObject &t : m_library.torrents)
+        t.insert(QStringLiteral("percent_done"), 1.0);
+    const QString single = TorrentFile::parse(torrentBytes("single_file_v1.torrent")).infoHashV1;
+    m_library.byHash(single).insert(QStringLiteral("percent_done"), 0.5);
+    const QString id = startOn(app);
+    if (id.isEmpty())
+        return {};
+    app.setExportPollMs(20);
+    app.refreshTorrentFilesReach();
+    if (!settled(app, QStringLiteral("readable")) ||
+        !QTest::qWaitFor([&app] { return app.torrentsPartialCount() == 1; }, 5000))
+        return {};
+    return single;
+}
+
+QString TestAppTransmissionBackup::exportTo(App &app, const QString &path, bool nameBack)
 {
     QSignalSpy finished(&app, &App::torrentsExportFinished);
-    app.exportTorrents(path);
+    app.exportTorrents(path, nameBack);
     if (app.torrentsBackupRunning() != QLatin1String("export"))
         return QStringLiteral("not running: ") + finished.value(0).value(0).toString();
     if (!finished.wait(5000))
@@ -220,7 +278,9 @@ void TestAppTransmissionBackup::theExportIsTransmissionsOwn()
     const QString path = m_home->filePath(QStringLiteral("out.omaseed-torrents"));
     // The one without metadata is a link on any engine: the words every export has.
     QCOMPARE(exportTo(app, path),
-             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link.")
+             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link."
+                            " 1 may have unfinished files named .part: qBittorrent or Deluge "
+                            "would not find them.")
                  .arg(path));
     QVERIFY(app.torrentsBackupRunning().isEmpty());
     QString error;
@@ -258,7 +318,9 @@ void TestAppTransmissionBackup::filesOutOfSightAreSaidAndGoInAsLinks()
     const QString path = m_home->filePath(QStringLiteral("links.omaseed-torrents"));
     QCOMPARE(exportTo(app, path),
              QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 3 went in as links: omaseed "
-                            "couldn't read their .torrent files.")
+                            "couldn't read their .torrent files."
+                            " 1 may have unfinished files named .part: qBittorrent or Deluge "
+                            "would not find them.")
                  .arg(path));
     const std::optional<TorrentsBackup::Contents> contents = TorrentsBackup::read(path);
     QVERIFY(contents.has_value());
@@ -306,7 +368,9 @@ void TestAppTransmissionBackup::aFolderGivenIsCheckedAndRemembered()
 
     const QString path = m_home->filePath(QStringLiteral("seen.omaseed-torrents"));
     QCOMPARE(exportTo(app, path),
-             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link.")
+             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link."
+                            " 1 may have unfinished files named .part: qBittorrent or Deluge "
+                            "would not find them.")
                  .arg(path));
     QCOMPARE(TorrentsBackup::read(path)->manifest.magnets, 1);
 
@@ -423,6 +487,93 @@ void TestAppTransmissionBackup::oneTorrentIsKeptForAnAgentsRemove()
     QVERIFY2(unreachable.second.startsWith(QStringLiteral("omaseed can't keep a way back for ")),
              qPrintable(unreachable.second));
     QCOMPARE(RemovedKeep::list().size(), 2);
+    app.engine()->stop();
+}
+
+// DECISIONS C66 PB1: the pane's N, asked with the reach. The fixtures' folders aren't on this
+// machine, so it is the short torrents, not counted from the disks; 0 on another engine.
+void TestAppTransmissionBackup::shortTorrentsAreCountedForThePane()
+{
+    App app;
+    QSignalSpy changed(&app, &App::torrentsPartialChanged);
+    QVERIFY(!startShort(app).isEmpty());
+    QCOMPARE(app.torrentsPartialCount(), 1);
+    QVERIFY(!app.torrentsPartialDisksSeen());
+    QVERIFY(app.torrentsPartialSetting());
+    QVERIFY(changed.size() >= 1);
+    // Nothing is checked or changed by a count.
+    QVERIFY(m_verified.isEmpty());
+    QVERIFY(m_settingSet.isEmpty());
+    app.engine()->stop();
+
+    App demo;
+    demo.loadDemo(4);
+    demo.refreshTorrentFilesReach();
+    QCOMPARE(demo.torrentsPartialCount(), 0);
+}
+
+// C66 PB2, PB4: the switch on with the setting on. Off before the check of that one torrent,
+// on again after, the running line saying the checks, and the result saying so.
+void TestAppTransmissionBackup::namesBackWithTheSettingHeldOff()
+{
+    App app;
+    const QString single = startShort(app);
+    QVERIFY(!single.isEmpty());
+    QStringList lines;
+    connect(&app, &App::torrentsBackupChanged, &app, [&app, &lines] {
+        if (!lines.contains(app.torrentsBackupProgress()))
+            lines.append(app.torrentsBackupProgress());
+    });
+    const QString path = m_home->filePath(QStringLiteral("back.omaseed-torrents"));
+    QCOMPARE(exportTo(app, path, true),
+             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link. "
+                            "1 torrent has its unfinished files' names back from .part: Add .part "
+                            "to unfinished files was off while it was checked and is on again. A "
+                            "recheck while it is on names them .part again (Settings › "
+                            "Transmission › Downloads and files).")
+                 .arg(path));
+    QCOMPARE(m_verified, QStringList{single});
+    QCOMPARE(m_settingSet, (QList<bool>{false, true}));
+    QVERIFY(m_library.sessionGet.value(QStringLiteral("rename_partial_files")).toBool());
+    QVERIFY2(lines.contains(QStringLiteral("checking unfinished torrents: 0 of 1 done…")),
+             qPrintable(lines.join(QStringLiteral(" | "))));
+    QVERIFY(TorrentsBackup::read(path).has_value());
+    app.engine()->stop();
+}
+
+// C66 PB4: the setting already off. The check alone names the files back, and nothing is set.
+void TestAppTransmissionBackup::namesBackWithTheSettingAlreadyOff()
+{
+    m_library.sessionGet.insert(QStringLiteral("rename_partial_files"), false);
+    App app;
+    const QString single = startShort(app);
+    QVERIFY(!single.isEmpty());
+    QVERIFY(!app.torrentsPartialSetting());
+    const QString path = m_home->filePath(QStringLiteral("off.omaseed-torrents"));
+    QCOMPARE(exportTo(app, path, true),
+             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link. "
+                            "1 torrent has its unfinished files' names back from .part; Add .part "
+                            "to unfinished files was already off.")
+                 .arg(path));
+    QCOMPARE(m_verified, QStringList{single});
+    QVERIFY(m_settingSet.isEmpty());
+    app.engine()->stop();
+}
+
+// C66 PB2: the switch off. The run checks nothing and sets nothing; the result keeps the
+// pane's warning.
+void TestAppTransmissionBackup::theSwitchOffTouchesNothing()
+{
+    App app;
+    QVERIFY(!startShort(app).isEmpty());
+    const QString path = m_home->filePath(QStringLiteral("as-is.omaseed-torrents"));
+    QCOMPARE(exportTo(app, path, false),
+             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link. "
+                            "1 may have unfinished files named .part: qBittorrent or Deluge would "
+                            "not find them.")
+                 .arg(path));
+    QVERIFY(m_verified.isEmpty());
+    QVERIFY(m_settingSet.isEmpty());
     app.engine()->stop();
 }
 

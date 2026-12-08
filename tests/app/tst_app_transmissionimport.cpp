@@ -1001,7 +1001,7 @@ void TestAppTransmissionImport::cutOffImportPutsTheSettingBackLater()
     QVERIFY(QTest::qWaitFor([&app]() { return !app.outcomes()->current().isEmpty(); }, 5000));
     QCOMPARE(app.outcomes()->current().value(QStringLiteral("headline")).toString(),
              QStringLiteral("Transmission's Add .part to unfinished files is on again (it was off "
-                            "for an import)."));
+                            "while omaseed checked files)."));
     QVERIFY(partialOn());
     QVERIFY(!Import::holdsPartialNames(journal));
     app.engine()->stop();

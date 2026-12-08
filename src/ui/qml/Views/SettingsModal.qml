@@ -335,7 +335,7 @@ Item {
         if (root.inQbtBackup)
             return 5; // settings: export, import (#32), copy (#70); torrents: export, import (#33)
         if (root.inEngineBackup)
-            return engineBackupPane.canImport ? 2 : 1; // torrents: export, import (C40 X9)
+            return engineBackupPane.cursorCount; // export, the .part switch (C66), import (C40 X9)
         if (root.inQbtSearch)
             return searchPluginsPane.cursorCount;
         if (root.inQbt)
@@ -779,8 +779,13 @@ Item {
             return;
         }
         if (root.inEngineBackup) {
-            if (root.paneCursor === 1) {
+            if (root.paneCursor === engineBackupPane.importCursor) {
                 root.chooseTorrentsImport();
+                return;
+            }
+            // C66 PB1: enter or space flips "name unfinished files back".
+            if (root.paneCursor === engineBackupPane.nameBackCursor) {
+                engineBackupPane.toggleNameBack();
                 return;
             }
             // C40 X3: with the .torrent files out of sight, enter is "their folder…" and
@@ -788,7 +793,7 @@ Item {
             if (engineBackupPane.unseen && how !== "space")
                 root.chooseTorrentFilesFolder();
             else if (engineBackupPane.exporting || engineBackupPane.seen || engineBackupPane.unseen)
-                root.exportTorrents();
+                root.exportTorrents(engineBackupPane.exportNamesBack);
             return;
         }
         if (root.inQbt) {
@@ -901,8 +906,9 @@ Item {
         root.backupNoteError = error.length > 0;
     }
 
-    /// #33, docs/24 §4: "export…" under torrents, or "stop" while an export runs.
-    function exportTorrents(): void {
+    /// #33, docs/24 §4: "export…" under torrents, or "stop" while an export runs. `nameBack`:
+    /// a Transmission's "name unfinished files back" (C66 PB2).
+    function exportTorrents(nameBack = false): void {
         if (App.torrentsBackupRunning === "export") {
             App.cancelTorrentsBackup();
             return;
@@ -914,7 +920,7 @@ Item {
             return;
         bodyItem.forceActiveFocus(); // back from the file dialog
         root.backupNote = "";
-        App.exportTorrents(path);
+        App.exportTorrents(path, nameBack);
     }
 
     /// "their folder…" (docs/57 §4, C40 X3): the portal's folder chooser for the daemon's
@@ -3503,6 +3509,9 @@ Item {
                             note: root.backupNote
                             noteError: root.backupNoteError
                             objectName: "engineBackupPane"
+                            partialCount: App.torrentsPartialCount
+                            partialDisksSeen: App.torrentsPartialDisksSeen
+                            partialSetting: App.torrentsPartialSetting
                             progress: App.torrentsBackupProgress
                             reach: App.torrentFilesReach
                             running: App.torrentsBackupRunning
@@ -3510,7 +3519,16 @@ Item {
                             summary: App.torrentsExportSummary
                             visible: root.inEngineBackup
 
-                            onExportRequested: root.exportTorrents()
+                            onExportRequested: nameBack => root.exportTorrents(nameBack)
+                            // C66: the .part line comes and goes (a count, an export): the
+                            // cursor stays on the row it was on.
+                            onOffersNameBackChanged: {
+                                if (!root.inEngineBackup || root.paneCursor < 1)
+                                    return;
+                                const moved = engineBackupPane.offersNameBack ? root.paneCursor + 1
+                                                                              : Math.max(1, root.paneCursor - 1);
+                                root.paneCursor = Math.min(moved, engineBackupPane.cursorCount - 1);
+                            }
                             onFolderRequested: root.chooseTorrentFilesFolder()
                             onImportRequested: root.chooseTorrentsImport()
                             onRowClicked: row => {

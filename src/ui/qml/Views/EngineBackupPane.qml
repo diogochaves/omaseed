@@ -21,6 +21,14 @@ import Omaseed.Kit
 // while the file and the server are read, or an import runs, it says how far it got, and
 // "stop" ends an import.
 //
+// A Transmission's torrents short of 100 % may leave with their unfinished files named
+// NAME.part, which qBittorrent and Deluge never look for (docs/DECISIONS.md C66 PB1): with
+// `partialCount` above 0, a yellow line under the export row says so, as the import sheet's
+// .part line (C64 PN1), with a switch "name unfinished files back", on by default. On, the
+// line says what it costs, and the export asks for the checks first (PB2).
+//
+// The cursor rows: export 0, the switch 1 while its line shows, then import.
+//
 // The pane draws; the modal owns the cursor and the keys, and App the state.
 ColumnLayout {
     id: root
@@ -45,8 +53,17 @@ ColumnLayout {
     property bool noteError: false
     /// The engine takes a torrents file: the second row is there (features.torrentsImport).
     property bool canImport: true
-    /// The modal's cursor: 0 the export row, 1 the import row, -1 neither.
+    /// The modal's cursor: 0 the export row, then `nameBackCursor` and `importCursor`; -1
+    /// none.
     property int cursor: -1
+    /// C66 PB1: App.torrentsPartialCount, the torrents that would leave with .part names, and
+    /// whether that count is of .part files found on disk (App.torrentsPartialDisksSeen).
+    property int partialCount: 0
+    property bool partialDisksSeen: false
+    /// The daemon's "Add .part to unfinished files" (App.torrentsPartialSetting).
+    property bool partialSetting: true
+    /// The switch: on by default, and again for another server.
+    property bool nameBack: true
 
     readonly property bool exporting: root.running === "export"
     /// An import runs, or its file and the server are being read.
@@ -55,9 +72,19 @@ ColumnLayout {
     /// The files can't be read from here: the row offers their folder, or links.
     readonly property bool unseen: root.connected && !root.exporting && root.reach === "unreadable"
     readonly property bool seen: root.reach === "readable"
+    /// C66 PB1: the .part line and its switch show.
+    readonly property bool offersNameBack: root.connected && !root.exporting && root.partialCount
+                                           > 0
+    readonly property int nameBackCursor: root.offersNameBack ? 1 : -1
+    readonly property int importCursor: root.offersNameBack ? 2 : 1
+    /// The modal's cursor rows.
+    readonly property int cursorCount: 1 + (root.offersNameBack ? 1 : 0) + (root.canImport ? 1 : 0)
+    /// What the export asks for: the switch's choice, while its line shows.
+    readonly property bool exportNamesBack: root.offersNameBack && root.nameBack
 
-    /// "export…", "export links…" or "stop" was pressed.
-    signal exportRequested
+    /// "export…", "export links…" or "stop" was pressed; `nameBack` the switch's choice
+    /// (exportNamesBack).
+    signal exportRequested(nameBack: bool)
     /// "their folder…" was pressed.
     signal folderRequested
     /// "import…" or its "stop" was pressed.
@@ -65,7 +92,14 @@ ColumnLayout {
     /// Row `row` was clicked: the cursor goes to it.
     signal rowClicked(row: int)
 
+    /// The switch flipped, by its click or the modal's space.
+    function toggleNameBack(): void {
+        root.nameBack = !root.nameBack;
+    }
+
     spacing: Theme.space(8)
+
+    onServerNameChanged: root.nameBack = true
 
     ScopeLine {
         Layout.fillWidth: true
@@ -73,7 +107,8 @@ ColumnLayout {
         // C40 X2.
         text: qsTr(
                   "%1's own torrents, %2 %1 only. To move them to another server, export here and import there.").arg(
-                  root.serverName).arg(root.canImport ? qsTr("read from and sent to") : qsTr("read from"))
+                  root.serverName).arg(root.canImport ? qsTr("read from and sent to") : qsTr(
+                                                            "read from"))
     }
 
     Label {
@@ -111,7 +146,7 @@ ColumnLayout {
             if (root.unseen)
                 root.folderRequested();
             else if (root.exporting || root.seen)
-                root.exportRequested();
+                root.exportRequested(root.exportNamesBack);
         }
 
         ColumnLayout {
@@ -145,8 +180,68 @@ ColumnLayout {
 
                 onClicked: {
                     root.rowClicked(0);
-                    root.exportRequested();
+                    root.exportRequested(root.exportNamesBack);
                 }
+            }
+        }
+    }
+
+    // C66 PB1: as the import sheet's .part line (C64 PN1), its switch at the end.
+    RowLayout {
+        id: nameBackLine
+
+        Layout.fillWidth: true
+        Layout.leftMargin: Theme.space(4)
+        objectName: "engineNameBackLine"
+        spacing: Theme.space(8)
+        visible: root.offersNameBack
+
+        Label {
+            Layout.alignment: Qt.AlignTop
+            color: Theme.yellow
+            objectName: "engineNameBackMark"
+            size: "small"
+            text: "!"
+        }
+
+        Label {
+            Accessible.name: text
+            Accessible.role: Accessible.StaticText
+            Layout.fillWidth: true
+            dim: true
+            objectName: "engineNameBackText"
+            size: "small"
+            text: {
+                const n = root.partialCount;
+                const line = root.partialDisksSeen ? qsTr(
+                                                         "%n have unfinished files named .part: qBittorrent or Deluge would not find them.",
+                                                         "", n) : qsTr(
+                                                         "%n are short of 100 %: Transmission may have named their unfinished files .part, and qBittorrent or Deluge would not find them.",
+                                                         "", n);
+                return root.nameBack ? line + " " + qsTr(
+                                           "omaseed checks those %n first; they pause while they are checked, and Transmission names the files back.",
+                                           "", n) : line;
+            }
+            wrapMode: Text.WordWrap
+        }
+
+        Toggle {
+            id: nameBackSwitch
+
+            Accessible.description: root.partialSetting ? qsTr(
+                                                              "turn Transmission's Add .part to unfinished files off while those are checked, then back on") :
+                                                          qsTr("check those first, so Transmission names their files back")
+            Layout.alignment: Qt.AlignTop
+            checked: root.nameBack
+            hasCursor: root.cursor === root.nameBackCursor
+            objectName: "engineNameBackSwitch"
+            text: qsTr("name unfinished files back")
+
+            onToggled: {
+                // The pane says what the switch shows: keep it bound to `nameBack`.
+                nameBackSwitch.checked = Qt.binding(() => root.nameBack);
+                root.rowClicked(root.nameBackCursor);
+                root.toggleNameBack();
             }
         }
     }
@@ -161,14 +256,14 @@ ColumnLayout {
                                                                        qsTr("Connect to %1 to import: what is new is read against it.").arg(
                                                                            root.serverName)
         glyph: Glyphs.arrowUp
-        hasCursor: root.cursor === 1
+        hasCursor: root.cursor === root.importCursor
         objectName: "engineImportRow"
         opacity: root.importing || root.ready ? 1 : 0.55
         title: qsTr("Import torrents into %1").arg(root.serverName)
         visible: root.canImport
 
         onClicked: {
-            root.rowClicked(1);
+            root.rowClicked(root.importCursor);
             root.importRequested();
         }
 
@@ -180,7 +275,7 @@ ColumnLayout {
             text: root.running === "import" ? qsTr("stop") : qsTr("import…")
 
             onClicked: {
-                root.rowClicked(1);
+                root.rowClicked(root.importCursor);
                 root.importRequested();
             }
         }

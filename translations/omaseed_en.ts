@@ -123,7 +123,47 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+877"/>
+        <location line="+370"/>
+        <source>%n may have unfinished files named .part: qBittorrent or Deluge would not find them.</source>
+        <translation>
+            <numerusform>%n may have unfinished files named .part: qBittorrent or Deluge would not find them.</numerusform>
+            <numerusform>%n may have unfinished files named .part: qBittorrent or Deluge would not find them.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+12"/>
+        <source>%n torrents have their unfinished files&apos; names back from .part; Add .part to unfinished files was already off.</source>
+        <translation>
+            <numerusform>%n torrent has its unfinished files&apos; names back from .part; Add .part to unfinished files was already off.</numerusform>
+            <numerusform>%n torrents have their unfinished files&apos; names back from .part; Add .part to unfinished files was already off.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+11"/>
+        <source>%n torrents have their unfinished files&apos; names back from .part: Add .part to unfinished files was off while they were checked and is on again. A recheck while it is on names them .part again (Settings › Transmission › Downloads and files).</source>
+        <translation>
+            <numerusform>%n torrent has its unfinished files&apos; names back from .part: Add .part to unfinished files was off while it was checked and is on again. A recheck while it is on names them .part again (Settings › Transmission › Downloads and files).</numerusform>
+            <numerusform>%n torrents have their unfinished files&apos; names back from .part: Add .part to unfinished files was off while they were checked and is on again. A recheck while it is on names them .part again (Settings › Transmission › Downloads and files).</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+15"/>
+        <source>Add .part to unfinished files was turned on again during the checks, not by omaseed: %n may still have files named .part.</source>
+        <translation>
+            <numerusform>Add .part to unfinished files was turned on again during the checks, not by omaseed: %n may still have files named .part.</numerusform>
+            <numerusform>Add .part to unfinished files was turned on again during the checks, not by omaseed: %n may still have files named .part.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+9"/>
+        <source>Add .part to unfinished files couldn&apos;t be turned off (%1): %n may still have files named .part.</source>
+        <translation>
+            <numerusform>Add .part to unfinished files couldn&apos;t be turned off (%1): %n may still have files named .part.</numerusform>
+            <numerusform>Add .part to unfinished files couldn&apos;t be turned off (%1): %n may still have files named .part.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+601"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
             <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
@@ -179,7 +219,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+7071"/>
+        <location filename="../src/ui/app/App.cpp" line="+6995"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -274,7 +314,7 @@
 <context>
     <name>Details</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/Details.qml" line="+1771"/>
+        <location filename="../src/ui/qml/Views/Details.qml" line="+1778"/>
         <source>priority of %n selected…</source>
         <translation>
             <numerusform>priority of %n selected…</numerusform>
@@ -570,6 +610,33 @@
         <translation>
             <numerusform>This source lists %n tracker it doesn&apos;t have.</numerusform>
             <numerusform>This source lists %n trackers it doesn&apos;t have.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>EngineBackupPane</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/EngineBackupPane.qml" line="+216"/>
+        <source>%n have unfinished files named .part: qBittorrent or Deluge would not find them.</source>
+        <translation>
+            <numerusform>%n has unfinished files named .part: qBittorrent or Deluge would not find them.</numerusform>
+            <numerusform>%n have unfinished files named .part: qBittorrent or Deluge would not find them.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
+        <source>%n are short of 100 %: Transmission may have named their unfinished files .part, and qBittorrent or Deluge would not find them.</source>
+        <translation>
+            <numerusform>%n is short of 100 %: Transmission may have named its unfinished files .part, and qBittorrent or Deluge would not find them.</numerusform>
+            <numerusform>%n are short of 100 %: Transmission may have named their unfinished files .part, and qBittorrent or Deluge would not find them.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+3"/>
+        <source>omaseed checks those %n first; they pause while they are checked, and Transmission names the files back.</source>
+        <translation>
+            <numerusform>omaseed checks it first; it pauses while it is checked, and Transmission names the files back.</numerusform>
+            <numerusform>omaseed checks those %n first; they pause while they are checked, and Transmission names the files back.</numerusform>
         </translation>
     </message>
 </context>
@@ -954,7 +1021,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+310"/>
+        <location line="+313"/>
         <source>%n selected</source>
         <translation>
             <numerusform>%n selected</numerusform>
@@ -987,7 +1054,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+537"/>
+        <location line="+540"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -1011,7 +1078,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+227"/>
+        <location line="+246"/>
         <source>%n downloading on a busy hard disk · s stops the selected</source>
         <translation>
             <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
@@ -1019,7 +1086,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+992"/>
+        <location line="+1019"/>
         <source>%n of them are</source>
         <translation>
             <numerusform>%n of them is</numerusform>
@@ -1027,7 +1094,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+574"/>
+        <location line="+580"/>
         <source>%n stay</source>
         <translation>
             <numerusform>%n stays</numerusform>
@@ -1098,7 +1165,7 @@
 <context>
     <name>Rail</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/Rail.qml" line="+1853"/>
+        <location filename="../src/ui/qml/Views/Rail.qml" line="+1868"/>
         <source>%n server(s)</source>
         <translation>
             <numerusform>%n server</numerusform>
@@ -1334,7 +1401,7 @@
 <context>
     <name>SettingsModal</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1021"/>
+        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1027"/>
         <source>%1: %n token(s) left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</source>
         <translation>
             <numerusform>%1: %n token left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</numerusform>
@@ -1350,7 +1417,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1753"/>
+        <location line="+1757"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -1369,7 +1436,7 @@
 <context>
     <name>SettingsTable</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/SettingsTable.qml" line="+573"/>
+        <location filename="../src/ui/qml/Views/SettingsTable.qml" line="+608"/>
         <source>%n shown. The columns palette and the grips edit them too.</source>
         <translation>
             <numerusform>%n shown. The columns palette and the grips edit them too.</numerusform>
@@ -1446,8 +1513,8 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-6181"/>
-        <location line="+3047"/>
+        <location filename="../src/ui/app/App.cpp" line="-6105"/>
+        <location line="+3037"/>
         <location line="+35"/>
         <location line="+31"/>
         <location filename="../src/ui/app/AppServers.cpp" line="+406"/>
@@ -1466,7 +1533,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1841"/>
+        <location line="+1775"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1474,7 +1541,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+236"/>
+        <location line="+240"/>
         <source>%n servers</source>
         <translation>
             <numerusform>%n server</numerusform>
@@ -1506,7 +1573,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-807"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-948"/>
         <source>%n torrents with their folders, labels, limits and renames, in one private file.</source>
         <translation>
             <numerusform>%n torrent with its folder, labels, limits and renames, in one private file.</numerusform>
@@ -1530,7 +1597,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+595"/>
+        <location line="+736"/>
         <source>Import %n torrents into %1</source>
         <translation>
             <numerusform>Import %n torrent into %1</numerusform>

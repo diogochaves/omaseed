@@ -422,6 +422,7 @@ void App::askTorrentFilesReach(const QString &folder,
 
 void App::refreshTorrentFilesReach()
 {
+    refreshTorrentsPartial();
     const int ask = ++m_torrentFilesAsk;
     const bool keepsFiles = transmissionEngine() != nullptr || delugeEngine() != nullptr;
     if (!keepsFiles || m_demoMode || !m_hasServer || !m_engine->globalState()->connected()) {
@@ -462,6 +463,44 @@ void App::refreshTorrentFilesReach()
                     settle(directValid, directReadable, folder, QString());
                 });
         });
+}
+
+void App::refreshTorrentsPartial()
+{
+    const int ask = ++m_torrentsPartialAsk;
+    const auto set = [this](int count, bool disksSeen, bool setting) {
+        if (count == m_torrentsPartialCount && disksSeen == m_torrentsPartialDisksSeen &&
+            setting == m_torrentsPartialSetting)
+            return;
+        m_torrentsPartialCount = count;
+        m_torrentsPartialDisksSeen = disksSeen;
+        m_torrentsPartialSetting = setting;
+        Q_EMIT torrentsPartialChanged();
+    };
+    TransmissionEngine *transmission = transmissionEngine();
+    if (transmission == nullptr || m_demoMode || !m_hasServer ||
+        !m_engine->globalState()->connected()) {
+        set(0, false, false);
+        return;
+    }
+    // DECISIONS C66 PB1: where this machine sees the daemon's folders (the path map), the
+    // count is of torrents with a .part file. One session_get and one torrent_get.
+    TransmissionTorrentsExport::partialFiles(
+        transmission,
+        [this](const QString &serverPath) { return m_freeSpace.localPathFor(serverPath); },
+        this)
+        ->then(this,
+               [this, ask, transmission, set](
+                   const Result<TransmissionTorrentsExport::PartialFiles> &r) {
+                   if (ask != m_torrentsPartialAsk || transmissionEngine() != transmission)
+                       return;
+                   // Not answered: nothing is offered rather than a count that may be wrong.
+                   if (r.isError()) {
+                       set(0, false, false);
+                       return;
+                   }
+                   set(r.value().count(), r.value().disksSeen, r.value().renamePartialFiles);
+               });
 }
 
 void App::pickTorrentFilesFolder()
@@ -507,7 +546,74 @@ void App::useTorrentFilesFolder(const QString &folder)
                          });
 }
 
-void App::exportTorrents(const QString &path)
+QString
+App::torrentsExportNames(const TorrentsExport::Outcome &o, bool nameBack, int partial) const
+{
+    using PartialNames = TorrentsImportPlan::PartialNames;
+    // C66 PB2 off by the switch: the pane's line said so; the result says it again.
+    if (!nameBack) {
+        if (partial <= 0 || !o.ok)
+            return {};
+        return QCoreApplication::translate(
+            "App",
+            "%n may have unfinished files named .part: qBittorrent or Deluge would not find them.",
+            nullptr,
+            partial);
+    }
+    // C66 PB4, in C64 PN3's words: what became of "Add .part to unfinished files".
+    const int named = o.namedBack;
+    switch (o.partialNames) {
+    case PartialNames::Untouched:
+        // The setting was already off: the checks alone named the files back.
+        if (named > 0 && o.ok)
+            return QCoreApplication::translate(
+                "App",
+                "%n torrents have their unfinished files' names back from .part; Add .part to "
+                "unfinished files was already off.",
+                nullptr,
+                named);
+        return {};
+    case PartialNames::OffAndBack:
+        if (!o.ok)
+            return tr("Add .part to unfinished files is on again.");
+        if (named > 0)
+            return QCoreApplication::translate(
+                "App",
+                "%n torrents have their unfinished files' names back from .part: Add .part to "
+                "unfinished files was off while they were checked and is on again. A recheck "
+                "while it is on names them .part again (Settings › Transmission › Downloads and "
+                "files).",
+                nullptr,
+                named);
+        return {};
+    case PartialNames::StillOff:
+        return tr("Add .part to unfinished files is still off: files were being checked. "
+                  "omaseed turns it back on once they are done; it is in Settings › "
+                  "Transmission › Downloads and files.");
+    case PartialNames::ChangedMeanwhile:
+        if (named > 0)
+            return QCoreApplication::translate(
+                "App",
+                "Add .part to unfinished files was turned on again during the checks, not by "
+                "omaseed: %n may still have files named .part.",
+                nullptr,
+                named);
+        return {};
+    case PartialNames::NotTurnedOff:
+        if (named > 0)
+            return QCoreApplication::translate(
+                       "App",
+                       "Add .part to unfinished files couldn't be turned off (%1): %n may still "
+                       "have files named .part.",
+                       nullptr,
+                       named)
+                .arg(o.partialNamesWhy);
+        return {};
+    }
+    return {};
+}
+
+void App::exportTorrents(const QString &path, bool nameBack)
 {
     if (path.isEmpty())
         return;
@@ -540,16 +646,29 @@ void App::exportTorrents(const QString &path)
         setTorrentsRunning(QStringLiteral("export"),
                            tr("exporting %1 of %2…").arg(done).arg(total));
     };
-    const auto finished = [this, name = m_server.name, bare](
+    // C66 PB2: the switch acts on a Transmission alone; the count the pane showed, for the
+    // result's words when it was off.
+    nameBack = nameBack && transmission != nullptr;
+    const int partial = transmission != nullptr ? m_torrentsPartialCount : 0;
+    const auto finished = [this, name = m_server.name, bare, nameBack, partial](
                               QObject *exporter, const TorrentsExport::Outcome &outcome) {
         exporter->deleteLater();
         setTorrentsRunning(QString());
+        const QString names = torrentsExportNames(outcome, nameBack, partial);
+        const auto withNames = [&names](const QString &text) {
+            return names.isEmpty() ? text : text + QLatin1Char(' ') + names;
+        };
+        // The checks named files back: the pane counts again.
+        if (nameBack)
+            refreshTorrentsPartial();
         if (outcome.cancelled) {
-            Q_EMIT torrentsExportFinished(tr("Export stopped; no file was written."), false);
+            Q_EMIT torrentsExportFinished(withNames(tr("Export stopped; no file was written.")),
+                                          false);
             return;
         }
         if (!outcome.ok) {
-            Q_EMIT torrentsExportFinished(tr("Not exported: %1").arg(outcome.error), false);
+            Q_EMIT torrentsExportFinished(withNames(tr("Not exported: %1").arg(outcome.error)),
+                                          false);
             return;
         }
         // docs/34 D2 a: the result names the server.
@@ -572,6 +691,7 @@ void App::exportTorrents(const QString &path)
             text += QLatin1Char(' ') + count(outcome.gone,
                                              "1 torrent deleted meanwhile was left out.",
                                              "%1 torrents deleted meanwhile were left out.");
+        text = withNames(text);
         qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
         Q_EMIT torrentsExportFinished(text, true);
     };
@@ -597,6 +717,27 @@ void App::exportTorrents(const QString &path)
         auto *exporter = new TransmissionTorrentsExport(transmission, this);
         m_transmissionExport = exporter;
         exporter->setTorrentsFolder(folder);
+        if (nameBack) {
+            // C66 PB2: the setting held off is said in the import's journal, which is one
+            // run's at a time: a look at its links gives way, as for an import.
+            if (m_linksFinisher)
+                m_linksFinisher->cancel();
+            exporter->setNameBack(true);
+            if (m_exportPollMs > 0)
+                exporter->setPollMs(m_exportPollMs);
+            exporter->setJournalPath(TorrentsImport::Journal::pathFor(m_server.id));
+            exporter->setLocalPathFor(
+                [this](const QString &serverPath) { return m_freeSpace.localPathFor(serverPath); });
+            connect(exporter,
+                    &TransmissionTorrentsExport::checking,
+                    this,
+                    [this](int done, int total) {
+                        setTorrentsRunning(QStringLiteral("export"),
+                                           tr("checking unfinished torrents: %1 of %2 done…")
+                                               .arg(done)
+                                               .arg(total));
+                    });
+        }
         run(exporter);
     } else if (deluge != nullptr) {
         auto *exporter = new DelugeTorrentsExport(deluge, this);
@@ -1309,7 +1450,7 @@ void App::finishImportedLinks()
                     if (o.partialNames == TorrentsImportPlan::PartialNames::OffAndBack) {
                         const QString text =
                             tr("Transmission's Add .part to unfinished files is on again (it "
-                               "was off for an import).");
+                               "was off while omaseed checked files).");
                         qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
                         m_outcomes->reportWords({{QStringLiteral("kind"), QStringLiteral("done")},
                                                  {QStringLiteral("mark"), QStringLiteral("✓")},
