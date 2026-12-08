@@ -63,6 +63,22 @@
 # new line, five at 100 % and Half Done left stopped. Both daemons are cleaned of the walk's
 # torrents afterwards, their files left in the box.
 #
+# OMASEED_BACKUP_WALK_FROM=partback is the fourth, its own stage: a library leaving a Transmission
+# gets its .part names back (#361; DECISIONS C66 PB1-PB4). Two KiB torrents of the walk's own,
+# private, made in RAM (/tmp, a tmpfs; C63) and an hour old, added to the Transmission playground
+# (:8085, started and stopped if it wasn't up) with half their bytes wrong, so a verify with "Add
+# .part to unfinished files" (rename_partial_files) on stops them at 50 % and names their
+# unfinished files NAME.part (seen on disk). omaseed in a box on that playground, the RAM folder
+# bound in the box elsewhere and the server's path map saying where, so it sees the disks: Settings ›
+# Transmission › Backup's yellow line "2 have unfinished files named .part…" with its switch
+# "name unfinished files back" on; the export through the portal's save dialog; its result's
+# words (named back, the setting off while checked and on again); on disk every file named as
+# its torrent names it, no .part; the daemon's rename_partial_files on again; the torrents still
+# 50 %; the import journal holding no partialNames. Then the files named .part again (a verify),
+# omaseed started again, the switch turned off with space, a second export: the result repeats
+# the warning and nothing is renamed. The walk's torrents and the RAM folder are removed after,
+# the daemon's settings put back as they were.
+#
 # The Deluge stage needs deluge-web's password (DELUGE_TEST_PASS in the environment or in
 # dev.env, which test-server.sh start --deluge makes). Without it the stage is skipped, said
 # plainly, and the library goes from the Transmission straight back to the qBittorrent.
@@ -99,7 +115,7 @@ TARGET_PROFILE="$BOX_HOME/.local/share/qbittorrent-target"
 EXPORT="$BOX_HOME/torrents-box-$(date +%F).omaseed-torrents"
 MAGNET_HASH=dddddddddddddddddddddddddddddddddddddddd
 FROM="${OMASEED_BACKUP_WALK_FROM:-qbt}"
-case "$FROM" in qbt | crossing | hybrids) ;; *) echo "OMASEED_BACKUP_WALK_FROM is qbt, crossing or hybrids, not $FROM" >&2; exit 2 ;; esac
+case "$FROM" in qbt | crossing | hybrids | partback) ;; *) echo "OMASEED_BACKUP_WALK_FROM is qbt, crossing, hybrids or partback, not $FROM" >&2; exit 2 ;; esac
 # The Transmission playground (test-server.sh --transmission), for the crossing.
 TR_PORT="${OMASEED_TRANSMISSION_PORT:-8085}"
 TR_RPC="http://127.0.0.1:$TR_PORT/transmission/rpc"
@@ -120,6 +136,9 @@ DE_LABELS=""  # the labels the import made, removed afterwards
 HY_TR_IDS=()  # the hybrids stage's torrents as Transmission knows them (v1 hashes)
 HY_DE_IDS=()  # and as a Deluge may (either hash)
 HY_TR_PARTIAL_WAS=""  # the playground's rename_partial_files before the hybrids stage turned it on
+PB_DIR=""  # the partback stage's torrents' files, in RAM on this machine
+PB_BOX_DIR=/mnt/omaseed-partback  # where the box sees them (read-only)
+PB_INCOMPLETE_WAS=""  # the playground's incomplete_dir_enabled, when the partback stage turned it off
 INTERACTIVE=0
 OUT=""
 case "${1:-}" in
@@ -139,7 +158,7 @@ deluge_pass_known() {
     [ -n "${DELUGE_TEST_PASS:-}" ] && return 0
     [ -r "$DEV_ENV" ] && grep -q '^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}DELUGE_TEST_PASS=.' "$DEV_ENV" 2>/dev/null
 }
-if [ "$FROM" != qbt ]; then
+if [ "$FROM" = crossing ] || [ "$FROM" = hybrids ]; then
     if ! command -v deluged >/dev/null; then
         echo "no deluged (deluge): the Deluge stage is skipped; the library goes Transmission → qBittorrent"
     elif ! deluge_pass_known; then
@@ -224,7 +243,7 @@ expect_text() {
 # say. The Deluge's password is in the box's keyring (app-box.sh --and-deluge).
 write_servers() {
     python3 - "$1" "$TARGET_PORT" "http://127.0.0.1:$TR_PORT/transmission/web/" "$home/Torrents" "$SOURCE_DIR" \
-        "$DE_ON" "http://127.0.0.1:$DE_PORT/" "$DE_DAEMON" "$([ "$FROM" = hybrids ] && echo "$TR_PROFILE/downloads")" \
+        "$DE_ON" "http://127.0.0.1:$DE_PORT/" "$DE_DAEMON" "$(case "$FROM" in hybrids) echo "$TR_PROFILE/downloads" ;; partback) echo "$TR_PROFILE/downloads|$PB_DIR=$PB_BOX_DIR" ;; esac)" \
         >"$home/.config/omaseed/servers.json" <<'PY'
 import json, sys
 default, target_port, tr_web, remote, local, deluge_on, de_web, de_daemon, seen = sys.argv[1:]
@@ -234,7 +253,12 @@ def server(name, url, engine, path_map=(), **more):
 path_map = [{"remote": remote, "local": local}]
 # The hybrids stage: the daemon's download folder, bound in the box where it is here, so omaseed
 # reads the daemon's free space itself and sees its disks (C14 E11), as the padding needs.
-tr_map = path_map + ([{"remote": seen, "local": seen}] if seen else [])
+# The partback stage: that folder (the free space omaseed calibrates against) and its RAM
+# folder here, REMOTE=LOCAL, bound in the box at LOCAL.
+tr_map = list(path_map)
+for one in filter(None, seen.split("|")):
+    remote_seen, _, local_seen = one.partition("=")
+    tr_map.append({"remote": remote_seen, "local": local_seen or remote_seen})
 servers = [server("box", "http://127.0.0.1:8090", "qbittorrent"),
            server("transmission", tr_web, "transmission", tr_map)]
 if deluge_on == "1":
@@ -425,6 +449,9 @@ cleanup() {
         off_transmission
         [ -z "$HY_TR_PARTIAL_WAS" ] ||
             trpc session_set "{\"rename_partial_files\":$HY_TR_PARTIAL_WAS}" >/dev/null 2>&1 || true
+        [ -z "$PB_INCOMPLETE_WAS" ] ||
+            trpc session_set "{\"incomplete_dir_enabled\":$PB_INCOMPLETE_WAS}" >/dev/null 2>&1 || true
+        [ -z "$PB_DIR" ] || rm -rf -- "$PB_DIR"
         if [ "$TR_STARTED" = 1 ] && [ "$INTERACTIVE" = 0 ]; then
             "$repo/scripts/dev/test-server.sh" stop --transmission >/dev/null 2>&1 || true
             [ "$TR_MADE" = 0 ] || rm -rf "${TR_PROFILE:?}"
@@ -776,6 +803,215 @@ sys.exit(0 if len(whole) == 5 else 1)' "${HY_DE_IDS[@]}" 2>"$work/deluge-states"
     fi
 }
 
+# ---- the .part names on the way out (#361) -------------------------------------------------
+
+PB_SHORT=()  # the walk's unfinished files, NAME/FILE under PB_DIR
+
+# pb_torrents DIR: two private torrents of 16 KiB pieces with their files in DIR, an hour old
+# (C65), one piece of each written with other bytes: "Part One" (two files, the second wrong)
+# and "Part Two" (one file of two pieces, the second wrong). Their .torrent files go in
+# DIR/.torrents; prints "HASH<tab>NAME/FILE" a line, FILE the one Transmission names .part.
+pb_torrents() {
+    python3 -I - "$1" <<'PY'
+import hashlib, os, sys, time
+root = sys.argv[1]
+piece = 16384
+def enc(v):
+    if isinstance(v, int):
+        return b"i%de" % v
+    if isinstance(v, str):
+        v = v.encode()
+    if isinstance(v, bytes):
+        return b"%d:%s" % (len(v), v)
+    if isinstance(v, list):
+        return b"l" + b"".join(enc(x) for x in v) + b"e"
+    return b"d" + b"".join(enc(k) + enc(v[k]) for k in sorted(v)) + b"e"
+def block(seed):
+    out, b = b"", seed.encode()
+    while len(out) < piece:
+        b = hashlib.sha256(b).digest()
+        out += b
+    return out[:piece]
+old = time.time() - 3600
+os.makedirs(os.path.join(root, ".torrents"), exist_ok=True)
+# NAME: [(FILE, its pieces' seeds, the index of its wrong piece or None)]
+plans = {"Part One": [("one.bin", ["one-0"], None), ("two.bin", ["one-1"], 0)],
+         "Part Two": [("whole.bin", ["two-0", "two-1"], 1)]}
+for name, files in plans.items():
+    os.makedirs(os.path.join(root, name), exist_ok=True)
+    pieces, listed, short = b"", [], ""
+    for fname, seeds, wrong in files:
+        right = [block(s) for s in seeds]
+        pieces += b"".join(hashlib.sha1(p).digest() for p in right)
+        path = os.path.join(root, name, fname)
+        with open(path, "wb") as f:
+            f.write(b"".join(b"x" * piece if i == wrong else p for i, p in enumerate(right)))
+        os.utime(path, (old, old))
+        listed.append({"length": piece * len(seeds), "path": [fname]})
+        if wrong is not None:
+            short = fname
+    info = {"files": listed, "name": name, "piece length": piece, "pieces": pieces, "private": 1}
+    with open(os.path.join(root, ".torrents", name + ".torrent"), "wb") as f:
+        f.write(enc({"announce": "http://127.0.0.1:9/announce", "info": info}))
+    print("%s\t%s/%s" % (hashlib.sha1(enc(info)).hexdigest(), name, short))
+PY
+}
+
+# pb_ids: the walk's torrents' hashes, a JSON list.
+pb_ids() { python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${HY_TR_IDS[@]}"; }
+
+# pb_at PERCENT: both of the walk's torrents stopped, their check over, at PERCENT (any: -1).
+pb_at() {
+    trpc torrent_get "{\"ids\":$(pb_ids),\"fields\":[\"status\",\"percent_done\"]}" | python3 -c '
+import json, sys
+every, want = json.load(sys.stdin)["result"]["torrents"], float(sys.argv[1])
+sys.exit(0 if len(every) == 2 and all(t["status"] == 0 and (want < 0 or abs(t["percent_done"] - want) < 1e-9)
+                                       for t in every) else 1)' "$1"
+}
+
+# pb_parts: the files under PB_DIR named .part, one a line.
+pb_parts() { (cd "$PB_DIR" && find . -name '*.part' | sort); }
+
+# pb_setting NAME: the daemon's session setting NAME, true or false.
+pb_setting() {
+    trpc session_get "{\"fields\":[\"$1\"]}" |
+        python3 -c 'import json, sys; print(str(json.load(sys.stdin)["result"][sys.argv[1]]).lower())' "$1"
+}
+
+# pb_named_part: a verify of the walk's torrents with rename_partial_files on, so each ends at
+# 50 % with its wrong file named .part (checked on disk).
+pb_named_part() {
+    trpc torrent_verify "{\"ids\":$(pb_ids)}" >/dev/null || fail "torrent_verify refused"
+    sleep 0.5
+    wait_for "both checked to 50 %, stopped" 60 pb_at 0.5
+    local f
+    for f in "${PB_SHORT[@]}"; do
+        [ -e "$PB_DIR/$f.part" ] && [ ! -e "$PB_DIR/$f" ] ||
+            fail "$f is not named $f.part on disk (.part files: $(pb_parts | tr '\n' ' '))"
+    done
+    pass "on disk: $(printf '%s.part ' "${PB_SHORT[@]}")(Transmission's names), no file as the torrents name them"
+}
+
+# pb_open_backup: Settings › Transmission › Backup, the cursor on the export row.
+pb_open_backup() {
+    keys ctrl+shift+comma
+    keys 7
+    expect_text "Backup has the export row" "Export transmission's torrents"
+    keys l
+}
+
+# pb_journal_clear: omaseed's import journal for the Transmission holds no partialNames.
+pb_journal_clear() {
+    local journal="$home/.local/share/omaseed/imports/transmission.json"
+    [ ! -e "$journal" ] || ! grep -q '"partialNames"' "$journal"
+}
+
+# pb_export: enter on the export row, the portal's save dialog answered, the file written.
+pb_export() {
+    rm -f -- "$home/${TR_EXPORT#"$BOX_HOME"/}"
+    keys Return
+    omabox wait -b "$BOX" --timeout 10s window "Export Transmission's torrents" >/dev/null 2>&1 || fail "no save dialog"
+    choose_save "$BOX"
+    wait_for "the file is written" 60 in_box test -s "$TR_EXPORT"
+}
+
+partback_walk() {
+    local hash short others n f
+    step "Two short torrents on the Transmission" "In RAM on this machine (/tmp, a tmpfs; C63), two private torrents of 16 KiB pieces, their files an hour old with one piece's bytes wrong: Part One (one.bin whole, two.bin wrong) and Part Two (whole.bin, its second half wrong). Add .part to unfinished files (rename_partial_files) on for the stage and incomplete_dir off (each put back after); added paused to the playground, then a verify: both stop at 50 % and Transmission names the wrong files .part."
+    while IFS=$'\t' read -r hash short; do
+        HY_TR_IDS+=("$hash")
+        PB_SHORT+=("$short")
+    done < <(pb_torrents "$PB_DIR")
+    [ ${#HY_TR_IDS[@]} = 2 ] || fail "the two torrents weren't made"
+    pass "made in RAM: Part One and Part Two, their files an hour old"
+    off_transmission  # what an earlier run may have left
+    HY_TR_PARTIAL_WAS="$(pb_setting rename_partial_files)"
+    case "$HY_TR_PARTIAL_WAS" in true | false) ;; *) fail "the playground's rename_partial_files reads \"$HY_TR_PARTIAL_WAS\"" ;; esac
+    trpc session_set '{"rename_partial_files":true}' >/dev/null || fail "rename_partial_files can't be set on"
+    pass "the playground names unfinished files .part (rename_partial_files on; it was $HY_TR_PARTIAL_WAS)"
+    if [ "$(pb_setting incomplete_dir_enabled)" = true ]; then
+        PB_INCOMPLETE_WAS=true
+        trpc session_set '{"incomplete_dir_enabled":false}' >/dev/null || fail "incomplete_dir can't be turned off"
+        pass "the playground's incomplete_dir turned off for the stage"
+    fi
+    local added
+    for f in "Part One" "Part Two"; do
+        added="$(trpc torrent_add "$(python3 -c '
+import base64, json, sys
+print(json.dumps({"metainfo": base64.b64encode(open(sys.argv[1], "rb").read()).decode(), "paused": True,
+                  "download_dir": sys.argv[2]}))' "$PB_DIR/.torrents/$f.torrent" "$PB_DIR")")" || true
+        grep -q torrent_added <<<"$added" || fail "$f: the playground didn't add it ($added)"
+    done
+    pass "both added paused to the playground, in $PB_DIR"
+    wait_for "Transmission's own check on the add is over" 30 pb_at -1
+    pb_named_part
+    # C66 PB1: the pane counts the torrents with a .part file where the disks are seen and
+    # every short one where they aren't: the playground's others short of 100 % are unseen.
+    others="$(trpc torrent_get '{"fields":["hash_string","percent_done"]}' | python3 -c '
+import json, sys
+print(sum(1 for t in json.load(sys.stdin)["result"]["torrents"]
+          if t["hash_string"] not in sys.argv[1:] and t["percent_done"] < 1))' "${HY_TR_IDS[@]}")"
+    n=$((2 + others))
+    pass "the pane should count $n (the walk's 2, and $others other short torrents on the playground)"
+
+    step "Backup's .part line" "omaseed's server is the Transmission playground, its path map saying the daemon's $PB_DIR is $PB_BOX_DIR here (bound in the box, read-only) and its download folder where it is, so it sees the disks (C14 E11: the free space matches). Settings › Transmission (ctrl+shift+,), 7 for Backup, l to the rows. Under the export row, yellow: $n have unfinished files named .part: qBittorrent or Deluge would not find them. omaseed checks those $n first; they pause while they are checked, and Transmission names the files back. Its switch name unfinished files back, on."
+    write_servers transmission
+    "$APP_BOX" restart -b "$BOX" >/dev/null
+    pb_open_backup
+    expect_text "the .part line counts $n (C66 PB1)" "$n have unfinished files named .part: qBittorrent or Deluge would not find them. omaseed checks those $n first; they pause while they are checked, and Transmission names the files back."
+    if omabox tree -b "$BOX" --window omaseed --find 'name unfinished files back [checked]' >/dev/null 2>&1; then
+        pass "its switch name unfinished files back (engineNameBackSwitch) is on"
+    else
+        fail "no switch name unfinished files back, on, under the export row"
+    fi
+    shot "Settings › Transmission › Backup: the scope line, Export transmission's torrents (cursor), under it the yellow ! $n have unfinished files named .part: qBittorrent or Deluge would not find them. omaseed checks those $n first; they pause while they are checked, and Transmission names the files back. with the switch name unfinished files back, on, at its end; Import torrents into transmission." pane
+
+    step "Export with the names back" "enter on the export row; the portal's save dialog, enter. omaseed holds Add .part to unfinished files off (in the import journal), checks the short torrents, puts it back on. The result says so; on disk the files are named as the torrents name them, no .part; the daemon's setting on again; both still 50 %, stopped; the journal holds no hold."
+    pb_export
+    expect_text "the result names them back (C66 PB4)" "$n torrents have their unfinished files' names back from .part: Add .part to unfinished files was off while they were checked and is on again. A recheck while it is on names them .part again (Settings › Transmission › Downloads and files)." 60
+    not_shown "nothing reads as Not exported" "Not exported"
+    shot "The note under the rows: Exported transmission's torrents to ~/torrents-transmission-<date>.omaseed-torrents. $n torrents have their unfinished files' names back from .part: Add .part to unfinished files was off while they were checked and is on again. A recheck while it is on names them .part again (…). The .part line gone." note
+    for f in "${PB_SHORT[@]}"; do
+        [ -e "$PB_DIR/$f" ] && [ ! -e "$PB_DIR/$f.part" ] || fail "$f is not named back on disk"
+    done
+    [ -z "$(pb_parts)" ] || fail "files still named .part: $(pb_parts | tr '\n' ' ')"
+    pass "on disk: $(printf '%s ' "${PB_SHORT[@]}")named back, no file named .part"
+    [ "$(pb_setting rename_partial_files)" = true ] || fail "rename_partial_files is not on again after the export"
+    pass "the daemon's rename_partial_files is on again (C66 PB2)"
+    pb_at 0.5 || fail "the two are no longer stopped at 50 %"
+    pass "both still stopped at 50 %"
+    pb_journal_clear || fail "the import journal still holds partialNames: $(cat "$home/.local/share/omaseed/imports/transmission.json")"
+    pass "the import journal holds no partialNames"
+    not_shown "the .part line is gone, counted again after the export" "have unfinished files named .part"
+
+    step "Export with the switch off" "The files named .part again (a verify), omaseed started again, Backup again: the line, j to the switch, space turns it off (the line keeps its first sentence); k, enter, the save dialog, enter. The result repeats the warning; nothing is renamed; the setting is left on."
+    pb_named_part
+    "$APP_BOX" restart -b "$BOX" >/dev/null
+    pb_open_backup
+    expect_text "the .part line again" "$n have unfinished files named .part"
+    keys j
+    keys space
+    if omabox tree -b "$BOX" --window omaseed --find 'name unfinished files back [checked]' >/dev/null 2>&1; then
+        fail "the switch is still on after space"
+    fi
+    pass "the switch is off"
+    not_shown "the line drops what the checks cost" "omaseed checks those"
+    shot "Backup: the yellow ! $n have unfinished files named .part: qBittorrent or Deluge would not find them. alone, the switch off (cursor)." off
+    keys k
+    pb_export
+    expect_text "the result repeats the warning (C66 PB2)" "$n may have unfinished files named .part: qBittorrent or Deluge would not find them." 60
+    not_shown "nothing named back" "names back from .part"
+    shot "The note under the rows: Exported transmission's torrents to ~/…omaseed-torrents. $n may have unfinished files named .part: qBittorrent or Deluge would not find them." note-off
+    for f in "${PB_SHORT[@]}"; do
+        [ -e "$PB_DIR/$f.part" ] || fail "$f.part was renamed with the switch off"
+    done
+    pass "on disk: still $(printf '%s.part ' "${PB_SHORT[@]}")"
+    [ "$(pb_setting rename_partial_files)" = true ] || fail "rename_partial_files was turned off"
+    pass "rename_partial_files left on"
+    pb_journal_clear || fail "the import journal holds partialNames"
+    pass "the import journal holds no partialNames"
+}
+
 # ---- setup --------------------------------------------------------------------------------
 
 up_args=(--qbt -b "$BOX")
@@ -789,6 +1025,15 @@ if [ "$FROM" != qbt ]; then
         "$repo/scripts/dev/test-server.sh" start --transmission >/dev/null
     fi
     up_args+=(--and-transmission --ro-bind "$TR_PROFILE")
+    if [ "$FROM" = partback ]; then
+        # The stage's torrents' files in RAM here (C63): /tmp, a tmpfs on most systems (omabox
+        # binds nothing from /dev/shm). The box has a /tmp of its own, so it sees them at
+        # PB_BOX_DIR, which the server's path map says.
+        [ "$(findmnt -no FSTYPE -T /tmp 2>/dev/null)" = tmpfs ] ||
+            echo "note: /tmp is not a tmpfs here; the stage's few KiB go to disk" >&2
+        PB_DIR="$(mktemp -d /tmp/omaseed-partback-XXXX)"
+        up_args+=(--ro-bind "$PB_DIR:$PB_BOX_DIR")
+    fi
     if [ "$DE_ON" = 1 ]; then
         # The same for the Deluge playground. The box sees only its state folder, where the
         # daemon keeps the .torrent files: nothing else of its profile.
@@ -835,8 +1080,8 @@ EOF
 omabox run -b "$BOX" -d -- qbittorrent-nox "--profile=$TARGET_PROFILE" >/dev/null 2>&1
 wait_for "the target answers on :$TARGET_PORT" 20 target_api app/version
 
-if [ "$FROM" = hybrids ]; then
-    hybrids_walk
+if [ "$FROM" = hybrids ] || [ "$FROM" = partback ]; then
+    if [ "$FROM" = hybrids ]; then hybrids_walk; else partback_walk; fi
     echo
     echo "all $CHECKS checks passed"
     if [ "$INTERACTIVE" = 0 ]; then
