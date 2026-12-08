@@ -911,3 +911,117 @@ function askWaitLine(status, now) {
   var wait = askWait(status, now)
   return (wait !== "" ? "waiting " + wait + " · " : "") + "answered in the ask window"
 }
+
+// ------------------------------------------------------------------ folds
+
+// DECISIONS C67, amended 2026-12-08: every block of the popup folds from its head and the
+// widget remembers how each was left (folds.json beside its state, Service.qml), across
+// openings and shell restarts. A folded block keeps its head and one dim line.
+//   speed     the speed block (and the library's sentence under it), head "speeds"
+//   torrents  the launcher's rows, head "torrents"
+//   needs, arriving, landed   the groups, under their own heads
+// A head's cursor stop is "fold:<id>". All open at first.
+var FOLD_IDS = ["speed", "torrents", "needs", "arriving", "landed"]
+var FOLD_TITLES = { speed: "speeds", torrents: "torrents" }
+
+// The folds as saved (folds.json's text parsed, or anything): one boolean per block, the
+// missing ones open; the keys of the folds before C67 (share, alive, flight, lately) dropped.
+function foldsFrom(saved) {
+  var o = obj(saved)
+  var out = {}
+  for (var i = 0; i < FOLD_IDS.length; i++) out[FOLD_IDS[i]] = o[FOLD_IDS[i]] === true
+  return out
+}
+
+function folded(folds, id) {
+  return obj(folds)[id] === true
+}
+
+function foldKey(id) {
+  return "fold:" + id
+}
+
+// The block a head's stop folds, "" for a stop that is not a head.
+function foldOf(key) {
+  return typeof key === "string" && key.indexOf("fold:") === 0 ? key.slice(5) : ""
+}
+
+function toggleFold(folds, id) {
+  var next = foldsFrom(folds)
+  if (FOLD_IDS.indexOf(id) >= 0) next[id] = !next[id]
+  return next
+}
+
+// `z`: fold every block in `ids` (the ones drawn), or open them all when all are folded.
+function foldAll(folds, ids) {
+  var next = foldsFrom(folds)
+  var shown = list(ids).filter(function(id) { return FOLD_IDS.indexOf(id) >= 0 })
+  var anyOpen = shown.some(function(id) { return !next[id] })
+  for (var i = 0; i < shown.length; i++) next[shown[i]] = anyOpen
+  return next
+}
+
+// The popup's cursor stops, in order: the ask band, the speed block's head then its stops
+// while open, the rows' head then the rows while open, then the groups' (heads and rows, as
+// Groups.qml gives them, already without a folded group's rows). Each { key, section, block,
+// hash }: section "fold" for a head, else "ask", "speed", "menu" or "groups".
+function popupStops(parts) {
+  var p = obj(parts)
+  var folds = foldsFrom(p.folds)
+  var out = []
+  if (p.ask === true) out.push({ key: "ask", section: "ask", block: "", hash: "" })
+  out.push({ key: foldKey("speed"), section: "fold", block: "speed", hash: "" })
+  if (!folds.speed) list(p.speed).forEach(function(k) { out.push({ key: k, section: "speed", block: "speed", hash: "" }) })
+  out.push({ key: foldKey("torrents"), section: "fold", block: "torrents", hash: "" })
+  if (!folds.torrents) list(p.menu).forEach(function(k) { out.push({ key: k, section: "menu", block: "torrents", hash: "" }) })
+  list(p.groups).forEach(function(g) {
+    var o = obj(g)
+    var head = foldOf(o.key)
+    out.push({ key: String(o.key || ""), section: head !== "" ? "fold" : "groups", block: String(o.block || head),
+               hash: String(o.hash || "") })
+  })
+  return out
+}
+
+// Where the cursor opens: the rows' opening stop (MenuRows.openingKey: Add Torrent) while
+// the rows are open and it is a stop; otherwise the first head, never a row of another block.
+function openingStop(stops, menuOpening, folds) {
+  var s = list(stops)
+  if (!folded(folds, "torrents") && menuOpening)
+    for (var i = 0; i < s.length; i++) if (s[i].key === menuOpening) return menuOpening
+  if (!folded(folds, "torrents")) return ""
+  for (var j = 0; j < s.length; j++) if (s[j].section === "fold") return s[j].key
+  return ""
+}
+
+// A folded speed block's line: the mode word, its end, then ↓ ↑ now. Parts { text, tone }
+// as endLineParts has them ("turtle until 07:00 · ↓ 1.98 ↑ 0.49 MB/s").
+function speedFoldParts(status, speed, reachable) {
+  if (reachable === false) return [{ text: SPEED_DEAD_LINE, tone: "" }]
+  var mode = speedMode(status)
+  var until = altUntil(status)
+  var word = mode === "off" ? "normal" : mode
+  var p = [{ text: word, tone: mode === "off" ? "strong" : mode }]
+  if (until !== "") p.push({ text: " until " + until, tone: "" })
+  else if (mode === "burst") p.push({ text: " until you stop it", tone: "" })
+  var sp = obj(speed)
+  p.push({ text: " · " + Format.speedPair(num(sp.dl), num(sp.up)), tone: "" })
+  return p
+}
+
+function speedFoldText(status, speed, reachable) {
+  return speedFoldParts(status, speed, reachable).map(function(x) { return x.text }).join("")
+}
+
+// A folded rows block: each row's first word, "Pause · Add · Search · Settings" (Resume
+// while a pause is held).
+function menuFoldSummary(rows) {
+  return list(rows).map(function(r) { return String(obj(r).label || "").split(" ")[0] })
+    .filter(function(w) { return w !== "" }).join(" · ")
+}
+
+// A folded group: its count and its first row's name, "3 · Big Buck Bunny".
+function groupFoldSummary(count, rows) {
+  var first = list(rows).length > 0 ? String(obj(list(rows)[0]).name || "") : ""
+  return Math.max(0, Math.floor(num(count))) + (first !== "" ? " · " + first : "")
+}

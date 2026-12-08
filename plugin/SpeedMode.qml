@@ -85,9 +85,8 @@ Column {
     return false
   }
 
-  function endLineRich() {
-    if (!reachable) return Status.SPEED_DEAD_LINE
-    var parts = Status.endLineParts(status)
+  // Parts { text, tone } as styled text: "strong" the foreground, a mode its colour.
+  function rich(parts) {
     var out = ""
     for (var i = 0; i < parts.length; i++) {
       var t = parts[i].text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -97,6 +96,16 @@ Column {
       else out += t
     }
     return out
+  }
+
+  function endLineRich() {
+    return reachable ? rich(Status.endLineParts(status)) : Status.SPEED_DEAD_LINE
+  }
+
+  // The line the block keeps while folded (C67, amended 2026-12-08): the mode word in its
+  // colour, its end, then ↓ ↑ now (Status.speedFoldParts).
+  function foldSummaryRich() {
+    return rich(Status.speedFoldParts(status, speed, reachable))
   }
 
   width: parent ? parent.width : implicitWidth

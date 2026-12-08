@@ -135,7 +135,7 @@ Item {
             var s = status({ needsYou: { count: 5, rows: [needs("a"), needs("b"), needs("c")] } });
             var g = createTemporaryObject(groupsC, stage, { status: s });
             verify(!g.calm);
-            compare(keys(g), ["needs:a", "needs:b", "needs:c", "needs:more"]);
+            compare(keys(g), ["fold:needs", "needs:a", "needs:b", "needs:c", "needs:more"]);
             var texts = shownTexts(g);
             verify(texts.indexOf("NEEDS YOU") >= 0, texts);
             verify(texts.indexOf("5 fixes wait") >= 0, texts);
@@ -171,7 +171,7 @@ Item {
             });
             var g = createTemporaryObject(groupsC, stage, { status: s, landedCount: 2 });
             // A move has no torrent to show: no stop. Landed: two rows of three.
-            compare(keys(g), ["arr:d", "landed:l1", "landed:l2"]);
+            compare(keys(g), ["fold:arriving", "arr:d", "fold:landed", "landed:l1", "landed:l2"]);
             var texts = shownTexts(g);
             verify(texts.indexOf("ARRIVING") >= 0, texts);
             verify(texts.indexOf("LANDED TODAY") >= 0, texts);
@@ -184,15 +184,65 @@ Item {
             compare(bus.calls, [["OpenFolder", "l2"], ["ShowTorrent", "d"]]);
             // landedCount 0 hides the group.
             g.landedCount = 0;
-            compare(keys(g), ["arr:d"]);
+            compare(keys(g), ["fold:arriving", "arr:d"]);
         }
 
         function test_nothing_acts_while_the_server_does_not_answer() {
             var s = status({ needsYou: { count: 1, rows: [needs("a")] } });
             var g = createTemporaryObject(groupsC, stage, { status: s, reachable: false });
-            compare(keys(g), []);
+            // Its head still folds; no row is a stop.
+            compare(keys(g), ["fold:needs"]);
             verify(!g.activate("needs:a"));
             compare(bus.calls, []);
+        }
+
+        // C67, amended 2026-12-08: each group folds from its head; folded it keeps its head
+        // and one line, its count and first name, and its rows leave the cursor's stops.
+        function test_a_group_folds_to_its_count_and_first_name() {
+            var s = status({
+                needsYou: { count: 5, rows: [needs("a"), needs("b"), needs("c")] },
+                arriving: [{ kind: "download", hash: "d", name: "Big Buck Bunny", meta: "", fact: "", caption: "", sentence: "", progress: 0.5 },
+                           { kind: "download", hash: "e", name: "Sintel", meta: "", fact: "", caption: "", sentence: "", progress: 0.1 }]
+            });
+            var g = createTemporaryObject(groupsC, stage, { status: s, folds: Status.foldsFrom({ arriving: true }) });
+            compare(keys(g), ["fold:needs", "needs:a", "needs:b", "needs:c", "needs:more", "fold:arriving"]);
+            var texts = shownTexts(g);
+            verify(texts.indexOf("ARRIVING") >= 0, texts);
+            verify(texts.indexOf("2 · Big Buck Bunny") >= 0, texts);
+            verify(texts.indexOf("Sintel") < 0, texts);
+            verify(texts.indexOf("▸") >= 0 && texts.indexOf("▾") >= 0, texts);
+            // Needs you folded too: its rows, "and N more" and its aside go; its line stays.
+            g.folds = Status.foldsFrom({ needs: true, arriving: true });
+            compare(keys(g), ["fold:needs", "fold:arriving"]);
+            texts = shownTexts(g);
+            verify(texts.indexOf("5 · torrent a") >= 0, texts);
+            verify(texts.indexOf("and 2 more in omaseed ›") < 0, texts);
+            verify(texts.indexOf("missing files") < 0, texts);
+            // A group empty stays hidden, folded or not: landed has no head.
+            g.folds = Status.foldsFrom({ landed: true });
+            verify(shownTexts(g).indexOf("LANDED TODAY") < 0);
+            compare(g.shownFolds, ["needs", "arriving"]);
+        }
+
+        // A click on a head, or its press, asks the popup to fold that group; it says so to a
+        // screen reader.
+        function test_a_head_asks_to_fold() {
+            var s = status({ needsYou: { count: 1, rows: [needs("a")] } });
+            var g = createTemporaryObject(groupsC, stage, { status: s });
+            var asked = [];
+            g.foldToggled.connect(function (id) {
+                asked.push(id);
+            });
+            var heads = findAll(g, function (it) {
+                return it.Accessible.role === Accessible.Button && it.Accessible.name === "needs you, 1" && isShown(it);
+            });
+            compare(heads.length, 1);
+            compare(heads[0].Accessible.description, "unfolded");
+            heads[0].Accessible.pressAction();
+            mouseClick(heads[0]);
+            compare(asked, ["needs", "needs"]);
+            g.folds = Status.foldsFrom({ needs: true });
+            compare(heads[0].Accessible.description, "folded: 1, torrent a");
         }
 
         // WT7: the band shows only while an ask is open, says its words and wait, and ↵ brings

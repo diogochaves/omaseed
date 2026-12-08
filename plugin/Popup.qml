@@ -22,6 +22,10 @@ import "Status.js" as Status
 //             landed one's folder, `s` shows it
 //   foot      quit omaseed
 //
+// Every block (speeds, the rows as TORRENTS, each group) folds from its head (FoldHead.qml,
+// C67 amended 2026-12-08): a click, `space` or ↵ on the head, `z` for all; folded it keeps
+// one dim line. The Service remembers the folds (folds.json) across openings and restarts.
+//
 // Your share, Keeping alive, In flight, Lately and the hour of upload are gone (WT5).
 //
 // Add Torrent opens omaseed's add window with today's .torrent files in ~/Downloads and what
@@ -290,20 +294,50 @@ Panel {
 
   // ------------------------------------------------------------- cursor
 
-  // Every cursor stop in order: the ask band, the speed block's segments and chips (C67
-  // WT3), the launcher's rows, then the groups' rows. A stop with a `hash` is a torrent's row
-  // (`s` shows it).
+  // Every cursor stop in order (Status.popupStops): the ask band, the speed block's head and
+  // its segments and chips (C67 WT3), the rows' head and the launcher's rows, then the
+  // groups' heads and rows; a folded block keeps only its head. A stop with a `hash` is a
+  // torrent's row (`s` shows it).
   readonly property var targets: {
-    var out = []
-    if (!running) return out
-    if (askOpen) out.push({ key: "ask", section: "ask", hash: "" })
-    var speedKeys = speedMode ? speedMode.targets : []
-    for (var s = 0; s < speedKeys.length; s++) out.push({ key: speedKeys[s], section: "speed", hash: "" })
-    var rowKeys = menuRows ? menuRows.targets : []
-    for (var m = 0; m < rowKeys.length; m++) out.push({ key: rowKeys[m], section: "menu", hash: "" })
-    var groupStops = groups ? groups.targets : []
-    for (var g = 0; g < groupStops.length; g++) out.push({ key: groupStops[g].key, section: "groups", hash: groupStops[g].hash })
-    return out
+    if (!running) return []
+    return Status.popupStops({
+      ask: askOpen,
+      speed: speedMode ? speedMode.targets : [],
+      menu: menuRows ? menuRows.targets : [],
+      groups: groups ? groups.targets : [],
+      folds: folds
+    })
+  }
+
+  // ------------------------------------------------------------- folds
+
+  // C67, amended 2026-12-08: every block folds from its head, remembered by the Service in
+  // folds.json (one per bar, so all of them agree); without a Service, for this popup only.
+  property var localFolds: Status.foldsFrom({})
+  readonly property var folds: service ? service.folds : localFolds
+
+  function isFolded(id) { return Status.folded(folds, id) }
+
+  function setFolds(next) {
+    // Folding the block the cursor is in leaves the cursor on its head.
+    var t = targetAt(cursorKey)
+    if (t && t.section !== "fold" && t.block !== "" && Status.folded(next, t.block)) cursorKey = Status.foldKey(t.block)
+    if (service) service.setFolds(next)
+    else localFolds = next
+  }
+
+  function toggleFold(id) { setFolds(Status.toggleFold(folds, id)) }
+
+  // `z`: fold every block drawn, or open them all when all are folded.
+  function toggleAllFolds() {
+    var ids = targets.filter(function(t) { return t.section === "fold" }).map(function(t) { return t.block })
+    setFolds(Status.foldAll(folds, ids))
+  }
+
+  // `space`: fold or unfold the block whose head has the cursor.
+  function foldAtCursor() {
+    var id = Status.foldOf(cursorKey)
+    if (id !== "") toggleFold(id)
   }
 
   property string cursorKey: ""
@@ -311,9 +345,9 @@ Panel {
   readonly property string shownCursorKey: menuPart === "" ? cursorKey : ""
 
   // Where the cursor opens: the first of the launcher's rows that changes nothing, never a
-  // speed segment or Pause/Resume; with none of those, nowhere.
+  // speed segment or Pause/Resume, never a head; with the rows folded, the first head.
   function openingKey() {
-    return menuRows ? menuRows.openingKey : ""
+    return Status.openingStop(targets, menuRows ? menuRows.openingKey : "", folds)
   }
 
   function targetIndex(key) {
@@ -367,6 +401,7 @@ Panel {
     if (!running) { openApp(); return }
     var t = targetAt(cursorKey)
     if (!t) return
+    if (t.section === "fold") { toggleFold(t.block); return }
     if (t.section === "ask") { askBand.activate(); return }
     if (t.section === "speed") { if (speedMode) speedMode.activate(t.key); return }
     if (t.section === "menu") { if (menuRows) menuRows.activate(t.key); return }
@@ -398,14 +433,15 @@ Panel {
       list = [["j k", "move"], ["↵", "pick"], ["ctrl+s", "close"], ["esc", "back"]]
     } else {
       var t = targetAt(cursorKey)
-      var enter = !t ? "" : (t.section === "speed" ? (t.key.indexOf("len:") === 0 ? "length" : "pick")
+      var enter = !t ? "" : t.section === "fold" ? (isFolded(t.block) ? "unfold" : "fold")
+                  : (t.section === "speed" ? (t.key.indexOf("len:") === 0 ? "length" : "pick")
                   : t.section === "menu" ? "run"
                   : t.section === "ask" ? "show the ask"
                   : t.key === "needs:more" ? "omaseed"
                   : t.key.indexOf("landed:") === 0 ? "open folder"
                   : t.section === "groups" ? "show" : "")
       list = [["1 2 3", "speeds"], ["p", Status.pausedCount(status) > 0 ? "resume" : "pause"], ["a", "add"],
-              ["/", "search"], ["o", "omaseed"], ["j k", "move"]]
+              ["/", "search"], ["o", "omaseed"], ["j k", "move"], ["space", "fold"], ["z", "fold all"]]
       if (enter !== "") list.push(["↵", enter])
       if (t && t.hash) list.push(["s", "show"])
       if (needsYouCount > 0 && reachable) list.push(["n", "needs you"])
@@ -480,6 +516,8 @@ Panel {
         else if (ctrl && event.key === Qt.Key_V) root.paste()
         else if (ctrl) handled = false
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activate()
+        else if (event.key === Qt.Key_Space) root.foldAtCursor()
+        else if (event.text === "z") root.toggleAllFolds()
         else if (event.key === Qt.Key_Down || event.text === "j") root.moveCursor(1)
         else if (event.key === Qt.Key_Up || event.text === "k") root.moveCursor(-1)
         else if (event.text === "o") root.openApp()
@@ -845,11 +883,32 @@ Panel {
 
           // ====================================================== speed
 
+          // C67, amended 2026-12-08: the speed block's head; folded, the mode, its end and ↓ ↑.
+          FoldHead {
+            visible: root.page === "main" && root.running
+            width: parent.width
+            title: Status.FOLD_TITLES.speed
+            kanaId: "speeds"
+            folded: root.isFolded("speed")
+            summary: speedMode.foldSummaryRich()
+            spokenSummary: Status.speedFoldText(root.status, root.speedNow, root.reachable)
+            hasCursor: root.shownCursorKey === Status.foldKey("speed")
+            skin: root.skin
+            foreground: root.foreground
+            dim: root.dim
+            accent: root.accent
+            urgent: root.urgent
+            fontFamily: root.fontFamily
+            onToggled: root.toggleFold("speed")
+            onHovered: root.moveCursorTo(Status.foldKey("speed"))
+            onCursorItem: function(item) { root.reveal(item) }
+          }
+
           // Board 74 §2 (DECISIONS C67 WT1–WT3): ↓ ↑ and Normal · Turtle · Burst.
           SpeedMode {
             id: speedMode
             skin: root.skin
-            visible: root.page === "main" && root.running
+            visible: root.page === "main" && root.running && !root.isFolded("speed")
             width: parent.width
             status: root.status
             reachable: root.reachable
@@ -870,7 +929,7 @@ Panel {
 
           // The library's sentence, in the app's words (ScopeSentence; C67 WT10's `sentence`).
           Text {
-            visible: root.page === "main" && root.reachable && text !== ""
+            visible: root.page === "main" && root.reachable && text !== "" && !root.isFolded("speed")
             width: parent.width
             leftPadding: Style.space(8)
             textFormat: Text.PlainText
@@ -885,11 +944,32 @@ Panel {
 
           // ====================================================== the launcher's rows
 
+          // C67, amended 2026-12-08: the rows' head; folded, each row's first word.
+          FoldHead {
+            visible: root.page === "main" && root.running
+            width: parent.width
+            title: Status.FOLD_TITLES.torrents
+            kanaId: "torrents"
+            folded: root.isFolded("torrents")
+            summary: Status.menuFoldSummary(menuRows.rows)
+            spokenSummary: summary
+            hasCursor: root.shownCursorKey === Status.foldKey("torrents")
+            skin: root.skin
+            foreground: root.foreground
+            dim: root.dim
+            accent: root.accent
+            urgent: root.urgent
+            fontFamily: root.fontFamily
+            onToggled: root.toggleFold("torrents")
+            onHovered: root.moveCursorTo(Status.foldKey("torrents"))
+            onCursorItem: function(item) { root.reveal(item) }
+          }
+
           // Board 74 §3 (DECISIONS C67 WT4): Pause or Resume, Add, Search, Settings.
           MenuRows {
             id: menuRows
             skin: root.skin
-            visible: root.page === "main" && root.running
+            visible: root.page === "main" && root.running && !root.isFolded("torrents")
             width: parent.width
             status: root.status
             reachable: root.reachable
@@ -917,6 +997,7 @@ Panel {
             status: root.status
             reachable: root.reachable
             landedCount: root.cfg.landedCount
+            folds: root.folds
             service: root.service
             cursorKey: root.shownCursorKey
             foreground: root.foreground
@@ -929,6 +1010,7 @@ Panel {
             onHovered: function(key) { root.moveCursorTo(key) }
             onCursorItem: function(item) { root.reveal(item) }
             onRan: root.close()
+            onFoldToggled: function(id) { root.toggleFold(id) }
           }
 
           // ====================================================== warnings

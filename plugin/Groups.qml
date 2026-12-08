@@ -15,8 +15,13 @@ import "Status.js" as Status
 // group (`ActivateAction("needs-you")`); a landed row opens its folder (`OpenFolder`). `s`
 // shows any row that has a torrent (`show`). A fix never runs here: fixes stay in the window.
 //
-// The cursor's stops are `targets` ({ key, hash }), in the order drawn; the popup puts them
-// after the launcher's rows and hands ↵ to `activate`, `s` to `show`.
+// Each group folds from its head (FoldHead.qml, C67 amended 2026-12-08): `folds` says how
+// each was left, `foldToggled` asks the popup to change it; folded, the head keeps its count
+// and first name on one dim line. A group hidden because it is empty stays hidden either way.
+//
+// The cursor's stops are `targets` ({ key, hash, block }), in the order drawn, the heads
+// included; the popup puts them after the launcher's rows and hands ↵ to `activate`, `s` to
+// `show`.
 Column {
   id: root
 
@@ -26,6 +31,8 @@ Column {
   // Acts through it: showTorrent(hash), openNeedsYou(), openFolder(hash).
   property var service: null
   property string cursorKey: ""
+  // How each group was left (Status.foldsFrom: needs, arriving, landed); the popup keeps them.
+  property var folds: ({})
 
   property color foreground: Commons.Color.foreground
   property color dim: Qt.darker(foreground, 1.55)
@@ -44,16 +51,31 @@ Column {
   readonly property var landedRows: Status.landedRows(status, landedCount)
   readonly property bool calm: needsCount === 0 && arrivingRows.length === 0 && landedRows.length === 0
 
+  // Each shown group's head (C67, amended 2026-12-08), then its rows while it is open; the
+  // rows only while the server answers. A head's stop is "fold:<id>" with its block.
   readonly property var targets: {
     var out = []
-    if (!reachable) return out
-    var rows = needsRows.concat(moreText !== "" ? [{ key: "needs:more", hash: "" }] : [])
-      .concat(arrivingRows).concat(landedRows)
-    for (var i = 0; i < rows.length; i++) if (rows[i].key !== "") out.push({ key: rows[i].key, hash: rows[i].hash })
+    var groups = [["needs", needsCount > 0, needsRows.concat(moreText !== "" ? [{ key: "needs:more", hash: "" }] : [])],
+                  ["arriving", arrivingRows.length > 0, arrivingRows],
+                  ["landed", landedRows.length > 0, landedRows]]
+    for (var g = 0; g < groups.length; g++) {
+      var id = groups[g][0]
+      if (!groups[g][1]) continue
+      out.push({ key: Status.foldKey(id), hash: "", block: id })
+      if (!reachable || Status.folded(folds, id)) continue
+      var rows = groups[g][2]
+      for (var i = 0; i < rows.length; i++) if (rows[i].key !== "") out.push({ key: rows[i].key, hash: rows[i].hash, block: id })
+    }
     return out
   }
 
+  // The groups drawn now, for `z`.
+  readonly property var shownFolds: targets.filter(function(t) { return Status.foldOf(t.key) !== "" })
+                                           .map(function(t) { return t.block })
+
   signal hovered(string key)
+  // A group's head was clicked or pressed: the popup folds or unfolds it.
+  signal foldToggled(string id)
   signal cursorItem(var item)
   // A row acted (its window or folder opened): the popup closes.
   signal ran(string key)
@@ -85,82 +107,6 @@ Column {
 
   width: parent ? parent.width : implicitWidth
   spacing: Style.space(10)
-
-  component GroupHead: Item {
-    id: head
-    property string title: ""
-    // The skin's kana word for the group (`needsYou`, `arriving`, `landed`).
-    property string kanaId: ""
-    property int count: 0
-    property string aside: ""
-    property bool red: false
-    readonly property string kanaWord: root.skin.kana(kanaId)
-
-    width: root.width
-    implicitHeight: headTitle.implicitHeight
-
-    Row {
-      anchors.left: parent.left
-      anchors.leftMargin: Style.space(4)
-      spacing: Style.space(6)
-
-      // The skin's bar before the title (board 74 `.pop.console .gh::before`), red for needs
-      // you where the skin edges what needs you.
-      Rectangle {
-        visible: root.skin.headBar > 0
-        anchors.verticalCenter: parent.verticalCenter
-        width: root.skin.headBar
-        height: root.skin.headBarHeight
-        color: head.red && root.skin.needsEdge ? root.urgent : root.dim
-      }
-
-      Text {
-        id: headTitle
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: head.title.toUpperCase()
-        color: head.red ? root.urgent : root.dim
-        font.family: root.skin.labelFamily(root.fontFamily)
-        font.pixelSize: Style.font.caption
-        font.weight: root.skin.captionWeight(Font.Normal)
-        font.letterSpacing: root.skin.token("label", "captionTrack", -1) >= 0
-                            ? root.skin.track(root.skin.captionTrack(0), Style.font.caption) : Style.space(1)
-        Accessible.role: Accessible.Heading
-        Accessible.name: head.title + ", " + head.count
-      }
-
-      Text {
-        visible: head.kanaWord !== ""
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: head.kanaWord
-        color: root.dim
-        font.family: root.skin.kanaFamily(root.fontFamily)
-        font.pixelSize: Style.font.caption
-        Accessible.ignored: true
-      }
-
-      Text {
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: root.skin.numeral(head.count)
-        color: root.foreground
-        font.family: root.skin.valueFamily(root.fontFamily)
-        font.pixelSize: Style.font.caption
-      }
-    }
-
-    Text {
-      visible: head.aside !== ""
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(4)
-      textFormat: Text.PlainText
-      text: head.aside
-      color: root.dim
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-  }
 
   component TorrentRow: ListRow {
     id: row
@@ -197,16 +143,35 @@ Column {
     width: root.width
     spacing: Style.space(2)
 
-    GroupHead { title: "needs you"; kanaId: "needsYou"; count: root.needsCount; aside: Status.needsYouAside(root.status); red: true }
+    FoldHead {
+      title: "needs you"
+      kanaId: "needsYou"
+      count: root.needsCount
+      aside: Status.needsYouAside(root.status)
+      red: true
+      folded: Status.folded(root.folds, "needs")
+      summary: Status.groupFoldSummary(root.needsCount, root.needsRows).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      spokenSummary: Status.groupFoldSummary(root.needsCount, root.needsRows)
+      hasCursor: root.cursorKey === Status.foldKey("needs")
+      skin: root.skin
+      foreground: root.foreground
+      dim: root.dim
+      accent: root.accent
+      urgent: root.urgent
+      fontFamily: root.fontFamily
+      onToggled: root.foldToggled("needs")
+      onHovered: root.hovered(Status.foldKey("needs"))
+      onCursorItem: function(item) { root.cursorItem(item) }
+    }
 
     Repeater {
-      model: root.needsRows
+      model: Status.folded(root.folds, "needs") ? [] : root.needsRows
       delegate: TorrentRow { glyphColor: root.urgent; factColor: root.urgent; edgeColor: root.urgent }
     }
 
     CursorSurface {
       id: moreRow
-      visible: root.moreText !== ""
+      visible: root.moreText !== "" && !Status.folded(root.folds, "needs")
       width: root.width
       height: Style.spacing.popupRowHeight
       hasCursor: root.cursorKey === "needs:more"
@@ -262,10 +227,27 @@ Column {
     width: root.width
     spacing: Style.space(2)
 
-    GroupHead { title: "arriving"; kanaId: "arriving"; count: root.arrivingRows.length }
+    FoldHead {
+      title: "arriving"
+      kanaId: "arriving"
+      count: root.arrivingRows.length
+      folded: Status.folded(root.folds, "arriving")
+      summary: Status.groupFoldSummary(root.arrivingRows.length, root.arrivingRows).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      spokenSummary: Status.groupFoldSummary(root.arrivingRows.length, root.arrivingRows)
+      hasCursor: root.cursorKey === Status.foldKey("arriving")
+      skin: root.skin
+      foreground: root.foreground
+      dim: root.dim
+      accent: root.accent
+      urgent: root.urgent
+      fontFamily: root.fontFamily
+      onToggled: root.foldToggled("arriving")
+      onHovered: root.hovered(Status.foldKey("arriving"))
+      onCursorItem: function(item) { root.cursorItem(item) }
+    }
 
     Repeater {
-      model: root.arrivingRows
+      model: Status.folded(root.folds, "arriving") ? [] : root.arrivingRows
       delegate: TorrentRow {
         glyphColor: modelData.kind === "download" ? root.blue : root.accent
         progressColor: modelData.kind === "download" ? root.blue : root.accent
@@ -280,10 +262,27 @@ Column {
     width: root.width
     spacing: Style.space(2)
 
-    GroupHead { title: "landed today"; kanaId: "landed"; count: root.landedRows.length }
+    FoldHead {
+      title: "landed today"
+      kanaId: "landed"
+      count: root.landedRows.length
+      folded: Status.folded(root.folds, "landed")
+      summary: Status.groupFoldSummary(root.landedRows.length, root.landedRows).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      spokenSummary: Status.groupFoldSummary(root.landedRows.length, root.landedRows)
+      hasCursor: root.cursorKey === Status.foldKey("landed")
+      skin: root.skin
+      foreground: root.foreground
+      dim: root.dim
+      accent: root.accent
+      urgent: root.urgent
+      fontFamily: root.fontFamily
+      onToggled: root.foldToggled("landed")
+      onHovered: root.hovered(Status.foldKey("landed"))
+      onCursorItem: function(item) { root.cursorItem(item) }
+    }
 
     Repeater {
-      model: root.landedRows
+      model: Status.folded(root.folds, "landed") ? [] : root.landedRows
       delegate: TorrentRow { glyphColor: root.green }
     }
   }

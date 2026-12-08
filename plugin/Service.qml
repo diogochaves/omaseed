@@ -9,7 +9,7 @@ import "Status.js" as Status
 //
 // Read: the status file omaseed writes (plugin/STATUS.md), watched, never polled; the
 // theme's blue, green and yellow from its colors.toml (contract §1 C4: the shell's
-// palette has no such roles).
+// palette has no such roles); the popup's folds, which the widget remembers itself.
 //
 // Act: methods on omaseed's `io.github.diogochaves.omaseed.Status` D-Bus interface,
 // fire-and-forget, the result arriving with the next write of the file (contract §5).
@@ -17,7 +17,7 @@ import "Status.js" as Status
 // they run as a Process and are read back.
 //
 // A bar surface exists per monitor, so there may be several of these: each is a reader,
-// and the only thing they write (the heartbeat) is idempotent.
+// and the only things they write (the heartbeat, the folds) are idempotent.
 Item {
   id: root
 
@@ -106,6 +106,36 @@ Item {
     repeat: true
     triggeredOnStart: true
     onTriggered: Quickshell.execDetached(["sh", "-c", 'mkdir -p -m 0700 "$1" && touch "$1/widget.alive"', "sh", root.appDir])
+  }
+
+  // ------------------------------------------------------------- folds
+
+  // C67, amended 2026-12-08: how each block of the popup was left, folded or open
+  // (Status.FOLD_IDS), all open the first time. Kept in the widget's own state, not in
+  // shell.json, as before C67 (7586d035 removed it with the old sections): folds.json beside
+  // the plugin's state, watched so every bar's popup agrees.
+  property var folds: Status.foldsFrom({})
+
+  FileView {
+    id: foldFile
+    path: root.stateDir + "/folds.json"
+    atomicWrites: true
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.folds = Status.foldsFrom(Status.parse(text()))
+  }
+
+  function setFolds(next) {
+    folds = Status.foldsFrom(next)
+    Quickshell.execDetached(["mkdir", "-p", root.stateDir])
+    foldWrite.restart()
+  }
+
+  Timer {
+    id: foldWrite
+    interval: 300
+    onTriggered: foldFile.setText(JSON.stringify(root.folds) + "\n")
   }
 
   // ------------------------------------------------------------- theme colours

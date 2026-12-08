@@ -71,6 +71,22 @@ function speed(bytesPerSecond) {
   return scaled(bytesPerSecond, "/s")
 }
 
+// ↓ and ↑ in one unit, the larger's, as a folded speed block says them (C67, amended
+// 2026-12-08): "↓ 1.98 ↑ 0.49 MB/s", "↓ 812 ↑ 40 KB/s", "↓ 0 ↑ 0 B/s". Unknown is "—".
+function speedPair(down, up) {
+  if (!known(down) || !known(up)) return "—"
+  var units = ["B", "KB", "MB", "GB", "TB", "PB"]
+  var unit = 0
+  var top = Math.max(down, up)
+  while (top >= UNIT && unit + 1 < units.length) {
+    top /= UNIT
+    unit++
+  }
+  var scale = Math.pow(UNIT, unit)
+  var decimals = unit <= 1 ? 0 : 2
+  return "↓ " + (down / scale).toFixed(decimals) + " ↑ " + (up / scale).toFixed(decimals) + " " + units[unit] + "/s"
+}
+
 // A limit in force, shortest form: "1 MB/s", "200 KB/s", "1.5 MB/s"; 0 is "∞".
 function limit(bytesPerSecond) {
   if (!known(bytesPerSecond)) return "—"

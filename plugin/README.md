@@ -68,18 +68,20 @@ Scrolling does nothing, on purpose.
 
 From the top:
 
-- **The head:** the mark, the server line and open omaseed. With two servers or more the
+- **The head:** the mark, the server line, open omaseed and the gear beside it (the widget's
+  settings; on that page it is the way back). With two servers or more the
   server line ends in ▾ and opens the servers; a pick switches omaseed, and the popup stays
   open with the new server's figures.
 - **An agent's ask**, while one waits: its words as the ask window has them, how long it has
   waited, and **show the ask ↵**, which brings that window forward. The answer is given
   there, never here.
-- **The speed mode:** ↓ and ↑, then **Normal · Turtle · Burst** with each one's limits, the one
+- **The speed mode** (head **SPEEDS**): ↓ and ↑, then **Normal · Turtle · Burst**, one height,
+  each with its limits, ↓ on one line and ↑ on the next, the one
   in force lit, and a line saying when it ends and who chose it (the schedule or you). A
   click, or `1` `2` `3`, picks one; Burst starts at once for the server's length, and while it
   runs, **30 min · 1 h · until I stop it** move its end. `A` flips the last pick. Under it, the
   library's sentence.
-- **The launcher's rows**, in its words: **Pause Torrents** (or **Resume Torrents · N held**
+- **The launcher's rows** (head **TORRENTS**), in its words: **Pause Torrents** (or **Resume Torrents · N held**
   while a pause is held), **Add Torrent**, **Search Torrents** and **Settings** (omaseed's).
   Add Torrent says what is ready (today's `.torrent` files in ~/Downloads, a magnet on the
   clipboard) and opens omaseed's add window with them; `ctrl+v` anywhere in the popup opens
@@ -91,7 +93,15 @@ From the top:
   rechecks as rows of their own.
 - **Landed today:** up to three (the `landedCount` option); ↵ opens its folder.
 - With nothing in any of the three, one calm line: "nothing arriving · 2 landed today".
-- **The foot:** **widget settings** and **quit omaseed**.
+- **The foot:** **quit omaseed**.
+
+Every block folds from its head (▾ open, ▸ folded): a click, or `space` with the cursor on
+the head; `z` folds them all, or opens them all when all are folded. A folded block keeps its
+head and one dim line: the speed mode, its end and ↓ ↑ ("turtle until 07:00 · ↓ 1.98 ↑ 0.49
+MB/s"); "Pause · Add · Search · Settings" (Resume while a pause is held); a group's count and
+first name. A group with nothing in it stays hidden, folded or not. The widget remembers how
+each was left, across openings and shell restarts, in `folds.json` beside its state
+(`~/.local/state/omarchy/omaseed/`).
 
 | Key | Does |
 |---|---|
@@ -102,8 +112,10 @@ From the top:
 | `/` | Search Torrents |
 | `,` | omaseed's Settings |
 | `shift ,` | the widget's settings |
-| `j` `k` | move through the ask, the segments, the rows and the groups |
-| `↵` | act: pick the mode, run the row, show the torrent, open a landed one's folder, bring the ask forward |
+| `j` `k` | move through the ask, the heads, the segments, the rows and the groups |
+| `↵` | act: pick the mode, run the row, show the torrent, open a landed one's folder, bring the ask forward, fold a head |
+| `space` | fold or unfold the block whose head has the cursor |
+| `z` | fold all, or unfold all |
 | `s` | show the torrent in omaseed |
 | `n` | omaseed on its needs-you group, while anything needs you |
 | `o` | open omaseed |
@@ -113,11 +125,11 @@ From the top:
 | `esc` | close |
 
 The cursor opens on Add Torrent, so ↵ right after opening never changes the speed mode or
-stops anything. `omarchy-shell chaves.omaseed toggle` opens the popup from a key binding.
+stops anything; with the rows folded, it opens on the first head. `omarchy-shell chaves.omaseed toggle` opens the popup from a key binding.
 
 ## Settings
 
-**widget settings** at the popup's foot (or `shift ,`) opens the widget's own settings page:
+The gear in the popup's head (or `shift ,`) opens the widget's own settings page:
 show the mark, show the speed and which, the colours, hide while nothing moves, the count at
 the mark's corner, what middle and right click do, how many rows landed today has, and what
 wakes omarchy-console's rail. Each change is saved at once in the widget's entry in
