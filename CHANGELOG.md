@@ -13,6 +13,14 @@ before it will tag a release.
   of your own, and a restore brings them back with the settings, so a new machine draws the
   one you chose instead of the built-in. A skin or layout you already have there is never
   written over: the result names it as kept. Older backups restore as before. (#362)
+- **Unfinished downloads leave Transmission with their names.** Transmission names a torrent's
+  unfinished files `NAME.part`, which qBittorrent and Deluge never look for, so a library moved
+  from it downloaded those torrents again from nothing. Settings › Transmission › Backup now
+  says how many would leave that way, with a switch, **name unfinished files back**, on by
+  default: the export first turns Transmission's "Add .part to unfinished files" off, checks
+  just those torrents (they pause meanwhile, and Transmission names their files back), then
+  turns it on again, and the result says so. omaseed writes no file itself. Off, the export
+  touches nothing and the result repeats the warning. (#361)
 
 ## v0.28.0 — 2026-12-08
 

@@ -4266,3 +4266,40 @@ Transmission: any Transmission used as it comes, with unfinished downloads.
 - **Not now (c).** Renaming `NAME.part` to `NAME` on disk at import into qBittorrent or Deluge,
   for a library whose Transmission is gone: only if someone meets it. It needs the disks in
   sight and writes in the person's folders outside any client.
+
+**Built (#361).** `TransmissionTorrentsExport` holds the core (`partialFiles` for the count,
+`setNameBack` for the run), the App's `refreshTorrentsPartial` and `exportTorrents(path,
+nameBack)` the rest, and the Backup pane draws the line (`engineNameBackLine`) with its switch
+(`engineNameBackSwitch`) at its end, in the modal's cursor rows between export and import. What
+the build settled:
+
+- **What counts as seen.** A torrent is seen when its own download folder maps to this machine
+  (the server's path map, and omaseed seeing the daemon's disks, C14 E11); a `NAME.part` under
+  the daemon's incomplete folder counts either way. A short torrent not seen is counted and
+  checked all the same, so N is the torrents with a `.part` file plus the unseen short ones,
+  and the line then says "are short of 100 %: Transmission may have named…" instead of "have
+  unfinished files named .part".
+- An export of some torrents only (C50 GT6) checks only those.
+- **The hold is the import's.** The setting held off is said in the same journal as C64's,
+  `partialNames {was, at}`, and the shared helper `TransmissionPartialNames` (`putBack`,
+  `isChecking`) serves import and export alike. An old hold in the journal with the daemon
+  reading off: nothing is turned off, the checks run, and the setting is put back once every
+  torrent is done (`all`); a stale hold with the daemon reading on: turned off and held the
+  normal way. The put-back strip's words became "Transmission's Add .part to unfinished files
+  is on again (it was off while omaseed checked files)".
+- Any `session_set` error is NotTurnedOff, and the checks still run.
+- A stop or a failure while the setting is held asks once whether anything still checks: none,
+  it goes back on and the journal is cleared; else StillOff, the journal keeps it and the next
+  look (`putBackPartialNames`) puts it back.
+- A torrent never seen checking counts as done after 3 quiet polls, as the import's.
+- The pane's count is asked with the files' reach (each time the pane shows), after a name-back
+  export, and again when omaseed comes to see the daemon's disks or stops seeing them (the walk
+  found a pane opened right after a start counting every torrent as unseen); never per poll.
+- With the switch off the result repeats the warning sentence ("N may have unfinished files
+  named .part: qBittorrent or Deluge would not find them.").
+- Checked by the unit, App and QML tests, live on the playground
+  (`tst_transmissiontorrentsexport_live`, KiB data in RAM), and in `backup-walk.sh`
+  FROM=partback: two short torrents of its own in RAM, named `.part` by a verify; the pane's
+  line counting 2 and the switch on; the export's result naming them back with the setting off
+  while checked and on again; on disk no `.part` left, the daemon's setting on, both still 50 %,
+  the journal holding no hold; then the switch off: the warning repeated and nothing renamed.
