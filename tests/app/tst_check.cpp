@@ -112,6 +112,8 @@ private Q_SLOTS:
     void displayOption();
     void pictureStableTwice();
     void layoutUnknownIs2();
+    // C59 PL10 a (#289 step 12): check --layout draws rail.side and statusLine.
+    void placementsDrawn();
 
 private:
     QString home(const QString &path = QString()) const;
@@ -832,6 +834,30 @@ void TestCheck::layoutUnknownIs2()
                  QStringLiteral("warm")}));
     QCOMPARE(m_exitCode, 2);
     QVERIFY(!QFileInfo::exists(home(QStringLiteral("cache/omaseed"))));
+}
+
+/// DECISIONS C59 PL10 a: a layout with the rail on the right and the status line on top reads
+/// with nothing dropped and draws differently from the same layout with both left out.
+void TestCheck::placementsDrawn()
+{
+    writeLayout(QStringLiteral("plain"), R"({"version": 1})");
+    writeLayout(QStringLiteral("placed"),
+                R"({"version": 1, "rail": {"side": "right"}, "statusLine": "top"})");
+    QVERIFY(run({QStringLiteral("check"), QStringLiteral("--layout"), QStringLiteral("plain")}));
+    QCOMPARE(m_exitCode, 0);
+    const QImage plain(picture(QStringLiteral("plain.layout")));
+    QVERIFY(!plain.isNull());
+    QVERIFY(run({QStringLiteral("check"),
+                 QStringLiteral("--layout"),
+                 QStringLiteral("placed"),
+                 QStringLiteral("--json")}));
+    QCOMPARE(m_exitCode, 0);
+    const QJsonObject answer = json();
+    QCOMPARE(answer.value(QLatin1String("drawn")).toBool(), true);
+    QCOMPARE(answer.value(QLatin1String("dropped")).toArray().size(), 0);
+    const QImage placed(picture(QStringLiteral("placed.layout")));
+    QCOMPARE(placed.size(), plain.size());
+    QVERIFY(placed != plain);
 }
 
 QTEST_GUILESS_MAIN(TestCheck)
