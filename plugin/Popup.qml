@@ -20,7 +20,8 @@ import "Status.js" as Status
 //   groups    needs you (only while any; `n` the rest in omaseed), arriving, landed today,
 //             or one calm line (Groups.qml, C67 WT5, WT6); ↵ shows a torrent or opens a
 //             landed one's folder, `s` shows it
-//   foot      quit omaseed
+//   foot      "keys ?" (the key lines under it, hidden at first; `?` anywhere) and the
+//             button "quit omaseed", the last j/k stop (C67, amended 2026-12-08)
 //
 // Every block (speeds, the rows as TORRENTS, each group) folds from its head (FoldHead.qml,
 // C67 amended 2026-12-08): a click, `space` or ↵ on the head, `z` for all; folded it keeps
@@ -287,11 +288,6 @@ Panel {
     if (id !== "pause" && id !== "resume") close()
   }
 
-  function quitApp() {
-    if (service && running) service.invoke("quit")
-    close()
-  }
-
   // ------------------------------------------------------------- cursor
 
   // Every cursor stop in order (Status.popupStops): the ask band, the speed block's head and
@@ -305,7 +301,8 @@ Panel {
       speed: speedMode ? speedMode.targets : [],
       menu: menuRows ? menuRows.targets : [],
       groups: groups ? groups.targets : [],
-      folds: folds
+      folds: folds,
+      quit: true
     })
   }
 
@@ -327,6 +324,11 @@ Panel {
   }
 
   function toggleFold(id) { setFolds(Status.toggleFold(folds, id)) }
+
+  // The key lines under the foot: folded (hidden) at first, `?` or the foot's "keys" button
+  // shows them, folds.json remembers (C67, amended 2026-12-08).
+  readonly property bool keysShown: !isFolded(Status.KEYS_FOLD)
+  function toggleKeys() { toggleFold(Status.KEYS_FOLD) }
 
   // `z`: fold every block drawn, or open them all when all are folded.
   function toggleAllFolds() {
@@ -406,6 +408,7 @@ Panel {
     if (t.section === "speed") { if (speedMode) speedMode.activate(t.key); return }
     if (t.section === "menu") { if (menuRows) menuRows.activate(t.key); return }
     if (t.section === "groups") { groups.activate(t.key); return }
+    if (t.section === "foot") { foot.quitNow(); return }
   }
 
   function showCursorTorrent() {
@@ -421,34 +424,13 @@ Panel {
     close()
   }
 
-  // The key line under the card: every key the popup answers, the ↵ word following the
-  // cursor. Keys bright, words dim, unboxed (v2 delta 05).
+  // The key lines under the foot (Status.popupKeys): every key the popup answers, none
+  // following the cursor, so they never re-wrap as it moves (C67, amended 2026-12-08). Keys
+  // bright, words dim, unboxed (v2 delta 05).
   function hints() {
-    var list
-    if (page === "settings") {
-      list = [["j k", "move"], ["space ↵", "change"], ["h l", "step"], ["o", "omaseed settings"], ["esc", "back"]]
-    } else if (!running) {
-      list = [["↵", "start"], ["esc", "close"]]
-    } else if (menuPart !== "") {
-      list = [["j k", "move"], ["↵", "pick"], ["ctrl+s", "close"], ["esc", "back"]]
-    } else {
-      var t = targetAt(cursorKey)
-      var enter = !t ? "" : t.section === "fold" ? (isFolded(t.block) ? "unfold" : "fold")
-                  : (t.section === "speed" ? (t.key.indexOf("len:") === 0 ? "length" : "pick")
-                  : t.section === "menu" ? "run"
-                  : t.section === "ask" ? "show the ask"
-                  : t.key === "needs:more" ? "omaseed"
-                  : t.key.indexOf("landed:") === 0 ? "open folder"
-                  : t.section === "groups" ? "show" : "")
-      list = [["1 2 3", "speeds"], ["p", Status.pausedCount(status) > 0 ? "resume" : "pause"], ["a", "add"],
-              ["/", "search"], ["o", "omaseed"], ["j k", "move"], ["space", "fold"], ["z", "fold all"]]
-      if (enter !== "") list.push(["↵", enter])
-      if (t && t.hash) list.push(["s", "show"])
-      if (needsYouCount > 0 && reachable) list.push(["n", "needs you"])
-      if (!reachable) list.push(["r", "retry"])
-      if (canSwitch) list.push(["ctrl+s", "servers"])
-      list.push(["esc", "close"])
-    }
+    var list = Status.popupKeys({ page: page, running: running, menuOpen: menuPart !== "",
+                                  paused: Status.pausedCount(status) > 0, needsYou: needsYouCount > 0,
+                                  reachable: reachable, canSwitch: canSwitch })
     var bright = foreground.toString()
     var faint = dim.toString()
     var parts = []
@@ -478,6 +460,8 @@ Panel {
         var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         var shift = (event.modifiers & Qt.ShiftModifier) !== 0
         var handled = true
+        // `?` shows or hides the key lines, on every page and over the servers' list.
+        if (!ctrl && event.text === "?") { root.toggleKeys(); event.accepted = true; return }
         if (root.page === "settings") {
           if (event.key === Qt.Key_Escape) root.backToMain()
           else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
@@ -1043,21 +1027,33 @@ Panel {
 
           // ====================================================== foot
 
-          // Board 74 `popup()`: quit omaseed, where ⋯ had it (the widget's settings are the
-          // head's gear since C67's amendment of 2026-12-08).
+          // Board 74 `popup()`, C67 amended 2026-12-08: "keys ?" at the left, the button
+          // "quit omaseed" at the right, where ⋯ had it (the widget's settings are the head's
+          // gear).
           Foot {
+            id: foot
             skin: root.skin
             visible: root.page === "main"
             width: parent.width
             running: root.running
+            service: root.service
+            keysShown: root.keysShown
+            cursorKey: root.shownCursorKey
+            foreground: root.foreground
             dim: root.dim
+            accent: root.accent
             fontFamily: root.fontFamily
-            onQuit: root.quitApp()
+            onQuit: root.close()
+            onToggleKeys: root.toggleKeys()
+            onHovered: function(key) { root.moveCursorTo(key) }
+            onCursorItem: function(item) { root.reveal(item) }
           }
 
           // ====================================================== keys
 
+          // Folded (the default), nothing of them: no line, no room kept.
           Text {
+            visible: root.keysShown
             width: parent.width
             textFormat: Text.StyledText
             text: root.hints()

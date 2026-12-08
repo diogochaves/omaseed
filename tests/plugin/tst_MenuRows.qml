@@ -43,6 +43,7 @@ Item {
             width: 400
             property var said: []
             onQuit: said = said.concat(["quit"])
+            onToggleKeys: said = said.concat(["keys"])
         }
     }
 
@@ -223,19 +224,40 @@ Item {
                 compare(Status.launcherKey(gone[i], false, rows), "", gone[i]);
         }
 
-        // C67, amended 2026-12-08: the foot keeps quit omaseed alone; the widget's settings
-        // are the head's gear.
+        // C67, amended 2026-12-08: the foot is one row, "keys ?" at the left (it shows or hides
+        // the key lines) and the button "quit omaseed" at the right, which asks omaseed to
+        // quit (Invoke "quit") on a click, a screen reader's press or ↵ on its stop.
         function test_the_foot() {
-            var f = createTemporaryObject(foot, stage, { running: true });
+            var f = createTemporaryObject(foot, stage, { running: true, service: bus });
             var bs = buttons(f);
             compare(bs.map(function (x) {
                 return x.Accessible.name;
-            }), ["Quit omaseed"]);
+            }), ["Show the keys", "Quit omaseed"]);
+            verify(bs[0].x < bs[1].x, "keys at the left, quit at the right");
+            compare(bs[1].x + bs[1].width, f.width);
+            compare(bs[0].Accessible.description, "shortcut ?");
             bs[0].Accessible.pressAction();
-            compare(f.said, ["quit"]);
-            // Not running: nothing to quit, nothing left.
+            compare(f.said, ["keys"]);
+            f.keysShown = true;
+            compare(buttons(f)[0].Accessible.name, "Hide the keys");
+            var before = bus.calls.length;
+            mouseClick(bs[1]);
+            compare(f.said, ["keys", "quit"]);
+            compare(bus.calls.slice(before), [["Invoke", "quit"]]);
+            bs[1].Accessible.pressAction();
+            verify(f.quitNow());
+            compare(bus.calls.slice(before), [["Invoke", "quit"], ["Invoke", "quit"], ["Invoke", "quit"]]);
+            // Its cursor stop: the popup's cursor on `quit` marks it.
+            verify(!bs[1].hasCursor);
+            f.cursorKey = "quit";
+            verify(bs[1].hasCursor);
+            // Not running: nothing to quit; the keys button stays.
             f.running = false;
-            compare(buttons(f).length, 0);
+            compare(buttons(f).map(function (x) {
+                return x.Accessible.name;
+            }), ["Hide the keys"]);
+            verify(!f.quitNow());
+            compare(bus.calls.length, before + 3);
         }
 
         // The head's buttons: open omaseed, then the gear beside it, the same kind of button
