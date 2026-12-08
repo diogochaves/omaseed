@@ -4303,3 +4303,54 @@ the build settled:
   line counting 2 and the switch on; the export's result naming them back with the setting off
   while checked and on again; on disk no `.part` left, the daemon's setting on, both still 50 %,
   the journal holding no hold; then the switch off: the warning repeated and nothing renamed.
+
+## C67 — The widget: omaseed's menu under the mouse (#367, ruled 2026-12-08)
+
+Board [74](74-the-widget-under-the-mouse.html), WT1–WT11 all as recommended. Settled before the
+board, in the conversation that drew it: the widget's focus is the speed mode; its popup is
+Omarchy's Trigger › Torrents (C36) under the mouse; needs you is the exception; it is drawn in
+omaseed's skin; one torrent's fixes and an agent's ask stay in the window. **Amends** docs/20
+C3, N2, I1–I7, Round 4 and §2's error square; C32 D8's "the bar widget's row stays the flip";
+C4 D12 is kept (the square's outline still names the mode).
+
+- **WT1 a.** The popup's first block: ↓ ↑, then Normal · Turtle · Burst as three segments with
+  each preset's limits, the one in force lit (turtle yellow, burst green), and one line saying
+  when it ends and who chose it (the schedule or by hand, and what a burst hands back to). A
+  click goes through `PickAltSpeed` and sends C36 M9's notice. Dimmed and inert while the
+  server doesn't answer.
+- **WT2 a.** A click on Burst starts it at once for the server's burst length; while it runs,
+  chips 30 min · 1 h · until I stop it move its end, counted from now, without saving a new
+  default (`PickAltSpeedFor`).
+- **WT3 a.** `1` `2` `3` pick in the popup; `A` and the middle click flip the last pick, as
+  before; scrolling over the mark still does nothing.
+- **WT4 a.** Under the speed block, the launcher's rows in its order and words: Pause Torrents /
+  Resume Torrents · N held (C36 M10), Add Torrent (its detail what is ready: today's .torrent
+  files, a magnet on the clipboard; it opens the add window through `OpenAddSheet`, as `ctrl+v`
+  does with what is pasted), Search Torrents, Settings. Open omaseed and the server line's ▾ in
+  the head; ⋯ goes; widget settings and quit omaseed at the foot.
+- **WT5 a.** Below: needs you only while anything does (up to 3, then "and N more in omaseed ›"),
+  arriving (up to 3 downloads fastest first, plus moves and rechecks as rows), landed today (up
+  to 3); each hidden while empty, one line when all are. Your share, Keeping alive, the hour of
+  upload and today's top seeders leave the popup.
+- **WT6 a.** A needs-you row shows its cause in the rows display's words; ↵ or a click raises
+  omaseed on it (`ShowTorrent`).
+- **WT7 a.** An open agent's ask is a band at the popup's top, in the ask window's words with its
+  wait; ↵ brings that window forward (`ActivateAction("ask")`). Never allow or refuse there.
+- **WT8 a.** A small count at the mark's corner while anything needs you ("?" in the accent while
+  an ask waits); the square keeps the mode's outline and turns urgent only for needs you. No
+  blinking, no reflow. Option `showBadge`, default on.
+- **WT9 a.** The status file names the skin in force and its `skin.json`; the widget reads that
+  file with the app's rules (unknown keys ignored, a broken file drawn as Omarchy) for the
+  tokens a popup needs. Colours stay the theme's (C4).
+- **WT10 a.** Status file **v3**: `alt.limits` (off, turtle, burst), `alt.burstMinutes`,
+  `alt.then`, `sentence`, `needsYou`, `arriving`, `landed`, `ask`, `skin` added; `share`,
+  `uploadHour`, `week`, `alive`, `topSeeders`, `active`, `recent` removed, in one commit with the
+  widget. New on the bus: `PickAltSpeedFor(s kind, i minutes)` and the action `ask`. Omarchy's
+  menu row's fields (`server.reachable`, `alt.pick`, `paused.count`) stay.
+- **WT11 a.** `wakeOnError` becomes `wakeOnNeedsYou`, default on; an ask wakes the rail too; a
+  saved `wakeOnError` is read as the new key. `rareSeeds` goes; `recentCount` becomes
+  `landedCount`.
+- Keys: `1` `2` `3`, `A`, `p` (pause or resume, global), `a` / `ctrl+v`, `/`, `,` (omaseed's
+  settings; `shift ,` the widget's), `j` `k` `↵` `s`, `n`, `o` `r` `ctrl+s` `tab` `esc`.
+  Gone: `ctrl+.`, `b`, `x`, `m`, `shift ↵`, `space`, `z`.
+- Built in the board's §9 order; the speed block (steps 1–2) ships on its own first.
