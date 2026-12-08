@@ -86,9 +86,8 @@ private slots:
         }
         QCOMPARE(QStringList(byIndex.values()), LayoutBlocks::detailsTabs());
         // shownTabs' own list of names, the one the layout's order and hidden are read against.
-        const QString shown = between(text,
-                                      QStringLiteral("readonly property var shownTabs: {"),
-                                      QStringLiteral("];"));
+        const QString shown = between(
+            text, QStringLiteral("readonly property var shownTabs: {"), QStringLiteral("];"));
         QVERIFY(!shown.isEmpty());
         QCOMPARE(quoted(shown.mid(shown.indexOf(QLatin1Char('[')))), LayoutBlocks::detailsTabs());
         // The last is the one shown only while a torrent has any.
@@ -134,8 +133,10 @@ private slots:
         QCOMPARE(all.constFirst(), QStringLiteral("attention"));
         // Console.qml's blockComponents: a component for every block, in the built-in order.
         const QString console = qml(QStringLiteral("Views/Console.qml"));
-        const QString components = between(
-            console, QStringLiteral("readonly property var blockComponents: ({"), QStringLiteral("})"));
+        const QString components =
+            between(console,
+                    QStringLiteral("readonly property var blockComponents: ({"),
+                    QStringLiteral("})"));
         QVERIFY(!components.isEmpty());
         static const QRegularExpression name(QStringLiteral("\"(\\w+)\": \\w+Block"));
         QStringList named;

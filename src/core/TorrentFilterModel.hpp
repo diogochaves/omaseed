@@ -124,8 +124,7 @@ class TorrentFilterModel : public QSortFilterProxyModel
     Q_PROPERTY(bool holdOrder READ holdOrder WRITE setHoldOrder NOTIFY holdOrderChanged)
     Q_PROPERTY(GroupBy groupBy READ groupBy WRITE setGroupBy NOTIFY groupByChanged)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
-    Q_PROPERTY(
-        QStringList groupOrder READ groupOrder WRITE setGroupOrder NOTIFY groupOrderChanged)
+    Q_PROPERTY(QStringList groupOrder READ groupOrder WRITE setGroupOrder NOTIFY groupOrderChanged)
     Q_PROPERTY(
         QStringList hiddenGroups READ hiddenGroups WRITE setHiddenGroups NOTIFY hiddenGroupsChanged)
     Q_PROPERTY(SpaceBy spaceBy READ spaceBy WRITE setSpaceBy NOTIFY spaceByChanged)
