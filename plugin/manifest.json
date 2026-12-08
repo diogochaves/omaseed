@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "chaves.omaseed",
   "name": "Omaseed",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "author": "Diogo Chaves",
   "license": "MIT",
   "description": "Torrent activity, the speed mode, Omaseed's menu and what needs you, from the Omaseed app, in the bar.",
