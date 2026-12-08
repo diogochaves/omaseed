@@ -7,6 +7,13 @@ before it will tag a release.
 
 ## Unreleased
 
+### Added
+
+- **Your skins and layouts are in "Back up omaseed".** A backup now holds every skin and layout
+  of your own, and a restore brings them back with the settings, so a new machine draws the
+  one you chose instead of the built-in. A skin or layout you already have there is never
+  written over: the result names it as kept. Older backups restore as before. (#362)
+
 ## v0.28.0 — 2026-12-08
 
 ### Added

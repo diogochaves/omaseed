@@ -7007,6 +7007,10 @@ OmaseedBackup::Sources App::backupSources() const
 {
     OmaseedBackup::Sources sources = OmaseedBackup::defaultSources();
     sources.appVersion = omaseed::core::version();
+    // #362: the folders the app reads its skins and layouts from.
+    sources.skinsDir = skinsDir();
+    if (m_userLayouts)
+        sources.layoutsDir = m_userLayouts->dir();
     // #32 (D3 a): each server's qBittorrent settings, as `qbittorrent/<server id>.json`.
     sources.extras = [this] { return qbtBackupExtras(); };
     return sources;
@@ -7299,8 +7303,29 @@ QVariantMap App::restoreBackup(const QVariantMap &choice)
                         .arg(outcome->historyRestored.size() == 1
                                  ? tr("1 server")
                                  : tr("%1 servers").arg(outcome->historyRestored.size())));
+    // #362: the skins and layouts came with the settings.
+    if (!outcome->skinsRestored.isEmpty())
+        done.append(outcome->skinsRestored.size() == 1
+                        ? tr("1 skin")
+                        : tr("%1 skins").arg(outcome->skinsRestored.size()));
+    if (!outcome->layoutsRestored.isEmpty())
+        done.append(outcome->layoutsRestored.size() == 1
+                        ? tr("1 layout")
+                        : tr("%1 layouts").arg(outcome->layoutsRestored.size()));
     QString text = done.isEmpty() ? tr("Nothing to restore.")
                                   : tr("Restored: %1.").arg(done.join(QStringLiteral(", ")));
+    // A file already here was never overwritten (#362); say which, by name.
+    QStringList kept;
+    const QString comma = QStringLiteral(", ");
+    if (!outcome->skinsKept.isEmpty())
+        kept.append((outcome->skinsKept.size() == 1 ? tr("skin %1") : tr("skins %1"))
+                        .arg(outcome->skinsKept.join(comma)));
+    if (!outcome->layoutsKept.isEmpty())
+        kept.append((outcome->layoutsKept.size() == 1 ? tr("layout %1") : tr("layouts %1"))
+                        .arg(outcome->layoutsKept.join(comma)));
+    if (!kept.isEmpty())
+        text +=
+            QLatin1Char(' ') + tr("Already here, so kept as they were: %1.").arg(kept.join(comma));
     text += QLatin1Char(' ') + tr("What was here is in %1.").arg(tildePath(outcome->safetyCopy));
     if (!outcome->addedServers.isEmpty())
         text += QLatin1Char(' ') + tr("Sign in to new servers once, in Servers.");

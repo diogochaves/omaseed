@@ -3169,6 +3169,16 @@ as recommended by the maintainer on 2026-12-07:
    `speedsAlignment` and the two trend switches.
 7. Backup: `layouts/` is not in "Back up omaseed" (skins aren't either); backing it up is
    a follow-up of its own (#362). A restore of a pre-0.27 backup runs the migration on its `tables`.
+   *Built (#362):* a backup holds `skins/<name>/skin.json` and `layouts/<name>/layout.json`, each
+   folder's one file those features read (a skin's `faces/` and anything else stay out), from
+   the folders the app reads (`App::skinsDir()`, `UserLayouts::dir()`). They come back with the
+   Settings part, which holds the choice of both: no new tick box. A file already here is kept
+   byte for byte and named in the result ("Already here, so kept as they were: skin warm."); a
+   new one is written as `skin clone` writes one (umask, not 0600). An entry with a hidden,
+   deeper or shallower name, or another file name, is never read (TarArchive already refuses
+   `..` and `\`). The safety copy and the automatic copies carry them, as the same writer
+   makes them; a backup without them restores as before, and the format stays version 1 (an
+   older omaseed keeps them as extras and writes nothing of them).
 8. Names: the skins' rule and reserved words (`omarchy`, `console`, `desktop`), so `console`
    stays free for LY2 b.
 9. The skill: SKILL.md stays within AS11's 1,000 tokens by trimming the map; `layout list`
