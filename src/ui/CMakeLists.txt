@@ -47,3 +47,17 @@ set_target_properties(omaseed PROPERTIES
 install(TARGETS omaseed
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
 )
+
+# A development build's four libraries are shared (#364): install them beside it, in a folder
+# of omaseed's own, and let the installed binary find them there, so `cmake --install` of a
+# Debug tree runs (app-box.sh installs one into every manual box). The package (Release)
+# links them in and installs none of this.
+if(OMASEED_SHARED_LIBS)
+    set(omaseed_private_libdir "${CMAKE_INSTALL_LIBDIR}/omaseed")
+    set_target_properties(omaseed PROPERTIES
+        INSTALL_RPATH "$ORIGIN/../${omaseed_private_libdir}")
+    foreach(lib omaseed-core omaseed-integration omaseed-app omaseed-i18n)
+        set_target_properties(${lib} PROPERTIES INSTALL_RPATH "$ORIGIN")
+        install(TARGETS ${lib} LIBRARY DESTINATION "${omaseed_private_libdir}")
+    endforeach()
+endif()
