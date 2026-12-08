@@ -287,9 +287,44 @@ wait_saved omarchy
 check "back to Omarchy" "$(saved_skin)" omarchy
 keys Escape Escape
 
+# ---- finding a row by its title -------------------------------------------------------------
+# in_tree TEXT: yes when omaseed's accessibility tree has TEXT, else no. --find reads every
+# node: the plain tree reads 50 children of one node, and Settings' rows alone can pass that.
+# TEXT may end in [STATE ...] (omabox help tree).
+in_tree() {
+    if omabox tree -b "$BOX" --window omaseed --find "$1" >/dev/null 2>&1; then echo yes; else echo no; fi
+}
+
+# wait_tree TEXT: until in_tree TEXT (10 s).
+wait_tree() {
+    for _ in $(seq 1 40); do
+        [ "$(in_tree "$1")" = yes ] && return 0
+        sleep 0.25
+    done
+    return 0
+}
+
+# palette_settings QUERY: the palette (:) held to settings (/se, space sets the chip: unfiltered,
+# a command can outrank a setting), QUERY typed.
+palette_settings() {
+    keys colon -s 600ms -t "/se" space -s 300ms -t "$1" -s 800ms
+}
+
+# show_setting TITLE QUERY: Settings with the pane's cursor on own row TITLE, found by its title
+# in the palette and shown there with tab (C42 Z8), never by counting the rows above it.
+show_setting() {
+    palette_settings "$2"
+    wait_tree "list item \"$1\" [selected]"
+    keys Tab
+    for _ in $(seq 1 40); do
+        [ "$(in_tree 'find a setting')" = no ] && return 0
+        sleep 0.25
+    done
+}
+
 # ---- Appearance › In the Omarchy menu (board 53 §6, DECISIONS C36 M12–M15, #216) ------------
 # The box's own menu file (never this machine's), holding a line of its own that must come
-# back byte for byte. The row is Appearance's seventh (the window opaque): six j from Skin.
+# back byte for byte. The row is found by its title (show_setting).
 # On adds the block; Omarchy's menu then has Trigger › Torrents › Speeds › Turtle, which picks
 # turtle on the box's qBittorrent through the Status bus; off takes the block away.
 MENU_FILE=/home/sbx/.config/omarchy/extensions/omarchy-menu.jsonc
@@ -302,9 +337,7 @@ alt_mode() {
     omabox run -b "$BOX" -- curl -fsk "http://127.0.0.1:$QBT_PORT/api/v2/transfer/speedLimitsMode" 2>/dev/null || true
 }
 menu_before="$(menu_sum)"
-# Seven rows down from Skin: Follow, Base size, Window, Add window (board 64), In the bar,
-# Widget, then this one.
-keys comma 5 l j j j j j j j
+show_setting "In the Omarchy menu" "in the omarchy menu"
 check "no block until asked" "$(menu_has_block)" 0
 step "In the Omarchy menu, off" "Appearance: In the Omarchy menu after Widget, its switch off, lit by the cursor; 'Trigger › Torrents: add, search, speeds, pause and resume, servers. Type torr in the menu, or bind omarchy menu summon torrents.'"
 keys Return
@@ -344,8 +377,8 @@ omabox run -b "$BOX" -- sh -c 'rm -f "$1"; [ ! -e "$1.walk" ] || mv "$1.walk" "$
 keys Escape Escape
 
 # ---- General › Agents, the gate (board 67 §3, DECISIONS C50 GT3, GT8, #291) ----------------
-# The row's four lines are cursor stops of the General pane after the Agents row (6 Reads,
-# 7 Fixes, 8 Moves, 9 Remove). enter moves a line's level on; Fixes off → ask → allow, then
+# The row's lines are cursor stops of the General pane after the Agents row, Reads then Fixes;
+# Fixes is found by its title (show_setting). enter moves a line's level on; Fixes off → ask → allow, then
 # Reads off greys the acting lines and keeps their levels. Read back from the box's
 # state.json ("agents"; a key not written yet is its default), then put back.
 saved_agent() {
@@ -354,7 +387,7 @@ saved_agent() {
 }
 check "Reads on by default" "$(saved_agent reads on)" on
 check "Fixes off by default" "$(saved_agent fixes off)" off
-keys comma 1 h l j j j j j j j
+show_setting "Agents · Fixes" "agents fixes"
 step "Agents, Fixes under the cursor" "General: the Agents row's sentence 'Agents can read your library through omaseed's commands. They can't change anything.'; under the Skill line, a hairline and four lines: Reads (on lit), Fixes (off lit, the line outlined), Moves and Remove (off lit, allow struck and faint)."
 keys Return Return
 check "Fixes allow saved" "$(saved_agent fixes off)" allow
@@ -371,28 +404,6 @@ check "Fixes back off" "$(saved_agent fixes off)" off
 keys Escape Escape
 
 # ---- the everything palette's settings (board 63 S1–S3, DECISIONS C42 Z7, Z8, #266) ---------
-# in_tree TEXT: yes when omaseed's accessibility tree has TEXT, else no.
-in_tree() {
-    local tree
-    tree="$(omabox tree -b "$BOX" --window omaseed 2>/dev/null || true)"
-    case "$tree" in *"$1"*) echo yes ;; *) echo no ;; esac
-}
-
-# wait_tree TEXT: until in_tree TEXT (10 s).
-wait_tree() {
-    for _ in $(seq 1 40); do
-        [ "$(in_tree "$1")" = yes ] && return 0
-        sleep 0.25
-    done
-    return 0
-}
-
-# palette_settings QUERY: the palette (:) held to settings (/se, space sets the chip: unfiltered,
-# a command can outrank a setting), QUERY typed.
-palette_settings() {
-    keys colon -s 600ms -t "/se" space -s 300ms -t "$1" -s 800ms
-}
-
 # A switch (Z7): enter flips it on the server and the palette stays; tab (Z8) shows it in
 # Settings, where space flips it back, so the pane's cursor is on that row.
 check "DHT on before the palette" "$(pref dht)" true
@@ -441,7 +452,7 @@ keys Escape Escape
 # the best title first; the cursor goes down to Listening port, wherever it is listed.
 palette_settings port
 wait_tree 'list item "Listening port"'
-palette_rows="$(omabox tree -b "$BOX" --window omaseed 2>/dev/null | sed -n '/list "find a setting"/,$p' || true)"
+palette_rows="$(omabox tree -b "$BOX" --window omaseed --find 'list item' 2>/dev/null | grep '^list "find a setting" > ' || true)"
 downs="$(awk '/list item "Listening port"/ { print n + 0; found = 1; exit } /list item/ { n++ } END { if (!found) print -1 }' <<<"$palette_rows")"
 check "port finds Listening port" "$([ "$downs" -ge 0 ] && echo yes || echo no)" yes
 step "The palette: a value" "board 63 S3: the settings chip and port typed: every setting with port in its title, Listening port among them with the box's port at its right and Settings › qBittorrent › Connection under it; no switch on a row with a number. Hints: enter open in Settings, tab show in Settings."
