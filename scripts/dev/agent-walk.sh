@@ -260,14 +260,22 @@ saved_agent() {
         "$home/.config/omaseed/state.json" 2>/dev/null || echo "$2"
 }
 main_keys() { omabox keys -b "$BOX" --window "$MAIN" --wait "$@" >/dev/null 2>&1 || true; }
-# gate LINE LEVEL: Settings › General, the Agents row's LINE (cursor stops 6–9 after the row,
-# as settings-walk.sh walks them), enter until state.json says LEVEL, then closed.
+# gate LINE LEVEL: the Agents row's LINE in Settings › General, found by its title ("Agents ·
+# Fixes") in the everything palette and shown there with tab (C42 Z8), never by counting the
+# rows above it; enter until state.json says LEVEL, then closed.
 gate() {
-    local line="$1" want="$2" down default=off before
-    case "$line" in reads) down=6 default=on ;; fixes) down=7 ;; moves) down=8 ;; remove) down=9 ;; esac
-    local js=()
-    for _ in $(seq 1 "$down"); do js+=(j); done
-    main_keys comma 1 h l "${js[@]}"
+    local line="$1" want="$2" default=off before
+    [ "$line" != reads ] || default=on
+    main_keys colon -s 600ms -t "/se" space -s 300ms -t "agents $line" -s 800ms
+    for _ in $(seq 1 20); do
+        omabox tree -b "$BOX" --window "$MAIN" --find "list item \"Agents · ${line^}\" [selected]" >/dev/null 2>&1 && break
+        sleep 0.25
+    done
+    main_keys Tab
+    for _ in $(seq 1 20); do
+        omabox tree -b "$BOX" --window "$MAIN" --find "find a setting" >/dev/null 2>&1 || break
+        sleep 0.25
+    done
     for _ in 1 2 3; do
         before="$(saved_agent "$line" "$default")"
         [ "$before" = "$want" ] && break
@@ -442,7 +450,7 @@ check "the box's .config/omaseed/AGENTS.md written with its header, CLAUDE.md po
 # Every link and unlink runs in the box (omabox run), whose HOME is the box's: never this home.
 echo "1b. the skill: printed, linked, unlinked in the box's home"
 word skill-map skill
-skill_map() { plain skill-map && grep -q '^Pages: omaseed skill library, space, skins, files\.$' "$ANSWERS/skill-map.txt"; }
+skill_map() { plain skill-map && grep -q '^Pages: omaseed skill library, space, skins, layouts, files\.$' "$ANSWERS/skill-map.txt"; }
 check "skill: exit 0, the map, plain, ending in the pages" skill_map
 word skill-map-json skill --json
 check "skill --json: page map, its text" answered 0 skill-map-json.json \
