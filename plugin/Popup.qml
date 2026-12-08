@@ -9,7 +9,8 @@ import "Status.js" as Status
 // The popup behind the mark (docs/20 §3, board 74 §3): one view, in the shell's card style.
 //
 //   head      the live mark, "omaseed ↗", the server line (▾ with two servers or more:
-//             the servers, ctrl+s) and open omaseed
+//             the servers, ctrl+s), open omaseed and the gear (the widget's settings,
+//             shift+,; on that page the way back)
 //   ask       while an agent asks: its words and wait, "show the ask ↵" (AskBand.qml,
 //             DECISIONS C67 WT7); never an answer
 //   speed     ↓ and ↑, Normal · Turtle · Burst and when the mode ends (SpeedMode.qml,
@@ -19,14 +20,14 @@ import "Status.js" as Status
 //   groups    needs you (only while any; `n` the rest in omaseed), arriving, landed today,
 //             or one calm line (Groups.qml, C67 WT5, WT6); ↵ shows a torrent or opens a
 //             landed one's folder, `s` shows it
-//   foot      widget settings (shift+,) and quit omaseed
+//   foot      quit omaseed
 //
 // Your share, Keeping alive, In flight, Lately and the hour of upload are gone (WT5).
 //
 // Add Torrent opens omaseed's add window with today's .torrent files in ~/Downloads and what
 // was on the clipboard when the popup opened; ctrl+v anywhere opens it with what is pasted.
 //
-// Widget settings swaps the main page for the widget's settings page (SettingsPage.qml,
+// The gear (or shift+,) swaps the main page for the widget's settings page (SettingsPage.qml,
 // docs/21): the manifest's settings, saved through Widget.qml as they change, and a row for
 // omaseed's own Settings. `esc` comes back.
 //
@@ -121,6 +122,13 @@ Panel {
   }
 
   function toggle() { root.opened ? root.close() : root.openPanel() }
+
+  // The head's button `id` as Status.headButtons has it on this page, null when not drawn.
+  function headButtonSpec(id) {
+    var list = Status.headButtons(page, running)
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]
+    return null
+  }
 
   function switchPanel(direction) {
     if (root.bar && typeof root.bar.switchPanelFrom === "function")
@@ -677,18 +685,21 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(6)
 
+              // Open omaseed, then the gear (C67, amended 2026-12-08): the widget's own
+              // settings, and on that page the way back. Their words: Status.headButtons.
               PanelActionButton {
                 id: openButton
-                visible: root.page === "main"
+                readonly property var spec: root.headButtonSpec("open")
+                visible: spec !== null
                 bordered: true
-                tooltipText: root.running ? "Open omaseed (o)" : "Start omaseed"
+                tooltipText: spec ? spec.tooltip : ""
                 foreground: root.dim
                 hoverColor: root.foreground
                 fontFamily: root.fontFamily
                 onClicked: root.openApp()
                 Accessible.role: Accessible.Button
-                Accessible.name: root.running ? "Open omaseed" : "Start omaseed"
-                Accessible.description: root.running ? "shortcut o" : ""
+                Accessible.name: spec ? spec.name : ""
+                Accessible.description: spec ? spec.description : ""
                 Accessible.onPressAction: if (!("accessibleName" in openButton)) openButton.clicked()
                 LineIcon {
                   anchors.centerIn: parent
@@ -698,19 +709,18 @@ Panel {
                 }
               }
 
-              // On the settings page only, the way back; the main page reaches it from the foot.
               PanelActionButton {
                 id: gearButton
-                visible: root.page === "settings"
+                readonly property var spec: root.headButtonSpec("gear")
                 bordered: true
-                tooltipText: root.page === "settings" ? "Back to the popup (esc)" : "Widget settings (,)"
+                tooltipText: spec ? spec.tooltip : ""
                 foreground: root.page === "settings" ? root.accent : root.dim
                 hoverColor: root.page === "settings" ? root.accent : root.foreground
                 fontFamily: root.fontFamily
                 onClicked: root.page === "settings" ? root.backToMain() : root.openSettingsPage()
                 Accessible.role: Accessible.Button
-                Accessible.name: root.page === "settings" ? "Back to the popup" : "Widget settings"
-                Accessible.description: root.page === "settings" ? "shortcut esc" : "shortcut ,"
+                Accessible.name: spec ? spec.name : ""
+                Accessible.description: spec ? spec.description : ""
                 Accessible.onPressAction: if (!("accessibleName" in gearButton)) gearButton.clicked()
                 LineIcon {
                   anchors.centerIn: parent
@@ -951,16 +961,15 @@ Panel {
 
           // ====================================================== foot
 
-          // Board 74 `popup()`: widget settings (shift+,) and quit omaseed, where ⋯ had them.
+          // Board 74 `popup()`: quit omaseed, where ⋯ had it (the widget's settings are the
+          // head's gear since C67's amendment of 2026-12-08).
           Foot {
             skin: root.skin
             visible: root.page === "main"
             width: parent.width
             running: root.running
             dim: root.dim
-            accent: root.accent
             fontFamily: root.fontFamily
-            onWidgetSettings: root.openSettingsPage()
             onQuit: root.quitApp()
           }
 

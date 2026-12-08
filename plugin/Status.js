@@ -770,6 +770,22 @@ function launcherRows(status, clipboard, reachable) {
   ]
 }
 
+// The head's buttons at the right (C67, amended 2026-12-08), as the popup draws them: open
+// omaseed (start it, while it doesn't run) on the main page, then the gear, which opens the
+// widget's own settings and, on that page, is the way back. Each { id, icon, tooltip, name,
+// description }: the tooltip says the key as the name's description does.
+function headButtons(page, running) {
+  var out = []
+  if (page !== "settings")
+    out.push(running === true
+      ? { id: "open", icon: "mark", tooltip: "Open omaseed (o)", name: "Open omaseed", description: "shortcut o" }
+      : { id: "open", icon: "mark", tooltip: "Start omaseed", name: "Start omaseed", description: "" })
+  out.push(page === "settings"
+    ? { id: "gear", icon: "gear", tooltip: "Back to the popup (esc)", name: "Back to the popup", description: "shortcut esc" }
+    : { id: "gear", icon: "gear", tooltip: "Widget settings (shift+,)", name: "Widget settings", description: "shortcut shift+," })
+  return out
+}
+
 // The popup's keys for the rows and the foot (board 74 §8), by the text a key typed:
 // "row:<id>" for a row's key (`p` is pause or resume, whichever the row is), "widget-settings"
 // for shift+, (the text "<" on most layouts, ";" on some; `shifted` says shift was held), ""

@@ -42,7 +42,6 @@ Item {
         Foot {
             width: 400
             property var said: []
-            onWidgetSettings: said = said.concat(["widget settings"])
             onQuit: said = said.concat(["quit"])
         }
     }
@@ -224,21 +223,44 @@ Item {
                 compare(Status.launcherKey(gone[i], false, rows), "", gone[i]);
         }
 
+        // C67, amended 2026-12-08: the foot keeps quit omaseed alone; the widget's settings
+        // are the head's gear.
         function test_the_foot() {
             var f = createTemporaryObject(foot, stage, { running: true });
             var bs = buttons(f);
             compare(bs.map(function (x) {
                 return x.Accessible.name;
-            }), ["Widget settings", "Quit omaseed"]);
-            compare(bs[0].Accessible.description, "shortcut shift+,");
+            }), ["Quit omaseed"]);
             bs[0].Accessible.pressAction();
-            bs[1].Accessible.pressAction();
-            compare(f.said, ["widget settings", "quit"]);
-            // Not running: nothing to quit.
+            compare(f.said, ["quit"]);
+            // Not running: nothing to quit, nothing left.
             f.running = false;
-            compare(buttons(f).map(function (x) {
-                return x.Accessible.name;
-            }), ["Widget settings"]);
+            compare(buttons(f).length, 0);
+        }
+
+        // The head's buttons: open omaseed, then the gear beside it, the same kind of button
+        // with its name, tooltip and key; on the settings page the gear alone, the way back.
+        function test_the_head() {
+            var main = Status.headButtons("main", true);
+            compare(main.map(function (b) {
+                return b.id;
+            }), ["open", "gear"]);
+            compare(main[0].name, "Open omaseed");
+            compare(main[0].tooltip, "Open omaseed (o)");
+            compare(main[1].icon, "gear");
+            compare(main[1].name, "Widget settings");
+            compare(main[1].tooltip, "Widget settings (shift+,)");
+            compare(main[1].description, "shortcut shift+,");
+            // Not running: start omaseed, and the gear all the same.
+            var stopped = Status.headButtons("main", false);
+            compare(stopped[0].name, "Start omaseed");
+            compare(stopped[1].name, "Widget settings");
+            var settings = Status.headButtons("settings", true);
+            compare(settings.length, 1);
+            compare(settings[0].id, "gear");
+            compare(settings[0].name, "Back to the popup");
+            compare(settings[0].tooltip, "Back to the popup (esc)");
+            compare(settings[0].description, "shortcut esc");
         }
     }
 }
