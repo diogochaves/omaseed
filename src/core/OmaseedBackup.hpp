@@ -10,6 +10,8 @@
 //                            It never holds a secret; those stay in the keyring (SecretStore)
 //   ledger/<server id>.sqlite  each server's seed history (SeedLedger), copied with
 //                            `VACUUM INTO`, which is safe while the app writes to it
+//   skins/<name>/skin.json   the person's own skins (C37 U1) and layouts (C49 LY1 a): each
+//   layouts/<name>/layout.json  folder's one file those features read, nothing else (#362)
 //   anything else            kept as `extras`: #32 adds `qbittorrent/<server id>.json` here
 //
 // Restore (D4 a, docs/24 §5): the parts you tick. Before anything changes, a backup of what is
@@ -20,7 +22,10 @@
 // longer one wins: the backup's replaces this machine's only when it began earlier, and
 // what it replaces is in the safety copy. Settings replace state.json whole, but for the
 // table layouts (`tables`, keyed by server id): each goes under its server's id here, and a
-// server here that the backup brings no layout for keeps its own (#34).
+// server here that the backup brings no layout for keeps its own (#34). The skins and layouts
+// come back with the settings, which hold the choice of both (#362): a file missing here is
+// written, one already here is kept as it is, never overwritten. An entry whose folder or file
+// name could reach outside those folders (a `/`, `..`, a hidden name) is never read.
 //
 // Everything reads and writes the paths in `Sources`, so tests run on temporary directories.
 // The caller (App) flushes and closes the open ledger before restore() and reopens it after.
@@ -60,6 +65,8 @@ public:
         QString backupsDir; ///< `<data>/omaseed/backups`: safety and automatic copies
         QString machine;    ///< the host name, for the manifest
         QString appVersion;
+        QString skinsDir;   ///< the person's skins (C37 U1), `<config>/omaseed/skins`
+        QString layoutsDir; ///< the person's layouts (C49 LY1 a), `<config>/omaseed/layouts`
         /// More entries for the archive (#32: each server's qBittorrent settings).
         std::function<QList<TarArchive::Entry>()> extras;
     };
@@ -94,6 +101,8 @@ public:
         QString defaultId;
         QList<ServerPart> servers;
         QHash<QString, QByteArray> ledgers; ///< backup server id -> SQLite file
+        /// `skins/<name>/skin.json` and `layouts/<name>/layout.json` (#362), names checked.
+        QList<TarArchive::Entry> skinsAndLayouts;
         QList<TarArchive::Entry> extras;
     };
 
@@ -140,6 +149,11 @@ public:
         QStringList keptServers;     ///< local ids that matched
         QStringList historyRestored; ///< local ids whose ledger was replaced
         QStringList historyKept;     ///< local ids whose (longer) ledger stayed
+        QStringList skinsRestored;   ///< names of skins written here (#362)
+        QStringList layoutsRestored; ///< names of layouts written here
+        /// Names whose file was already here and stayed as it was (#362: never overwritten).
+        QStringList skinsKept;
+        QStringList layoutsKept;
     };
     /// Restores `plan`'s parts of `contents` into `sources` and `store`, after the safety
     /// copy. History for a server that neither matches nor is restored is skipped.

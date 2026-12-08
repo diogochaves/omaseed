@@ -42,6 +42,21 @@ void makeLedger(const QString &path,
         l.close();
 }
 
+/// Writes `bytes` to `path`, its folders made.
+void writeFile(const QString &path, const QByteArray &bytes)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(bytes);
+}
+
+QByteArray readFile(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 Server server(const QString &id, const QString &name, const QString &url)
 {
     Server s;
@@ -415,6 +430,167 @@ private slots:
                      .value(QStringLiteral("speedsAlignment"))
                      .toString(),
                  QStringLiteral("right"));
+    }
+
+    // #362: the person's skins and layouts ride along, and come back with the settings.
+    void skinsAndLayoutsRoundTrip()
+    {
+        freshHome(QStringLiteral("looks-from"));
+        writeFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json"), R"({"skin":"warm"})");
+        writeFile(m_sources.skinsDir + QStringLiteral("/warm/faces/a.ttf"), "font");
+        writeFile(m_sources.skinsDir + QStringLiteral("/cool.v2/skin.json"), R"({"skin":"c"})");
+        writeFile(m_sources.skinsDir + QStringLiteral("/.hidden/skin.json"), "{}");
+        writeFile(m_sources.skinsDir + QStringLiteral("/empty/notes.txt"), "x");
+        writeFile(m_sources.layoutsDir + QStringLiteral("/mine/layout.json"), R"({"version":1})");
+        const auto contents = OmaseedBackup::parse(backupOfALibrary(kNow - 50 * kDay));
+        QVERIFY(contents.has_value());
+        QStringList names;
+        for (const TarArchive::Entry &entry : contents->skinsAndLayouts)
+            names << entry.name;
+        names.sort();
+        QCOMPARE(names,
+                 (QStringList{QStringLiteral("layouts/mine/layout.json"),
+                              QStringLiteral("skins/cool.v2/skin.json"),
+                              QStringLiteral("skins/warm/skin.json")}));
+        QVERIFY(contents->extras.isEmpty());
+
+        freshHome(QStringLiteral("looks-to"));
+        ServerStore store;
+        QString error;
+        const auto outcome = OmaseedBackup::restore(
+            *contents, OmaseedBackup::Plan{}, store, m_sources, kNow, &error);
+        QVERIFY2(outcome.has_value(), qPrintable(error));
+        QCOMPARE(outcome->skinsRestored,
+                 (QStringList{QStringLiteral("cool.v2"), QStringLiteral("warm")}));
+        QCOMPARE(outcome->layoutsRestored, QStringList{QStringLiteral("mine")});
+        QVERIFY(outcome->skinsKept.isEmpty());
+        QVERIFY(outcome->layoutsKept.isEmpty());
+        QCOMPARE(readFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json")),
+                 QByteArray(R"({"skin":"warm"})"));
+        QCOMPARE(readFile(m_sources.layoutsDir + QStringLiteral("/mine/layout.json")),
+                 QByteArray(R"({"version":1})"));
+        QVERIFY(!QFileInfo::exists(m_sources.skinsDir + QStringLiteral("/warm/faces")));
+        QVERIFY(!QFileInfo::exists(m_sources.skinsDir + QStringLiteral("/.hidden")));
+
+        // The safety copy of a machine with skins holds them too (it reuses the writer).
+        freshHome(QStringLiteral("looks-again"));
+        writeFile(m_sources.skinsDir + QStringLiteral("/own/skin.json"), "{}");
+        ServerStore again;
+        const auto second = OmaseedBackup::restore(
+            *contents, OmaseedBackup::Plan{}, again, m_sources, kNow, &error);
+        QVERIFY(second.has_value());
+        const auto before = OmaseedBackup::parseFile(second->safetyCopy);
+        QVERIFY(before.has_value());
+        QCOMPARE(before->skinsAndLayouts.size(), 1);
+        QCOMPARE(before->skinsAndLayouts.constFirst().name, QStringLiteral("skins/own/skin.json"));
+    }
+
+    void aFileHereIsNeverOverwritten()
+    {
+        freshHome(QStringLiteral("keep-from"));
+        writeFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json"), "backup's");
+        writeFile(m_sources.layoutsDir + QStringLiteral("/mine/layout.json"), "backup's");
+        writeFile(m_sources.layoutsDir + QStringLiteral("/wide/layout.json"), "backup's");
+        const auto contents = OmaseedBackup::parse(backupOfALibrary(kNow - 50 * kDay));
+        QVERIFY(contents.has_value());
+
+        freshHome(QStringLiteral("keep-to"));
+        writeFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json"), "mine");
+        writeFile(m_sources.layoutsDir + QStringLiteral("/mine/layout.json"), "mine too");
+        ServerStore store;
+        const auto outcome =
+            OmaseedBackup::restore(*contents, OmaseedBackup::Plan{}, store, m_sources, kNow);
+        QVERIFY(outcome.has_value());
+        QCOMPARE(outcome->skinsKept, QStringList{QStringLiteral("warm")});
+        QCOMPARE(outcome->layoutsKept, QStringList{QStringLiteral("mine")});
+        QVERIFY(outcome->skinsRestored.isEmpty());
+        QCOMPARE(outcome->layoutsRestored, QStringList{QStringLiteral("wide")});
+        QCOMPARE(readFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json")),
+                 QByteArray("mine"));
+        QCOMPARE(readFile(m_sources.layoutsDir + QStringLiteral("/mine/layout.json")),
+                 QByteArray("mine too"));
+        QCOMPARE(readFile(m_sources.layoutsDir + QStringLiteral("/wide/layout.json")),
+                 QByteArray("backup's"));
+
+        // Without the settings ticked, none of them comes back.
+        freshHome(QStringLiteral("keep-unticked"));
+        ServerStore other;
+        OmaseedBackup::Plan plan;
+        plan.settings = false;
+        const auto none = OmaseedBackup::restore(*contents, plan, other, m_sources, kNow);
+        QVERIFY(none.has_value());
+        QVERIFY(none->layoutsRestored.isEmpty());
+        QVERIFY(!QFileInfo::exists(m_sources.layoutsDir));
+    }
+
+    void badSkinAndLayoutNamesAreRefused()
+    {
+        // The tar reader already refuses `..`, `.` and a backslash in any entry name.
+        QVERIFY(!TarArchive::isSafeName(QStringLiteral("skins/../escape/skin.json")));
+        QVERIFY(!TarArchive::isSafeName(QStringLiteral("layouts/a\\b/layout.json")));
+
+        // What it lets through, OmaseedBackup refuses: a hidden folder, one level too deep or
+        // too shallow, another file than the feature's.
+        freshHome(QStringLiteral("crafted"));
+        auto entries = *TarArchive::read(backupOfALibrary(kNow - 50 * kDay));
+        const QStringList bad{
+            QStringLiteral("skins/.hidden/skin.json"),
+            QStringLiteral("skins/a/b/skin.json"),
+            QStringLiteral("skins/skin.json"),
+            QStringLiteral("skins/warm/other.json"),
+            QStringLiteral("skins/warm/layout.json"),
+            QStringLiteral("layouts/mine/skin.json"),
+            QStringLiteral("layouts/.config/layout.json"),
+        };
+        for (const QString &name : bad)
+            entries.append({name, "crafted", kNow});
+        entries.append({QStringLiteral("skins/fine/skin.json"), "{}", kNow});
+        const QByteArray archive = TarArchive::write(entries);
+        QVERIFY(!archive.isEmpty());
+        const auto contents = OmaseedBackup::parse(archive);
+        QVERIFY(contents.has_value());
+        QCOMPARE(contents->skinsAndLayouts.size(), 1);
+        QCOMPARE(contents->skinsAndLayouts.constFirst().name,
+                 QStringLiteral("skins/fine/skin.json"));
+        for (const TarArchive::Entry &extra : contents->extras)
+            QVERIFY2(!bad.contains(extra.name), qPrintable(extra.name));
+
+        freshHome(QStringLiteral("crafted-to"));
+        ServerStore store;
+        const auto outcome =
+            OmaseedBackup::restore(*contents, OmaseedBackup::Plan{}, store, m_sources, kNow);
+        QVERIFY(outcome.has_value());
+        QCOMPARE(outcome->skinsRestored, QStringList{QStringLiteral("fine")});
+        QVERIFY(outcome->layoutsRestored.isEmpty());
+        QCOMPARE(QDir(m_sources.skinsDir)
+                     .entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+                 QStringList{QStringLiteral("fine")});
+        QVERIFY(!QFileInfo::exists(m_sources.layoutsDir));
+    }
+
+    void aBackupWithoutThemRestoresAsBefore()
+    {
+        freshHome(QStringLiteral("old-from"));
+        const QByteArray good = backupOfALibrary(kNow - 50 * kDay);
+        const auto entries = *TarArchive::read(good);
+        for (const TarArchive::Entry &e : entries)
+            QVERIFY(!e.name.startsWith(QStringLiteral("skins/")) &&
+                    !e.name.startsWith(QStringLiteral("layouts/")));
+        const auto contents = OmaseedBackup::parse(good);
+        QVERIFY(contents.has_value());
+        QVERIFY(contents->skinsAndLayouts.isEmpty());
+
+        freshHome(QStringLiteral("old-to"));
+        writeFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json"), "mine");
+        ServerStore store;
+        const auto outcome =
+            OmaseedBackup::restore(*contents, OmaseedBackup::Plan{}, store, m_sources, kNow);
+        QVERIFY(outcome.has_value());
+        QVERIFY(outcome->skinsRestored.isEmpty() && outcome->skinsKept.isEmpty());
+        QVERIFY(outcome->layoutsRestored.isEmpty() && outcome->layoutsKept.isEmpty());
+        QCOMPARE(outcome->addedServers.size(), 2);
+        QCOMPARE(readFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json")),
+                 QByteArray("mine"));
     }
 
     void nothingChangesWhenTheSafetyCopyFails()

@@ -28,6 +28,61 @@ const QString kServers = QStringLiteral("servers.json");
 const QString kLedgerDir = QStringLiteral("ledger/");
 const QByteArray kSqliteMagic("SQLite format 3\0", 16);
 
+/// The person's own folders a backup carries (#362): one folder per skin or layout, and in
+/// each the one file that feature reads (C37 U1, C49 LY1 a).
+struct UserFolder
+{
+    QString prefix; ///< the tar entries' first part, with its slash
+    QString file;   ///< the one file in each folder
+    bool skins;
+};
+const UserFolder kUserFolders[] = {
+    {QStringLiteral("skins/"), QStringLiteral("skin.json"), true},
+    {QStringLiteral("layouts/"), QStringLiteral("layout.json"), false},
+};
+
+bool isUserFolderEntry(const QString &name)
+{
+    for (const UserFolder &kind : kUserFolders) {
+        if (name.startsWith(kind.prefix))
+            return true;
+    }
+    return false;
+}
+
+/// A folder name a backup may write: no `/` (nor a Windows one), not hidden, so neither `.`
+/// nor `..`, and not empty.
+bool safeFolderName(const QString &name)
+{
+    return !name.isEmpty() && !name.startsWith(QLatin1Char('.')) &&
+           !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\')) &&
+           !name.contains(QChar(0));
+}
+
+/// The kind and folder name of `entry` when it is `<kind>/<name>/<its file>` with a safe
+/// name; nothing otherwise.
+std::optional<std::pair<const UserFolder *, QString>> userFolderOf(const QString &entry)
+{
+    for (const UserFolder &kind : kUserFolders) {
+        if (!entry.startsWith(kind.prefix))
+            continue;
+        const QString rest = entry.mid(kind.prefix.size());
+        const QString tail = QLatin1Char('/') + kind.file;
+        if (!rest.endsWith(tail))
+            return std::nullopt;
+        const QString name = rest.chopped(tail.size());
+        if (!safeFolderName(name))
+            return std::nullopt;
+        return std::pair{&kind, name};
+    }
+    return std::nullopt;
+}
+
+QString dirOf(const UserFolder &kind, const OmaseedBackup::Sources &sources)
+{
+    return kind.skins ? sources.skinsDir : sources.layoutsDir;
+}
+
 QFileDevice::Permissions ownerOnly()
 {
     return QFileDevice::ReadOwner | QFileDevice::WriteOwner;
@@ -175,6 +230,9 @@ OmaseedBackup::Sources OmaseedBackup::defaultSources()
     s.serversPath = paths::configDir() + QStringLiteral("/servers.json");
     s.ledgerPath = [](const QString &id) { return SeedLedger::defaultPath(id); };
     s.backupsDir = defaultBackupsDir();
+    // Where UserSkins and UserLayouts read them; App passes the folders it reads.
+    s.skinsDir = paths::configDir() + QStringLiteral("/skins");
+    s.layoutsDir = paths::configDir() + QStringLiteral("/layouts");
     s.machine = QSysInfo::machineHostName();
     return s;
 }
@@ -262,10 +320,28 @@ QByteArray OmaseedBackup::create(const Sources &sources, qint64 now, QString *er
     }
     manifest[QStringLiteral("servers")] = serverList;
 
+    // #362: each skin's and layout's file, so a restore elsewhere draws the one chosen.
+    for (const UserFolder &kind : kUserFolders) {
+        const QString dir = dirOf(kind, sources);
+        if (dir.isEmpty())
+            continue;
+        const QStringList names =
+            QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        for (const QString &name : names) {
+            if (!safeFolderName(name))
+                continue;
+            const QString path = dir + QLatin1Char('/') + name + QLatin1Char('/') + kind.file;
+            if (!QFileInfo(path).isFile())
+                continue;
+            if (const std::optional<QByteArray> bytes = readAll(path))
+                entries.append({kind.prefix + name + QLatin1Char('/') + kind.file, *bytes, now});
+        }
+    }
+
     if (sources.extras) {
         for (const TarArchive::Entry &extra : sources.extras()) {
             if (extra.name == kManifest || extra.name == kState || extra.name == kServers ||
-                extra.name.startsWith(kLedgerDir))
+                extra.name.startsWith(kLedgerDir) || isUserFolderEntry(extra.name))
                 continue; // the parts above are omaseed's own
             entries.append(extra);
         }
@@ -368,6 +444,13 @@ std::optional<OmaseedBackup::Contents> OmaseedBackup::parse(const QByteArray &ar
         if (entry.name == kManifest || entry.name == kState || entry.name == kServers ||
             entry.name.startsWith(kLedgerDir))
             continue;
+        if (isUserFolderEntry(entry.name)) {
+            // #362: only `<kind>/<name>/<its file>` with a safe name; anything else is never
+            // read, so a crafted backup can't write outside those folders.
+            if (userFolderOf(entry.name))
+                contents.skinsAndLayouts.append(entry);
+            continue;
+        }
         contents.extras.append(entry);
     }
     return contents;
@@ -454,6 +537,37 @@ std::optional<OmaseedBackup::Outcome> OmaseedBackup::restore(const Contents &con
         const QByteArray bytes = QJsonDocument(state).toJson(QJsonDocument::Indented);
         if (!writeAtomically(sources.statePath, bytes, error))
             return std::nullopt;
+    }
+
+    // #362: the skins and layouts the settings may choose. A file already here stays as it
+    // is; a new one is written as `skin clone` and `layout clone` write theirs (no 0600).
+    if (plan.settings) {
+        for (const TarArchive::Entry &entry : contents.skinsAndLayouts) {
+            const auto of = userFolderOf(entry.name);
+            if (!of)
+                continue;
+            const UserFolder &kind = *of->first;
+            const QString dir = dirOf(kind, sources);
+            if (dir.isEmpty())
+                continue;
+            const QString path = dir + QLatin1Char('/') + of->second + QLatin1Char('/') + kind.file;
+            const QFileInfo info(path);
+            QStringList &kept = kind.skins ? outcome.skinsKept : outcome.layoutsKept;
+            QStringList &written = kind.skins ? outcome.skinsRestored : outcome.layoutsRestored;
+            if (info.exists() || info.isSymLink()) {
+                kept.append(of->second);
+                continue;
+            }
+            QDir().mkpath(info.absolutePath());
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly) || file.write(entry.data) != entry.data.size() ||
+                !file.commit()) {
+                if (error)
+                    *error = QStringLiteral("cannot write %1: %2").arg(path, file.errorString());
+                return std::nullopt;
+            }
+            written.append(of->second);
+        }
     }
 
     for (const Match &m : matches) {
