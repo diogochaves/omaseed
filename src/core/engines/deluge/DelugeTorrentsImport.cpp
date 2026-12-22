@@ -1090,13 +1090,11 @@ void DelugeTorrentsImport::poll()
             QSet<QString> seen;
             QStringList toStart;
             const auto forget = [this](const QString &hash) {
-                m_checking.removeAll(hash);
                 const Tracked tracked = m_byHash.value(hash);
                 if (tracked.link)
                     m_journal.links.remove(tracked.id);
                 else
                     m_journal.stages.remove(tracked.id);
-                return tracked;
             };
             for (const QJsonObject &t : polled) {
                 const QString hash = text(t, "hash").toLower();
@@ -1116,18 +1114,20 @@ void DelugeTorrentsImport::poll()
                 // complete torrent that was started came back Paused). Wait for the pause.
                 if (text(t, "state") != QLatin1String("Paused") && m_quietPolls < kQuietPolls)
                     continue;
-                const Tracked tracked = forget(hash);
+                m_checking.removeAll(hash);
+                const Tracked tracked = m_byHash.value(hash);
                 // "Complete ones start", if they were started (DECISIONS C9, C40 X6).
                 if (complete && tracked.started && !tracked.keepStopped) {
-                    toStart.append(hash);
-                    ++m_outcome.started;
+                    toStart.append(hash); // the journal has it until its start is answered
                 } else {
+                    forget(hash);
                     ++m_outcome.leftStopped;
                 }
             }
             // A torrent removed while it was checked: nothing to start.
             for (const QString &hash : QStringList(m_checking)) {
                 if (!seen.contains(hash)) {
+                    m_checking.removeAll(hash);
                     forget(hash);
                     ++m_outcome.leftStopped;
                 }
@@ -1148,13 +1148,22 @@ void DelugeTorrentsImport::poll()
             m_rpc
                 ->call(QStringLiteral("core.resume_torrents"),
                        {QJsonValue(QJsonArray::fromStringList(toStart))})
-                ->then(this, [this, onward, generation](const Result<QJsonValue> &y) {
-                    if (!live(generation))
-                        return;
-                    if (y.isError() && failed(y.error(), QStringLiteral("start")))
-                        return;
-                    onward();
-                });
+                ->then(this,
+                       [this, onward, generation, toStart, forget](const Result<QJsonValue> &y) {
+                           if (!live(generation))
+                               return;
+                           if (y.isError()) {
+                               if (failed(y.error(), QStringLiteral("start")))
+                                   return;
+                               m_outcome.leftStopped += int(toStart.size());
+                               return onward();
+                           }
+                           m_outcome.started += int(toStart.size());
+                           for (const QString &hash : toStart)
+                               forget(hash);
+                           saveJournal();
+                           onward();
+                       });
         });
 }
 

@@ -188,6 +188,8 @@ private Q_SLOTS:
     void stoppedBeforeItsAddsAreAnswered();
     void aTorrentAddedByHandIsNotTheImports_data();
     void aTorrentAddedByHandIsNotTheImports();
+    void aStartNeverTakenIsAskedAgain_data();
+    void aStartNeverTakenIsAskedAgain();
     void anEarlierRunsLateAddIsFinished_data();
     void anEarlierRunsLateAddIsFinished();
     void anAddNotSentAgainKeepsTheEarlierOnes();
@@ -1473,6 +1475,55 @@ void TestDelugeTorrentsImport::anAddNotSentAgainKeepsTheEarlierOnes()
     }
     QCOMPARE(Import::Journal::load(o.journalPath).sending.value(second.id).toSecsSinceEpoch(),
              sent.toSecsSinceEpoch());
+}
+
+// A start the daemon never took, the run stopped or the daemon lost as it was asked for, is asked
+// for again by the next run: the journal keeps the torrent until it is answered.
+void TestDelugeTorrentsImport::aStartNeverTakenIsAskedAgain_data()
+{
+    QTest::addColumn<bool>("stopped");
+    QTest::newRow("stopped") << true;
+    QTest::newRow("the daemon lost") << false;
+}
+
+void TestDelugeTorrentsImport::aStartNeverTakenIsAskedAgain()
+{
+    QFETCH(bool, stopped);
+    const TorrentRecord single = recordOf(kSingle);
+    const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+    const Import::Options o = options();
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_daemon->answer = [&](const QString &method, const QJsonArray &params) -> QJsonValue {
+            if (method != QLatin1String("core.resume_torrents"))
+                return answer(method, params);
+            if (stopped)
+                import.cancel();
+            else
+                m_down = true;
+            return {};
+        };
+        import.start(contents, Import::plan(contents, {}), o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+        const auto outcome = finished.at(0).at(0).value<Import::Outcome>();
+        QVERIFY(!outcome.complete);
+        QCOMPARE(outcome.started, 0);
+    }
+    m_down = false;
+    m_daemon->answer = [this](const QString &method, const QJsonArray &params) {
+        return answer(method, params);
+    };
+    QVERIFY(m_held.value(single.infohashV1).paused);
+
+    Import::Here here;
+    here.ids = {single.infohashV1};
+    const Import::Outcome again =
+        run(contents, Import::plan(contents, here, Import::Journal::load(o.journalPath)), o);
+    QVERIFY2(again.complete && again.errors.isEmpty(), qPrintable(again.errors.join(u"; ")));
+    QCOMPARE(again.started, 1);
+    QVERIFY(!(m_held.value(single.infohashV1).paused));
+    QVERIFY(!QFile::exists(o.journalPath));
 }
 
 // #387: Deluge with libtorrent 2 keys a hybrid, and a v2-only torrent, by its v2 hash cut short.

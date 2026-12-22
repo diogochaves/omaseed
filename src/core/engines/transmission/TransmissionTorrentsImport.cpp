@@ -1246,13 +1246,11 @@ void TransmissionTorrentsImport::poll()
             QSet<QString> seen;
             QStringList toStart;
             const auto forget = [this](const QString &hash) {
-                m_checking.removeAll(hash);
                 const Tracked tracked = m_byHash.value(hash);
                 if (tracked.link)
                     m_journal.links.remove(tracked.id);
                 else
                     m_journal.stages.remove(tracked.id);
-                return tracked;
             };
             for (const QJsonObject &t : polled) {
                 const QString hash = text(t, "hash_string").toLower();
@@ -1266,18 +1264,20 @@ void TransmissionTorrentsImport::poll()
                 const bool complete = isComplete(t);
                 if (!m_seenChecking.contains(hash) && !complete && m_quietPolls < kQuietPolls)
                     continue; // its check may not have begun yet
-                const Tracked tracked = forget(hash);
+                m_checking.removeAll(hash);
+                const Tracked tracked = m_byHash.value(hash);
                 // "Complete ones start", if they were started (DECISIONS C9, C40 X6).
                 if (complete && tracked.started && !tracked.keepStopped) {
-                    toStart.append(hash);
-                    ++m_outcome.started;
+                    toStart.append(hash); // the journal has it until its start is answered
                 } else {
+                    forget(hash);
                     ++m_outcome.leftStopped;
                 }
             }
             // A torrent removed while it was checked: nothing to start.
             for (const QString &hash : QStringList(m_checking)) {
                 if (!seen.contains(hash)) {
+                    m_checking.removeAll(hash);
                     forget(hash);
                     ++m_outcome.leftStopped;
                 }
@@ -1296,13 +1296,22 @@ void TransmissionTorrentsImport::poll()
                 return onward();
             const QJsonObject params{{QStringLiteral("ids"), QJsonArray::fromStringList(toStart)}};
             m_rpc->call(QStringLiteral("torrent_start"), params)
-                ->then(this, [this, onward, generation](const Result<QJsonObject> &y) {
-                    if (!live(generation))
-                        return;
-                    if (y.isError() && failed(y.error(), QStringLiteral("start")))
-                        return;
-                    onward();
-                });
+                ->then(this,
+                       [this, onward, generation, toStart, forget](const Result<QJsonObject> &y) {
+                           if (!live(generation))
+                               return;
+                           if (y.isError()) {
+                               if (failed(y.error(), QStringLiteral("start")))
+                                   return;
+                               m_outcome.leftStopped += int(toStart.size());
+                               return onward();
+                           }
+                           m_outcome.started += int(toStart.size());
+                           for (const QString &hash : toStart)
+                               forget(hash);
+                           saveJournal();
+                           onward();
+                       });
         });
 }
 
