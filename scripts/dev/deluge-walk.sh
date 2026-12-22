@@ -292,14 +292,14 @@ expect_no_text() {
     fi
 }
 
-# expect_node "WHAT" PATTERN: a line of the window's tree matches PATTERN (grep -E): a node's
-# role, name and state, e.g. 'button "test" \[focused'.
+# expect_node "WHAT" NODE: the window's tree has NODE within 5 s, its role, name and state, e.g.
+# 'button "test" [focused]' (omabox's --find: the state is one of the node's, in any order).
 expect_node() {
-    if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E -- "$2" >/dev/null; then
-        pass "$1"
-    else
-        fail "$1 (no node matching $2 in the window)"
-    fi
+    for _ in $(seq 1 10); do
+        omabox tree -b "$BOX" --window omaseed --find "$2" >/dev/null 2>&1 && { pass "$1"; return 0; }
+        sleep 0.5
+    done
+    fail "$1 (no $2 in the window)"
 }
 
 # click_node NAME: a click in the middle of the window's first node whose name starts with NAME.
@@ -518,7 +518,7 @@ expect_text "Settings open" "Keybindings" 10
 keys 2 l e
 expect_text "the server's sheet is open, editing" "Path map · remote" 10
 keys shift+Tab shift+Tab
-expect_node "the keyboard is on test" 'button "test" \[focused'
+expect_node "the keyboard is on test" 'button "test" [focused]'
 keys Return
 expect_text "the test reached deluge-web and asks for the daemon" "now pick the daemon it should drive" 30
 expect_text "…listing the one it knows, running" "127.0.0.1:$DAEMON_PORT · Deluge $DVER" 10
@@ -526,7 +526,7 @@ expect_text "…and says connecting switches everyone" "Connecting switches delu
 expect_call "nothing connected yet" 'r is False' web.connected
 shot "The daemon step: deluge-web has no daemon · which one is deluge?; 127.0.0.1:58847 · Deluge 2.2.0, running; connecting switches everyone." sheet
 keys Tab
-expect_node "the keyboard is on use this daemon" 'button "use this daemon" \[focused'
+expect_node "the keyboard is on use this daemon" 'button "use this daemon" [focused]'
 keys Return
 expect_call "deluge-web is connected to the daemon" 'r is True' web.connected '[]' 20
 expect_text "the test passes and counts the torrents" "· Deluge $DVER · $SEEDED torrents" 30
@@ -555,7 +555,7 @@ keys -t walk-label
 expect_text "…offering a new label" 'new label "walk-label"' 10
 shot "The label palette over the add sheet: new label \"walk-label\"." palette
 keys Return
-expect_node "the label is picked in the sheet" 'button "walk-label" \[([^]]* )?checked'
+expect_node "the label is picked in the sheet" 'button "walk-label" [checked]'
 keys Tab -t "$IN"
 expect_text "Save to holds the path" "$IN" 10
 shot "The add sheet: $NAME · 3.00 MB · from file, Label walk-label, Save to PROFILE/walk/in, no layout row, the three files." sheet
@@ -687,7 +687,7 @@ table_on "$NAME"
 keys shift+c
 expect_text "the label palette is open" "label for 1 torrent" 10
 keys Up Up
-expect_node "the cursor is on no label" 'list item "no label" \[selected'
+expect_node "the cursor is on no label" 'list item "no label" [selected]'
 shot "The label palette: no label picked." palette
 keys Return
 expect "the daemon's label is none" "$HASH" "t.get('label') == ''"
@@ -723,7 +723,7 @@ expect_text "…the ratio being the only one" "the ratio is the only one" 5
 expect_no_text "…and no seeding time row" "Seeding time" 5
 keys Tab Tab -t 1.5
 keys Tab Tab Right space
-expect_node "remove (keeps the files) is picked" 'button "remove \(keeps the files\)" \[([^]]* )?checked'
+expect_node "remove (keeps the files) is picked" 'button "remove (keeps the files)" [checked]'
 shot "The limits sheet: share ratio 1.5, Deluge has no time limits, when the limit is reached: remove (keeps the files)." sheet
 keys Return
 expect_no_text "the sheet closed" "remove (keeps the files)" 10
@@ -899,7 +899,7 @@ expect_text "…and says Deluge has no turtle" "Deluge has no turtle" 5
 keys h l
 keys j j j j j space
 expect_call "the daemon's rate_limit_ip_overhead is now $([ "$OVERHEAD" = true ] && echo false || echo true)" "r['rate_limit_ip_overhead'] is not $([ "$OVERHEAD" = true ] && echo True || echo False)" core.get_config_values '[["rate_limit_ip_overhead"]]'
-expect_node "the switch shows it" "check box \"Count the protocol's overhead\" \\[([^]]* )?$([ "$OVERHEAD" = true ] && echo unchecked || echo checked)"
+expect_node "the switch shows it" "check box \"Count the protocol's overhead\" [$([ "$OVERHEAD" = true ] && echo unchecked || echo checked)]"
 shot "Settings › Deluge › Speed: Count the protocol's overhead switched, saved as you change it." settings
 keys space
 expect_call "space again: the daemon's value is back ($OVERHEAD)" "r['rate_limit_ip_overhead'] is $([ "$OVERHEAD" = true ] && echo True || echo False)" core.get_config_values '[["rate_limit_ip_overhead"]]'
@@ -911,7 +911,7 @@ table_on "$NAME"
 keys d
 expect_text "the delete confirm is open" "Delete this torrent?" 10
 keys Tab Tab space
-expect_node "the toggle is on" 'check box "also delete files from disk" \[([^]]* )?checked'
+expect_node "the toggle is on" 'check box "also delete files from disk" [checked]'
 shot "Delete this torrent? $RENAMED, 3.00 MB on disk; also delete files from disk on." dialog
 keys l Return
 expect "gone from the daemon" "$HASH" 't is None' 30
