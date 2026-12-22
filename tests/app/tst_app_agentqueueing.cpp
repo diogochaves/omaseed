@@ -159,6 +159,7 @@ private slots:
     void planTakesAQueueingLine();
     void statusCarriesTheValues();
     void transmissionIsNotOffered();
+    void anAskEndsWithItsServer();
 
 private:
     void start(bool waitForPrefs = true);
@@ -402,6 +403,28 @@ void TestAppAgentQueueing::transmissionIsNotOffered()
     QVERIFY2(messageOf(object).contains(QStringLiteral("a download queue and a seed queue")),
              qPrintable(messageOf(object)));
     QVERIFY(!m_app->agentAsk()->isOpen());
+}
+
+// #385 (agents#0): asked about one server's settings, the other's are never written.
+void TestAppAgentQueueing::anAskEndsWithItsServer()
+{
+    start();
+    m_app->setAgentQueueing(QStringLiteral("ask"));
+    Qbt others;
+    FakeServer other;
+    other.setHandler([&others](const Recorded &request, int) { return others.answer(request); });
+    const QString id = m_app->addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                         {QStringLiteral("url"), other.url().toString()},
+                                         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    const auto pending = begin(*m_service, queueingJson({{QStringLiteral("on"), true}}));
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->agentAsk()->isOpen(), 5000);
+    QVERIFY(m_app->setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected(), 5000);
+    m_app->agentAsk()->allow(); // nothing once it is closed
+    const QJsonObject object = finish(pending);
+    QCOMPARE(others.written.size(), 0);
+    QCOMPARE(m_qbt.written.size(), 0);
+    QCOMPARE(codeOf(object), QStringLiteral("not-current"));
 }
 
 QTEST_MAIN(TestAppAgentQueueing)

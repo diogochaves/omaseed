@@ -47,6 +47,11 @@ void AgentAsk::refuse()
     finish(QStringLiteral("refused"), {});
 }
 
+void AgentAsk::withdraw()
+{
+    finish(QStringLiteral("switched"), {});
+}
+
 void AgentAsk::finish(const QString &answer, const QVariantList &ticks)
 {
     if (!m_answer)

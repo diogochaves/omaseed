@@ -279,6 +279,7 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     SharedData.hpp
     LandingFiles.cpp
     LandingFiles.hpp
+    ServerSession.hpp
     SkippedJobs.cpp
     SkippedJobs.hpp
     SkippedOnDisk.cpp

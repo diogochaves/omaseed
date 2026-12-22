@@ -262,8 +262,13 @@ private slots:
     void manyTorrentsBesideANetworkMountAreChecked();
     void aServerSwitchDuringTheCheckDeletesNothing_data();
     void aServerSwitchDuringTheCheckDeletesNothing();
+    void anAskEndsWithItsServer_data();
+    void anAskEndsWithItsServer();
+    void aRunningPlanEndsWithItsServer();
 
 private:
+    /// A second server holding the same torrents; its id in the list.
+    QString addOther(FakeServer &other, Qbt &others);
     void start(const omaseed::core::StorageReader &reader = nullptr, int count = 3);
     void write(const QString &path, qint64 size);
     int sent(const QByteArray &path) const;
@@ -763,6 +768,110 @@ void TestAppAgentDelete::aServerSwitchDuringTheCheckDeletesNothing()
     QCOMPARE(failed.first().at(1).toString(),
              QStringLiteral("Not deleted: the server went away: nothing deleted"));
     QVERIFY(QFile::exists(path(QStringLiteral("lib/Single.bin"))));
+}
+
+QString TestAppAgentDelete::addOther(FakeServer &other, Qbt &others)
+{
+    others = m_qbt;
+    other.setHandler([&others](const Recorded &request, int) { return others.answer(request); });
+    return m_app->addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                             {QStringLiteral("url"), other.url().toString()},
+                             {QStringLiteral("authMode"), QStringLiteral("none")}});
+}
+
+void TestAppAgentDelete::anAskEndsWithItsServer_data()
+{
+    QTest::addColumn<QString>("options");
+    QTest::addColumn<QByteArray>("request"); // what the act sends
+    QTest::newRow("delete") << deleteJson({kSingle}) << QByteArray("/api/v2/torrents/delete");
+    QTest::newRow("pause everything")
+        << QStringLiteral(R"({"action":"pause"})") << QByteArray("/api/v2/torrents/stop");
+    QTest::newRow("plan")
+        << QString::fromUtf8(
+               QJsonDocument(
+                   QJsonObject{
+                       {QStringLiteral("plan"),
+                        QStringLiteral(R"({"v":1,"lines":[{"action":"delete","torrents":["%1"]}]})")
+                            .arg(kSingle)}})
+                   .toJson(QJsonDocument::Compact))
+        << QByteArray("/api/v2/torrents/delete");
+}
+
+// #385 (agents#0): asked about one server, the act never runs on the one shown when it is allowed,
+// though the same torrents are there.
+void TestAppAgentDelete::anAskEndsWithItsServer()
+{
+    QFETCH(QString, options);
+    QFETCH(QByteArray, request);
+    write(path(QStringLiteral("lib/Single.bin")), 50000);
+    m_qbt.items[kPack].state = QStringLiteral("stalledUP"); // something to pause
+    Qbt others;
+    FakeServer other;
+    start();
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    m_app->setAgentFixes(QStringLiteral("ask"));
+    const QString id = addOther(other, others);
+    const auto pending = begin(*m_service, options);
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QVERIFY(m_app->setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
+                                 m_app->engine()->torrents()->count() == 3,
+                             5000);
+    ask->allow({QStringLiteral("0:") + kSingle}); // nothing once it is closed
+    const QJsonObject object = finish(pending);
+    for (const Recorded &one : std::as_const(other.requests))
+        QVERIFY2(!one.target.startsWith(request), one.target.constData());
+    QCOMPARE(sent(request), 0);
+    QCOMPARE(codeOf(object), QStringLiteral("not-current"));
+}
+
+// #385: the lines of a plan left when the server is switched don't run on the other one.
+void TestAppAgentDelete::aRunningPlanEndsWithItsServer()
+{
+    write(path(QStringLiteral("lib/Single.bin")), 50000);
+    Qbt others;
+    FakeServer other;
+    start();
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    const QString first = m_app->serverName();
+    const QString id = addOther(other, others);
+    const QString plan = QStringLiteral(R"({"v":1,"lines":[{"action":"delete","torrents":["%1"]},)"
+                                        R"({"action":"recheck","torrents":["%2"]}]})")
+                             .arg(kSingle, kPack);
+    const auto pending =
+        begin(*m_service,
+              QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("plan"), plan}})
+                                    .toJson(QJsonDocument::Compact)));
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    // Every worker busy, so the first line waits for its look at the disk.
+    const auto free = std::make_shared<QSemaphore>();
+    const int workers = QThreadPool::globalInstance()->maxThreadCount();
+    const auto unblock = qScopeGuard([free, workers]() { free->release(workers); });
+    for (int i = 0; i < workers; ++i)
+        QThreadPool::globalInstance()->start([free]() { free->acquire(); });
+    ask->allow({QStringLiteral("0:") + kSingle});
+    QTest::qWait(200);
+    QVERIFY(m_app->setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
+                                 m_app->engine()->torrents()->count() == 3,
+                             5000);
+    free->release(workers);
+    const QJsonObject object = finish(pending);
+    for (const Recorded &one : std::as_const(other.requests))
+        QVERIFY2(!one.target.startsWith("/api/v2/torrents/recheck") &&
+                     !one.target.startsWith("/api/v2/torrents/delete"),
+                 one.target.constData());
+    QCOMPARE(sent("/api/v2/torrents/recheck"), 0);
+    QCOMPARE(object.value(QLatin1String("server")).toString(), first);
+    const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
+    QCOMPARE(lines.size(), 2);
+    for (const QJsonValue &line : lines) {
+        QCOMPARE(line.toObject().value(QLatin1String("done")).toArray().size(), 0);
+        QCOMPARE(line.toObject().value(QLatin1String("failed")).toArray().size(), 1);
+    }
 }
 
 QTEST_MAIN(TestAppAgentDelete)

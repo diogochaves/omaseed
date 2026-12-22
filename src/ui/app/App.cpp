@@ -618,11 +618,17 @@ bool App::configureFromEnvironment()
     return true;
 }
 
+void App::beginServerSession()
+{
+    m_sessions.next();
+    m_agentAsk->withdraw();
+}
+
 void App::applyServer(const Server &server)
 {
     // A keychain read for the previous server may still be on its way; its answer must not
     // put that server's secret on a client now pointed at this one.
-    const quint64 generation = ++m_serverGeneration;
+    const ServerSession session = m_sessions.current();
     // What was learnt of the last server's .torrent files is not this one's (C40 X3).
     if (m_server.id != server.id) {
         ++m_torrentFilesAsk;
@@ -682,8 +688,8 @@ void App::applyServer(const Server &server)
         connect(job,
                 &SecretStoreJob::finished,
                 this,
-                [this, generation](bool ok, const QString &value, const QString &error) {
-                    if (generation != m_serverGeneration)
+                [this, session](bool ok, const QString &value, const QString &error) {
+                    if (session.over())
                         return; // another server (or none) took over meanwhile
                     if (ok && !value.isEmpty())
                         m_client->setApiKey(value);
@@ -703,8 +709,8 @@ void App::applyServer(const Server &server)
         connect(job,
                 &SecretStoreJob::finished,
                 this,
-                [this, username, generation](bool ok, const QString &value, const QString &error) {
-                    if (generation != m_serverGeneration)
+                [this, username, session](bool ok, const QString &value, const QString &error) {
+                    if (session.over())
                         return; // another server (or none) took over meanwhile
                     if (ok)
                         m_client->setCredentials(username, value);
@@ -4120,9 +4126,16 @@ void App::queueEach(const QStringList &order,
                     const std::function<void(const Result<Done> &)> &answer)
 {
     const QStringList one{order.at(at)};
+    const ServerSession session = m_sessions.current();
     auto *reply = top ? m_client->queueTop(one) : m_client->queueBottom(one);
-    reply->then(this, [this, order, at, top, answer](const Result<Done> &result) {
+    reply->then(this, [this, order, at, top, answer, session](const Result<Done> &result) {
         answer(result);
+        if (session.over()) {
+            // #385, DECISIONS C70: the rest was this server's too; it ends as the last one did.
+            for (qsizetype i = at + 1; i < order.size(); ++i)
+                answer(result);
+            return;
+        }
         if (at + 1 < order.size())
             queueEach(order, at + 1, top, answer);
     });
@@ -4654,9 +4667,9 @@ void App::followServerPreferences(const QVariantMap &changes, const QVariantMap 
     if (url == m_server.url && !loginTouched)
         return;
 
-    const quint64 generation = m_serverGeneration;
-    const auto follow = [this, fields, secret, loginTouched, generation](const QUrl &target) {
-        if (generation != m_serverGeneration || (target == m_server.url && !loginTouched))
+    const ServerSession session = m_sessions.current();
+    const auto follow = [this, fields, secret, loginTouched, session](const QUrl &target) {
+        if (session.over() || (target == m_server.url && !loginTouched))
             return;
         QVariantMap moved = fields;
         moved.insert(QStringLiteral("url"), target.toString());
@@ -4679,8 +4692,8 @@ void App::followServerPreferences(const QVariantMap &changes, const QVariantMap 
     }();
     probeWebUi(
         url,
-        [this, follow, url, stay, generation](bool answers) {
-            if (generation != m_serverGeneration)
+        [this, follow, url, stay, session](bool answers) {
+            if (session.over())
                 return;
             if (answers) {
                 follow(url);
@@ -5196,7 +5209,7 @@ bool App::removeServer(const QString &id)
     if (wasLive) {
         // Same teardown as a switch: nothing of the removed server may keep running, reach
         // the next one, or stay on screen when there is no next one.
-        ++m_serverGeneration;
+        beginServerSession();
         m_engine->stop();
         m_engine->setClient(nullptr);
         m_engine->setClient(m_client);
@@ -5224,6 +5237,7 @@ bool App::setDefaultServer(const QString &id)
     if (!server || !m_servers->setDefault(id))
         return false;
 
+    beginServerSession();
     if (!m_demoMode) {
         // A different server is a different world: stop, throw away the rid, the models and
         // the probe (setClient(nullptr) does all three), then configure and start again.

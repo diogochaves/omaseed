@@ -46,8 +46,8 @@ class AgentAsk : public QObject
     Q_PROPERTY(int timeoutMs READ timeoutMs CONSTANT)
 
 public:
-    /// What came of it: "allowed", "refused" or "no-answer"; `ticks` are the lines the person
-    /// left ticked (a plan's, S11), empty otherwise.
+    /// What came of it: "allowed", "refused", "no-answer" or "switched" (withdraw); `ticks` are the
+    /// lines the person left ticked (a plan's, S11), empty otherwise.
     using Answer = std::function<void(const QString &answer, const QVariantList &ticks)>;
 
     /// An ask still open when omaseed quits is never answered: the word's call fails as the
@@ -70,6 +70,9 @@ public:
     Q_INVOKABLE void allow(const QVariantList &ticks = {});
     /// The window's refuse button, its esc and its close.
     Q_INVOKABLE void refuse();
+    /// The server it asks about is left (#385, DECISIONS C70 SS3): the ask closes, answered
+    /// "switched". Nothing with none open.
+    void withdraw();
 
 Q_SIGNALS:
     void openChanged();

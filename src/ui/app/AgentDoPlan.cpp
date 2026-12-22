@@ -169,7 +169,7 @@ struct AgentDo::PlanRun
     AgentPlan::Plan plan;
     QString server; ///< the --server or the plan's
     bool dryRun = false;
-    core::ProcParent::Caller caller;
+    Caller caller;
     Reply reply;
     QList<QJsonObject> checks;   ///< each line's dry run, or its failure
     QList<bool> asks;            ///< each line asks (its dry run said `would: ask`)
@@ -192,7 +192,7 @@ struct AgentDo::PlanRun
 void AgentDo::runPlan(const QString &text,
                       const QString &server,
                       bool dryRun,
-                      const core::ProcParent::Caller &caller,
+                      const Caller &caller,
                       const Reply &reply)
 {
     core::StallProbe::note("plan");
@@ -223,6 +223,8 @@ void AgentDo::runPlan(const QString &text,
 void AgentDo::planCheckNext(const std::shared_ptr<PlanRun> &run)
 {
     // GT4: every line checked first, as its own dry run (GT5), nothing asked or done.
+    if (switched(run->caller, run->reply))
+        return;
     const int i = int(run->checks.size());
     if (i == run->plan.lines.size()) {
         planChecked(run);
@@ -559,6 +561,8 @@ bool AgentDo::planPointed(const std::shared_ptr<PlanRun> &run)
 
 void AgentDo::planChecked(const std::shared_ptr<PlanRun> &run)
 {
+    if (switched(run->caller, run->reply))
+        return;
     if (!planLanded(run) || !planPointed(run))
         return;
     refuseOverfilled(run->plan, &run->checks);
@@ -643,6 +647,8 @@ void AgentDo::planRefusals(const std::shared_ptr<PlanRun> &run)
 
 void AgentDo::planRefusalNext(const std::shared_ptr<PlanRun> &run)
 {
+    if (switched(run->caller, run->reply))
+        return;
     const auto library = std::make_shared<const Answers::TorrentIndex>(m_service->logLibrary());
     const QString serverName = m_service->currentServer().name;
     if (run->nextAlone == run->alone.size()) {
@@ -791,6 +797,8 @@ QString AgentDo::planChecks(const std::shared_ptr<PlanRun> &run) const
 
 void AgentDo::planProbeNext(const std::shared_ptr<PlanRun> &run)
 {
+    if (switched(run->caller, run->reply))
+        return;
     // Each line that asks, up to its ask: its map, for the plan's one window.
     while (run->next < run->plan.lines.size() && !run->asks.value(run->next))
         ++run->next;
@@ -1041,12 +1049,18 @@ void AgentDo::planAsk(const std::shared_ptr<PlanRun> &run)
                 return;
             }
             const bool refused = answer == QLatin1String("refused");
+            const bool left = answer == QLatin1String("switched");
             if (!self.isNull())
                 self->m_app->noteAgentRefusal(QStringLiteral("plan"),
                                               refused ? QStringLiteral("refused in the window")
+                                              : left  ? QStringLiteral("the server was switched")
                                                       : QStringLiteral("no answer in the window"),
                                               origin,
                                               subject);
+            if (left) {
+                notRun(QStringLiteral("not-current"), switchedWords(run->caller.server), true);
+                return;
+            }
             notRun(refused ? QStringLiteral("refused") : QStringLiteral("no-answer"),
                    refused ? QStringLiteral("Refused in omaseed's window: none of the plan ran.")
                    : answer == QLatin1String("allowed")
@@ -1338,7 +1352,7 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
                                       : QStringLiteral(" to %1").arg(line.to);
             if (wide && failed.isEmpty())
                 torrentLines << QStringLiteral("agent: %1 on %2, in the plan")
-                                    .arg(line.action, m_service->currentServer().name);
+                                    .arg(line.action, run->caller.server);
             for (const QJsonValue &value : std::as_const(lineDone))
                 // DECISIONS C61 FT8: a copy already there is said as the move's own landing.
                 torrentLines << QStringLiteral("agent: %1 on %2%3%4, in the plan")
@@ -1364,7 +1378,7 @@ void AgentDo::planDone(const std::shared_ptr<PlanRun> &run)
     }
     auto fields = envelope();
     fields.append({QStringLiteral("plan"), true});
-    fields.append({QStringLiteral("server"), m_service->currentServer().name});
+    fields.append({QStringLiteral("server"), run->caller.server});
     fields.append({QStringLiteral("asked"), run->asked});
     fields.append({QStringLiteral("answer"),
                    run->asked ? QStringLiteral("allowed") : QStringLiteral("not-asked")});

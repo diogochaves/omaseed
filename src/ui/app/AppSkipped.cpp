@@ -404,12 +404,12 @@ void App::addTorrentAgain(const QString &hash, bool freeLeftovers)
     m_skippedStep = QStringLiteral("reading");
     Q_EMIT skippedOnDiskChanged();
     makeFreePlan(hash,
-                 [this, engine, hash, name, generation = m_serverGeneration](const QVariantMap &map,
-                                                                             const FreePlan &plan) {
+                 [this, engine, hash, name, session = m_sessions.current()](const QVariantMap &map,
+                                                                            const FreePlan &plan) {
                      QString error = map.value(QStringLiteral("error")).toString();
                      // #389: the torrent is the server's it was asked on, never another's of
                      // that hash.
-                     if (error.isEmpty() && generation != m_serverGeneration)
+                     if (error.isEmpty() && session.over())
                          error = tr("the server was switched, so nothing was removed");
                      if (error.isEmpty()) {
                          startAddAgain(engine, hash, name, plan.leftovers());

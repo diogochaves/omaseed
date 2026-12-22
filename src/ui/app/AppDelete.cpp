@@ -53,9 +53,7 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
     // #346: the client gone mid-read says so; nothing is deleted on lists never read. Nor on
     // another server (#389): it cancels the lists, which reads as refused, and has its own
     // torrents.
-    const auto switched = [self, generation = m_serverGeneration]() {
-        return self->m_serverGeneration != generation;
-    };
+    const auto switched = [session = m_sessions.current()]() { return session.over(); };
     const auto gone = [done]() {
         DeleteKeeps failed;
         failed.failure = DeleteKeeps::serverGoneReason();

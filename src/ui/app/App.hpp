@@ -56,6 +56,7 @@
 #include "core/Server.hpp"
 #include "core/ServerDetector.hpp"
 #include "core/ServerListModel.hpp"
+#include "core/ServerSession.hpp"
 #include "core/ServerStore.hpp"
 #include "core/SkippedJobs.hpp"
 #include "core/SkippedOnDisk.hpp"
@@ -365,8 +366,11 @@ private:
     bool m_serverLost = false;
     bool m_serverConnecting = false; ///< #201 F4: see serverConnecting()
     void setServerConnecting(bool connecting);
-    /// Bumped whenever the live server changes; late keychain answers compare against it.
-    quint64 m_serverGeneration = 0;
+    /// #385, DECISIONS C70: ended at every switch; what works in steps holds the one it began in.
+    omaseed::core::ServerSessions m_sessions;
+    /// The session with the last server ends, before anything of it is torn down: what an agent
+    /// asked about it is withdrawn.
+    void beginServerSession();
 
     // --- T3.4: details -------------------------------------------------------------------
     // Everything the details pane (spec §2) adds to App lives in this one block, at the end
@@ -2041,6 +2045,8 @@ public:
     /// The one ask an agent's `do` may have open; the `omaseed · agent` window draws it.
     Q_PROPERTY(omaseed::app::AgentAsk *agentAsk READ agentAsk CONSTANT)
     AgentAsk *agentAsk() const { return m_agentAsk; }
+    /// #385, DECISIONS C70: what works in steps holds this and stops once it is over().
+    omaseed::core::ServerSession serverSession() const { return m_sessions.current(); }
 
 Q_SIGNALS:
     void agentsChanged();

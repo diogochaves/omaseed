@@ -83,6 +83,11 @@ before it will tag a release.
   `NAME.!qB` and Transmission `NAME.part`; looking for `NAME` alone, `do remove` told you none of
   the torrent's files was on disk while they were, and `do locate` refused the folder that held
   them. (#389)
+- **What an agent asks about one server never runs on another.** With an ask open, or a plan
+  running, switching servers sent the act to the server now on show: a delete with its files where
+  the same torrent was there too, pausing everything, the queue's settings. The ask now closes when
+  you switch, a plan stops, and the agent is told `not-current`. Moving several torrents to the top or
+  bottom of the queue stops at a switch too. (#385)
 
 ## v0.30.1 — 2026-12-22
 

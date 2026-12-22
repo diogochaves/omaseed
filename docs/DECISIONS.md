@@ -4437,3 +4437,20 @@ Assumed while the maintainer was away, to confirm. **Amends** C17 D3 and C29.
   whether it went through. A switch to another server does, and nothing is sent to the other one.
 - **AA4.** What goes while the torrent is away is planned when it is confirmed, never taken from an
   earlier sheet, and a file wanted again by the remove stays (C30 F16).
+
+## C70 — An action belongs to the server it began on (#385; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm.
+
+- **SS1.** An action never carries on against another server. What works in steps (an agent's ask or
+  plan, a check then a delete, a job that polls) holds the server session it began in
+  (`core/ServerSession.hpp`) and looks at it before each step; once it is over nothing more is sent
+  and nothing more is deleted, and it says so. What the server had already done stays done.
+- **SS2.** A session ends at a switch, when the server is removed, and at any edit of the current
+  server, its login or its name alone included: an edit cancels what is in flight and reads the list
+  again, and the address may now be another machine. Going back to the first server begins a new
+  session, so an action isn't taken up again. What omaseed keeps for a server across restarts goes
+  by the server, not by the session.
+- **SS3.** An agent's ask closes when its server is left, and the call, or a plan that is running,
+  answers `not-current` ("The server was switched or edited before this ran on NAME: not done."): an
+  allow given then would have nothing to run on.

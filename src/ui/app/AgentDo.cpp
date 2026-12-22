@@ -298,13 +298,30 @@ void AgentDo::run(const QString &json, uint callerPid, const Reply &reply)
             return;
         }
     // V17: who asked, read once: the word's process as the bus named it, and its parent.
-    proceed(json, core::ProcParent::callerOf(callerPid, m_procRoot), reply, false);
+    proceed(json,
+            Caller{core::ProcParent::callerOf(callerPid, m_procRoot),
+                   m_app->serverSession(),
+                   m_service->currentServer().name},
+            reply,
+            false);
 }
 
-void AgentDo::proceed(const QString &json,
-                      const core::ProcParent::Caller &caller,
-                      const Reply &reply,
-                      bool asked)
+bool AgentDo::switched(const Caller &caller, const Reply &reply)
+{
+    if (!caller.session.over())
+        return false;
+    reply(AgentService::failure(
+        kCommand, QStringLiteral("not-current"), AgentDo::switchedWords(caller.server)));
+    return true;
+}
+
+QString AgentDo::switchedWords(const QString &server)
+{
+    return QStringLiteral("The server was switched or edited before this ran on %1: not done.")
+        .arg(server);
+}
+
+void AgentDo::proceed(const QString &json, const Caller &caller, const Reply &reply, bool asked)
 {
     const auto fail = [&reply](const QString &code, const QString &message) {
         reply(AgentService::failure(kCommand, code, message));
@@ -441,6 +458,8 @@ void AgentDo::proceed(const QString &json,
         return;
     }
 
+    if (switched(caller, reply))
+        return;
     // The server, as the reads check it (C45 V6): only the one omaseed is on can act.
     const Answers::Server current = m_service->currentServer();
     if (!options.server.isEmpty()) {
@@ -775,7 +794,7 @@ void AgentDo::proceed(const QString &json,
 QVariantMap AgentDo::askRequest(const QString &action,
                                 const QStringList &hashes,
                                 const QString &serverName,
-                                const core::ProcParent::Caller &caller) const
+                                const Caller &caller) const
 {
     // docs/62 §5's ask: what, on which torrents (four, then "and N more"), who started the word.
     constexpr qsizetype kShown = 4;
@@ -826,7 +845,7 @@ QVariantMap AgentDo::askRequest(const QString &action,
     return request;
 }
 
-void AgentDo::addCaller(QVariantMap *request, const core::ProcParent::Caller &caller)
+void AgentDo::addCaller(QVariantMap *request, const Caller &caller)
 {
     // V17: the word as the person typed it when it is omaseed's, else the program's own name.
     const bool ours = caller.word.isEmpty() || caller.word == QLatin1String("omaseed");
@@ -838,7 +857,7 @@ void AgentDo::addCaller(QVariantMap *request, const core::ProcParent::Caller &ca
 }
 
 void AgentDo::askFirst(const QString &json,
-                       const core::ProcParent::Caller &caller,
+                       const Caller &caller,
                        const Reply &reply,
                        const QString &action,
                        const QString &subject,
@@ -865,6 +884,8 @@ void AgentDo::askFirst(const QString &json,
                 .arg(action)));
         return;
     }
+    if (switched(caller, reply))
+        return;
     const core::AgentOrigin origin = originOf(caller, false);
     QPointer<AgentDo> self(this);
     const bool opened = m_app->agentAsk()->ask(
@@ -884,12 +905,19 @@ void AgentDo::askFirst(const QString &json,
                 return;
             }
             const bool refused = answer == QLatin1String("refused");
+            const bool left = answer == QLatin1String("switched");
             if (!self.isNull())
                 self->m_app->noteAgentRefusal(action,
                                               refused ? QStringLiteral("refused in the window")
+                                              : left  ? QStringLiteral("the server was switched")
                                                       : QStringLiteral("no answer in the window"),
                                               origin,
                                               subject);
+            if (left) {
+                reply(notAskedAnswer(
+                    action, QStringLiteral("not-current"), switchedWords(caller.server), true));
+                return;
+            }
             // docs/62 V13's words.
             reply(refused ? notAskedAnswer(action,
                                            QStringLiteral("refused"),
@@ -1476,7 +1504,7 @@ void AgentDo::whenPlanned(const std::function<QVariantMap()> &make,
 }
 
 void AgentDo::proceedMove(const QString &json,
-                          const core::ProcParent::Caller &caller,
+                          const Caller &caller,
                           const Reply &reply,
                           bool asked,
                           bool dryRun,
@@ -1486,6 +1514,8 @@ void AgentDo::proceedMove(const QString &json,
                           const QString &moveQuery,
                           int tries)
 {
+    if (switched(caller, reply))
+        return;
     MoveController *move = m_app->move();
     const QString serverName = m_service->currentServer().name;
     const bool back = action == QLatin1String("move-back");
@@ -1613,7 +1643,7 @@ void AgentDo::proceedMove(const QString &json,
          serverName,
          fail,
          sharing](const QVariantMap &words) {
-            if (self.isNull())
+            if (self.isNull() || switched(caller, reply))
                 return;
             if (words.isEmpty()) {
                 fail(QStringLiteral("refused"),
@@ -1958,7 +1988,7 @@ QVariantMap AgentDo::moveRequest(const QString &action,
                                  const QVariantMap &words,
                                  const QString &to,
                                  const QString &moveId,
-                                 const core::ProcParent::Caller &caller) const
+                                 const Caller &caller) const
 {
     // docs/62 §5's move ask: the torrents by name, then where to, how much and the room there
     // ("to /data/music-new · 48.0 GB · 512 GB free there"), and that the move's own checks run.
@@ -2036,7 +2066,7 @@ QVariantMap AgentDo::moveRequest(const QString &action,
 // ---- a move paused for room (#325, C56 RF7) --------------------------------------------------
 
 void AgentDo::proceedRoomChoice(const QString &json,
-                                const core::ProcParent::Caller &caller,
+                                const Caller &caller,
                                 const Reply &reply,
                                 bool asked,
                                 bool dryRun,
@@ -2261,7 +2291,7 @@ QString findWords(const core::LocateCheck::Result &find,
 } // namespace
 
 void AgentDo::proceedLocate(const QString &json,
-                            const core::ProcParent::Caller &caller,
+                            const Caller &caller,
                             const Reply &reply,
                             bool asked,
                             bool dryRun,
@@ -2343,7 +2373,7 @@ void AgentDo::proceedLocate(const QString &json,
                 } else {
                     gather->files.insert(hash, result.value());
                 }
-                if (--gather->left > 0 || self.isNull())
+                if (--gather->left > 0 || self.isNull() || switched(caller, reply))
                     return;
                 if (!gather->error.isEmpty()) {
                     reply(AgentService::failure(
@@ -2361,7 +2391,7 @@ void AgentDo::proceedLocate(const QString &json,
 }
 
 void AgentDo::locateFound(const QString &json,
-                          const core::ProcParent::Caller &caller,
+                          const Caller &caller,
                           const Reply &reply,
                           bool asked,
                           bool dryRun,
@@ -2371,6 +2401,8 @@ void AgentDo::locateFound(const QString &json,
                           const QString &localTo,
                           const QHash<QString, QList<core::ContentFile>> &files)
 {
+    if (switched(caller, reply))
+        return;
     namespace LocateCheck = core::LocateCheck;
     const Answers::Server current = m_service->currentServer();
     const auto refuse = [reply](const QString &message) {
@@ -2765,13 +2797,15 @@ QString keptDay()
 } // namespace
 
 void AgentDo::proceedRemove(const QString &json,
-                            const core::ProcParent::Caller &caller,
+                            const Caller &caller,
                             const Reply &reply,
                             bool asked,
                             bool dryRun,
                             const QStringList &hashes,
                             int tries)
 {
+    if (switched(caller, reply))
+        return;
     const Answers::Server current = m_service->currentServer();
     const core::TorrentModel *model = m_app->engine()->torrents();
     const core::ProblemLog *problems = m_app->engine()->problems();
@@ -2867,7 +2901,7 @@ void AgentDo::proceedRemove(const QString &json,
                 } else {
                     gather->files.insert(hash, result.value());
                 }
-                if (--gather->left > 0 || self.isNull())
+                if (--gather->left > 0 || self.isNull() || switched(caller, reply))
                     return;
                 if (!gather->error.isEmpty()) {
                     reply(AgentService::failure(
@@ -2885,7 +2919,7 @@ void AgentDo::proceedRemove(const QString &json,
 }
 
 void AgentDo::removeChecked(const QString &json,
-                            const core::ProcParent::Caller &caller,
+                            const Caller &caller,
                             const Reply &reply,
                             bool asked,
                             bool dryRun,
@@ -2894,6 +2928,8 @@ void AgentDo::removeChecked(const QString &json,
                             const QStringList &leaving,
                             const QHash<QString, QStringList> &sharers)
 {
+    if (switched(caller, reply))
+        return;
     const Answers::Server current = m_service->currentServer();
     const core::TorrentModel *model = m_app->engine()->torrents();
     const core::FreeSpaceProbe &probe = m_app->freeSpaceProbe();
@@ -3171,7 +3207,7 @@ void AgentDo::removeChecked(const QString &json,
 /// One `do remove` on its way: what is left to keep, and what was kept (GT6).
 struct AgentDo::KeepRun
 {
-    core::ProcParent::Caller caller;
+    Caller caller;
     Reply reply;
     bool asked = false;
     QStringList hashes;
@@ -3182,7 +3218,7 @@ struct AgentDo::KeepRun
     QHash<QString, QJsonArray> keptFor; ///< C56 RF4: hash → the torrents that keep its files
 };
 
-void AgentDo::keepThenRemove(const core::ProcParent::Caller &caller,
+void AgentDo::keepThenRemove(const Caller &caller,
                              const Reply &reply,
                              bool asked,
                              const QStringList &hashes,
@@ -3202,39 +3238,49 @@ void AgentDo::keepThenRemove(const core::ProcParent::Caller &caller,
 
 void AgentDo::keepNext(const std::shared_ptr<KeepRun> &run)
 {
+    const auto dropKept = [run](AgentDo *self) {
+        for (const QString &kept : std::as_const(run->kept))
+            core::RemovedKeep::forget(kept);
+        if (self != nullptr)
+            self->m_app->refreshRemovedKept();
+    };
+    if (switched(run->caller, run->reply)) {
+        dropKept(this);
+        return;
+    }
     // GT6: the way back first, one torrent at a time (each its own export); then the remove.
     if (run->next < run->hashes.size()) {
         const QString hash = run->hashes.at(run->next++);
         QPointer<AgentDo> self(this);
-        m_app->keepRemoved(hash, [self, run, hash](const QString &id, const QString &error) {
-            if (id.isEmpty()) {
-                // Q11: no way back, no remove; what was kept for it goes.
-                for (const QString &kept : std::as_const(run->kept))
-                    core::RemovedKeep::forget(kept);
-                if (!self.isNull())
-                    self->m_app->refreshRemovedKept();
-                run->reply(AgentService::failure(
-                    kCommand,
-                    QStringLiteral("not-removable"),
-                    core::AnnounceMask::maskText(
-                        QStringLiteral("Not removed: %1%2 omaseed keeps a way back before "
-                                       "every remove.")
-                            .arg(error,
-                                 error.endsWith(QLatin1Char('.')) ? QString()
-                                                                  : QStringLiteral(".")))));
-                return;
-            }
-            run->kept.insert(hash, id);
-            if (self.isNull()) {
-                core::RemovedKeep::forget(id);
-                return;
-            }
-            // Out of the keep's own callback before the next export starts.
-            QTimer::singleShot(0, self, [self, run]() {
-                if (!self.isNull())
-                    self->keepNext(run);
+        m_app->keepRemoved(
+            hash, [self, run, hash, dropKept](const QString &id, const QString &error) {
+                if (id.isEmpty()) {
+                    // Q11: no way back, no remove; what was kept for it goes.
+                    dropKept(self.data());
+                    if (switched(run->caller, run->reply))
+                        return;
+                    run->reply(AgentService::failure(
+                        kCommand,
+                        QStringLiteral("not-removable"),
+                        core::AnnounceMask::maskText(
+                            QStringLiteral("Not removed: %1%2 omaseed keeps a way back before "
+                                           "every remove.")
+                                .arg(error,
+                                     error.endsWith(QLatin1Char('.')) ? QString()
+                                                                      : QStringLiteral(".")))));
+                    return;
+                }
+                run->kept.insert(hash, id);
+                if (self.isNull()) {
+                    core::RemovedKeep::forget(id);
+                    return;
+                }
+                // Out of the keep's own callback before the next export starts.
+                QTimer::singleShot(0, self, [self, run]() {
+                    if (!self.isNull())
+                        self->keepNext(run);
+                });
             });
-        });
         return;
     }
 
@@ -3316,9 +3362,7 @@ void AgentDo::keepNext(const std::shared_ptr<KeepRun> &run)
         run->reply(QString::fromUtf8(AgentWords::orderedJson(fields)));
     };
     if (!m_app->removeForAgent(run->hashes, act)) {
-        for (const QString &kept : std::as_const(run->kept))
-            core::RemovedKeep::forget(kept);
-        m_app->refreshRemovedKept();
+        dropKept(this);
         run->reply(AgentService::failure(
             kCommand,
             QStringLiteral("failed"),
@@ -3329,13 +3373,15 @@ void AgentDo::keepNext(const std::shared_ptr<KeepRun> &run)
 // ---- delete (C53) ----------------------------------------------------------------------------
 
 void AgentDo::proceedDelete(const QString &json,
-                            const core::ProcParent::Caller &caller,
+                            const Caller &caller,
                             const Reply &reply,
                             bool asked,
                             bool dryRun,
                             const QStringList &hashes,
                             int tries)
 {
+    if (switched(caller, reply))
+        return;
     const Answers::Server current = m_service->currentServer();
     const core::TorrentModel *model = m_app->engine()->torrents();
     for (const QString &hash : hashes) {
@@ -3428,7 +3474,7 @@ void AgentDo::proceedDelete(const QString &json,
 }
 
 void AgentDo::deleteChecked(const QString &json,
-                            const core::ProcParent::Caller &caller,
+                            const Caller &caller,
                             const Reply &reply,
                             bool asked,
                             bool dryRun,
@@ -3436,6 +3482,8 @@ void AgentDo::deleteChecked(const QString &json,
                             qint64 bytes,
                             const core::DeleteKeeps &check)
 {
+    if (switched(caller, reply))
+        return;
     if (!check.failure.isEmpty()) {
         // #346: the lists weren't read, so nothing is asked or deleted.
         reply(AgentService::failure(kCommand,
@@ -3499,7 +3547,7 @@ void AgentDo::deleteChecked(const QString &json,
 }
 
 void AgentDo::deleteMeasured(const QString &json,
-                             const core::ProcParent::Caller &caller,
+                             const Caller &caller,
                              const Reply &reply,
                              bool asked,
                              bool dryRun,
@@ -3508,6 +3556,8 @@ void AgentDo::deleteMeasured(const QString &json,
                              const QHash<QString, QList<core::ContentFile>> &files,
                              const core::DeleteKeeps &check)
 {
+    if (switched(caller, reply))
+        return;
     const Answers::Server current = m_service->currentServer();
     const core::TorrentModel *model = m_app->engine()->torrents();
     for (const QString &hash : hashes) {
@@ -3929,7 +3979,7 @@ QString askHead(const QString &action, qsizetype n)
 } // namespace
 
 void AgentDo::proceedQueue(const QString &json,
-                           const core::ProcParent::Caller &caller,
+                           const Caller &caller,
                            const Reply &reply,
                            bool asked,
                            bool dryRun,
@@ -3937,6 +3987,8 @@ void AgentDo::proceedQueue(const QString &json,
                            const QString &action,
                            const QStringList &hashes)
 {
+    if (switched(caller, reply))
+        return;
     const auto fail = [&reply](const QString &code, const QString &message) {
         reply(AgentService::failure(kCommand, code, message));
     };
@@ -4223,7 +4275,7 @@ QString queueingSaid(const QJsonObject &wanted, const QString &serverName, bool 
 } // namespace
 
 void AgentDo::proceedQueueing(const QString &json,
-                              const core::ProcParent::Caller &caller,
+                              const Caller &caller,
                               const Reply &reply,
                               bool asked,
                               bool dryRun,
@@ -4270,13 +4322,15 @@ void AgentDo::proceedQueueing(const QString &json,
 }
 
 void AgentDo::queueingRead(const QString &json,
-                           const core::ProcParent::Caller &caller,
+                           const Caller &caller,
                            const Reply &reply,
                            bool asked,
                            bool dryRun,
                            const QJsonObject &wanted,
                            const QString &error)
 {
+    if (switched(caller, reply))
+        return;
     const Answers::Server current = m_service->currentServer();
     const core::ServerPreferences *prefs = m_app->serverPrefs();
     if (!error.isEmpty() || !prefs->isLoaded() || !prefs->has(QStringLiteral("queueing_enabled"))) {

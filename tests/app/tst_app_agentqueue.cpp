@@ -246,6 +246,7 @@ private slots:
     void planTopLineKeepsItsOrder();
     void dryRunSendsNothing();
     void askSaysWhatItAsks();
+    void aServerSwitchEndsTheOrder();
 
 private:
     void start();
@@ -510,6 +511,33 @@ void TestAppAgentQueue::askSaysWhatItAsks()
     QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
     QCOMPARE(object.value(QLatin1String("answer")).toString(), QStringLiteral("allowed"));
     QCOMPARE(m_qbt.queue, (QStringList{kFourth, kStopped, kRunning, kChecking}));
+}
+
+// #385: top sends one torrent at a time, each after the last one's answer; a switch halfway sends
+// none of the rest to the other server.
+void TestAppAgentQueue::aServerSwitchEndsTheOrder()
+{
+    start();
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    Qbt others = m_qbt;
+    FakeServer other;
+    other.setHandler([&others](const Recorded &request, int) { return others.answer(request); });
+    const QString id = m_app->addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                         {QStringLiteral("url"), other.url().toString()},
+                                         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    m_server->setHandler([this](const Recorded &request, int) {
+        m_server->hold = m_server->hold || request.target.startsWith("/api/v2/torrents/topPrio");
+        return m_qbt.answer(request);
+    });
+    const auto pending =
+        begin(*m_service, doJson(QStringLiteral("top"), {kFourth, kStopped, kChecking, kRunning}));
+    QTRY_VERIFY_WITH_TIMEOUT(sent("/api/v2/torrents/topPrio") > 0, 5000);
+    QVERIFY(m_app->setDefaultServer(id));
+    const QJsonObject object = finish(pending);
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected(), 5000);
+    QTest::qWait(200);
+    QCOMPARE(others.topSent, QList<QStringList>());
+    QCOMPARE(object.value(QLatin1String("done")).toArray().size(), 0);
 }
 
 QTEST_MAIN(TestAppAgentQueue)

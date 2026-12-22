@@ -10,6 +10,8 @@
 // 3. the gate (AgentGate::decide): never, not-allowed (reads off, or the kind's line off);
 // 4. an action not in this build yet (usage);
 // 5. the server, as the reads check it: --server, not-current, first-sync, unreachable;
+//    the call belongs to that server: switched or edited since, by the ask's allow or halfway
+//    through, it ends not-current and nothing more is sent (DECISIONS C70);
 // 6. every torrent matched (unknown-torrent, ambiguous) and checked for its action
 //    (start-here, dismiss, resume: refused, with why);
 // 7. --dry-run answers what would happen; ask opens the `omaseed · agent` window (AgentAsk,
@@ -66,6 +68,7 @@
 #include "core/IncomingRoom.hpp"
 #include "core/LandingFiles.hpp"
 #include "core/ProcParent.hpp"
+#include "core/ServerSession.hpp"
 #include "core/engines/DetailsData.hpp"
 
 #include <QHash>
@@ -141,15 +144,23 @@ public:
     void awaitSharedLists(const std::function<void(bool came)> &again);
 
 private:
+    /// Who called (V17), and the server it called about: every step after a wait asks
+    /// switched() first (#385, DECISIONS C70).
+    struct Caller : core::ProcParent::Caller
+    {
+        core::ServerSession session;
+        QString server; ///< its name
+    };
+    /// Whether that server was left since; the failure (`not-current`) is replied then.
+    static bool switched(const Caller &caller, const Reply &reply);
+    static QString switchedWords(const QString &server);
+
     /// The checks and the act; `asked` once the person allowed it in the window.
-    void proceed(const QString &options,
-                 const core::ProcParent::Caller &caller,
-                 const Reply &reply,
-                 bool asked);
+    void proceed(const QString &options, const Caller &caller, const Reply &reply, bool asked);
     /// The person's answer in the `omaseed · agent` window (V17), then the act once allowed
     /// (proceed again, `asked`); refused, unanswered or another ask open, the answer says so.
     void askFirst(const QString &json,
-                  const core::ProcParent::Caller &caller,
+                  const Caller &caller,
                   const Reply &reply,
                   const QString &action,
                   const QString &subject,
@@ -158,7 +169,7 @@ private:
     /// torrent whose files another torrent outside it uses is refused first (`splits-shared`),
     /// as the window asks to move both; `tries` counts the waits for the file lists that needs.
     void proceedMove(const QString &json,
-                     const core::ProcParent::Caller &caller,
+                     const Caller &caller,
                      const Reply &reply,
                      bool asked,
                      bool dryRun,
@@ -170,7 +181,7 @@ private:
     /// #325 (C56 RF7): move-resume and move-end on the running move `moveQuery` paused for room
     /// (T3), as its band's resume and end: checked, always asked, then MoveController's own.
     void proceedRoomChoice(const QString &json,
-                           const core::ProcParent::Caller &caller,
+                           const Caller &caller,
                            const Reply &reply,
                            bool asked,
                            bool dryRun,
@@ -188,7 +199,7 @@ private:
     /// A locate (#294, C50 GT2): the checks that need no disk, then every torrent's file list
     /// read from the server, then locateFound.
     void proceedLocate(const QString &json,
-                       const core::ProcParent::Caller &caller,
+                       const Caller &caller,
                        const Reply &reply,
                        bool asked,
                        bool dryRun,
@@ -198,7 +209,7 @@ private:
     /// The find in `localTo` (LocateCheck) on each torrent's `files`, then the dry run's
     /// answer, the ask, or the re-point and the recheck.
     void locateFound(const QString &json,
-                     const core::ProcParent::Caller &caller,
+                     const Caller &caller,
                      const Reply &reply,
                      bool asked,
                      bool dryRun,
@@ -212,7 +223,7 @@ private:
     /// C53: a torrent with its files; board 26's shared-data guard first (`tries`: how many
     /// times it waited for the file lists that guard needs).
     void proceedDelete(const QString &json,
-                       const core::ProcParent::Caller &caller,
+                       const Caller &caller,
                        const Reply &reply,
                        bool asked,
                        bool dryRun,
@@ -221,7 +232,7 @@ private:
     /// C56 RF2 (#346): the delete once its folders are checked (`check`): what else is in
     /// them is named and kept. Then each torrent's file list for RF3's measure.
     void deleteChecked(const QString &json,
-                       const core::ProcParent::Caller &caller,
+                       const Caller &caller,
                        const Reply &reply,
                        bool asked,
                        bool dryRun,
@@ -232,7 +243,7 @@ private:
     /// doesn't see a torrent's folder): what it frees by allocated bytes, with the files'
     /// size beside it when they differ; then the dry run's answer, the ask, or the delete.
     void deleteMeasured(const QString &json,
-                        const core::ProcParent::Caller &caller,
+                        const Caller &caller,
                         const Reply &reply,
                         bool asked,
                         bool dryRun,
@@ -245,7 +256,7 @@ private:
     /// (checking, moving, already, not-queued); then the dry run's answer, the ask, or the act
     /// (top and bottom in the order given).
     void proceedQueue(const QString &json,
-                      const core::ProcParent::Caller &caller,
+                      const Caller &caller,
                       const Reply &reply,
                       bool asked,
                       bool dryRun,
@@ -255,14 +266,14 @@ private:
     /// C54 QD3: qBittorrent's preferences read again, then the dry run's answer, the ask
     /// (always: each value now → after), or the values written through app/setPreferences.
     void proceedQueueing(const QString &json,
-                         const core::ProcParent::Caller &caller,
+                         const Caller &caller,
                          const Reply &reply,
                          bool asked,
                          bool dryRun,
                          const QJsonObject &wanted);
     /// The same once the preferences are read (`error` "" when they were).
     void queueingRead(const QString &json,
-                      const core::ProcParent::Caller &caller,
+                      const Caller &caller,
                       const Reply &reply,
                       bool asked,
                       bool dryRun,
@@ -272,7 +283,7 @@ private:
     /// read first (`tries`: how many times it waited for the file lists they need); a torrent
     /// that doesn't say its files are gone goes on only when it has such a sharer.
     void proceedRemove(const QString &json,
-                       const core::ProcParent::Caller &caller,
+                       const Caller &caller,
                        const Reply &reply,
                        bool asked,
                        bool dryRun,
@@ -283,7 +294,7 @@ private:
     /// hash → its sharers; `leaving`: what goes with it); then the dry run's answer, the ask
     /// (always, GT1), or the keep (GT6) and the remove.
     void removeChecked(const QString &json,
-                       const core::ProcParent::Caller &caller,
+                       const Caller &caller,
                        const Reply &reply,
                        bool asked,
                        bool dryRun,
@@ -294,7 +305,7 @@ private:
     /// Keeps `hashes` one after another (App::keepRemoved), then removes them; the first keep
     /// that fails refuses the whole remove, and what was kept for it goes. `keptFor`: C56 RF4's
     /// sharers of each torrent whose files stay, for the answer.
-    void keepThenRemove(const core::ProcParent::Caller &caller,
+    void keepThenRemove(const Caller &caller,
                         const Reply &reply,
                         bool asked,
                         const QStringList &hashes,
@@ -311,22 +322,22 @@ private:
                             const QVariantMap &words,
                             const QString &to,
                             const QString &moveId,
-                            const core::ProcParent::Caller &caller) const;
+                            const Caller &caller) const;
     /// The caller's part of an ask's map (word, parent, when).
-    static void addCaller(QVariantMap *request, const core::ProcParent::Caller &caller);
+    static void addCaller(QVariantMap *request, const Caller &caller);
 
     /// The `omaseed · agent` window's map for one act (AgentAsk's `request`).
     QVariantMap askRequest(const QString &action,
                            const QStringList &hashes,
                            const QString &serverName,
-                           const core::ProcParent::Caller &caller) const;
+                           const Caller &caller) const;
 
     /// A plan (#296, C50 GT4, GT5; AgentDoPlan.cpp): every line checked as a dry run, one ask
     /// for the lines that ask, then each line run in turn as a `do` of its own.
     void runPlan(const QString &text,
                  const QString &server,
                  bool dryRun,
-                 const core::ProcParent::Caller &caller,
+                 const Caller &caller,
                  const Reply &reply);
     struct PlanRun;
     int m_lastPlan = 0; ///< the last plan's id (#304, App::AgentAct::plan)
