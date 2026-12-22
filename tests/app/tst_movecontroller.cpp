@@ -1977,6 +1977,7 @@ private slots:
         QTest::newRow("a move waits behind it") << true << false;
         QTest::newRow("the summary is closed") << false << false;
         QTest::newRow("omaseed starts again") << true << true;
+        QTest::newRow("closed, omaseed starts again") << false << true;
     }
     void sourceCopiesGoAlthoughTheSummaryGoes()
     {
@@ -2003,12 +2004,19 @@ private slots:
         if (restarted) {
             // Whether it sees the disks isn't known with the first answer: not "it can't".
             at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false);
+            qbtfeed::full(*m_engine->torrents(), {}); // nor is any torrent before it
             make();
             m_move->setServer(QStringLiteral("home"));
+            QTest::qWait(50);
+            qbtfeed::full(
+                *m_engine->torrents(),
+                QJsonObject{{QStringLiteral("c1"), torrent(QStringLiteral("Album"), at.dst, 8)},
+                            {QStringLiteral("k1"), torrent(QStringLiteral("Single"), at.dst, 8)},
+                            {QStringLiteral("o1"), torrent(QStringLiteral("Other"), at.src, 8)}});
             Q_EMIT m_engine->synced(true);
             QTest::qWait(100);
             QVERIFY(QFile::exists(at.src + u"/Album/f.bin"));
-            QCOMPARE(m_move->queued().size(), 1);
+            QCOMPARE(m_move->queued().size(), queued ? 1 : 0);
             at.probe.setServer(at.home, 500LL << 30, omaseed::core::PathMap(), false);
             Q_EMIT m_engine->synced(false);
         }

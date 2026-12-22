@@ -1260,9 +1260,16 @@ bool MoveController::closeHeldBack() const
 {
     // #388: closing it is what forgets the source copies still to go, and what starts the next
     // move, which may be about the same files. After a restart that one is checked against the
-    // server's first answer.
-    return sourcesDue() ||
-           (m_job != nullptr && !m_job->isActive() && !m_synced && !m_job->queuedSpecs().isEmpty());
+    // server's first answer, and no source copy reads as due while the list is empty.
+    if (sourcesDue())
+        return true;
+    if (m_job == nullptr || m_job->isActive() || m_synced)
+        return false;
+    const QList<MoveJob::Entry> &entries = m_job->entries();
+    return !m_job->queuedSpecs().isEmpty() ||
+           std::any_of(entries.cbegin(), entries.cend(), [this](const MoveJob::Entry &entry) {
+               return sourceOwed(entry);
+           });
 }
 
 void MoveController::closeWaiting()
@@ -2672,6 +2679,13 @@ bool rechecking(const core::Torrent &torrent)
 
 } // namespace
 
+bool MoveController::sourceOwed(const MoveJob::Entry &entry) const
+{
+    return entry.useCopy && entry.step == MoveJob::Step::Checked && !entry.keepSource &&
+           entry.deletedBytes < 0 && !m_deletingSource.contains(entry.hash) &&
+           !m_sourceDeleted.contains(entry.hash);
+}
+
 QStringList MoveController::dueSources() const
 {
     // C61 FT3: each torrent alone, right after its own recheck passed; FT6: sharers in the same
@@ -2689,9 +2703,7 @@ QStringList MoveController::dueSources() const
     }
     QStringList due;
     for (const MoveJob::Entry &entry : entries) {
-        if (!entry.useCopy || entry.step != MoveJob::Step::Checked || entry.keepSource ||
-            entry.deletedBytes >= 0 || m_deletingSource.contains(entry.hash) ||
-            m_sourceDeleted.contains(entry.hash))
+        if (!sourceOwed(entry))
             continue;
         // #388: it may have waited since its check: only while it still is at its copy, and well.
         if (torrents->indexOfHash(entry.hash) < 0)

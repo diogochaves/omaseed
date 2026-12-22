@@ -538,6 +538,7 @@ private:
     void deleteCopiedSources();
     /// Those due now, one at a time through deleteSourceOf().
     QStringList dueSources() const;
+    bool sourceOwed(const core::MoveJob::Entry &entry) const; ///< to delete, no answer yet
     /// #388: the ended job still has a source copy to delete, or a copy to see to its end: its
     /// summary, and the move after it, wait for that.
     bool sourcesDue() const;
