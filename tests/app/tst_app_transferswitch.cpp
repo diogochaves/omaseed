@@ -49,6 +49,8 @@ struct Qbt
     QString hash = TorrentFile::parse(torrentBytes()).torrentId();
     bool present = false;
     bool checking = true;
+    bool holdAdds = false; ///< an add is taken and never answered
+    qint64 addedOn = 0;
     QByteArrayList posts; ///< every POST's path past /api/v2/, in order
     QJsonObject preferences{{QStringLiteral("save_path"), QStringLiteral("/data")},
                             {QStringLiteral("max_uploads"), 5}};
@@ -82,6 +84,7 @@ struct Qbt
              checking ? QStringLiteral("checkingResumeData") : QStringLiteral("stoppedUP")},
             {QStringLiteral("progress"), checking ? 0.0 : 1.0},
             {QStringLiteral("amount_left"), checking ? 1000 : 0},
+            {QStringLiteral("added_on"), addedOn},
             {QStringLiteral("save_path"), QStringLiteral("/data")}};
         if (path.startsWith("sync/maindata"))
             return json(QJsonDocument(QJsonObject{
@@ -97,8 +100,11 @@ struct Qbt
             return json(QJsonDocument(
                 present && (only.isEmpty() || only == hash) ? QJsonArray{torrent} : QJsonArray()));
         }
-        if (path.startsWith("torrents/add"))
+        if (path.startsWith("torrents/add")) {
             present = true;
+            addedOn = QDateTime::currentSecsSinceEpoch();
+            server.hold = holdAdds;
+        }
         if (path.startsWith("torrents/categories") || path.startsWith("rss/items") ||
             path.startsWith("rss/rules"))
             return httpResponse(200, "OK", "{}");
@@ -127,6 +133,7 @@ private slots:
     void cleanup();
 
     void aSwitchEndsTheImportAndKeepsItsJournal();
+    void aSwitchWithAnAddOnItsWayKeepsIt();
     void aSwitchEndsTheSettingsImport();
     void aSheetReadForOneServerIsNotAppliedToAnother();
     void aCopyAskedIntoOneServerIsNotOfferedToAnother();
@@ -261,6 +268,39 @@ void TestAppTransferSwitch::aSwitchEndsTheImportAndKeepsItsJournal()
     app.applyTorrentsImport({});
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 15000);
     QVERIFY2(finished.at(1).at(1).toBool(), qPrintable(finished.at(1).at(0).toString()));
+    QVERIFY(m_first->posts.contains("torrents/start"));
+    QVERIFY(!QFile::exists(journal));
+    app.engine()->stop();
+}
+
+// #387: switched away before the add was answered: the first server has the torrent, so its journal
+// says so, and the same file finishes it there.
+void TestAppTransferSwitch::aSwitchWithAnAddOnItsWayKeepsIt()
+{
+    const QString path = write();
+    App app;
+    QVERIFY(startOnFirst(app));
+    const QString journal = TorrentsImport::Journal::pathFor(m_firstId);
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    m_first->holdAdds = true;
+    app.applyTorrentsImport({});
+    QTRY_VERIFY_WITH_TIMEOUT(m_first->server.hold, 10000);
+    QVERIFY(switchTo(app, m_secondId));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QVERIFY(!finished.at(0).at(1).toBool());
+    QVERIFY(QFile::exists(journal));
+    m_first->holdAdds = false;
+    m_first->server.release();
+    m_first->checking = false;
+    m_first->posts.clear();
+
+    QVERIFY(switchTo(app, m_firstId));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    app.applyTorrentsImport({});
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 15000);
+    QVERIFY2(finished.at(1).at(1).toBool(), qPrintable(finished.at(1).at(0).toString()));
+    QVERIFY(m_first->posts.contains("torrents/recheck"));
     QVERIFY(m_first->posts.contains("torrents/start"));
     QVERIFY(!QFile::exists(journal));
     app.engine()->stop();

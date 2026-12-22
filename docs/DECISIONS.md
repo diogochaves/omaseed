@@ -4544,4 +4544,7 @@ length and drops any other without a word.
   server and takes the torrent for its own when it was added at that time (2 s before to 2 minutes
   after), is in the folder it was sent to, and is still stopped as it was sent. Otherwise it is the
   person's: skipped, never renamed, checked or started. A server whose clock is further off than
-  that reads as the person's too, which is what happened to all of them before.
+  that reads as the person's too, which is what happened to all of them before. On
+  qBittorrent a 409 is a duplicate for every torrent of its request; a link may have been sent
+  started, so its state isn't asked. Measured on the three playgrounds: the server's time is the
+  add's own second.

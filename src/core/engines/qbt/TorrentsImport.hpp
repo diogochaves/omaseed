@@ -35,11 +35,13 @@
 // as the rename sheets do (#64: where the disk can't be seen, nothing new is said).
 //
 // A journal (`Journal`, one file per server) records each torrent between its add and its
-// last step, saved after every batch, so a run that fails (the server gone, the disk full) or
-// is stopped leaves what was added, and the next run of the same file finishes those and adds
-// the rest (§7). A .torrent the server can't read (415) is not such a failure: its batch goes
-// again one torrent at a time, that one is named in `errors` and the run goes on (#71). Each
-// .torrent is sent with its piece layers put right first (`TorrentFile::repairPieceLayers`).
+// last step, saved before and after every batch (`Journal::sending`: an add whose answer never
+// comes is finished too, when the torrent there is that add's; #387), so a run that fails (the
+// server gone, the disk full) or is stopped leaves what was added, and the next run of the same
+// file finishes those and adds the rest (§7). A .torrent the server can't read (415) is not such a
+// failure: its batch goes again one torrent at a time, that one is named in `errors` and the run
+// goes on (#71). Each .torrent is sent with its piece layers put right first
+// (`TorrentFile::repairPieceLayers`).
 //
 // A file another engine wrote (docs/57 §5, docs/DECISIONS.md C40 X4; #88) holds labels, not a
 // category and tags: `groupingHere` is each record's grouping as this qBittorrent takes it
@@ -165,6 +167,8 @@ private:
     void acceptAdded(const QList<Item> &items, const QByteArray &answer);
     void addAnswered(const std::shared_ptr<int> &waiting);
     void awaitAdded(int attempt);
+    /// #387: `m_plan.finish` without the torrents an unanswered add doesn't make the import's.
+    void confirmSent();
     void followUps(int at);
     void moveQueue(int at);
     void startCheck();

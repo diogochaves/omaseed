@@ -9,8 +9,7 @@ before it will tag a release.
 
 ### Fixed
 
-- **An import into Transmission or Deluge that is stopped, or loses the server, finishes every torrent
-  the next time.** Those whose add was still on its way arrived all the same, but the next import of
+- **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
   now noted before they are sent. A torrent you added yourself is still left alone. (#387)
 - **An import into a qBittorrent that keeps incomplete torrents in a folder of their own no longer
