@@ -526,10 +526,15 @@ void DelugeTorrentsImport::sendAdd()
         // A file a qBittorrent exported before #71 may carry piece layers libtorrent's
         // readers refuse (DECISIONS C9).
         bytes = TorrentFile::repairPieceLayers(bytes);
+        // #386: the record's numbers leave the padding out. Deluge counts it, and drops a list
+        // of any other length without a word.
+        TorrentRecord listed = r;
+        if (!r.priorities.isEmpty())
+            listed.priorities = TorrentFile::parse(bytes).numbers.toListed(r.priorities);
         reply = m_rpc->call(QStringLiteral("core.add_torrent_file"),
                             {r.id + QStringLiteral(".torrent"),
                              QString::fromLatin1(bytes.toBase64()),
-                             addOptions(r, item->savePath)});
+                             addOptions(listed, item->savePath)});
     }
     const int generation = m_generation;
     reply->then(this, [this, generation, item](const Result<QJsonValue> &answer) {
@@ -908,9 +913,8 @@ void DelugeTorrentsImport::readLinks()
                 // Its priorities, unless it is finished and they would want a skipped file
                 // again (the header's trap), or they are the daemon's already.
                 const QJsonArray now = row.value(QLatin1String("file_priorities")).toArray();
-                const QJsonArray wanted = record->priorities.size() == item.current.size()
-                                              ? filePriorities(record->priorities)
-                                              : QJsonArray();
+                const QJsonArray wanted = filePriorities(
+                    TorrentsImportPlan::linkPriorities(*record, item.current, &m_outcome.errors));
                 bool wakes = false;
                 for (qsizetype i = 0; i < wanted.size() && i < now.size(); ++i)
                     wakes = wakes || (now.at(i).toInt() == 0 && wanted.at(i).toInt() != 0);

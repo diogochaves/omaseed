@@ -254,6 +254,9 @@ private Q_SLOTS:
     void renamedTopFolderGetsThePads();
     // #383, #386: a record's numbers leave the padding out, Transmission's count it
     void anOlderExportsPaddingRenamesNothing();
+    void prioritiesLandOnTheRealFiles();
+    void prioritiesThatFitNothingAreSaid();
+    void aLinksNumbersAreTheRealFiles();
 
     // DECISIONS C64: "Add .part to unfinished files" off during a crossing
     void partialNamesOffBeforeTheFirstAddAndBackAfterTheLastCheck();
@@ -1557,6 +1560,69 @@ void TestTransmissionTorrentsImport::anOlderExportsPaddingRenamesNothing()
     QCOMPARE(outcome.errors.size(), 1);
     QVERIFY2(outcome.errors.at(0).startsWith(QStringLiteral("hy: its files' names")),
              qPrintable(outcome.errors.at(0)));
+}
+
+void TestTransmissionTorrentsImport::prioritiesLandOnTheRealFiles()
+{
+    // 0.bin, .pad/12768, 1.bin, .pad/2768, 2.bin, .pad/11384 as Transmission numbers them.
+    const QByteArray bytes = hybrid("hy", {20000, 30000, 5000});
+    TorrentRecord r = recordOfBytes(bytes);
+    r.priorities = {6, 0, 1};
+    m_raw.insert(r.id, bytes);
+    Import::Outcome outcome;
+    const auto sent = [&] {
+        const TorrentsBackup::Contents contents = write({r}, {}, EngineKind::Qbittorrent);
+        outcome = run(contents, Import::plan(contents, {}), options());
+        return m_held.value(r.infohashV1).params;
+    };
+    QJsonObject params = sent();
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    // A file's padding goes with it: 1.bin's holds its last piece, which would be fetched.
+    QCOMPARE(ints(params.value(QStringLiteral("files_unwanted"))), QList<int>({2, 3}));
+    QCOMPARE(ints(params.value(QStringLiteral("priority_high"))), QList<int>({0, 1}));
+
+    // An older omaseed's export from a Transmission counted the padding: read as it was meant.
+    init();
+    m_raw.insert(r.id, bytes);
+    r.priorities = {1, 1, 0, 1, 1, 1};
+    params = sent();
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(ints(params.value(QStringLiteral("files_unwanted"))), QList<int>({2, 3}));
+}
+
+void TestTransmissionTorrentsImport::prioritiesThatFitNothingAreSaid()
+{
+    const QByteArray bytes = hybrid("hy", {20000, 30000, 5000});
+    TorrentRecord r = recordOfBytes(bytes);
+    r.priorities = {1, 0, 1, 0}; // neither 3 files nor 6 entries
+    m_raw.insert(r.id, bytes);
+    const TorrentsBackup::Contents contents = write({r}, {});
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+    QVERIFY(outcome.complete);
+    QVERIFY(!m_held.value(r.infohashV1).params.contains(QStringLiteral("files_unwanted")));
+    QCOMPARE(outcome.errors.size(), 1);
+    QVERIFY2(outcome.errors.at(0).startsWith(QStringLiteral("hy: its file choices")),
+             qPrintable(outcome.errors.at(0)));
+}
+
+void TestTransmissionTorrentsImport::aLinksNumbersAreTheRealFiles()
+{
+    TorrentRecord link = linkRecord();
+    link.priorities = {1, 0};
+    link.renamed = {{1, QStringLiteral("hy/1.bin"), QStringLiteral("hy/new.bin")}};
+    const TorrentsBackup::Contents contents = write({link}, {});
+    Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+    QCOMPARE(outcome.linksWaiting, 1);
+    m_held[kLinkHash].metadata = true;
+    m_held[kLinkHash].files = {"hy/0.bin", "hy/.pad/12768", "hy/1.bin", "hy/.pad/2768"};
+    outcome = finishLinks(options());
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(m_held.value(kLinkHash).files,
+             QStringList({"hy/0.bin", "hy/.pad/12768", "hy/new.bin", "hy/.pad/2768"}));
+    QList<int> unwanted;
+    for (const Call &call : callsOf(QStringLiteral("torrent_set")))
+        unwanted += ints(call.params.value(QStringLiteral("files_unwanted")));
+    QCOMPARE(unwanted, QList<int>({2, 3}));
 }
 
 // ---- C64: "Add .part to unfinished files" off during a crossing -----------------------------

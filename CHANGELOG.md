@@ -9,6 +9,12 @@ before it will tag a release.
 
 ### Fixed
 
+- **On Transmission and Deluge, the file you untick is the file skipped.** In a torrent with padding
+  between its files, the add numbered the files without it and those two count it: a different file
+  was skipped, or none for a magnet on Deluge. New names given in the add
+  failed on it for the same reason. An import's file choices went wrong the same way, and choices
+  that don't fit the torrent's files are now left out and said. Unticking a file on Transmission
+  also takes its padding, or it still downloaded the file's last piece. (#386)
 - **An export from Deluge or Transmission no longer records renames that never happened.** Those two
   count a torrent's padding (the filler some torrents, hybrids most of all, carry between their
   files) as files. The export paired that list with the real files, so a file read as renamed to

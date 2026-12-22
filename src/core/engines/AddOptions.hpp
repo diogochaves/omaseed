@@ -50,8 +50,9 @@ struct AddOptions
     std::optional<bool> autoManagement;
     std::optional<bool> sequentialDownload;
     std::optional<bool> firstLastPiece;
-    /// One per file, in file order. Only for one magnet or link whose metadata the engine
-    /// already looked up (EngineClient::fetchMetadata, docs/29 §2); empty leaves it off.
+    /// One per file, in file order, padding left out: the engine puts it in its own numbers
+    /// (C73). Only for one magnet or link whose metadata the engine already looked up
+    /// (EngineClient::fetchMetadata, docs/29 §2); empty leaves it off.
     QList<FilePriority> filePriorities;
     std::optional<StopCondition> stopCondition;
     /// The search plugin that fetches a link to a `.torrent` (a search result's, DECISIONS C26

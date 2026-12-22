@@ -132,7 +132,7 @@ public:
     static QJsonObject
     addOptions(const TorrentRecord &record, const QString &savePath, bool withFiles = true);
     /// A record's priorities (qBittorrent's: 0 not wanted, 1 normal, 2 low, 6 and 7 high) in
-    /// Deluge's numbers (0, 4, 1, 7), one per file.
+    /// Deluge's numbers (0, 4, 1, 7), one for each given.
     static QJsonArray filePriorities(const QList<int> &priorities);
 
     /// The renames that take a torrent's files from `current` to `wanted`.

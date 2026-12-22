@@ -1,5 +1,6 @@
 #include "core/engines/transmission/TransmissionEngine.hpp"
 
+#include "core/TorrentFile.hpp"
 #include "core/engines/EngineKind.hpp"
 #include "core/engines/transmission/TransmissionFingerprint.hpp"
 #include "core/engines/transmission/TransmissionRpc.hpp"
@@ -1114,6 +1115,43 @@ Reply<Done> *TransmissionEngine::setAltSpeed(bool on)
 
 // --- adding ---------------------------------------------------------------------------------
 
+namespace {
+
+/// torrent_add's file choices for `perFile`, in Transmission's numbers (C73).
+QJsonObject fileChoices(const QList<FilePriority> &perFile, const FileNumbers &map)
+{
+    const QList<FilePriority> listed = map.toListed(perFile);
+    QList<int> unwanted, low, high;
+    for (qsizetype i = 0; i < listed.size(); ++i) {
+        switch (listed.at(i)) {
+        case FilePriority::Skip:
+            unwanted.append(int(i));
+            break;
+        case FilePriority::Low:
+            low.append(int(i));
+            break;
+        case FilePriority::High:
+        case FilePriority::Maximal:
+            high.append(int(i));
+            break;
+        case FilePriority::Normal:
+        case FilePriority::Mixed:
+            break;
+        }
+    }
+    // An empty list means every file to Transmission: only lists with files go.
+    QJsonObject params;
+    if (!unwanted.isEmpty())
+        params.insert(QStringLiteral("files_unwanted"), numbers(unwanted));
+    if (!low.isEmpty())
+        params.insert(QStringLiteral("priority_low"), numbers(low));
+    if (!high.isEmpty())
+        params.insert(QStringLiteral("priority_high"), numbers(high));
+    return params;
+}
+
+} // namespace
+
 Reply<AddResult> *TransmissionEngine::add(const QList<QJsonObject> &sources,
                                           const AddOptions &options)
 {
@@ -1133,34 +1171,6 @@ Reply<AddResult> *TransmissionEngine::add(const QList<QJsonObject> &sources,
         common.insert(QStringLiteral("paused"), *options.stopped);
     if (options.sequentialDownload)
         common.insert(QStringLiteral("sequential_download"), *options.sequentialDownload);
-    if (!options.filePriorities.isEmpty()) {
-        QList<int> unwanted, low, normal, high;
-        for (qsizetype i = 0; i < options.filePriorities.size(); ++i) {
-            switch (options.filePriorities.at(i)) {
-            case FilePriority::Skip:
-                unwanted.append(int(i));
-                break;
-            case FilePriority::Low:
-                low.append(int(i));
-                break;
-            case FilePriority::High:
-            case FilePriority::Maximal:
-                high.append(int(i));
-                break;
-            case FilePriority::Normal:
-            case FilePriority::Mixed:
-                normal.append(int(i));
-                break;
-            }
-        }
-        // An empty list means every file to Transmission: only lists with files go.
-        if (!unwanted.isEmpty())
-            common.insert(QStringLiteral("files_unwanted"), numbers(unwanted));
-        if (!low.isEmpty())
-            common.insert(QStringLiteral("priority_low"), numbers(low));
-        if (!high.isEmpty())
-            common.insert(QStringLiteral("priority_high"), numbers(high));
-    }
 
     QList<TransmissionRpc::Call> calls;
     for (const QJsonObject &source : sources) {
@@ -1227,10 +1237,7 @@ Reply<AddResult> *TransmissionEngine::add(const QList<QJsonObject> &sources,
 
 Reply<AddResult> *TransmissionEngine::addUrls(const QStringList &urls, const AddOptions &options)
 {
-    QList<QJsonObject> sources;
-    for (const QString &url : urls)
-        sources.append({{QStringLiteral("filename"), url}});
-    return add(sources, options);
+    return addMany({}, urls, options);
 }
 
 Reply<AddResult> *TransmissionEngine::addFile(const QString &fileName,
@@ -1245,10 +1252,19 @@ Reply<AddResult> *TransmissionEngine::addMany(const QList<AddFile> &files,
                                               const AddOptions &options)
 {
     QList<QJsonObject> sources;
-    for (const AddFile &file : files)
-        sources.append({{QStringLiteral("metainfo"), QString::fromLatin1(file.bytes.toBase64())}});
-    for (const QString &url : urls)
-        sources.append({{QStringLiteral("filename"), url}});
+    for (const AddFile &file : files) {
+        QJsonObject source;
+        // #386: the choices are numbered without the padding, which Transmission counts.
+        if (!options.filePriorities.isEmpty())
+            source = fileChoices(options.filePriorities, TorrentFile::parse(file.bytes).numbers);
+        source.insert(QStringLiteral("metainfo"), QString::fromLatin1(file.bytes.toBase64()));
+        sources.append(source);
+    }
+    for (const QString &url : urls) {
+        QJsonObject source = fileChoices(options.filePriorities, FileNumbers());
+        source.insert(QStringLiteral("filename"), url);
+        sources.append(source);
+    }
     return add(sources, options);
 }
 

@@ -1101,6 +1101,7 @@ EngineFeatures features(const ServerInfo &)
     f.moveReplacesFile = true;   // E, K23 (checked, §3): a file already there is replaced
     f.peerControl = false;       // H: neither add nor ban
     f.peerBan = false;           // H
+    f.countsPadding = true;      // C73: padding is a file like any other to it
     f.webSeeds = true;           // H, K29: listed, read only
     f.editWebSeeds = false;      // H, K29: read only
     f.engineLog = false;         // I, K30: no log face, no ~

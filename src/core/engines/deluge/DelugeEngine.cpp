@@ -2,6 +2,7 @@
 
 #include "core/Bencode.hpp"
 #include "core/MagnetLink.hpp"
+#include "core/TorrentFile.hpp"
 #include "core/engines/EngineKind.hpp"
 #include "core/engines/deluge/DelugeFingerprint.hpp"
 #include "core/engines/deluge/DelugeRpc.hpp"
@@ -1454,8 +1455,7 @@ Reply<Done> *DelugeEngine::setAltSpeed(bool)
 
 // --- adding ---------------------------------------------------------------------------------
 
-Reply<AddResult> *DelugeEngine::add(const QList<QPair<QString, QJsonArray>> &calls,
-                                    const AddOptions &options)
+Reply<AddResult> *DelugeEngine::add(const QList<Addition> &calls, const AddOptions &options)
 {
     if (calls.isEmpty())
         return settled<AddResult>(AddResult());
@@ -1507,18 +1507,20 @@ Reply<AddResult> *DelugeEngine::add(const QList<QPair<QString, QJsonArray>> &cal
         common.insert(QStringLiteral("max_download_speed"), DT::speedKiB(*options.dlLimit));
     if (options.upLimit)
         common.insert(QStringLiteral("max_upload_speed"), DT::speedKiB(*options.upLimit));
-    if (!options.filePriorities.isEmpty()) {
-        QJsonArray priorities;
-        for (const FilePriority priority : options.filePriorities)
-            priorities.append(DT::delugePriority(priority));
-        common.insert(QStringLiteral("file_priorities"), priorities);
-    }
 
     QList<Reply<QJsonValue> *> sent;
-    for (const auto &[method, params] : calls) {
-        QJsonArray withOptions = params;
-        withOptions.append(common);
-        sent.append(m_rpc->call(method, withOptions));
+    for (const Addition &call : calls) {
+        QJsonObject own = common;
+        if (!options.filePriorities.isEmpty()) {
+            // #386: Deluge counts the padding, and drops a list of any other length whole.
+            QJsonArray priorities;
+            for (const FilePriority priority : call.numbers.toListed(options.filePriorities))
+                priorities.append(DT::delugePriority(priority));
+            own.insert(QStringLiteral("file_priorities"), priorities);
+        }
+        QJsonArray withOptions = call.params;
+        withOptions.append(own);
+        sent.append(m_rpc->call(call.method, withOptions));
     }
     auto *added = mapReply<AddResult>(all(sent), this, [](const Results &results) {
         AddResult result;
@@ -1575,10 +1577,12 @@ Reply<AddResult> *DelugeEngine::addMany(const QList<AddFile> &files,
                                         const QStringList &urls,
                                         const AddOptions &options)
 {
-    QList<QPair<QString, QJsonArray>> calls;
+    QList<Addition> calls;
     for (const AddFile &file : files)
         calls.append({QStringLiteral("core.add_torrent_file"),
-                      {file.fileName, QString::fromLatin1(file.bytes.toBase64())}});
+                      {file.fileName, QString::fromLatin1(file.bytes.toBase64())},
+                      options.filePriorities.isEmpty() ? FileNumbers()
+                                                       : TorrentFile::parse(file.bytes).numbers});
     for (const QString &url : urls) {
         const bool magnet = url.trimmed().startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive);
         // #382, #392 (DECISIONS C72): Deluge takes a magnet's file choices, shows them and
@@ -1588,10 +1592,10 @@ Reply<AddResult> *DelugeEngine::addMany(const QList<AddFile> &files,
         // as Deluge's own clients do, which it then keeps as its magnet.
         const std::shared_ptr<Prefetch> lookup = magnet ? m_prefetches.value(url) : nullptr;
         if (lookup && lookup->metadata) {
-            calls.append(
-                {QStringLiteral("core.add_torrent_file"),
-                 {url.trimmed(),
-                  QString::fromLatin1(torrentOf(lookup->info, url.trimmed()).toBase64())}});
+            calls.append({QStringLiteral("core.add_torrent_file"),
+                          {url.trimmed(),
+                           QString::fromLatin1(torrentOf(lookup->info, url.trimmed()).toBase64())},
+                          lookup->metadata->numbers});
             continue;
         }
         // The choices go with the list or not at all. 400: App asks for the list again, or adds
@@ -1603,7 +1607,8 @@ Reply<AddResult> *DelugeEngine::addMany(const QList<AddFile> &files,
                                "more, and its file choices go with it")));
         calls.append({magnet ? QStringLiteral("core.add_torrent_magnet")
                              : QStringLiteral("core.add_torrent_url"),
-                      {url.trimmed()}});
+                      {url.trimmed()},
+                      FileNumbers()});
     }
     return add(calls, options);
 }

@@ -971,6 +971,19 @@ void TestTransmissionEngine::addSendsTorrentAddThenLimits()
     QCOMPARE(m_daemon->last().params,
              QJsonObject({{"metainfo", QString::fromLatin1(QByteArray("d4:infoe").toBase64())}}));
 
+    // #386: a .torrent's choices are numbered without its padding, which Transmission counts:
+    // disc/one.bin, .pad/12768, notes.txt.
+    m_daemon->calls.clear();
+    QFile padded(QStringLiteral(OMASEED_FIXTURES_DIR "/multi_file_padded_v1.torrent"));
+    QVERIFY(padded.open(QIODevice::ReadOnly));
+    AddOptions choices;
+    choices.filePriorities = {FilePriority::High, FilePriority::Skip};
+    wait(m_engine->addFile(QStringLiteral("p.torrent"), padded.readAll(), choices));
+    QCOMPARE(m_daemon->last().params.value(QStringLiteral("files_unwanted")).toArray(),
+             QJsonArray{2});
+    QCOMPARE(m_daemon->last().params.value(QStringLiteral("priority_high")).toArray(),
+             QJsonArray({0, 1}));
+
     // Several at once: one batch.
     m_daemon->calls.clear();
     QVERIFY(wait(m_engine->addMany({{QStringLiteral("a.torrent"), QByteArray("a")}}, {magnet}, {}))

@@ -140,8 +140,9 @@ public:
                                  const QString &savePath,
                                  const QStringList &labels,
                                  const QByteArray &metainfo);
-    /// The file choices of `priorities` as torrent_add and torrent_set take them:
-    /// `files_unwanted`, `priority_high`, `priority_low`, only the lists with files in them.
+    /// The file choices of `priorities`, one per entry of the daemon's list, as torrent_add and
+    /// torrent_set take them: `files_unwanted`, `priority_high`, `priority_low`, only the lists
+    /// with files in them.
     static QJsonObject fileChoices(const QList<int> &priorities);
     /// What torrent_set takes of `record` that torrent_add ignores: its speed limits in the
     /// daemon's unit (`speedBytes` bytes), its ratio and idle limits (-2 the session's: not
@@ -165,8 +166,7 @@ public:
     /// The names `record` wants its files to have, given the daemon's `current` ones:
     /// TorrentsBackup::namesUnder its layout with its renames laid on. `parsed` is its
     /// .torrent, or null for a link, whose names are then the daemon's with the record's
-    /// renames (nothing when its layout isn't the .torrent's own). Files the daemon lists and
-    /// the record doesn't know keep their names.
+    /// renames (TorrentsImportPlan::namesWanted).
     static std::optional<QStringList>
     namesWanted(const TorrentRecord &record, const TorrentFile *parsed, const QStringList &current);
 

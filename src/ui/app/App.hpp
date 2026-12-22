@@ -409,8 +409,7 @@ public:
     /// TorrentFilesModel row); a no-op in demo mode, where there is no server to tell.
     /// Skipping (priority 0) a file of the torrent on show remembers the priority it had,
     /// for setFilesWanted() to bring back (DECISIONS C19 T1).
-    Q_INVOKABLE void
-    setFilePriority(const QString &hash, const QVariantList &fileIndexes, int priority);
+    Q_INVOKABLE void setFilePriority(const QString &hash, const QVariantList &asked, int priority);
     /// The Files tab's tick column, its head and `x` (#42): `wanted` false skips the files;
     /// true brings each skipped one back at the priority it had before it was skipped while
     /// omaseed has been running, and leaves the others alone. When none of them was skipped
@@ -1464,6 +1463,8 @@ private:
         QString name;
         bool multiFile = false;
         qint64 pieceLength = 0;
+        /// `files` in the numbers of an engine that counts padding (C73).
+        omaseed::core::FileNumbers numbers;
     };
 
     /// Reads `path` (when `bytes` is empty) and parses the .torrent on the global thread pool
@@ -2967,6 +2968,10 @@ Q_SIGNALS:
 
 private:
     void sendFilePriority(const QString &hash, const QList<int> &ids, int priority);
+    /// #386: `fileIndexes` of the details torrent with each file's BEP-47 padding, on an engine
+    /// that counts it: it fills the file's last piece, which Transmission would still download
+    /// for it (DECISIONS C73).
+    QVariantList withPadding(const QVariantList &fileIndexes) const;
     core::SelectionHold *m_hold = new core::SelectionHold(this);
     // --- end #119 -----------------------------------------------------------------------------
 

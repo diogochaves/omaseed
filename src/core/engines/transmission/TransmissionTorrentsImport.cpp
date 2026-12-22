@@ -220,7 +220,9 @@ QJsonObject TransmissionTorrentsImport::addParams(const TorrentRecord &record,
     if (metainfo.isEmpty()) {
         params.insert(QStringLiteral("filename"), record.magnet);
     } else {
-        params = fileChoices(record.priorities);
+        // #386: the record's numbers leave the padding out, Transmission's count it.
+        if (!record.priorities.isEmpty())
+            params = fileChoices(TorrentFile::parse(metainfo).numbers.toListed(record.priorities));
         params.insert(QStringLiteral("paused"), true);
         params.insert(QStringLiteral("metainfo"), QString::fromLatin1(metainfo.toBase64()));
     }
@@ -869,9 +871,8 @@ void TransmissionTorrentsImport::followUps(int at)
     if (!waits) {
         if (m_linksOnly) {
             // The file choices a torrent with its .torrent had in its add.
-            const QJsonObject choices = item->record.priorities.size() == item->current.size()
-                                            ? fileChoices(item->record.priorities)
-                                            : QJsonObject();
+            const QJsonObject choices = fileChoices(
+                TorrentsImportPlan::linkPriorities(item->record, item->current, &m_outcome.errors));
             if (!choices.isEmpty()) {
                 steps.append([this, item, choices, generation](std::function<void()> go) {
                     m_rpc->call(QStringLiteral("torrent_set"), forTorrent(item->hash, choices))

@@ -4525,3 +4525,6 @@ length and drops any other without a word.
 - **FN4** (completes C62 XC2). On an import, a torrent's padding follows its renamed top folder;
   left behind, Transmission had one folder to turn into two, and the torrent stayed under its old
   name.
+- **FN5** (#386). Padding takes the choice of the file before it, in an add, an import and the Files
+  tab. It fills that file's last piece: left wanted beside a skipped file, it has Transmission
+  download the piece and count it missing. On Deluge it changes nothing.

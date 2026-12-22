@@ -1309,10 +1309,11 @@ void App::setWebSeedsTabActive(bool active)
     m_details->setWebSeedsActive(active);
 }
 
-void App::setFilePriority(const QString &hash, const QVariantList &fileIndexes, int priority)
+void App::setFilePriority(const QString &hash, const QVariantList &asked, int priority)
 {
-    if (hash.isEmpty() || fileIndexes.isEmpty())
+    if (hash.isEmpty() || asked.isEmpty())
         return;
+    const QVariantList fileIndexes = m_details->hash() == hash ? withPadding(asked) : asked;
     // DECISIONS C19 T1: what a skipped file was, so ticking it again brings that back.
     if (priority == int(FilePriority::Skip) && m_details->hash() == hash) {
         const QHash<int, int> current = m_details->files()->priorityByFileIndex();
@@ -1365,6 +1366,26 @@ void App::setFilePriority(const QString &hash, const QVariantList &fileIndexes, 
         return;
     }
     sendFilePriority(hash, ids, priority);
+}
+
+QVariantList App::withPadding(const QVariantList &fileIndexes) const
+{
+    if (!m_features.countsPadding)
+        return fileIndexes;
+    QSet<int> given;
+    for (const QVariant &value : fileIndexes)
+        given.insert(value.toInt());
+    QVariantList out = fileIndexes;
+    const QList<ContentFile> &files = m_details->files()->files();
+    bool follows = false; // the padding goes with the file before it
+    for (qsizetype at = 0; at < files.size(); ++at) {
+        const int index = files.at(at).index.value_or(int(at));
+        if (!FileNumbers::isPadding(files.at(at).path, files.at(at).size))
+            follows = given.contains(index);
+        else if (follows && !given.contains(index))
+            out.append(index);
+    }
+    return out;
 }
 
 void App::sendFilePriority(const QString &hash, const QList<int> &ids, int priority)
@@ -2585,7 +2606,8 @@ void App::parseTorrentInBackground(const QString &token,
                                                                  parsed.torrentId(),
                                                                  parsed.name,
                                                                  parsed.multiFile,
-                                                                 parsed.pieceLength});
+                                                                 parsed.pieceLength,
+                                                                 parsed.numbers});
                 Q_EMIT self->addableParsed(map);
             },
             Qt::QueuedConnection);
@@ -2714,6 +2736,28 @@ AddOptions App::addOptionsFrom(const QVariantMap &request) const
     return options;
 }
 
+namespace {
+
+/// `request` with what goes on after its add in the engine's own numbers (#386, DECISIONS C73):
+/// its file choices and the file its renames start from. The sheet leaves the padding out.
+QVariantMap inEngineNumbers(QVariantMap request, const FileNumbers &numbers)
+{
+    if (!numbers.padded())
+        return request;
+    const QString choices = QStringLiteral("filePriorities");
+    if (request.contains(choices))
+        request[choices] = numbers.toListed(request.value(choices).toList());
+    QVariantMap anchor = request.value(QStringLiteral("renameAnchor")).toMap();
+    if (!anchor.isEmpty()) {
+        const QString index = QStringLiteral("index");
+        anchor[index] = numbers.toListed(anchor.value(index).toInt());
+        request[QStringLiteral("renameAnchor")] = anchor;
+    }
+    return request;
+}
+
+} // namespace
+
 void App::addTorrent(const QVariantMap &request)
 {
     if (request.contains(QStringLiteral("items"))) {
@@ -2787,7 +2831,11 @@ void App::addTorrent(const QVariantMap &request)
     // M18: the Web API's add takes no per-file names; they go on afterwards, stopped.
     const QVariantList renames =
         hasList ? request.value(QStringLiteral("fileRenames")).toList() : QVariantList();
-    const QVariantMap renameAnchor = request.value(QStringLiteral("renameAnchor")).toMap();
+    // What the steps after the add need: their file numbers are the engine's.
+    const QVariantMap after = inEngineNumbers(
+        request,
+        m_features.countsPadding ? m_pendingTorrentFiles.value(token).numbers : FileNumbers());
+    const QVariantMap renameAnchor = after.value(QStringLiteral("renameAnchor")).toMap();
     const bool withRenames = !renames.isEmpty();
     const bool keepStopped = request.value(QStringLiteral("stopped")).toBool();
     // docs/11 D1: a file upload takes no file priorities ("Cannot specify filePriorities
@@ -2837,7 +2885,7 @@ void App::addTorrent(const QVariantMap &request)
                 qInfo().noquote() << QStringLiteral("add: the file choices were refused (%1); "
                                                     "asking for the metadata again")
                                          .arg(result.error().toString());
-                retryUrlAdd(request, options, torrentId, session);
+                retryUrlAdd(after, options, torrentId, session);
                 return;
             }
             qWarning().noquote() << QStringLiteral("add failed: %1").arg(result.error().toString());
@@ -2851,7 +2899,7 @@ void App::addTorrent(const QVariantMap &request)
             return;
         }
         if (!isFile) {
-            afterUrlAdd(result.value(), request, torrentId, {}, session);
+            afterUrlAdd(result.value(), after, torrentId, {}, session);
             return;
         }
         // #146 (C27 CR7): the site's copy is in: the made-here record has done its work.
@@ -2871,10 +2919,11 @@ void App::addTorrent(const QVariantMap &request)
         if (!withPriorities && !withRenames)
             return;
         m_addsInFollowUp.insert(id, request.value(QStringLiteral("name")).toString());
+        const QVariantList choices = after.value(QStringLiteral("filePriorities")).toList();
         if (withRenames)
-            applyAddRenames(id, renames, renameAnchor, filePriorities, keepStopped, session);
+            applyAddRenames(id, renames, renameAnchor, choices, keepStopped, session);
         else
-            applyAddFilePriorities(id, filePriorities, keepStopped, session);
+            applyAddFilePriorities(id, choices, keepStopped, session);
     });
 }
 
@@ -3604,6 +3653,7 @@ void App::takeFetchedMetadata()
         file.name = metadata.name;
         file.multiFile = metadata.multiFile;
         file.pieceLength = metadata.pieceLength;
+        file.numbers = metadata.numbers;
         rememberTorrentFile(m_lookupToken, file);
     }
     QVariantMap map = m_lookupAddable;

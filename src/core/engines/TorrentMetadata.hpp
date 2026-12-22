@@ -26,6 +26,8 @@ struct TorrentMetadata
     /// The files sit in a folder named `name`.
     bool multiFile = false;
     QList<TorrentFileEntry> files;
+    /// `files` in the engine's own numbers (C73); left empty by an engine whose are the same.
+    FileNumbers numbers;
     QStringList trackers;
 };
 

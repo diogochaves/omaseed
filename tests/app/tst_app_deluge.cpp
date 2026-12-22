@@ -247,6 +247,7 @@ private Q_SLOTS:
     void aMagnetsChoicesGoWithItsList();
     void aMagnetsChoicesWithoutTheirListNeverStartIt();
     void aMagnetsNewNamesAreApplied();
+    void aPaddedMagnetsNumbersAreDeluges();
     void aMoveShowsDelugesOwnPercent();
     void aMoveDelugeNeverMadeHasFailed();
     void theStoryTellsOfAMoveDelugeNeverMade();
@@ -1072,6 +1073,69 @@ void TestAppDeluge::aMagnetsNewNamesAreApplied()
         daemon.lastOf(QStringLiteral("core.rename_files"))->params,
         QJsonArray({hash, QJsonArray{QJsonValue(QJsonArray{0, QStringLiteral("pack/one.bin")})}}));
     QCOMPARE(daemon.idsOf(QStringLiteral("core.resume_torrents")).last(), QStringList({hash}));
+    app.engine()->stop();
+}
+
+// #386: a looked-up magnet's files are numbered without its padding, and Deluge counts it. Its
+// choices went out one short, which Deluge drops whole, and its names began from the padding.
+void TestAppDeluge::aPaddedMagnetsNumbersAreDeluges()
+{
+    const QByteArray info =
+        "d5:filesl"
+        "d6:lengthi20000e4:pathl5:a.bineed4:attr1:p6:lengthi12768e4:pathl4:.pad5:12768ee"
+        "d6:lengthi7e4:pathl5:b.bineee"
+        "4:name4:pack12:piece lengthi16384e6:pieces60:"
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxe";
+    Daemon daemon;
+    const QString hash =
+        QString::fromLatin1(QCryptographicHash::hash(info, QCryptographicHash::Sha1).toHex());
+    daemon.prefetch = QJsonArray{hash, QString::fromLatin1(info.toBase64())};
+    const auto answer = daemon.web.answer;
+    daemon.web.answer = [&](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method == QLatin1String("core.add_torrent_file")) {
+            QJsonObject torrent = daemon.recorded.torrents.value(kMagnet).toObject();
+            torrent.insert(QStringLiteral("hash"), hash);
+            torrent.insert(QStringLiteral("files"),
+                           QJsonArray{QJsonObject{{"index", 0}, {"path", "pack/a.bin"}},
+                                      QJsonObject{{"index", 1}, {"path", "pack/.pad/12768"}},
+                                      QJsonObject{{"index", 2}, {"path", "pack/b.bin"}}});
+            daemon.recorded.torrents.insert(hash, torrent);
+            return hash;
+        }
+        if (method == QLatin1String("core.rename_files"))
+            return {};
+        return answer(method, params);
+    };
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy fetched(&app, &App::metadataFetched);
+    app.lookUpMetadata(
+        app.parseAddable(QStringLiteral("magnet:?xt=urn:btih:%1&dn=pack").arg(hash)));
+    QTRY_COMPARE_WITH_TIMEOUT(fetched.count(), 1, 5000);
+    QVariantMap request = fetched.first().first().toMap();
+    QCOMPARE(request.value(QStringLiteral("fileCount")).toInt(), 2);
+    request[QStringLiteral("filePriorities")] = QVariantList{1, 0};
+    request[QStringLiteral("fileRenames")] =
+        QVariantList{QVariantMap{{QStringLiteral("kind"), QStringLiteral("file")},
+                                 {QStringLiteral("from"), QStringLiteral("b.bin")},
+                                 {QStringLiteral("to"), QStringLiteral("two.bin")}}};
+    request[QStringLiteral("renameAnchor")] = QVariantMap{
+        {QStringLiteral("index"), 1}, {QStringLiteral("path"), QStringLiteral("b.bin")}};
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.addTorrent(request);
+    QTRY_VERIFY_WITH_TIMEOUT(!failed.isEmpty() ||
+                                 daemon.lastOf(QStringLiteral("core.resume_torrents")).has_value(),
+                             8000);
+    QCOMPARE(daemon.lastOf(QStringLiteral("core.add_torrent_file"))
+                 ->params.at(2)
+                 .toObject()
+                 .value(QStringLiteral("file_priorities"))
+                 .toArray(),
+             QJsonArray({4, 4, 0}));
+    QVERIFY2(failed.isEmpty(), qPrintable(failed.value(0).value(1).toString()));
+    QCOMPARE(
+        daemon.lastOf(QStringLiteral("core.rename_files"))->params,
+        QJsonArray({hash, QJsonArray{QJsonValue(QJsonArray{2, QStringLiteral("pack/two.bin")})}}));
     app.engine()->stop();
 }
 

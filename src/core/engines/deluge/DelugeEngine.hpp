@@ -21,6 +21,7 @@
 // What Deluge can't do settles as "not supported" (EngineClient::unsupported), and its feature
 // record (DelugeTranslate::features) says so beforehand, so the views never offer it (C14 E4).
 
+#include "core/FileNumbers.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/SnapshotDiffer.hpp"
 
@@ -242,8 +243,14 @@ private:
     toggle(const QStringList &hashes, const QString &readKey, const QString &optionKey);
     Reply<Done> *trackersEdit(const QString &hash,
                               std::function<QJsonArray(const QJsonArray &)> change);
-    Reply<AddResult> *add(const QList<QPair<QString, QJsonArray>> &calls,
-                          const AddOptions &options);
+    /// One core.add_torrent_* call, and its files in Deluge's numbers where they are known.
+    struct Addition
+    {
+        QString method;
+        QJsonArray params;
+        FileNumbers numbers;
+    };
+    Reply<AddResult> *add(const QList<Addition> &calls, const AddOptions &options);
     /// web.connect to `hostId` when deluge-web has no daemon, at most every 10 s.
     void reconnectStored();
     void setDaemonConnected(bool connected);

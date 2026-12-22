@@ -299,6 +299,28 @@ bool TorrentsImportPlan::renameWouldReplace(const QString &localBase,
     return disk.fileTaken(from) && disk.fileTaken(to);
 }
 
+namespace {
+
+/// The daemon's list told apart by its names alone (FileNumbers): a link has no .torrent.
+FileNumbers numbersOf(const QStringList &current)
+{
+    QList<std::pair<QString, qint64>> listed;
+    listed.reserve(current.size());
+    for (const QString &name : current)
+        listed.append({name, -1});
+    return FileNumbers::ofListed(listed);
+}
+
+QString choicesNotSet(const TorrentRecord &record, int files)
+{
+    return QStringLiteral("%1: its file choices were not set: the export has %2, for %3 files")
+        .arg(record.name)
+        .arg(record.priorities.size())
+        .arg(files);
+}
+
+} // namespace
+
 void TorrentsImportPlan::fit(TorrentRecord &record, const QByteArray &torrent, QStringList *said)
 {
     if (record.isMagnet() || (record.renamed.isEmpty() && record.priorities.isEmpty()))
@@ -340,12 +362,21 @@ void TorrentsImportPlan::fit(TorrentRecord &record, const QByteArray &torrent, Q
         return;
     const std::optional<QList<int>> priorities = numbers.toFiles(record.priorities);
     if (!priorities && said)
-        said->append(QStringLiteral("%1: its file choices were not set: the export has %2, for "
-                                    "%3 files")
-                         .arg(record.name)
-                         .arg(record.priorities.size())
-                         .arg(numbers.files()));
+        said->append(choicesNotSet(record, numbers.files()));
     record.priorities = priorities.value_or(QList<int>());
+}
+
+QList<int> TorrentsImportPlan::linkPriorities(const TorrentRecord &record,
+                                              const QStringList &current,
+                                              QStringList *said)
+{
+    if (record.priorities.isEmpty())
+        return {};
+    const FileNumbers numbers = numbersOf(current);
+    const std::optional<QList<int>> perFile = numbers.toFiles(record.priorities);
+    if (!perFile && said)
+        said->append(choicesNotSet(record, numbers.files()));
+    return perFile ? numbers.toListed(*perFile) : QList<int>();
 }
 
 std::optional<QStringList> TorrentsImportPlan::namesWanted(const TorrentRecord &record,
@@ -360,10 +391,7 @@ std::optional<QStringList> TorrentsImportPlan::namesWanted(const TorrentRecord &
         // Only the daemon knows the .torrent's names, and only under its own layout.
         if (record.layout != kOriginal)
             return std::nullopt;
-        QList<std::pair<QString, qint64>> listed;
-        for (const QString &name : current)
-            listed.append({name, -1});
-        numbers = FileNumbers::ofListed(listed);
+        numbers = numbersOf(current);
         wanted = numbers.toFiles(current).value_or(QStringList());
     } else {
         numbers = parsed->numbers;

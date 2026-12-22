@@ -42,6 +42,29 @@ const QString kPack = QStringLiteral("69d539c673763be3e41ba688df820be7657f1c91")
 const QString kSingle = QStringLiteral("2b86112ae20c6ca831cbfb3e4333c8acc6d21088");
 const QString kError = QStringLiteral("475ad2787551903b6374cb9358f285cbe6fd8c21");
 const QString kMagnet = QStringLiteral("a4f76fd25afb6b9952fa7709154af943f91a793f");
+/// multi_file_padded_v1.torrent's.
+const QString kPaddedHash = QStringLiteral("e7a6478cb24133c09a8f60e8eb4c054d1b7b8f11");
+
+/// That torrent as Transmission lists it, its padding among the files.
+QJsonObject paddedRow()
+{
+    QJsonArray files, stats;
+    for (const auto &[name, size] :
+         QList<std::pair<QString, int>>{{QStringLiteral("disc/one.bin"), 20000},
+                                        {QStringLiteral(".pad/12768"), 12768},
+                                        {QStringLiteral("notes.txt"), 5000}}) {
+        files.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("Padded Pack/") + name},
+                                 {QStringLiteral("length"), size},
+                                 {QStringLiteral("bytes_completed"), 0}});
+        stats.append(QJsonObject{{QStringLiteral("wanted"), true},
+                                 {QStringLiteral("priority"), 0},
+                                 {QStringLiteral("bytes_completed"), 0}});
+    }
+    return {{QStringLiteral("hash_string"), kPaddedHash},
+            {QStringLiteral("id"), 77},
+            {QStringLiteral("files"), files},
+            {QStringLiteral("file_stats"), stats}};
+}
 
 /// The recorded library as a daemon that changes: stops and starts move a torrent's status
 /// (after `stopLandsAfterMs` for a stop, as 4.1.3 does), a remove takes it out, a rename of its
@@ -185,6 +208,8 @@ private Q_SLOTS:
     void aRenameSeenOnTransmissionSaysItsFolderToo();
     void aRenameReadsInTheRowAtItsOk();
     void anAddCarriesItsFolderAndLabels();
+    void anUntickedFileIsTheOneSkipped();
+    void aTickTakesTheFilesPadding();
     void labelsAreLabelledLines();
     void labelsAreNeverGuessed();
     void aLabelLeavingTheListIsNoRemoved();
@@ -894,6 +919,97 @@ void TestAppTransmission::anAddCarriesItsFolderAndLabels()
     QCOMPARE(add->params.value(QStringLiteral("download_dir")).toString(),
              QStringLiteral("/srv/transmission/new"));
     QCOMPARE(add->params.value(QStringLiteral("labels")).toArray(), QJsonArray{"fresh"});
+    app.engine()->stop();
+}
+
+// #386: the sheet numbers the files as qBittorrent does, the padding left out; Transmission counts
+// it. "notes.txt" is file 1 in the sheet and 2 there, where 1 is the padding before it. The names
+// need the file's place too: their first step finds the torrent's folder by one.
+void TestAppTransmission::anUntickedFileIsTheOneSkipped()
+{
+    Daemon daemon;
+    const QString path = QStringLiteral(OMASEED_FIXTURES_DIR "/multi_file_padded_v1.torrent");
+    daemon.wire.answer = [&daemon](const QString &method, const QJsonObject &params) {
+        if (method == QLatin1String("torrent_get") &&
+            params.value(QStringLiteral("ids")).toArray().at(0).toString() == kPaddedHash)
+            return QJsonObject{{QStringLiteral("torrents"), QJsonArray{paddedRow()}}};
+        if (method == QLatin1String("torrent_rename_path"))
+            return QJsonObject();
+        if (method == QLatin1String("torrent_add"))
+            return QJsonObject{
+                {QStringLiteral("torrent_added"),
+                 QJsonObject{{QStringLiteral("hash_string"), kPaddedHash}, {"id", 77}}}};
+        return daemon.answer(method, params);
+    };
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy parsed(&app, &App::addableParsed);
+    app.parseAddable(path);
+    QTRY_COMPARE_WITH_TIMEOUT(parsed.count(), 1, 5000);
+    QVariantMap request = parsed.first().first().toMap();
+    QCOMPARE(request.value(QStringLiteral("infoHashV1")).toString(), kPaddedHash);
+    request[QStringLiteral("filePriorities")] = QVariantList{1, 0};
+    request[QStringLiteral("fileRenames")] =
+        QVariantList{QVariantMap{{QStringLiteral("kind"), QStringLiteral("file")},
+                                 {QStringLiteral("from"), QStringLiteral("notes.txt")},
+                                 {QStringLiteral("to"), QStringLiteral("read me.txt")}}};
+    request[QStringLiteral("renameAnchor")] = QVariantMap{
+        {QStringLiteral("index"), 1}, {QStringLiteral("path"), QStringLiteral("notes.txt")}};
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.addTorrent(request);
+    const auto unwanted = [&daemon] {
+        QJsonArray ids;
+        for (const Call &call : daemon.wire.calls)
+            for (const QJsonValue &id :
+                 call.params.value(QStringLiteral("files_unwanted")).toArray())
+                ids.append(id);
+        return ids;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(!failed.isEmpty() || !unwanted().isEmpty(), 8000);
+    QVERIFY2(failed.isEmpty(), qPrintable(failed.value(0).value(1).toString()));
+    QCOMPARE(unwanted(), QJsonArray{2});
+    QCOMPARE(daemon.lastOf(QStringLiteral("torrent_rename_path"))
+                 ->params.value(QStringLiteral("path"))
+                 .toString(),
+             QStringLiteral("Padded Pack/notes.txt"));
+
+    // The other one unticked: its padding, which fills its last piece, goes with it.
+    parsed.clear();
+    daemon.wire.calls.clear();
+    app.parseAddable(path);
+    QTRY_COMPARE_WITH_TIMEOUT(parsed.count(), 1, 5000);
+    request = parsed.first().first().toMap();
+    request[QStringLiteral("filePriorities")] = QVariantList{0, 1};
+    app.addTorrent(request);
+    QTRY_VERIFY_WITH_TIMEOUT(!unwanted().isEmpty(), 8000);
+    QCOMPARE(unwanted(), QJsonArray({0, 1}));
+    app.engine()->stop();
+}
+
+// #386: unticked in the Files tab, a file's padding stayed wanted: Transmission went on to
+// download the file's last piece, which the padding fills.
+void TestAppTransmission::aTickTakesTheFilesPadding()
+{
+    Daemon daemon;
+    QJsonObject row = daemon.library.byHash(kPack);
+    const QJsonObject padded = paddedRow();
+    row.insert(QStringLiteral("files"), padded.value(QStringLiteral("files")));
+    row.insert(QStringLiteral("file_stats"), padded.value(QStringLiteral("file_stats")));
+    daemon.library.byHash(kPack) = row;
+    App app;
+    QVERIFY(startOn(app, daemon));
+    app.selectTorrent(kPack);
+    app.setDetailsVisible(true);
+    app.setFilesTabActive(true);
+    auto *files = app.details()->files();
+    const QString one = QStringLiteral("Padded Pack/disc/one.bin");
+    QTRY_VERIFY_WITH_TIMEOUT(files->rowOfPath(one) >= 0, 5000);
+    app.setFilePriority(kPack, files->fileIndexes(files->rowOfPath(one)), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(daemon.lastOf(QStringLiteral("torrent_set")) != nullptr, 3000);
+    QCOMPARE(daemon.lastOf(QStringLiteral("torrent_set"))
+                 ->params.value(QStringLiteral("files_unwanted"))
+                 .toArray(),
+             QJsonArray({0, 1}));
     app.engine()->stop();
 }
 

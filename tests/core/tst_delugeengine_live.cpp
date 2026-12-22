@@ -114,6 +114,7 @@ private Q_SLOTS:
     void aMagnetIsLookedUpWithoutAnAdd();
     void stoppedOnceItsListIsInStaysStopped();
     void aMagnetsChoicesReachTheDaemon();
+    void aPaddedTorrentsChoicesLandOnTheFiles();
     void removeShowsInThePoll();
     void settingsReadAndWriteCoreConf();
 
@@ -497,6 +498,28 @@ void TestDelugeEngineLive::aMagnetsChoicesReachTheDaemon()
         status().value(QStringLiteral("total_wanted")).toInt(), 2 * 64 * 1024, 5000);
     QCOMPARE(ok(m_engine->files(hash)).at(1).priority, std::optional<int>(int(FilePriority::Skip)));
     QCOMPARE(ok(m_engine->trackers(hash)).size(), 2);
+}
+
+// #386: "Padded Pack" is disc/one.bin, its padding, notes.txt: the file unticked is the one the
+// daemon skips, its padding counted.
+void TestDelugeEngineLive::aPaddedTorrentsChoicesLandOnTheFiles()
+{
+    const char *const torrent = "multi_file_padded_v1.torrent";
+    const QString hash = fixtureHash(torrent);
+    const auto away = qScopeGuard([&]() { await(this, m_engine->remove({hash}, true), 20000); });
+    await(this, m_engine->remove({hash}, true), 20000); // an earlier run's
+    AddOptions options;
+    options.savePath = m_dir.path();
+    options.stopped = true;
+    options.filePriorities = {FilePriority::Normal, FilePriority::Skip};
+    ok(m_engine->addFile(QStringLiteral("padded.torrent"), fixtureBytes(torrent), options));
+    QHash<QString, int> held;
+    for (const ContentFile &file : ok(m_engine->files(hash)))
+        held.insert(file.path, file.priority.value_or(-1));
+    QCOMPARE(held.size(), 3);
+    QCOMPARE(held.value(QStringLiteral("Padded Pack/disc/one.bin")), int(FilePriority::Normal));
+    QCOMPARE(held.value(QStringLiteral("Padded Pack/.pad/12768")), int(FilePriority::Normal));
+    QCOMPARE(held.value(QStringLiteral("Padded Pack/notes.txt")), int(FilePriority::Skip));
 }
 
 void TestDelugeEngineLive::removeShowsInThePoll()

@@ -165,6 +165,8 @@ private Q_SLOTS:
     void whatCantBeKeptIsInTheOutcome();
     // #383, #386: a record's numbers leave the padding out, Deluge's count it
     void anOlderExportsPaddingRenamesNothing();
+    void prioritiesLandOnTheRealFiles();
+    void aLinksNumbersAreTheRealFiles();
     void renamedTopFolderTakesItsPadding();
 
 private:
@@ -1267,6 +1269,54 @@ void TestDelugeTorrentsImport::anOlderExportsPaddingRenamesNothing()
     QVERIFY(outcome.misplaced.isEmpty());
     QCOMPARE(methodsFor(r.id).filter(QStringLiteral("rename")), QStringList());
     QCOMPARE(outcome.started, 1);
+}
+
+void TestDelugeTorrentsImport::prioritiesLandOnTheRealFiles()
+{
+    TorrentRecord r = recordOf(kPadded);
+    // The second is an older omaseed's from a Deluge or a Transmission, the padding counted.
+    for (const QList<int> &own : {QList<int>{1, 0}, QList<int>{1, 1, 0}}) {
+        init();
+        r.priorities = own;
+        const TorrentsBackup::Contents contents =
+            write({r}, {{r.id, kPadded}}, EngineKind::Qbittorrent);
+        const Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+        QVERIFY2(outcome.complete && outcome.errors.isEmpty(),
+                 qPrintable(outcome.errors.join(u"; ")));
+        QCOMPARE(ints(m_held.value(r.id).priorities), QList<int>({4, 4, 0}));
+    }
+
+    // A list that fits neither is left out and said; Deluge would drop it without a word.
+    init();
+    r.priorities = {1, 0, 1, 1};
+    const TorrentsBackup::Contents contents = write({r}, {{r.id, kPadded}});
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+    QVERIFY(m_held.value(r.id).priorities.isEmpty());
+    QCOMPARE(outcome.errors.size(), 1);
+    QVERIFY2(outcome.errors.at(0).startsWith(QStringLiteral("Padded Pack: its file choices")),
+             qPrintable(outcome.errors.at(0)));
+}
+
+void TestDelugeTorrentsImport::aLinksNumbersAreTheRealFiles()
+{
+    // The second is an older omaseed's record, the padding counted.
+    for (const bool older : {false, true}) {
+        init();
+        TorrentRecord link = linkRecord();
+        link.priorities = older ? QList<int>{1, 1, 0} : QList<int>{1, 0};
+        link.renamed = {{older ? 2 : 1, QStringLiteral("hy/1.bin"), QStringLiteral("hy/new.bin")}};
+        const TorrentsBackup::Contents contents = write({link}, {});
+        Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+        QCOMPARE(outcome.linksWaiting, 1);
+        m_held[kLinkHash].files = {"hy/0.bin", "hy/.pad/12768", "hy/1.bin"};
+        m_held[kLinkHash].priorities = QJsonArray{4, 4, 4};
+        outcome = finishLinks(options());
+        QVERIFY2(outcome.complete && outcome.errors.isEmpty(),
+                 qPrintable(outcome.errors.join(u"; ")));
+        QCOMPARE(m_held.value(kLinkHash).files,
+                 QStringList({"hy/0.bin", "hy/.pad/12768", "hy/new.bin"}));
+        QCOMPARE(ints(m_held.value(kLinkHash).priorities), QList<int>({4, 4, 0}));
+    }
 }
 
 void TestDelugeTorrentsImport::renamedTopFolderTakesItsPadding()

@@ -156,6 +156,12 @@ public:
     /// that fit neither count are dropped too. What is lost is appended to `said`, a line each.
     static void fit(TorrentRecord &record, const QByteArray &torrent, QStringList *said);
 
+    /// A link's `record.priorities` in the daemon's numbers, once its files are there (their
+    /// names, `current`): empty when it has none, or when they fit neither its files nor its
+    /// list, which `said` then says.
+    static QList<int>
+    linkPriorities(const TorrentRecord &record, const QStringList &current, QStringList *said);
+
     /// The names `record` wants its files to have, given the daemon's `current` ones:
     /// TorrentsBackup::namesUnder its layout with its renames laid on. `parsed` is its
     /// .torrent, or null for a link, whose names are then the daemon's with the record's

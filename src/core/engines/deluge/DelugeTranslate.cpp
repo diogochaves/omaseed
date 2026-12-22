@@ -1007,6 +1007,7 @@ metadata(const QJsonValue &answer, const QString &magnet, bool *unreadable)
     metadata.isPrivate = file.isPrivate;
     metadata.multiFile = file.multiFile;
     metadata.files = file.files;
+    metadata.numbers = file.numbers;
     metadata.trackers = MagnetLink::parse(magnet).trackers; // the info has none
     return metadata;
 }
@@ -1057,6 +1058,7 @@ EngineFeatures features(const ServerInfo &, bool labelPlugin)
     f.moveReplacesFile = false;  // E, M8: libtorrent's dont_replace keeps the file there
     f.peerControl = true;        // H: core.connect_peer
     f.peerBan = false;           // H: no ban
+    f.countsPadding = true;      // C73: libtorrent's file list, padding and all
     f.webSeeds = false;          // H: none reported; the tab never appears
     f.editWebSeeds = false;      // H
     f.engineLog = false;         // I, K30: no log face, no ~
