@@ -1,16 +1,19 @@
 // Regression tests for App glue that needs no server: the install runner's failure paths,
 // and the other small App behaviours the 2026-09 review found broken.
 
+#include "FakeHttp.hpp"
 #include "QbtFeed.hpp"
 #include "core/Bencode.hpp"
 #include "core/Format.hpp"
 #include "core/MoveJob.hpp"
+#include "core/SecretStore.hpp"
 #include "core/Server.hpp"
 #include "core/ServerListModel.hpp"
 #include "core/ServerStore.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentModel.hpp"
+#include "core/engines/qbt/ServerPreferences.hpp"
 #include "integration/Tray.hpp"
 #include "integration/WidgetHeartbeat.hpp"
 #include "ui/app/App.hpp"
@@ -89,6 +92,7 @@ private slots:
     // Review rulings Q9, Q10
     void anUnreadableServersFileIsNamedWhereItWasKept();
     void aServerThatCannotBeSavedIsSaid();         // #394
+    void aLoginTheServerTookIsFollowedUnsaved();   // #394
     void aDamagedStateFileIsNamedWhereItWasKept(); // #394
     void aStateFileThatCannotBeReadIsSaidOnce();   // #394
     void secretsInAPlainFileAreNamed();
@@ -776,6 +780,61 @@ void TestAppGlue::aServerThatCannotBeSavedIsSaid()
     QVERIFY(app.addServer({{QStringLiteral("url"), QString()}}).isEmpty());
     QCOMPARE(app.serversSaveError(), QString());
     QCOMPARE(said.count(), 1);
+}
+
+void TestAppGlue::aLoginTheServerTookIsFollowedUnsaved()
+{
+    if (::geteuid() == 0)
+        QSKIP("root writes every file");
+    QTemporaryDir home;
+    qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+    qunsetenv("OMASEED_SERVER_URL");
+    using omaseed::core::SecretStore;
+    fakehttp::FakeServer server;
+    QByteArray password = "old";
+    QList<QByteArray> logins;
+    server.setHandler([&](const fakehttp::Recorded &request, int) {
+        if (!request.target.endsWith("/auth/login"))
+            return fakehttp::httpResponse(403, "Forbidden", "Forbidden");
+        logins << request.body;
+        return fakehttp::httpResponse(
+            200, "OK", request.body.contains("password=" + password) ? "Ok." : "Fails.");
+    });
+    App app;
+    app.secretStore()->setForcedBackend(SecretStore::Backend::File);
+    const QString id = app.addServer({{QStringLiteral("name"), QStringLiteral("nas")},
+                                      {QStringLiteral("url"), server.url().toString()},
+                                      {QStringLiteral("username"), QStringLiteral("me")},
+                                      {QStringLiteral("authMode"), QStringLiteral("cookie")}},
+                                     QStringLiteral("old"));
+    QVERIFY(!id.isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!logins.isEmpty(), 5000);
+
+    // Settings changed the login, and servers.json can't take the new name.
+    const QString path = home.path() + QStringLiteral("/omaseed/servers.json");
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner));
+    QSignalSpy said(&app, &App::actionFailed);
+    password = "fresh";
+    logins.clear();
+    Q_EMIT app.serverPrefs()->posted({{QStringLiteral("web_ui_username"), QStringLiteral("you")},
+                                      {QStringLiteral("web_ui_password"), QStringLiteral("fresh")}},
+                                     {});
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !logins.isEmpty() && logins.constLast() == "username=you&password=fresh", 5000);
+    QCOMPARE(said.count(), 1);
+    QCOMPARE(said.at(0).at(0).toString(), QStringLiteral("save servers"));
+    SecretStore::Job *job = app.secretStore()->secret(id, SecretStore::Kind::Password);
+    QSignalSpy read(job, &SecretStore::Job::finished);
+    QVERIFY(read.wait(3000));
+    QCOMPARE(read.at(0).at(1).toString(), QStringLiteral("fresh"));
+
+    // The next save that lands has it.
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner));
+    QVERIFY(app.setDefaultServer(id));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains("\"you\""));
+    app.engine()->stop();
 }
 
 void TestAppGlue::aDamagedStateFileIsNamedWhereItWasKept()

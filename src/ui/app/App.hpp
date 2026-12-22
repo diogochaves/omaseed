@@ -1745,6 +1745,9 @@ private:
     /// port or HTTPS switch changes the saved URL, and its login changes a cookie server's
     /// saved username and password.
     void followServerPreferences(const QVariantMap &changes, const QVariantMap &before);
+    /// The current server as it has changed itself. One that servers.json can't take is said and
+    /// followed all the same: the old way in is gone (DECISIONS C77 SV3).
+    void followServer(const QVariantMap &fields, const QString &secret);
     /// A new Web UI API key: a server signed in with a key keeps working with the new one.
     void followRotatedApiKey(const QString &key);
     /// Whether a Web UI answers at `base` in its scheme: any HTTP answer, or (https) a

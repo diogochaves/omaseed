@@ -74,6 +74,11 @@ public:
     bool add(const Server &server);
     /// Replaces the server with a matching `id` and saves. Returns false if not found.
     bool update(const Server &server);
+    /// As update(), for what the server itself has changed already (its address, its login): it
+    /// moves even when it can't be written, as setDefault().
+    bool follow(const Server &server);
+    /// The list has something the file lacks.
+    bool unsaved() const { return m_unsaved; }
     /// Removes the server with `id` and saves. Clears `defaultId` if it pointed at it.
     bool remove(const QString &id);
     /// Sets `defaultId` to `id` (must be a known server, or empty to clear) and saves. It is the
@@ -101,8 +106,9 @@ private:
     bool m_persistent = true;
     QString m_loadError;
     mutable QString m_saveError;
-    // The default moved and servers.json could not be written: the next save has it.
-    mutable bool m_defaultUnsaved = false;
+    // setDefault() or follow() moved on and servers.json could not be written: the next save has
+    // it.
+    mutable bool m_unsaved = false;
     // Where the unreadable file is kept; see keptPath().
     mutable QString m_keptPath;
     // True while servers.json itself is the unreadable file: save() must move it first.

@@ -151,6 +151,10 @@ public:
     /// changed: the old mode's secret is then removed (both, for "none"), so a stale key is
     /// neither kept nor silently reused on a switch back.
     Q_INVOKABLE bool update(const QVariantMap &fields, const QString &secret = QString());
+    /// As update(), for a change the server has made already: the list and the secret have it
+    /// even when servers.json can't be written (ServerStore::follow()). False when `fields` name
+    /// no server or no address.
+    bool follow(const QVariantMap &fields, const QString &secret);
     /// Removes the server and both of its secrets.
     Q_INVOKABLE bool remove(const QString &id);
     /// Makes `id` the default (empty clears it).
@@ -220,6 +224,8 @@ private:
 
     void reload();
     void emitRow(const QString &id, const QList<int> &roles);
+    enum class Write { MustLand, Follow };
+    bool change(const QVariantMap &fields, const QString &secret, Write write);
     void writeSecret(const Server &server, const QString &secret);
 
     ServerStore *m_store = nullptr;

@@ -12,6 +12,9 @@ before it will tag a release.
 - **A server that can't be saved is said, not lost at the next start.** With a full disk or a locked
   `servers.json`, an add, an edit or a removal looked done, and a removal had already deleted the
   login. It is now left undone, with the reason. (#394)
+- **A login or an address changed in Settings is followed even when it can't be saved.** With `servers.json`
+  not writable, a new API key or password that qBittorrent had already taken was lost, and omaseed
+  went on with the old one. It is now kept and used, and the footer says what wasn't saved. (#394)
 - **Editing a server keeps all its path mappings.** With more than one in `servers.json`, a rename, a new
   password or "trust this certificate" kept only the first. (#394)
 - **A path map restored from a backup works at once.** For the server in use, open folder, free space and

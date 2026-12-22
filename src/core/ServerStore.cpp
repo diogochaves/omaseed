@@ -196,7 +196,7 @@ bool ServerStore::save() const
         qCWarning(lcServers).noquote() << m_saveError;
         return false;
     }
-    m_defaultUnsaved = false;
+    m_unsaved = false;
 
     QFile::setPermissions(filePath(), ownerReadWrite());
     return true;
@@ -271,6 +271,21 @@ bool ServerStore::update(const Server &server)
     return true;
 }
 
+bool ServerStore::follow(const Server &server)
+{
+    m_saveError.clear();
+    const int i = indexOf(server.id);
+    if (i < 0)
+        return false;
+
+    m_servers[i] = server;
+    m_unsaved = true;
+    const bool ok = save();
+    Q_EMIT updated(server.id);
+    Q_EMIT changed();
+    return ok;
+}
+
 bool ServerStore::remove(const QString &id)
 {
     m_saveError.clear();
@@ -294,9 +309,9 @@ bool ServerStore::setDefault(const QString &id)
     if (!id.isEmpty() && indexOf(id) < 0)
         return false;
 
-    const bool saved = (m_defaultId == id && !m_defaultUnsaved);
+    const bool saved = (m_defaultId == id && !m_unsaved);
     m_defaultId = id;
-    m_defaultUnsaved = !saved;
+    m_unsaved = !saved;
     const bool ok = saved || save();
     Q_EMIT changed();
     return ok;

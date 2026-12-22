@@ -63,6 +63,7 @@ private Q_SLOTS:
     void trustedCertificateIsKeptUntilReplaced(); // #2
     void anEditKeepsTheOtherPathMappings();       // #394
     void aRemovalThatIsNotSavedKeepsTheSecret();  // #394
+    void aNewSecretAloneNeedsNoFileWrite();       // #394
     void lastSeenPerServer();                     // docs/33 D5
     void currentServerState();                    // docs/33 D5, D8, D9
     void whenText();
@@ -507,6 +508,26 @@ void TestServerListModel::aRemovalThatIsNotSavedKeepsTheSecret()
     QCOMPARE(model.count(), 1);
     bool found = false;
     QCOMPARE(readSecret(secrets, id, SecretStore::Kind::ApiKey, &found), QStringLiteral("k"));
+}
+
+void TestServerListModel::aNewSecretAloneNeedsNoFileWrite()
+{
+    // A key the server rotated is stored although servers.json, which hasn't changed, can't be
+    // written.
+    if (::geteuid() == 0)
+        QSKIP("root writes every file");
+    ServerStore store;
+    SecretStore secrets;
+    secrets.setForcedBackend(SecretStore::Backend::File);
+    ServerListModel model(&store, &secrets);
+    const QString id = model.add(homeFields(), QStringLiteral("k"));
+    const QString path = m_config.path() + QStringLiteral("/omaseed/servers.json");
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner));
+    const bool updated = model.update(model.serverMap(id), QStringLiteral("new"));
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner));
+    QVERIFY(updated);
+    bool found = false;
+    QCOMPARE(readSecret(secrets, id, SecretStore::Kind::ApiKey, &found), QStringLiteral("new"));
 }
 
 void TestServerListModel::changingTheAuthModeDropsTheOldSecret()

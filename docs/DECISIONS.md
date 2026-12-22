@@ -4641,3 +4641,6 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
   footer, the sheet or first run says why. A restore stops there with the same words.
 - **SV2.** A switch goes on all the same, as it is where omaseed is and not a thing to keep: it is said, and
   the next save that lands has it. The next start is on the old one until then.
+- **SV3.** So does a change the server has made to its own way in, from Settings (its Web UI's address or
+  login, a new API key): the old one no longer works. A new password or key alone needs no write of
+  servers.json, and is kept whatever becomes of it.

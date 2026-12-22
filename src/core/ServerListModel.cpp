@@ -421,7 +421,17 @@ QString ServerListModel::add(const QVariantMap &fields, const QString &secretIn)
     return server.id;
 }
 
-bool ServerListModel::update(const QVariantMap &fields, const QString &secretIn)
+bool ServerListModel::update(const QVariantMap &fields, const QString &secret)
+{
+    return change(fields, secret, Write::MustLand);
+}
+
+bool ServerListModel::follow(const QVariantMap &fields, const QString &secret)
+{
+    return change(fields, secret, Write::Follow);
+}
+
+bool ServerListModel::change(const QVariantMap &fields, const QString &secretIn, Write write)
 {
     if (m_store == nullptr)
         return false;
@@ -469,8 +479,13 @@ bool ServerListModel::update(const QVariantMap &fields, const QString &secretIn)
         server.extra.insert(QStringLiteral("engine"), spelled);
     const QString secret = secretIn.isEmpty() ? urlPassword : secretIn;
 
-    if (!m_store->update(server))
-        return false;
+    // A secret alone is not in servers.json: nothing there has to be written for it.
+    if (server != *existing || m_store->unsaved()) {
+        if (write == Write::Follow)
+            m_store->follow(server);
+        else if (!m_store->update(server))
+            return false;
+    }
     if (m_secrets != nullptr && existing->authMode != server.authMode) {
         // The kind the old mode used is dead now; for "none" neither kind is.
         const bool wasPassword = usesPassword(existing->authMode);

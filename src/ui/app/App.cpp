@@ -4836,7 +4836,7 @@ void App::followServerPreferences(const QVariantMap &changes, const QVariantMap 
         QVariantMap moved = fields;
         moved.insert(QStringLiteral("url"), target.toString());
         qInfo().noquote() << QStringLiteral("server: following its own Web UI change");
-        updateServer(moved, secret);
+        followServer(moved, secret);
     };
     // qBittorrent moves its Web UI once it has answered; give it a moment before the next
     // request goes to the new place.
@@ -4926,7 +4926,13 @@ void App::followRotatedApiKey(const QString &key)
     if (fields.isEmpty())
         return;
     m_client->setApiKey(key);
-    updateServer(fields, key);
+    followServer(fields, key);
+}
+
+void App::followServer(const QVariantMap &fields, const QString &secret)
+{
+    if (m_serverList->follow(fields, secret))
+        setDefaultServer(m_server.id); // tries an unsaved one again, and says so
 }
 
 void App::setLimits(const QStringList &hashes,
