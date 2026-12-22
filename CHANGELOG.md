@@ -88,6 +88,10 @@ before it will tag a release.
   the same torrent was there too, pausing everything, the queue's settings. The ask now closes when
   you switch, a plan stops, and the agent is told `not-current`. Moving several torrents to the top or
   bottom of the queue stops at a switch too. (#385)
+- **An open delete, move or rename doesn't follow you to another server.** A question or a sheet
+  left open while you switched servers (from the tray, the bar or the palette) acted on the other
+  server's torrents, and a delete with files could go unchecked before its list was in. They now
+  close when you switch, and a delete with files is refused until the list is in. (#385)
 
 ## v0.30.1 — 2026-12-22
 

@@ -265,6 +265,7 @@ private slots:
     void anAskEndsWithItsServer_data();
     void anAskEndsWithItsServer();
     void aRunningPlanEndsWithItsServer();
+    void nothingIsDeletedBeforeTheListIsIn();
 
 private:
     /// A second server holding the same torrents; its id in the list.
@@ -872,6 +873,25 @@ void TestAppAgentDelete::aRunningPlanEndsWithItsServer()
         QCOMPARE(line.toObject().value(QLatin1String("done")).toArray().size(), 0);
         QCOMPARE(line.toObject().value(QLatin1String("failed")).toArray().size(), 1);
     }
+}
+
+// #385: a torrent the list doesn't hold is deleted unchecked, as one added a moment ago. Before
+// the server's list is in, every torrent looks like that.
+void TestAppAgentDelete::nothingIsDeletedBeforeTheListIsIn()
+{
+    write(path(QStringLiteral("lib/Single.bin")), 50000);
+    Qbt others;
+    FakeServer other;
+    start();
+    const QString id = addOther(other, others);
+    QSignalSpy failed(m_app.get(), &App::actionFailed);
+    QVERIFY(m_app->setDefaultServer(id));
+    QCOMPARE(m_app->engine()->torrents()->count(), 0);
+    m_app->remove({kSingle}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(!failed.isEmpty() || !others.deleteFiles.isEmpty(), 5000);
+    QCOMPARE(others.deleteFiles, QStringList());
+    QCOMPARE(failed.first().at(1).toString(),
+             QStringLiteral("Not deleted: other's list of torrents isn't in yet"));
 }
 
 QTEST_MAIN(TestAppAgentDelete)

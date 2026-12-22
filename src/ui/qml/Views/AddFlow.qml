@@ -93,6 +93,16 @@ Item {
         }
     }
 
+    // #385 (DECISIONS C70 SS4): the duplicate is a torrent of the server left; the add sheet under
+    // it follows the switch, and looks again there.
+    Connections {
+        function onServerLeft(): void {
+            duplicateSheet.close();
+        }
+
+        target: App
+    }
+
     Connections {
         function onChosen(name: string): void {
             addSheet.applyChosenCategory(name);

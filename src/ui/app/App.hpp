@@ -290,6 +290,9 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void serverChanged();
+    /// #385, DECISIONS C70 SS4: the server on show is being left or edited; said first, while its
+    /// torrents are still listed. What the window has open about them closes.
+    void serverLeft();
     /// The chosen server's feature record moved (a probe, a switch).
     void featuresChanged();
     void portTestChanged();
@@ -369,7 +372,7 @@ private:
     /// #385, DECISIONS C70: ended at every switch; what works in steps holds the one it began in.
     omaseed::core::ServerSessions m_sessions;
     /// The session with the last server ends, before anything of it is torn down: what an agent
-    /// asked about it is withdrawn.
+    /// asked about it is withdrawn, and serverLeft is said.
     void beginServerSession();
 
     // --- T3.4: details -------------------------------------------------------------------

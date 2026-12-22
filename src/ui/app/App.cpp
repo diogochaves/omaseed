@@ -622,6 +622,7 @@ void App::beginServerSession()
 {
     m_sessions.next();
     m_agentAsk->withdraw();
+    Q_EMIT serverLeft();
 }
 
 void App::applyServer(const Server &server)

@@ -4454,3 +4454,7 @@ Assumed while the maintainer was away, to confirm.
 - **SS3.** An agent's ask closes when its server is left, and the call, or a plan that is running,
   answers `not-current` ("The server was switched or edited before this ran on NAME: not done."): an
   allow given then would have nothing to run on.
+- **SS4.** What the window has open about the server's torrents, folders or limits (a confirm, a
+  sheet, a palette, a menu) closes when the server is left, one list in `MainView.qml`; nothing is
+  carried to the other server's torrents of the same hash. The add and create sheets follow the
+  switch as before (docs/33 D14). A delete with files is refused while the server's list isn't in.

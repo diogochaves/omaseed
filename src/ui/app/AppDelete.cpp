@@ -202,6 +202,15 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
             failAll(check.failure, true);
             return;
         }
+        // #385: before the list is in, every torrent looks like one added a moment ago, and would
+        // be deleted unchecked.
+        if (!m_engine->globalState()->connected() &&
+            std::any_of(hashes.cbegin(), hashes.cend(), [model](const QString &hash) {
+                return model->indexOfHash(hash) < 0;
+            })) {
+            failAll(tr("%1's list of torrents isn't in yet").arg(m_server.name), true);
+            return;
+        }
         if (!left.isEmpty()) {
             QStringList names;
             for (const QString &hash : std::as_const(left))

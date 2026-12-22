@@ -2533,6 +2533,53 @@ TestCase {
         testCase._noServers();
     }
 
+    // #385 (DECISIONS C70 SS4): what is open about one server's torrents never acts on another.
+    function test_a_server_switch_closes_what_is_open_about_its_torrents_data() {
+        const hash = () => App.filtered.hashAt(0);
+        return [
+                    {"tag": "delete", "panel": "deleteConfirmPanel", "open": p => p.openFor([hash()], true)},
+                    {"tag": "move", "panel": "moveSheet", "open": p => p.openSelection([hash()], "/data/elsewhere")},
+                    {"tag": "free the space", "panel": "freeSpaceSheet", "open": p => p.openFor(hash())},
+                    {"tag": "add again", "panel": "addAgainConfirm", "open": p => p.openFor(hash(), "a", 1)},
+                    {"tag": "limits", "panel": "limitsSheetPanel", "open": p => p.openFor([hash()])},
+                    {"tag": "global limits", "panel": "globalLimitsSheet", "open": p => p.openFor(false)},
+                    {"tag": "rename", "panel": "renameSheetPanel", "open": p => p.openFor(hash())},
+                    {"tag": "rename files", "panel": "renameFilesSheet", "open": p => p.openFor(hash(), ["a/b.txt"], false)},
+                    {"tag": "add trackers", "panel": "detailsAddSheet", "open": p => p.openFor("trackers", hash())},
+                    {"tag": "ban a peer", "panel": "banPeerConfirm", "open": p => p.openFor(["203.0.113.9:6881"])},
+                    {"tag": "category", "panel": "categoryPalette", "open": p => p.openFor([hash()])},
+                    {"tag": "tags", "panel": "tagPalette", "open": p => p.openFor([hash()])},
+                    {"tag": "shared move", "panel": "sharedMoveConfirm", "open": p => p.openFor([hash()], "films", false, [hash()])},
+                    {"tag": "recheck the failed", "panel": "moveRecheckSheet", "open": p => p.openWith([hash()], [])},
+                    {"tag": "loose files", "panel": "moveLooseList", "open": p => p.open()},
+                    {"tag": "duplicate", "panel": "duplicateSheet", "open": p => p.openFor(App.torrentRow(hash()))},
+                    {"tag": "the row's menu", "panel": "actionsMenuPanel", "open": p => p.open()},
+                    {"tag": "the bar's list", "panel": "barListMenu", "open": p => {
+                            p.kind = "tags";
+                            p.hashes = [hash()];
+                            p.open();
+                        }},
+                    {"tag": "a folder's menu", "panel": "folderMenuPanel", "open": p => {
+                            p.folder = "/data";
+                            p.open();
+                        }}
+                ];
+    }
+
+    function test_a_server_switch_closes_what_is_open_about_its_torrents(data) {
+        testCase._twoServers();
+        const panel = view[data.panel];
+        data.open(panel);
+        compare(panel.opened, true);
+        const other = [App.serverList.idAt(0), App.serverList.idAt(1)].find(
+                        id => App.serverList.serverMap(id).isDefault !== true);
+        App.setDefaultServer(other);
+        const open = panel.opened;
+        panel.close();
+        testCase._noServers();
+        compare(open, false);
+    }
+
     // Board 51 D4 a (DECISIONS C32): a right-click on a server in the rail opens its menu:
     // "switch to it" first on another; the current one's limits and pause torrents (resume
     // torrents while a pause is held, DECISIONS C36 M10, settled 2026-11-05); both

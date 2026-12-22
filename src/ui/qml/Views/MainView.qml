@@ -63,6 +63,8 @@ Item {
     readonly property alias freeSpaceSheet: freeSpaceSheet
     readonly property alias addAgainConfirm: addAgainConfirm
     readonly property alias moveBand: moveBand
+    readonly property alias moveLooseList: moveLooseList
+    readonly property alias moveRecheckSheet: moveRecheckSheet
     // #146: create a torrent, its band and "+ add ▾"'s menu.
     readonly property alias createSheet: createSheet
     readonly property alias createBand: createBand
@@ -380,6 +382,25 @@ Item {
             App.move.closeSummary();
             break;
         }
+    }
+
+    /// #385 (DECISIONS C70 SS4): every sheet, confirm, palette and menu that acts on the server's
+    /// torrents, its folders or its limits. A new one goes in this list. The add and create sheets
+    /// follow a switch instead (docs/33 D14); the duplicate over the add sheet closes in AddFlow.
+    function closeServerSheets(): void {
+        // A move's "show" would bring its sheet back.
+        root.moveSheetWaiting = false;
+        root.leaveMoveShow();
+        const open = [deleteConfirmPanel, moveSheet, moveLooseList, moveRecheckSheet, freeSpaceSheet,
+                      addAgainConfirm, limitsSheetPanel, globalLimitsSheet, renameSheetPanel, renameFilesSheet,
+                      detailsAddSheet, banPeerConfirm, sharedMoveConfirm, actionsMenuPanel, barListMenu,
+                      folderMenuPanel];
+        for (const panel of open)
+            panel.close();
+        // Picking for the add sheet, they act on no torrent.
+        for (const palette of [categoryPalette, tagPalette])
+            if (!palette.choiceMode)
+                palette.close();
     }
 
     /// True while anything is over the window.
@@ -2318,6 +2339,11 @@ Item {
         /// `t` / the menu's tags row.
         function onTagPickerRequested(hashes: list<string>): void {
             tagPalette.openFor(hashes);
+        }
+
+        /// #385: what is open about the server left closes, before its torrents go.
+        function onServerLeft(): void {
+            root.closeServerSheets();
         }
 
         /// Another server's columns, order, sort, folds and pane size.
