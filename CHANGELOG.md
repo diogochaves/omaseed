@@ -29,6 +29,12 @@ before it will tag a release.
   the torrent was still being pointed back at its old folder, so the next move, or closing the
   summary, forgot it: never rechecked there, never started again. The move now ends once it is
   home. (#378)
+- **Loose files carried after a folder's move are never a torrent's.** The files of a torrent added
+  without its own folder are known by its file list alone; with a file renamed since that list was
+  read, or omaseed restarted while carrying, they counted as no torrent's and were carried off.
+  The lists are now read again right before the carry, the sheet's minute-old ones too, and a
+  list that couldn't be read is asked again instead of blocking the carry until omaseed restarts.
+  A move that waited in the queue across a restart carries its loose files again. (#377)
 
 ## v0.30.1 — 2026-12-22
 

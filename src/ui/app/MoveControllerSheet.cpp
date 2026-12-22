@@ -410,7 +410,8 @@ QStringList MoveController::ownedLocalPaths() const
     return owned;
 }
 
-MoveController::LooseAsk MoveController::looseAsk(const QString &folder) const
+MoveController::LooseAsk MoveController::looseAsk(const QString &folder,
+                                                  const QDateTime &since) const
 {
     LooseAsk ask;
     ask.folder = folder;
@@ -424,7 +425,8 @@ MoveController::LooseAsk MoveController::looseAsk(const QString &folder) const
             continue;
         ask.folders << save;
         if (SharedData::normalize(torrent.contentPath) == SharedData::normalize(torrent.savePath) &&
-            (!m_files.contains(torrent.hash) || m_filesUnread.contains(torrent.hash)))
+            (!m_files.contains(torrent.hash) || m_filesUnread.contains(torrent.hash) ||
+             m_filesAt.value(torrent.hash) < since))
             ask.unlisted.insert(torrent.hash, SharedData::normalize(save));
     }
     ask.folders.removeDuplicates();
@@ -460,18 +462,26 @@ MoveController::LooseAnswer MoveController::walkLoose(const LooseAsk &ask, const
     return answer;
 }
 
-void MoveController::fetchFiles(const QStringList &hashes)
+bool MoveController::canAsk() const
 {
-    if (m_hooks.engine == nullptr || m_hooks.engine->client() == nullptr)
+    return m_hooks.engine != nullptr && m_hooks.engine->client() != nullptr;
+}
+
+void MoveController::fetchFiles(const QStringList &hashes, const QDateTime &since)
+{
+    if (!canAsk())
         return;
     for (const QString &hash : hashes) {
-        if (m_files.contains(hash) || m_filesPending.contains(hash))
+        if (m_filesPending.contains(hash) ||
+            (m_files.contains(hash) && (!since.isValid() || m_filesAt.value(hash) >= since)))
             continue;
         m_filesPending.insert(hash);
         const QString server = m_serverId;
+        const QDateTime asked = now();
         QPointer<MoveController> self(this);
         m_hooks.engine->client()->files(hash)->then(
-            this, [self, hash, server](const core::Result<QList<core::ContentFile>> &result) {
+            this,
+            [self, hash, server, asked](const core::Result<QList<core::ContentFile>> &result) {
                 if (self.isNull() || self->m_serverId != server)
                     return;
                 self->m_filesPending.remove(hash);
@@ -487,10 +497,16 @@ void MoveController::fetchFiles(const QStringList &hashes)
                 // An unreadable list is an empty one, and nothing in the folder is loose then
                 // (#376, scanLoose()): any file there could be this torrent's.
                 self->m_files.insert(hash, names);
+                self->m_filesAt.insert(hash, asked);
                 if (result.isError())
                     self->m_filesUnread.insert(hash);
+                else
+                    self->m_filesUnread.remove(hash);
                 ++self->m_planRevision;
                 Q_EMIT self->planChanged();
+                if (!self.isNull() && self->m_carryWait == CarryWait::Lists &&
+                    self->m_filesPending.isEmpty())
+                    self->onCarryWanted();
             });
     }
 }
@@ -632,15 +648,16 @@ void MoveController::scanLoose(const QString &root)
     walk.root = root;
     walk.local = local;
     walk.running = true;
-    const LooseAsk ask = looseAsk(local);
     const QDateTime at = now();
+    const QDateTime since = at.addSecs(-kWalkFreshSeconds);
+    const LooseAsk ask = looseAsk(local, since);
     const int serial = ++m_walkSerial;
     QPointer<MoveController> self(this);
-    QThreadPool::globalInstance()->start([self, root, ask, at, serial]() {
+    QThreadPool::globalInstance()->start([self, root, ask, at, since, serial]() {
         LooseAnswer answer = walkLoose(ask, at);
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
-            [self, root, answer = std::move(answer), at, serial]() {
+            [self, root, answer = std::move(answer), at, since, serial]() {
                 if (self.isNull())
                     return;
                 auto found = self->m_loose.find(root);
@@ -650,12 +667,12 @@ void MoveController::scanLoose(const QString &root)
                 found->places = answer.places;
                 QStringList need;
                 for (const QString &hash : answer.unlisted)
-                    if (!self->m_files.contains(hash))
+                    if (!self->m_files.contains(hash) || self->m_filesAt.value(hash) < since)
                         need << hash;
-                if (!need.isEmpty()) {
+                if (!need.isEmpty() && self->canAsk()) {
                     // Walked again once they are in (planChanged asks for the plan again).
                     found->at = QDateTime();
-                    self->fetchFiles(need);
+                    self->fetchFiles(need, since);
                     return;
                 }
                 found->at = at;

@@ -301,6 +301,78 @@ private:
         Q_EMIT m_engine->synced(false);
     }
 
+    // #377: a torrent added without a folder of its own (its files straight in the save path) is
+    // known by its file list alone. Its files are never loose: not when the lists were lost to a
+    // restart, not when one couldn't be read, not under a name given since the list was read.
+    struct FlatGames
+    {
+        QTemporaryDir disks;
+        QString games = disks.filePath(QStringLiteral("archive/games"));
+        QString fast = disks.filePath(QStringLiteral("fast/games"));
+        QString other = disks.filePath(QStringLiteral("archive/other"));
+        FilesServer server;
+        omaseed::core::QbtEngine client;
+        omaseed::core::FreeSpaceProbe probe{[](const QString &) {
+            omaseed::core::StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.bytesFree = 500LL << 30;
+            reading.bytesTotal = 1000LL << 30;
+            reading.rootPath = QStringLiteral("/");
+            return reading;
+        }};
+
+        static void put(const QString &path)
+        {
+            QDir().mkpath(QFileInfo(path).path());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("12345678");
+            file.flush();
+            file.setFileTime(QDateTime::currentDateTime().addDays(-2),
+                             QFileDevice::FileModificationTime);
+        }
+    };
+    /// games: Arcade (a1, its own folder), Flat (f1, flat.bin straight in it), manual.pdf (no
+    /// torrent's); other: Other (o1).
+    void lay(FlatGames &at)
+    {
+        FlatGames::put(at.games + u"/Arcade/rom.bin");
+        FlatGames::put(at.games + u"/flat.bin");
+        FlatGames::put(at.games + u"/manual.pdf");
+        FlatGames::put(at.other + u"/Other/o.bin");
+        QVERIFY(QDir().mkpath(at.fast));
+        at.server.files.insert(QStringLiteral("f1"), {{QStringLiteral("flat.bin"), 8}});
+        at.client.setBaseUrl(at.server.url());
+        m_engine->setClient(&at.client);
+        QJsonObject flat = torrent(QStringLiteral("Flat"), at.games, 80);
+        flat.insert(QStringLiteral("content_path"), at.games);
+        qbtfeed::full(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("a1"), torrent(QStringLiteral("Arcade"), at.games, 8)},
+                        {QStringLiteral("f1"), flat},
+                        {QStringLiteral("o1"), torrent(QStringLiteral("Other"), at.other, 8)}});
+        at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+        m_probe = &at.probe;
+        make();
+        m_move->setServer(QStringLiteral("home"));
+    }
+    /// The running move of games: Arcade lands, Flat fails and stays where it is.
+    void landAllButFlat()
+    {
+        landSent();
+        QTRY_COMPARE(m_move->job()->entry(QStringLiteral("a1"))->step, MoveJob::Step::Moved);
+        m_move->job()->onSendResult({QStringLiteral("f1")},
+                                    omaseed::core::ApiError(omaseed::core::ApiError::Kind::Conflict,
+                                                            QStringLiteral("refused")));
+        QCOMPARE(m_move->job()->entry(QStringLiteral("f1"))->step, MoveJob::Step::Failed);
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("carrying"));
+    }
+    QVariantMap looseOf(const FlatGames &at)
+    {
+        return m_move->plan(at.games, at.fast, true).value(QStringLiteral("loose")).toMap();
+    }
+
     /// Demo Disc (b2) is hybrid, both hashes; Open Arena (a1) is v1 only.
     void markHybrid()
     {
@@ -757,6 +829,164 @@ private slots:
         QCOMPARE(known.value(QStringLiteral("count")).toInt(), 1); // manual.pdf
         server.refused.insert(QStringLiteral("f1"));
         QCOMPARE(loose().value(QStringLiteral("state")).toString(), QStringLiteral("incomplete"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void aQueuedMovesCarryReadsTheListsARestartLost()
+    {
+        FlatGames at;
+        lay(at);
+        QVERIFY(m_move->start(at.other, at.disks.filePath(QStringLiteral("fast/other")), false));
+        m_move->start(at.games, at.fast, true);
+        QCOMPARE(m_move->job()->queuedTitles().size(), 1);
+        // omaseed starts again: the lists are gone, and the queued move has no dry run kept.
+        make();
+        m_move->setServer(QStringLiteral("home"));
+        landSent();
+        QTRY_COMPARE(m_move->job()->root(), at.games);
+        at.server.asked.clear();
+        landAllButFlat();
+        landSent(); // a poll: the server answers
+        QTRY_VERIFY(m_move->stateName() != QStringLiteral("carrying"));
+        QCOMPARE(at.server.asked, QStringList({QStringLiteral("f1")}));
+        QVERIFY(QFile::exists(at.games + u"/flat.bin")); // Flat's, still there
+        QVERIFY(!QFile::exists(at.fast + u"/flat.bin"));
+        QVERIFY(QFile::exists(at.fast + u"/manual.pdf")); // no torrent's: carried
+        QVERIFY(!QFile::exists(at.games + u"/manual.pdf"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void aCarryTakesNothingWhileAListCantBeRead()
+    {
+        FlatGames at;
+        lay(at);
+        QVERIFY(m_move->start(at.other, at.disks.filePath(QStringLiteral("fast/other")), false));
+        m_move->start(at.games, at.fast, true);
+        make();
+        m_move->setServer(QStringLiteral("home"));
+        landSent();
+        QTRY_COMPARE(m_move->job()->root(), at.games);
+        at.server.refused.insert(QStringLiteral("f1"));
+        landAllButFlat();
+        for (int poll = 0; poll < 20 && m_move->stateName() == QStringLiteral("carrying"); ++poll) {
+            landSent();
+            QTest::qWait(50);
+        }
+        QVERIFY(m_move->stateName() != QStringLiteral("carrying")); // it doesn't wait for good
+        QVERIFY(QFile::exists(at.games + u"/flat.bin"));
+        QVERIFY(QFile::exists(at.games + u"/manual.pdf"));
+        const QVariantList rows = m_move->carryRows();
+        QVERIFY(!rows.isEmpty());
+        QCOMPARE(rows.constFirst().toMap().value(QStringLiteral("what")).toString(),
+                 QStringLiteral("stays: a torrent's files there aren't known"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void aCarryTakenUpAfterARestartWaitsForTheTorrents()
+    {
+        FlatGames at;
+        lay(at);
+        QVERIFY(m_move->start(at.games, at.fast, true));
+        landAllButFlat();
+        landSent();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        // omaseed was killed while it carried, before the dry run was written.
+        const QString path = MoveJob::defaultFilePath(QStringLiteral("home"));
+        delete m_move;
+        m_move = nullptr;
+        QFile::remove(
+            QString(path).replace(QStringLiteral(".json"), QStringLiteral(".carry.json")));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+        json.insert(QStringLiteral("state"), QStringLiteral("Carrying"));
+        file.resize(0);
+        file.seek(0);
+        file.write(QJsonDocument(json).toJson());
+        file.close();
+        FlatGames::put(at.games + u"/manual.pdf"); // still to carry
+        QFile::remove(at.fast + u"/manual.pdf");
+        qbtfeed::full(*m_engine->torrents(), QJsonObject());
+
+        // Before the server's first answer no torrent is known: nothing is taken yet.
+        make();
+        m_move->setServer(QStringLiteral("home"));
+        QTest::qWait(300);
+        QVERIFY(QFile::exists(at.games + u"/flat.bin"));
+        QCOMPARE(m_move->stateName(), QStringLiteral("carrying"));
+        QJsonObject flat = torrent(QStringLiteral("Flat"), at.games, 80);
+        flat.insert(QStringLiteral("content_path"), at.games);
+        qbtfeed::full(*m_engine->torrents(), QJsonObject{{QStringLiteral("f1"), flat}});
+        Q_EMIT m_engine->synced(true);
+        QTRY_VERIFY(m_move->stateName() != QStringLiteral("carrying"));
+        QVERIFY(QFile::exists(at.games + u"/flat.bin"));
+        QVERIFY(QFile::exists(at.fast + u"/manual.pdf"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void theSheetReadsAFailedOrOldListAgain()
+    {
+        FlatGames at;
+        m_at = QDateTime::currentDateTime();
+        lay(at);
+        at.server.refused.insert(QStringLiteral("f1"));
+        QTRY_COMPARE(looseOf(at).value(QStringLiteral("state")).toString(),
+                     QStringLiteral("incomplete"));
+        // A minute on, the server gives it.
+        at.server.refused.clear();
+        m_at = m_at.addSecs(90);
+        QTRY_COMPARE(looseOf(at).value(QStringLiteral("state")).toString(), QStringLiteral("done"));
+        QCOMPARE(looseOf(at).value(QStringLiteral("count")).toInt(), 1); // manual.pdf
+        // Its file is renamed: still its own, under the new name.
+        QVERIFY(QFile::rename(at.games + u"/flat.bin", at.games + u"/renamed.bin"));
+        at.server.files.insert(QStringLiteral("f1"), {{QStringLiteral("renamed.bin"), 8}});
+        at.server.asked.clear();
+        m_at = m_at.addSecs(90);
+        looseOf(at);
+        QTRY_VERIFY(!at.server.asked.isEmpty());
+        QTRY_COMPARE(looseOf(at).value(QStringLiteral("state")).toString(), QStringLiteral("done"));
+        QCOMPARE(looseOf(at).value(QStringLiteral("count")).toInt(), 1);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void aFileRenamedSinceTheSheetIsNotCarried()
+    {
+        FlatGames at;
+        lay(at);
+        QTRY_COMPARE(looseOf(at).value(QStringLiteral("state")).toString(), QStringLiteral("done"));
+        // Renamed after its list was read, and the sheet reads the folder again with the old
+        // one: its new name counts as loose there, and is kept for the carry.
+        QVERIFY(QFile::rename(at.games + u"/flat.bin", at.games + u"/renamed.bin"));
+        at.server.files.insert(QStringLiteral("f1"), {{QStringLiteral("renamed.bin"), 8}});
+        QVERIFY(m_move->start(at.games, at.fast, true));
+        QFile record(MoveJob::defaultFilePath(QStringLiteral("home"))
+                         .replace(QStringLiteral(".json"), QStringLiteral(".carry.json")));
+        QVERIFY(record.open(QIODevice::ReadWrite));
+        QJsonObject json = QJsonDocument::fromJson(record.readAll()).object();
+        QJsonArray files = json.value(QStringLiteral("files")).toArray();
+        QCOMPARE(files.size(), 1);
+        QJsonObject renamed = files.at(0).toObject();
+        for (auto it = renamed.begin(); it != renamed.end(); ++it) {
+            if (it.value().toString() == QStringLiteral("manual.pdf"))
+                it.value() = QStringLiteral("renamed.bin");
+        }
+        files.append(renamed);
+        json.insert(QStringLiteral("files"), files);
+        record.resize(0);
+        record.seek(0);
+        record.write(QJsonDocument(json).toJson());
+        record.close();
+        landAllButFlat();
+        landSent();
+        QTRY_VERIFY(m_move->stateName() != QStringLiteral("carrying"));
+        QVERIFY(QFile::exists(at.games + u"/renamed.bin"));
+        QVERIFY(!QFile::exists(at.fast + u"/renamed.bin"));
+        QVERIFY(QFile::exists(at.fast + u"/manual.pdf"));
         m_probe = nullptr;
         m_engine->setClient(nullptr);
     }

@@ -4397,3 +4397,8 @@ server writes them" and C56 RF2.
   folder of its own beside it has no readable list, it is left alone and said.
 - **FP6.** While a list that could name them can't be read, no file in a moved folder counts as
   loose.
+- **FP7** (#377). The carry trusts no list read before it was wanted, nor the sheet's dry run alone:
+  it reads the lists that could name a file there and walks again, and what a torrent uses by then
+  stays ("a torrent uses it"). A list that fails is asked three times, on the server's next answers;
+  then nothing is carried. After a restart it waits for the server's first answer. The sheet reads
+  a list again once it is a minute old, as it does the folder.

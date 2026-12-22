@@ -163,6 +163,8 @@ void MoveController::setServer(const QString &serverId)
     m_serverId = serverId;
     m_files.clear();
     m_filesUnread.clear();
+    m_filesAt.clear();
+    m_synced = false;
     m_contents.clear();
     m_filesPending.clear();
     m_serverFolders.clear();
@@ -344,6 +346,7 @@ void MoveController::detachJob()
     if (m_job == nullptr)
         return;
     stopCarry();
+    forgetCarryLists();
     m_job->saveNow();
     m_feed.reset();
     m_job.reset();
@@ -370,6 +373,9 @@ void MoveController::onJobChanged()
 
 void MoveController::onSynced()
 {
+    m_synced = true;
+    if (m_carryWait == CarryWait::Sync)
+        onCarryWanted();
     scheduleFolders();
     if (!m_recheckHash.isEmpty())
         recheckNext();
@@ -1119,6 +1125,11 @@ void MoveController::pause()
         // carry waits; resume, or the next start, takes it up again.
         if (m_carryStop != nullptr)
             m_carryStop->store(true);
+        if (m_carryWait != CarryWait::None) {
+            m_carryWait = CarryWait::None;
+            m_carryPaused = true;
+            bump();
+        }
         return;
     }
     m_job->pause();
@@ -2166,6 +2177,16 @@ void MoveController::onCarryWanted()
         return;
     if (m_carryRunning != nullptr && m_carryRunning->load())
         return;
+    // #377: after a restart no torrent is known before the server's first answer, and what
+    // owns a file is read again now: one renamed since the sheet's dry run is still its own.
+    m_carryPaused = false;
+    if (!m_synced) {
+        m_carryWait = CarryWait::Sync;
+        return;
+    }
+    m_carryWait = CarryWait::None;
+    if (!m_carrySince.isValid())
+        m_carrySince = now();
     const QString root = m_job->root();
     QString from;
     QString to;
@@ -2188,14 +2209,14 @@ void MoveController::onCarryWanted()
         // there (failed, left out) own anything in it.
         from = m_hooks.probe->localPathFor(root);
         to = m_hooks.probe->localPathFor(m_job->newPath());
-        ask = looseAsk(from);
     }
     if (from.isEmpty() || to.isEmpty()) {
+        forgetCarryLists();
         m_job->finishCarry(0, 0);
         return;
     }
+    ask = looseAsk(from, m_carrySince);
 
-    m_carryPaused = false;
     m_carryProgress = {};
     m_carryStartedAt = now();
     m_carryStartBytes = -1;
@@ -2217,10 +2238,42 @@ void MoveController::onCarryWanted()
                                           files,
                                           recorded,
                                           ask,
+                                          blind = m_carryBlind,
                                           record,
                                           at]() mutable {
-        if (!recorded) {
-            const core::LooseFiles::Result walk = walkLoose(ask, at).result;
+        const auto post = [self](auto &&work) {
+            if (QCoreApplication *app = QCoreApplication::instance())
+                QMetaObject::invokeMethod(
+                    app, std::forward<decltype(work)>(work), Qt::QueuedConnection);
+        };
+        const LooseAnswer answer = walkLoose(ask, at);
+        if (!answer.unlisted.isEmpty() && !blind) {
+            const bool stopped = stop->load();
+            running->store(false);
+            post([self, serverId, unlisted = answer.unlisted, stopped]() {
+                if (!self.isNull())
+                    self->onCarryLists(serverId, unlisted, stopped);
+            });
+            return;
+        }
+        const core::LooseFiles::Result &walk = answer.result;
+        if (recorded) {
+            // #377: the dry run's files, but for one that is a torrent's now.
+            QSet<QString> free;
+            for (const core::LooseFile &file : walk.files)
+                free.insert(file.relative);
+            for (core::CarryFile &item : files) {
+                using Outcome = core::CarryFile::Outcome;
+                if (item.carried() || item.outcome == Outcome::Recent ||
+                    item.outcome == Outcome::Unknown || item.outcome == Outcome::Gone ||
+                    (walk.complete && (free.contains(item.relative) ||
+                                       !QFileInfo::exists(from + u'/' + item.relative))))
+                    continue;
+                item.outcome = Outcome::Unknown;
+                item.why = walk.complete ? tr("a torrent uses it")
+                                         : tr("a torrent's files there aren't known");
+            }
+        } else {
             for (const core::LooseFile &file : walk.files) {
                 // Fail closed: an incomplete walk carries nothing.
                 if (file.verdict == core::LooseFile::Verdict::NeverCounts)
@@ -2241,11 +2294,6 @@ void MoveController::onCarryWanted()
         }
         QElapsedTimer since;
         since.start();
-        const auto post = [self](auto &&work) {
-            if (QCoreApplication *app = QCoreApplication::instance())
-                QMetaObject::invokeMethod(
-                    app, std::forward<decltype(work)>(work), Qt::QueuedConnection);
-        };
         const core::LooseCarry::Result result = core::LooseCarry::run(
             from,
             to,
@@ -2286,6 +2334,45 @@ void MoveController::onCarryWanted()
     });
 }
 
+void MoveController::onCarryLists(const QString &serverId,
+                                  const QStringList &unlisted,
+                                  bool stopped)
+{
+    if (m_job == nullptr || serverId != m_serverId || m_job->state() != MoveJob::State::Carrying)
+        return;
+    if (stopped) {
+        m_carryPaused = true;
+        bump();
+        return;
+    }
+    QStringList need;
+    for (const QString &hash : unlisted)
+        if (!m_files.contains(hash) || m_filesAt.value(hash) < m_carrySince)
+            need << hash;
+    if (canAsk() && !need.isEmpty()) {
+        m_carryWait = CarryWait::Lists;
+        fetchFiles(need, m_carrySince);
+        return;
+    }
+    // The server didn't give one: asked again on its next answers, then nothing is taken.
+    constexpr int kTries = 3;
+    if (canAsk() && ++m_carryTries < kTries) {
+        m_carrySince = now();
+        m_carryWait = CarryWait::Sync;
+        return;
+    }
+    m_carryBlind = true;
+    onCarryWanted();
+}
+
+void MoveController::forgetCarryLists()
+{
+    m_carryWait = CarryWait::None;
+    m_carrySince = QDateTime();
+    m_carryTries = 0;
+    m_carryBlind = false;
+}
+
 void MoveController::onCarryRan(const QString &serverId,
                                 const QString &root,
                                 const QString &from,
@@ -2302,6 +2389,7 @@ void MoveController::onCarryRan(const QString &serverId,
         bump();
         return;
     }
+    forgetCarryLists();
     m_carryResult = result;
     m_carryDone = true;
     m_job->finishCarry(result.carried, result.stayed);

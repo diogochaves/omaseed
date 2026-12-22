@@ -376,6 +376,10 @@ private:
                              const QString &details) const;
     void onPausedItself(core::MoveJob::PauseReason reason);
     void onCarryWanted();
+    /// #377: file lists the carry needs first: read again since it was wanted, a list that
+    /// can't be read a few times more; with none of it, the carry runs and takes nothing.
+    void onCarryLists(const QString &serverId, const QStringList &unlisted, bool stopped);
+    void forgetCarryLists();
     void onCarryRan(const QString &serverId,
                     const QString &root,
                     const QString &from,
@@ -399,7 +403,8 @@ private:
         QHash<QString, QString> unlisted; ///< torrents without a folder of their own whose
                                           ///< list isn't in: hash → save path here
     };
-    LooseAsk looseAsk(const QString &folder) const;
+    /// A list read before `since` may miss a file renamed after it: not in either (#377).
+    LooseAsk looseAsk(const QString &folder, const QDateTime &since) const;
     struct LooseAnswer
     {
         core::LooseFiles::Result result; ///< not complete while `unlisted` meets the folder
@@ -409,7 +414,9 @@ private:
     /// The walk (LooseFiles::scan) by where the files really are (#397). On a worker.
     static LooseAnswer walkLoose(const LooseAsk &ask, const QDateTime &now);
     QStringList ownedLocalPaths() const;
-    void fetchFiles(const QStringList &hashes);
+    /// Those not read yet, and those read before `since` when it is given.
+    void fetchFiles(const QStringList &hashes, const QDateTime &since = {});
+    bool canAsk() const; ///< there is a server to ask
     // C16 L13 (#102): a server whose disks this machine can't see answers for them.
     QStringList ownedServerPaths(const QString &root) const;
     QStringList foldersToList(const QString &root) const;
@@ -550,6 +557,14 @@ private:
     std::shared_ptr<std::atomic_bool> m_carryStop;
     std::shared_ptr<std::atomic_bool> m_carryRunning;
     bool m_carryPaused = false;
+    /// #377: what the carry waits for before it takes a file: the server's first answer (a
+    /// restart: no torrent is known before it), or file lists.
+    enum class CarryWait { None, Sync, Lists };
+    CarryWait m_carryWait = CarryWait::None;
+    QDateTime m_carrySince; ///< the file lists it trusts are read after this
+    int m_carryTries = 0;
+    bool m_carryBlind = false; ///< it runs with a list missing: takes nothing
+    bool m_synced = false;     ///< this server answered since setServer()
     core::LooseCarry::Progress m_carryProgress;
     QDateTime m_carryStartedAt;
     qint64 m_carryStartBytes = -1;
@@ -559,7 +574,8 @@ private:
     // EngineClient::files, by hash: the names below the save path (for torrents added without a
     // subfolder). Kept for the server it was read from.
     QHash<QString, QStringList> m_files;
-    QSet<QString> m_filesUnread; ///< #376: of those, the lists the server didn't give
+    QSet<QString> m_filesUnread;         ///< #376: of those, the lists the server didn't give
+    QHash<QString, QDateTime> m_filesAt; ///< when each was asked for (#377)
     /// The same lists with sizes and progress (DECISIONS C61 FT1: a copy already there is
     /// compared file by file). Filled with m_files.
     QHash<QString, QList<core::ContentFile>> m_contents;
