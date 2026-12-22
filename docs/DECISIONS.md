@@ -4627,3 +4627,8 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
 - **RS3.** What was done here (move history, stories, dismissed failures, a create under way) stays, and
   the backup's fills in only a server that has none. Every section kept per server goes to the id
   its server has here, as the tables do (#34). The rest of the backup's settings are in force at once.
+- **SV1.** A change to the servers that servers.json can't take is not made: an add, an edit or a removal
+  leaves the list as the file has it, a removed server's login goes only after it does, and the
+  footer, the sheet or first run says why. A restore stops there with the same words.
+- **SV2.** A switch goes on all the same, as it is where omaseed is and not a thing to keep: it is said, and
+  the next save that lands has it. The next start is on the old one until then.

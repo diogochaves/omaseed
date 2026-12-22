@@ -237,6 +237,8 @@ Item {
     property string testError: ""
     /// The raw error under a friendly one ("wrong username or password"), drawn dim.
     property string testErrorDetail: ""
+    /// #394: why the server couldn't be saved; the page stays, its test still good.
+    property string saveError: ""
     /// Issue #2: the certificate the last test was refused (empty when it was not), the one
     /// trusted for it then, and the one `trust this certificate` chose (saved with the server).
     property string certificateSha256: ""
@@ -279,6 +281,7 @@ function _resetTest(): void {
     root.testLatency = -1;
     root.testError = "";
     root.testErrorDetail = "";
+    root.saveError = "";
     root.testInfo = ({});
     root.certificateSha256 = "";
     root.certificatePinned = "";
@@ -350,6 +353,7 @@ function enterOnApiKey(): void {
 
 function continueFromApiKey(): void {
     const id = App.addServer(root._fieldMap(), root.editSecret);
+    root.saveError = id.length === 0 ? App.serversSaveError() : "";
     if (id.length === 0)
         return;
     // The test ran before the server had an id: give its answer to the row that now exists,
@@ -1298,6 +1302,18 @@ Flickable {
                                        : root.testErrorDetail
                 visible: root.tested && !root.testOk && root.testErrorDetail.length > 0
                 wrapMode: Text.WordWrap
+            }
+
+            Label {
+                Accessible.name: text
+                Accessible.role: Accessible.AlertMessage
+                Layout.fillWidth: true
+                color: Theme.red
+                objectName: "saveErrorLine"
+                size: "small"
+                text: root.saveError
+                visible: root.saveError.length > 0
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             }
 
             // Issue #2: a certificate the system does not trust, offered to be trusted.

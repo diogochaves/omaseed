@@ -713,6 +713,25 @@ private slots:
         QCOMPARE(file.readAll(), whole);
     }
 
+    void serversThatCannotBeSavedAreNotCalledRestored()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes every file");
+        freshHome(QStringLiteral("unsaved-from"));
+        const auto contents = OmaseedBackup::parse(backupOfALibrary(kNow - 50 * kDay));
+        QVERIFY(contents.has_value());
+        freshHome(QStringLiteral("unsaved-to"));
+        ServerStore store;
+        store.add(server(
+            QStringLiteral("mine"), QStringLiteral("mine"), QStringLiteral("http://mine:1")));
+        QVERIFY(QFile::setPermissions(m_sources.serversPath, QFile::ReadOwner));
+        QString error;
+        QVERIFY(!OmaseedBackup::restore(
+            *contents, OmaseedBackup::Plan{}, store, m_sources, kNow, &error));
+        QVERIFY2(error.contains(m_sources.serversPath), qPrintable(error));
+        QCOMPARE(store.count(), 1);
+    }
+
     void nothingChangesWhenTheSafetyCopyFails()
     {
         freshHome(QStringLiteral("nosafety-from"));

@@ -19,6 +19,8 @@
 #include <QTest>
 #include <QVariantMap>
 
+#include <unistd.h>
+
 using namespace omaseed::core;
 
 namespace {
@@ -60,6 +62,7 @@ private Q_SLOTS:
     void changingTheAuthModeDropsTheOldSecret();  // INT-12
     void trustedCertificateIsKeptUntilReplaced(); // #2
     void anEditKeepsTheOtherPathMappings();       // #394
+    void aRemovalThatIsNotSavedKeepsTheSecret();  // #394
     void lastSeenPerServer();                     // docs/33 D5
     void currentServerState();                    // docs/33 D5, D8, D9
     void whenText();
@@ -484,6 +487,26 @@ void TestServerListModel::anEditKeepsTheOtherPathMappings()
     fields[QStringLiteral("pathMapLocal")] = QString();
     QVERIFY(model.update(fields));
     QCOMPARE(maps(), QList<PathMapping>({far}));
+}
+
+void TestServerListModel::aRemovalThatIsNotSavedKeepsTheSecret()
+{
+    if (::geteuid() == 0)
+        QSKIP("root writes every file");
+    ServerStore store;
+    SecretStore secrets;
+    secrets.setForcedBackend(SecretStore::Backend::File);
+    ServerListModel model(&store, &secrets);
+    const QString id = model.add(homeFields(), QStringLiteral("k"));
+    QVERIFY(!id.isEmpty());
+    const QString path = m_config.path() + QStringLiteral("/omaseed/servers.json");
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner));
+    const bool removed = model.remove(id);
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner));
+    QVERIFY(!removed);
+    QCOMPARE(model.count(), 1);
+    bool found = false;
+    QCOMPARE(readSecret(secrets, id, SecretStore::Kind::ApiKey, &found), QStringLiteral("k"));
 }
 
 void TestServerListModel::changingTheAuthModeDropsTheOldSecret()

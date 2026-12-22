@@ -10,6 +10,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <unistd.h>
+
 using omaseed::core::AuthMode;
 using omaseed::core::EngineKind;
 using omaseed::core::Server;
@@ -50,7 +52,8 @@ private slots:
     void anAddAfterAFailedLoadKeepsTheUnreadableFile_data();
     void anAddAfterAFailedLoadKeepsTheUnreadableFile();
     void anUnmovableFileIsKeptInPlaceUntilASaveCanMoveIt();
-    void aVersionOneFileOpensUnchanged(); // #84
+    void aChangeThatCannotBeWrittenIsNotMade(); // #394
+    void aVersionOneFileOpensUnchanged();       // #84
     void aSaveWritesVersionTwoWithEachEngine();
 
 private:
@@ -447,6 +450,48 @@ void TestServerStore::anUnmovableFileIsKeptInPlaceUntilASaveCanMoveIt()
     QFile kept(store.keptPath());
     QVERIFY(kept.open(QIODevice::ReadOnly));
     QCOMPARE(kept.readAll(), corrupt);
+}
+
+void TestServerStore::aChangeThatCannotBeWrittenIsNotMade()
+{
+    if (::geteuid() == 0)
+        QSKIP("root writes every file");
+    const QString configDir = m_dir.path() + QStringLiteral("/omaseed");
+    const QString filePath = configDir + QStringLiteral("/servers.json");
+    for (const QString &old : QDir(configDir).entryList({QStringLiteral("servers.json*")}))
+        QFile::remove(configDir + QLatin1Char('/') + old);
+    ServerStore store;
+    const Server one = makeServer(QStringLiteral("one"), QUrl(QStringLiteral("http://nas:8080")));
+    const Server two = makeServer(QStringLiteral("two"), QUrl(QStringLiteral("http://nas:8081")));
+    QVERIFY(store.add(one));
+    QVERIFY(store.add(two));
+    QCOMPARE(store.defaultId(), one.id); // the first one's, through a second add
+    QVERIFY(store.saveError().isEmpty());
+    QVERIFY(QFile::setPermissions(filePath, QFileDevice::ReadOwner));
+
+    const QList<Server> before = store.servers();
+    QSignalSpy changed(&store, &ServerStore::changed);
+    QVERIFY(!store.add(makeServer(QStringLiteral("new"), QUrl(QStringLiteral("http://nas:8082")))));
+    QVERIFY2(store.saveError().contains(filePath), qPrintable(store.saveError()));
+    Server renamed = one;
+    renamed.name = QStringLiteral("renamed");
+    QVERIFY(!store.update(renamed));
+    QVERIFY(!store.remove(one.id));
+    QCOMPARE(store.servers(), before);
+    QCOMPARE(store.defaultId(), one.id);
+    QCOMPARE(changed.count(), 0);
+
+    // The default is the server omaseed is on: a switch goes on, unsaved until a save lands.
+    QVERIFY(!store.setDefault(two.id));
+    QVERIFY(!store.saveError().isEmpty());
+    QCOMPARE(store.defaultId(), two.id);
+    QVERIFY(QFile::setPermissions(filePath, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+    QVERIFY(store.setDefault(two.id));
+    QVERIFY(store.saveError().isEmpty());
+    ServerStore reread;
+    QVERIFY(reread.load());
+    QCOMPARE(reread.defaultId(), two.id);
+    QCOMPARE(reread.count(), 2);
 }
 
 // #84's "done when": an old servers.json opens unchanged. Every server in it is a

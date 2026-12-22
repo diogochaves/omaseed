@@ -487,7 +487,8 @@ bool ServerListModel::update(const QVariantMap &fields, const QString &secretIn)
 
 bool ServerListModel::remove(const QString &id)
 {
-    if (m_store == nullptr || !m_store->byId(id))
+    // Out of the list first: a removal that isn't saved leaves the server with its login (#394).
+    if (m_store == nullptr || !m_store->remove(id))
         return false;
     if (m_secrets != nullptr) {
         m_secrets->removeSecret(id, SecretStore::Kind::ApiKey);
@@ -496,7 +497,7 @@ bool ServerListModel::remove(const QString &id)
     m_probes.remove(id);
     if (m_seen.remove(id) > 0)
         Q_EMIT lastSeenChanged();
-    return m_store->remove(id);
+    return true;
 }
 
 bool ServerListModel::setDefault(const QString &id)

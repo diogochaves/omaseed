@@ -50,6 +50,10 @@ public:
     /// Why the last load() could not use the file on disk; empty when it could (or there was
     /// none). Kept until a load succeeds, so the first-run page can still say it.
     QString loadError() const { return m_loadError; }
+    /// Why the last add, update, remove, setDefault or save could not be written; empty when it
+    /// was (#394).
+    QString saveError() const { return m_saveError; }
+    void clearSaveError() { m_saveError.clear(); }
     /// Where the file the last load() could not use is now: the `.unreadable-<timestamp>`
     /// path it was moved to, or `servers.json` itself while it could not be moved. Empty
     /// when the last load succeeded.
@@ -63,13 +67,18 @@ public:
     std::optional<Server> defaultServer() const;
     QString defaultId() const { return m_defaultId; }
 
+    // A change that can't be written is not made: false, saveError() says why, nothing is
+    // emitted, and the list stays what servers.json has (#394).
+
     /// Appends `server` (its `id` must be non-empty and not already present) and saves.
     bool add(const Server &server);
     /// Replaces the server with a matching `id` and saves. Returns false if not found.
     bool update(const Server &server);
     /// Removes the server with `id` and saves. Clears `defaultId` if it pointed at it.
     bool remove(const QString &id);
-    /// Sets `defaultId` to `id` (must be a known server, or empty to clear) and saves.
+    /// Sets `defaultId` to `id` (must be a known server, or empty to clear) and saves. It is the
+    /// server omaseed is on, so it moves even when it can't be written: false then, with
+    /// saveError(), and the next save that lands has it.
     bool setDefault(const QString &id);
 
 Q_SIGNALS:
@@ -91,12 +100,17 @@ private:
     QJsonObject m_rootExtra;
     bool m_persistent = true;
     QString m_loadError;
+    mutable QString m_saveError;
+    // The default moved and servers.json could not be written: the next save has it.
+    mutable bool m_defaultUnsaved = false;
     // Where the unreadable file is kept; see keptPath().
     mutable QString m_keptPath;
     // True while servers.json itself is the unreadable file: save() must move it first.
     mutable bool m_fileUnreadable = false;
 
     void failLoad(const QString &message);
+    /// Makes the two the store's and saves; back to what they were, and false, when it can't.
+    bool keepIfSaved(QList<Server> servers, QString defaultId);
     /// Renames an unreadable servers.json to `.unreadable-<timestamp>`; false while it is
     /// still in place. Const because save() calls it.
     bool moveUnreadableAside() const;

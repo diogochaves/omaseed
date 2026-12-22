@@ -645,12 +645,18 @@ std::optional<OmaseedBackup::Outcome> OmaseedBackup::restore(const Contents &con
         }
     }
 
+    const auto unsaved = [&store, error]() -> std::optional<Outcome> {
+        if (error)
+            *error = store.saveError();
+        return std::nullopt;
+    };
     for (const Match &m : matches) {
         if (!m.localId.isEmpty()) {
             if (plan.servers) {
                 if (std::optional<Server> here = store.byId(m.localId)) {
                     here->pathMap = m.part.server.pathMap;
-                    store.update(*here);
+                    if (!store.update(*here))
+                        return unsaved();
                 }
                 outcome.keptServers.append(m.localId);
             }
@@ -662,13 +668,16 @@ std::optional<OmaseedBackup::Outcome> OmaseedBackup::restore(const Contents &con
         added.id = localIdOf.value(m.part.server.id);
         added.isDefault = false;
         if (!store.add(added)) {
+            if (!store.saveError().isEmpty())
+                return unsaved();
             localIdOf.remove(m.part.server.id);
             continue;
         }
         outcome.addedServers.append(added.id);
     }
     if (plan.servers && store.defaultId().isEmpty() && localIdOf.contains(contents.defaultId))
-        store.setDefault(localIdOf.value(contents.defaultId));
+        if (!store.setDefault(localIdOf.value(contents.defaultId)))
+            return unsaved();
 
     // History: the longer one wins (D4 a); what it replaces is in the safety copy.
     for (const Match &m : matches) {

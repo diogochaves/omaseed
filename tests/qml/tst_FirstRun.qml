@@ -868,6 +868,22 @@ TestCase {
         verify(!line.visible);
     }
 
+    // #394: a server that couldn't be saved says why, and another test starts clean.
+    function test_a_server_that_was_not_saved_says_why() {
+        const page = createTemporaryObject(pageComponent, testCase, {
+                                               "candidates": [],
+                                               "page": "apikey"
+                                           });
+        const line = findChild(page, "saveErrorLine");
+        verify(line);
+        verify(!line.visible);
+        page.saveError = "cannot write ~/.config/omaseed/servers.json: Permission denied";
+        verify(line.visible);
+        compare(line.text, page.saveError);
+        page._resetTest();
+        verify(!line.visible);
+    }
+
     // The mouse's way back to step 1: the "server" step name, where esc goes back, and only
     // there. On step 1 it quits nothing; once the server is saved it does nothing.
     function test_the_server_step_name_goes_back_to_step_one() {

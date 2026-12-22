@@ -4054,7 +4054,11 @@ Item {
         z: 2
 
         onAccepted: {
-            App.removeServer(confirm.pendingId);
+            if (!App.removeServer(confirm.pendingId) && App.serversSaveError().length > 0) {
+                // #394: still in the list, and why; the window's footer is behind this one.
+                root.switchNote = App.serversSaveError();
+                switchNoteTimer.restart();
+            }
             confirm.pendingId = "";
             root.paneCursor = Math.min(root.paneCursor, Math.max(0, App.serverList.count));
         }

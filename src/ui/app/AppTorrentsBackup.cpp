@@ -402,7 +402,8 @@ void App::rememberTorrentsFolder(const QString &folder)
     std::optional<Server> saved = m_servers->byId(m_server.id);
     if (saved && saved->torrentsFolder != folder) {
         saved->torrentsFolder = folder;
-        m_servers->update(*saved);
+        if (!m_servers->update(*saved))
+            sayServersNotSaved();
     }
 }
 

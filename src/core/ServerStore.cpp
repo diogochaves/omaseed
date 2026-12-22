@@ -14,6 +14,7 @@
 #include <QSaveFile>
 
 #include <algorithm>
+#include <utility>
 
 namespace omaseed::core {
 
@@ -156,6 +157,7 @@ bool ServerStore::load()
 
 bool ServerStore::save() const
 {
+    m_saveError.clear();
     if (!m_persistent)
         return true;
 
@@ -170,6 +172,8 @@ bool ServerStore::save() const
         qCWarning(lcServers).noquote()
             << QStringLiteral("not saving: %1 is unreadable and could not be moved aside")
                    .arg(filePath());
+        m_saveError =
+            QStringLiteral("%1 can't be read and couldn't be moved aside").arg(filePath());
         return false;
     }
 
@@ -186,11 +190,13 @@ bool ServerStore::save() const
     root[QStringLiteral("defaultId")] = m_defaultId;
 
     QSaveFile file(filePath());
-    if (!file.open(QIODevice::WriteOnly))
+    if (!file.open(QIODevice::WriteOnly) ||
+        file.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) < 0 || !file.commit()) {
+        m_saveError = QStringLiteral("cannot write %1: %2").arg(filePath(), file.errorString());
+        qCWarning(lcServers).noquote() << m_saveError;
         return false;
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    if (!file.commit())
-        return false;
+    }
+    m_defaultUnsaved = false;
 
     QFile::setPermissions(filePath(), ownerReadWrite());
     return true;
@@ -223,16 +229,27 @@ std::optional<Server> ServerStore::defaultServer() const
     return byId(m_defaultId);
 }
 
+bool ServerStore::keepIfSaved(QList<Server> servers, QString defaultId)
+{
+    // By value: a caller hands in m_defaultId itself when it stays.
+    const QList<Server> before = std::exchange(m_servers, std::move(servers));
+    const QString defaultBefore = std::exchange(m_defaultId, std::move(defaultId));
+    if (save())
+        return true;
+    m_servers = before;
+    m_defaultId = defaultBefore;
+    return false;
+}
+
 bool ServerStore::add(const Server &server)
 {
+    m_saveError.clear();
     if (server.id.isEmpty() || indexOf(server.id) >= 0)
         return false;
 
-    m_servers.append(server);
-    if (m_defaultId.isEmpty() || m_servers.size() == 1)
-        m_defaultId = server.id;
-
-    save();
+    const bool first = m_defaultId.isEmpty() || m_servers.isEmpty();
+    if (!keepIfSaved(m_servers + QList<Server>{server}, first ? server.id : m_defaultId))
+        return false;
     Q_EMIT added(server.id);
     Q_EMIT changed();
     return true;
@@ -240,12 +257,15 @@ bool ServerStore::add(const Server &server)
 
 bool ServerStore::update(const Server &server)
 {
+    m_saveError.clear();
     const int i = indexOf(server.id);
     if (i < 0)
         return false;
 
-    m_servers[i] = server;
-    save();
+    QList<Server> servers = m_servers;
+    servers[i] = server;
+    if (!keepIfSaved(servers, m_defaultId))
+        return false;
     Q_EMIT updated(server.id);
     Q_EMIT changed();
     return true;
@@ -253,16 +273,16 @@ bool ServerStore::update(const Server &server)
 
 bool ServerStore::remove(const QString &id)
 {
+    m_saveError.clear();
     const int i = indexOf(id);
     if (i < 0)
         return false;
 
-    m_servers.removeAt(i);
-    if (m_defaultId == id) {
-        m_defaultId = m_servers.isEmpty() ? QString() : m_servers.first().id;
-    }
-
-    save();
+    QList<Server> servers = m_servers;
+    servers.removeAt(i);
+    const QString first = servers.isEmpty() ? QString() : servers.constFirst().id;
+    if (!keepIfSaved(servers, m_defaultId == id ? first : m_defaultId))
+        return false;
     Q_EMIT removed(id);
     Q_EMIT changed();
     return true;
@@ -270,13 +290,16 @@ bool ServerStore::remove(const QString &id)
 
 bool ServerStore::setDefault(const QString &id)
 {
+    m_saveError.clear();
     if (!id.isEmpty() && indexOf(id) < 0)
         return false;
 
+    const bool saved = (m_defaultId == id && !m_defaultUnsaved);
     m_defaultId = id;
-    save();
+    m_defaultUnsaved = !saved;
+    const bool ok = saved || save();
     Q_EMIT changed();
-    return true;
+    return ok;
 }
 
 } // namespace omaseed::core

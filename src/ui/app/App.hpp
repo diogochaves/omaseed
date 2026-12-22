@@ -629,6 +629,11 @@ public:
     Q_INVOKABLE QString addServer(const QVariantMap &fields, const QString &secret = QString());
     /// Edits one. An empty `secret` keeps the stored one.
     Q_INVOKABLE bool updateServer(const QVariantMap &fields, const QString &secret = QString());
+    /// Why servers.json couldn't be written for the last of these, in words; empty when it was,
+    /// or when nothing got that far (#394). `actionFailed` has said it too.
+    Q_INVOKABLE QString serversSaveError() const;
+    /// Says serversSaveError() in the footer, when there is one.
+    void sayServersNotSaved();
     /// Removes one, and its secrets with it.
     Q_INVOKABLE bool removeServer(const QString &id);
     /// Makes `id` the default and moves the live engine onto it: stop, reconfigure the

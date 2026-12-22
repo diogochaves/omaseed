@@ -419,8 +419,8 @@ Sheet {
         if (root.isNew) {
             const id = App.addServer(map, root.editSecret);
             if (id.length === 0) {
-                // No usable URL: the sheet stays open with the fields as typed.
-                root.errorText = qsTr("that URL cannot be used");
+                // No usable URL, or servers.json can't be written (#394): the sheet stays open with the fields as typed.
+                root.errorText = App.serversSaveError() || qsTr("that URL cannot be used");
                 return;
             }
             root._carryTestResult(id);
@@ -429,7 +429,7 @@ Sheet {
             root.saved(id);
         } else {
             if (!App.updateServer(map, root.editSecret)) {
-                root.errorText = qsTr("that URL cannot be used");
+                root.errorText = App.serversSaveError() || qsTr("that URL cannot be used");
                 return;
             }
             root.server = App.serverList.serverMap(root.serverId);

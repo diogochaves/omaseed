@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **A server that can't be saved is said, not lost at the next start.** With a full disk or a locked
+  `servers.json`, an add, an edit or a removal looked done, and a removal had already deleted the
+  login. It is now left undone, with the reason. (#394)
 - **Editing a server keeps all its path mappings.** With more than one in `servers.json`, a rename, a new
   password or "trust this certificate" kept only the first. (#394)
 - **A path map restored from a backup works at once.** For the server in use, open folder, free space and

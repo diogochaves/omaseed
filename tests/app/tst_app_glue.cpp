@@ -88,6 +88,7 @@ private slots:
 
     // Review rulings Q9, Q10
     void anUnreadableServersFileIsNamedWhereItWasKept();
+    void aServerThatCannotBeSavedIsSaid();         // #394
     void aDamagedStateFileIsNamedWhereItWasKept(); // #394
     void aStateFileThatCannotBeReadIsSaidOnce();   // #394
     void secretsInAPlainFileAreNamed();
@@ -749,6 +750,32 @@ void TestAppGlue::anUnreadableServersFileIsNamedWhereItWasKept()
     QFile file(kept);
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), corrupt);
+}
+
+void TestAppGlue::aServerThatCannotBeSavedIsSaid()
+{
+    QTemporaryDir home;
+    qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+    qunsetenv("OMASEED_SERVER_URL");
+    // A folder in the file's place: no save can land.
+    const QString path = home.path() + QStringLiteral("/omaseed/servers.json");
+    QVERIFY(QDir().mkpath(path));
+    App app;
+    QSignalSpy said(&app, &App::actionFailed);
+    QVERIFY(app.addServer({{QStringLiteral("name"), QStringLiteral("nas")},
+                           {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:9")}})
+                .isEmpty());
+    QCOMPARE(app.serverCount(), 0);
+    QCOMPARE(said.count(), 1);
+    QCOMPARE(said.at(0).at(0).toString(), QStringLiteral("save servers"));
+    QVERIFY2(app.serversSaveError().startsWith(QStringLiteral("cannot write %1: ").arg(path)),
+             qPrintable(app.serversSaveError()));
+    QCOMPARE(said.at(0).at(1).toString(), app.serversSaveError());
+
+    // An address that can't be used never got as far as the file.
+    QVERIFY(app.addServer({{QStringLiteral("url"), QString()}}).isEmpty());
+    QCOMPARE(app.serversSaveError(), QString());
+    QCOMPARE(said.count(), 1);
 }
 
 void TestAppGlue::aDamagedStateFileIsNamedWhereItWasKept()

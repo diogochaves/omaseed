@@ -5322,9 +5322,12 @@ QString App::addServer(const QVariantMap &fields, const QString &secret)
 {
     // A demo keeps its servers in memory (applyDemoData); their secrets stay out of the
     // keychain for the same reason.
+    m_servers->clearSaveError();
     const QString id = m_serverList->add(fields, m_demoMode ? QString() : secret);
-    if (id.isEmpty())
+    if (id.isEmpty()) {
+        sayServersNotSaved();
         return {};
+    }
     qInfo().noquote() << QStringLiteral("server added: %1").arg(id);
     // The first server ever added is made default by the model, and there is no engine
     // running yet: move onto it so the table fills without a restart.
@@ -5350,8 +5353,11 @@ QString App::addServer(const QVariantMap &fields, const QString &secret)
 
 bool App::updateServer(const QVariantMap &fields, const QString &secret)
 {
-    if (!m_serverList->update(fields, m_demoMode ? QString() : secret))
+    m_servers->clearSaveError();
+    if (!m_serverList->update(fields, m_demoMode ? QString() : secret)) {
+        sayServersNotSaved();
         return false;
+    }
     const QString id = fields.value(QStringLiteral("id")).toString();
     // Editing the server the engine is on has to reach the live client, or the change only
     // shows after a restart.
@@ -5362,11 +5368,26 @@ bool App::updateServer(const QVariantMap &fields, const QString &secret)
     return true;
 }
 
+QString App::serversSaveError() const
+{
+    QString error = m_servers->saveError();
+    return error.replace(QDir::homePath() + QLatin1Char('/'), QStringLiteral("~/"));
+}
+
+void App::sayServersNotSaved()
+{
+    if (const QString error = serversSaveError(); !error.isEmpty())
+        Q_EMIT actionFailed(QStringLiteral("save servers"), error);
+}
+
 bool App::removeServer(const QString &id)
 {
     const bool wasLive = m_hasServer && m_server.id == id;
-    if (!m_serverList->remove(id))
+    m_servers->clearSaveError();
+    if (!m_serverList->remove(id)) {
+        sayServersNotSaved();
         return false;
+    }
     qInfo().noquote() << QStringLiteral("server removed: %1").arg(id);
     if (wasLive) {
         // Same teardown as a switch: nothing of the removed server may keep running, reach
@@ -5396,8 +5417,11 @@ bool App::removeServer(const QString &id)
 bool App::setDefaultServer(const QString &id)
 {
     const std::optional<Server> server = m_servers->byId(id);
-    if (!server || !m_servers->setDefault(id))
+    if (!server)
         return false;
+    // Not written, it is the one this run is on all the same (DECISIONS C77 SV2).
+    if (!m_servers->setDefault(id))
+        sayServersNotSaved();
 
     beginServerSession();
     if (!m_demoMode) {
