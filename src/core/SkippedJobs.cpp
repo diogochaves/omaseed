@@ -43,6 +43,7 @@ void FreeSkippedJob::start(const Input &input)
     m_plan = FreePlan();
     m_places = FilePlaces();
     m_placed.clear();
+    m_changed = false;
     m_cycled = false;
     if (!m_input.running) {
         readAndDelete();
@@ -50,7 +51,10 @@ void FreeSkippedJob::start(const Input &input)
     }
     Q_EMIT step(QStringLiteral("stopping"));
     log(QStringLiteral("stopping %1").arg(m_input.name));
+    m_changed = true;
     m_client->stop({m_input.hash})->then(this, [this](const Result<Done> &r) {
+        if (switched())
+            return;
         if (r.isError()) {
             finish(tr("couldn't stop it: %1").arg(r.error().toString()));
             return;
@@ -59,16 +63,34 @@ void FreeSkippedJob::start(const Input &input)
     });
 }
 
+bool FreeSkippedJob::switched()
+{
+    if (!m_input.session.over())
+        return false;
+    QString why = m_outcome.deleted == 0 ? tr("the server was switched, so nothing was deleted")
+                                         : tr("the server was switched before it was done");
+    if (m_changed)
+        why += m_input.running ? tr("; it may have been left stopped there")
+                               : tr("; it may have been left running there");
+    finish(why);
+    return true;
+}
+
 void FreeSkippedJob::waitStopped(int waited)
 {
+    if (switched())
+        return;
     m_client->torrents({m_input.hash})
         ->then(this, [this, waited](const Result<QList<TorrentPatch>> &r) {
+            if (switched())
+                return;
             if (!r.isError() && r.value().isEmpty()) {
                 finish(tr("the torrent is gone"));
                 return;
             }
             const bool known = !r.isError() && r.value().first().has(TorrentField::Status);
             if (known && isStoppedPhase(r.value().first().values.status.phase)) {
+                m_changed = m_input.running;
                 readAndDelete();
                 return;
             }
@@ -83,10 +105,14 @@ void FreeSkippedJob::waitStopped(int waited)
 
 void FreeSkippedJob::waitStartedThenStop(int waited)
 {
+    if (switched())
+        return;
     // A stop sent before libtorrent has resumed the torrent pauses nothing, and the files stay
     // open (#210): stop once it reads as started, or once a stop's time has gone by.
     m_client->torrents({m_input.hash})
         ->then(this, [this, waited](const Result<QList<TorrentPatch>> &r) {
+            if (switched())
+                return;
             const bool started = !r.isError() && !r.value().isEmpty() &&
                                  r.value().first().has(TorrentField::Status) &&
                                  !isStoppedPhase(r.value().first().values.status.phase);
@@ -104,8 +130,12 @@ void FreeSkippedJob::waitStartedThenStop(int waited)
 
 void FreeSkippedJob::readAndDelete()
 {
+    if (switched())
+        return;
     // D3 at delete time: the files' priorities and pieces as they are now, and what is open.
     m_client->files(m_input.hash)->then(this, [this](const Result<QList<ContentFile>> &files) {
+        if (switched())
+            return;
         if (files.isError()) {
             finish(tr("couldn't read its files: %1").arg(files.error().toString()));
             return;
@@ -113,6 +143,8 @@ void FreeSkippedJob::readAndDelete()
         const QList<ContentFile> list = files.value();
         m_client->pieceStates(m_input.hash)
             ->then(this, [this, list](const Result<QByteArray> &pieces) {
+                if (switched())
+                    return;
                 const QByteArray states = pieces.isError() ? QByteArray() : pieces.value();
                 const SkippedReading reading = SkippedOnDisk::read(m_input.hash,
                                                                    list,
@@ -153,6 +185,7 @@ void FreeSkippedJob::readAndDelete()
                     });
                 if (heldByQbt && !m_cycled) {
                     m_cycled = true;
+                    m_changed = true;
                     log(QStringLiteral("%1: qBittorrent still holds its skipped files; starting "
                                        "and stopping it so it lets go")
                             .arg(m_input.name));
@@ -197,11 +230,14 @@ void FreeSkippedJob::startAgain()
     }
     Q_EMIT step(QStringLiteral("starting"));
     m_client->start({m_input.hash})->then(this, [this](const Result<Done> &r) {
+        if (switched())
+            return;
         if (r.isError()) {
             finish(tr("couldn't start it again: %1").arg(r.error().toString()));
             return;
         }
         m_outcome.started = true;
+        m_changed = false;
         log(QStringLiteral("started %1 again").arg(m_input.name));
         recheck();
     });
@@ -217,6 +253,8 @@ void FreeSkippedJob::recheck()
     // torrent (C29, #182).
     Q_EMIT step(QStringLiteral("rechecking"));
     m_client->recheck({m_input.hash})->then(this, [this](const Result<Done> &r) {
+        if (switched())
+            return;
         if (r.isError()) {
             finish(tr("couldn't recheck it: %1").arg(r.error().toString()));
             return;

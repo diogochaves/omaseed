@@ -4445,7 +4445,8 @@ Assumed while the maintainer was away, to confirm.
 - **SS1.** An action never carries on against another server. What works in steps (an agent's ask or
   plan, a check then a delete, a job that polls) holds the server session it began in
   (`core/ServerSession.hpp`) and looks at it before each step; once it is over nothing more is sent
-  and nothing more is deleted, and it says so. What the server had already done stays done.
+  and nothing more is deleted, and it says so. What the server had already done stays done, and a
+  delete it has answered OK still finishes that torrent's own files.
 - **SS2.** A session ends at a switch, when the server is removed, and at any edit of the current
   server, its login or its name alone included: an edit cancels what is in flight and reads the list
   again, and the address may now be another machine. Going back to the first server begins a new

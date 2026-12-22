@@ -49,6 +49,7 @@ public:
 
     QStringList calls;
     std::function<void()> onStop;
+    std::function<void(const QString &)> onCall; ///< each server call, as `calls` names it
 
     QUrl baseUrl() const override { return {}; }
     void setBaseUrl(const QUrl &) override {}
@@ -81,6 +82,7 @@ public:
     Reply<QList<ContentFile>> *files(const QString &) override
     {
         calls.append(QStringLiteral("files"));
+        called();
         QList<ContentFile> list;
         int index = 0;
         for (const char *name : {"a.bin", "b.bin", "c.bin", "d.bin"}) {
@@ -99,15 +101,22 @@ public:
     {
         return later<QByteArray>(this, QByteArray());
     }
+    void called()
+    {
+        if (onCall)
+            onCall(calls.constLast());
+    }
     Reply<Done> *start(const QStringList &) override
     {
         calls.append(QStringLiteral("start"));
+        called();
         m_startingIn = 3;
         return later<Done>(this, Done{});
     }
     Reply<Done> *stop(const QStringList &) override
     {
         calls.append(QStringLiteral("stop"));
+        called();
         // A stop before libtorrent resumed it pauses nothing: the files stay open.
         if (m_resumed && onStop)
             onStop();
@@ -188,6 +197,8 @@ private Q_SLOTS:
     void init();
     void theStopWaitsForTheStartAndTheFilesGo();
     void filesQbittorrentNeverLetsGoStayNamed();
+    void aServerSwitchEndsItAtAnyStep_data();
+    void aServerSwitchEndsItAtAnyStep();
     void aFileAnotherPathReachesStays_data();
     void aFileAnotherPathReachesStays();
 
@@ -294,6 +305,50 @@ void TestFreeSkippedJob::filesQbittorrentNeverLetsGoStayNamed()
     QCOMPARE(outcome.openBy, QStringList(3, QStringLiteral("qbittorrent-nox")));
     QVERIFY(m_removed.isEmpty());
     QCOMPARE(engine.calls.count(QStringLiteral("start")), 1);
+}
+
+void TestFreeSkippedJob::aServerSwitchEndsItAtAnyStep_data()
+{
+    QTest::addColumn<bool>("running");
+    QTest::addColumn<QString>("at");
+    QTest::addColumn<QString>("error");
+    const QString nothing = QStringLiteral("the server was switched, so nothing was deleted");
+    QTest::newRow("reading its files") << false << QStringLiteral("files") << nothing;
+    QTest::newRow("started so it lets go")
+        << false << QStringLiteral("start")
+        << nothing + QStringLiteral("; it may have been left running there");
+    QTest::newRow("stopping it") << true << QStringLiteral("stop")
+                                 << nothing +
+                                        QStringLiteral("; it may have been left stopped there");
+}
+
+// #385, DECISIONS C70: with the server left while an answer is out, the answer goes no further.
+void TestFreeSkippedJob::aServerSwitchEndsItAtAnyStep()
+{
+    QFETCH(bool, running);
+    QFETCH(QString, at);
+    QFETCH(QString, error);
+    ServerSessions sessions;
+    FakeEngine engine;
+    engine.onCall = [&sessions, at](const QString &call) {
+        if (call == at)
+            sessions.next();
+    };
+    FreeSkippedJob job(&engine);
+    QSignalSpy finished(&job, &FreeSkippedJob::finished);
+    FreeSkippedJob::Input in = input();
+    in.running = running;
+    in.session = sessions.current();
+    job.start(in);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
+    QVERIFY(!outcome.ok);
+    QCOMPARE(outcome.error, error);
+    QCOMPARE(engine.calls.constLast(), at);
+    QTest::qWait(50);
+    QCOMPARE(engine.calls.constLast(), at);
+    QVERIFY(m_removed.isEmpty());
+    QCOMPARE(finished.count(), 1);
 }
 
 // #398, DECISIONS C68: another torrent is on b.bin, saved by another path to the same folder. It

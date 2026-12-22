@@ -258,6 +258,7 @@ void App::refreshSkippedOnDisk()
 FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
 {
     FreeSkippedJob::Input input;
+    input.session = m_sessions.current();
     input.hash = torrent.hash;
     input.name = torrent.name;
     input.running = isRunning(torrent.status.phase);

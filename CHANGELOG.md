@@ -96,6 +96,9 @@ before it will tag a release.
   the server switched, before qBittorrent answered, omaseed threw away the copy it had kept, though
   the torrent could be gone. It now stays 30 days in Settings › General › Agents, and goes only when
   the server refused the remove. (#385)
+- **"Free the space…" stops when you switch servers.** It went on against the other one: where the same
+  torrent was there, its skipped files were deleted and it was stopped or started. It now ends, says
+  so, and says when the torrent may have been left stopped or running on the first server. (#385)
 
 ## v0.30.1 — 2026-12-22
 

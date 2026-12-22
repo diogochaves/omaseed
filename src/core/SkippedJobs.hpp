@@ -14,6 +14,7 @@
 //
 // Each step is logged ("free space: …"), the way omaseed logs what it does to a server.
 
+#include "core/ServerSession.hpp"
 #include "core/SkippedOnDisk.hpp"
 #include "core/engines/EngineClient.hpp"
 
@@ -35,6 +36,8 @@ class FreeSkippedJob : public QObject
 public:
     struct Input
     {
+        /// The server it is for: once over, nothing more is sent or deleted (#385, DECISIONS C70).
+        ServerSession session;
         QString hash;
         QString name;
         bool running = false; ///< started before: stopped first, started after
@@ -77,6 +80,8 @@ Q_SIGNALS:
     void finished(const omaseed::core::FreeSkippedJob::Outcome &outcome);
 
 private:
+    /// Whether that server was left; it is finished then.
+    bool switched();
     void waitStopped(int waited);
     void waitStartedThenStop(int waited);
     void readAndDelete();
@@ -90,6 +95,7 @@ private:
     FreePlan m_plan;
     FilePlaces m_places;    ///< where the library's folders are, read with m_placed at stake
     QSet<QString> m_placed; ///< the files it was read for
+    bool m_changed = false; ///< started or stopped here, and not back as it was yet
     bool m_cycled = false;  ///< started and stopped once so qBittorrent let go of the files
     bool m_busy = false;
 };

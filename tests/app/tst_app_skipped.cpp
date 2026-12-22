@@ -55,11 +55,12 @@ public:
     QString infohashV2;
     int polls = 0;
     int fileReads = 0;
-    QStringList prioritySends; ///< "id=priority" per torrents/filePrio
-    QByteArray torrent;        ///< torrents/export's answer, its id `hash`
-    QString alias;             ///< a second torrent saved here, its content Pack/big.bin; "" none
-    bool stopped = false;      ///< torrents/info says it is stopped
-    bool present = true;       ///< torrents/info lists it; a delete and an add change it
+    QStringList prioritySends;  ///< "id=priority" per torrents/filePrio
+    QByteArray torrent;         ///< torrents/export's answer, its id `hash`
+    QString alias;              ///< a second torrent saved here, its content Pack/big.bin; "" none
+    bool stopped = false;       ///< torrents/info says it is stopped
+    QByteArrayList startsStops; ///< torrents/start and torrents/stop, as sent
+    bool present = true;        ///< torrents/info lists it; a delete and an add change it
 
 protected:
     void incomingConnection(qintptr descriptor) override
@@ -189,6 +190,10 @@ private:
                    target.startsWith("/api/v2/torrents/add")) {
             present = target.startsWith("/api/v2/torrents/add");
             reply(socket, "Ok.");
+        } else if (target.startsWith("/api/v2/torrents/start") ||
+                   target.startsWith("/api/v2/torrents/stop")) {
+            startsStops << target.mid(17);
+            reply(socket, "Ok.");
         } else if (target.startsWith("/api/v2/sync/torrentPeers")) {
             reply(socket, "{}");
         } else if (target.startsWith("/api/v2/torrents/")) {
@@ -238,6 +243,7 @@ private slots:
     void aHybridOnlyFreesByAddingItAgain();
     void addingAgainFreesWhatIsSkippedNow();
     void aSharerThroughASymlinkKeepsItsFile();
+    void aServerSwitchStopsTheFree();
     void theRowSaysItsWordsAndItsStory();
 
 private:
@@ -478,6 +484,40 @@ void TestAppSkipped::aSharerThroughASymlinkKeepsItsFile()
     QCOMPARE(freed.constFirst().constFirst().toMap().value(QStringLiteral("deleted")), 1);
     QVERIFY(QFile::exists(m_data->filePath(QStringLiteral("Pack/big.bin"))));
     QVERIFY(!QFile::exists(m_data->filePath(QStringLiteral("Pack/small.bin"))));
+    app.engine()->stop();
+}
+
+// #385 (DECISIONS C70): the free waits for its torrent to stop when the server is switched. The
+// other server has the same torrent, stopped, with small.bin skipped: nothing of it goes, and it is
+// not started.
+void TestAppSkipped::aServerSwitchStopsTheFree()
+{
+    SkippedServer server;
+    server.priorities = {0, 1};
+    SkippedServer other;
+    other.dir = m_data->path();
+    other.priorities = {1, 0};
+    other.stopped = true;
+    QVERIFY(other.listen(QHostAddress::LocalHost));
+    App app;
+    QVERIFY(openFilesTab(app, server));
+    const QString id = app.addServer(
+        {{QStringLiteral("name"), QStringLiteral("other")},
+         {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(other.serverPort())},
+         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    QSignalSpy freed(&app, &App::skippedSpaceFreed);
+    app.freeSkippedSpace(server.hash);
+    QTRY_COMPARE_WITH_TIMEOUT(server.startsStops, QByteArrayList{"stop"}, 3000);
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_COMPARE_WITH_TIMEOUT(freed.count(), 1, 8000);
+    QVERIFY(QFile::exists(m_data->filePath(QStringLiteral("Pack/small.bin"))));
+    QVERIFY(QFile::exists(m_data->filePath(QStringLiteral("Pack/big.bin"))));
+    QCOMPARE(other.startsStops, QByteArrayList());
+    const QVariantMap outcome = freed.constFirst().constFirst().toMap();
+    QVERIFY(!outcome.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(outcome.value(QStringLiteral("error")).toString(),
+             QStringLiteral("the server was switched, so nothing was deleted; it may have been "
+                            "left stopped there"));
     app.engine()->stop();
 }
 
