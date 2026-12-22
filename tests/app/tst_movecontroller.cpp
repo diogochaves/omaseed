@@ -2721,6 +2721,40 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    // #385 (DECISIONS C70): the rechecks one by one end with their server. After an edit of its
+    // address the library may be another machine's, with the same torrents.
+    void rechecksOneByOneEndWithTheirServer()
+    {
+        failAHybridAndAV1();
+        if (QTest::currentTestFailed())
+            return;
+        ActionServer server;
+        QVERIFY(server.isListening());
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        qbtfeed::full(*m_engine->torrents(), library());
+        const auto row = [](const char *hash) {
+            return QVariantMap{{QStringLiteral("hash"), QString::fromLatin1(hash)},
+                               {QStringLiteral("starts"), true}};
+        };
+        m_move->recheckListed({row("a1"), row("b2")});
+        QTRY_VERIFY(server.calls.contains(QStringLiteral("recheck a1")));
+        QCOMPARE(m_move->rechecksLeft(), 2);
+
+        QSignalSpy changed(m_move, &MoveController::rechecksChanged);
+        m_move->leaveServer();
+        m_move->setServer(QStringLiteral("home")); // edited: the same server
+        // There a1 is complete and not checking, as one just rechecked is.
+        for (int poll = 0; poll < 10; ++poll)
+            Q_EMIT m_engine->synced(false);
+        QTest::qWait(100);
+        QCOMPARE(server.calls, QStringList{QStringLiteral("recheck a1")});
+        QCOMPARE(m_move->rechecksLeft(), 0);
+        QCOMPARE(changed.count(), 1);
+        m_engine->setClient(nullptr);
+    }
+
     void aHybridIsNotRecheckedButMovedAgain()
     {
         failAHybridAndAV1();

@@ -129,6 +129,9 @@ before it will tag a release.
   again for a magnet's list, are tried for a few seconds while the server loads the torrent. A
   switch in between sent the next try to the other server, the add itself included. They now stop,
   and omaseed says what wasn't done. (#385)
+- **Rechecks one by one end with their server.** After a move's failures, omaseed rechecks them one at
+  a time. With the server's address edited meanwhile, the rest were rechecked, and started, on
+  whatever was at the new one. (#385)
 
 ## v0.30.1 — 2026-12-22
 

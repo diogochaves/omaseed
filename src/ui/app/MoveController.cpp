@@ -204,6 +204,11 @@ void MoveController::leaveServer()
 {
     for (const QJsonObject &spec : std::exchange(m_pending, {}))
         m_left << spec.value(QStringLiteral("title")).toString();
+    // Not left to setServer(): after an edit the server is the same one there (#385).
+    m_rechecks.clear();
+    m_recheckStarts.clear();
+    m_recheckHash.clear();
+    Q_EMIT rechecksChanged();
 }
 
 void MoveController::sayLeft()

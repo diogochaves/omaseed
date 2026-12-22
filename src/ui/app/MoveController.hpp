@@ -139,6 +139,7 @@ public:
     void setServer(const QString &serverId);
     /// #385 (DECISIONS C70): that server is about to be left, or edited. The moves waiting for its
     /// lists end here; setServer() says so (movesLeft()), once the window is on the next one.
+    /// The rechecks one by one end too.
     void leaveServer();
     QString serverId() const { return m_serverId; }
     /// The server's engine (board 47 §E, C25 K21–K23): where a failed move is learnt, how many
