@@ -228,6 +228,9 @@ void MoveController::leaveServer()
     m_rechecks.clear();
     m_recheckStarts.clear();
     m_recheckHash.clear();
+    // Its list is empty until it answers again (#388).
+    m_synced = false;
+    m_blindAnswers = 0;
     Q_EMIT rechecksChanged();
 }
 

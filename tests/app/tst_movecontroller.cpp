@@ -803,6 +803,68 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    // #388: an edit of the server empties the list until it answers again. Nothing that waits is
+    // judged on that: not a queued move, not a source copy still to delete.
+    void anEditJudgesNoQueuedMoveBeforeTheServerAnswers()
+    {
+        FlatGames at;
+        lay(at);
+        const QString far = at.disks.filePath(QStringLiteral("far"));
+        QVERIFY(QDir().mkpath(far));
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("a1")}, at.fast, QStringLiteral("oneFolder")));
+        QVERIFY(m_move->startSelection({QStringLiteral("o1")}, far, QStringLiteral("oneFolder")));
+        QTRY_COMPARE(m_move->queued().size(), 1);
+        at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false);
+        landSent(); // it waits for the disks
+
+        m_move->leaveServer();
+        qbtfeed::full(*m_engine->torrents(), {});
+        m_move->setServer(QStringLiteral("home"));
+        QTest::qWait(50);
+        at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+        m_move->setFeatures(omaseed::core::EngineFeatures());
+        QTest::qWait(50);
+        QCOMPARE(m_move->queued().size(), 1);
+        qbtfeed::full(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("o1"), torrent(QStringLiteral("Other"), at.other, 8)}});
+        Q_EMIT m_engine->synced(true);
+        QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void anEditForgetsNoSourceCopyStillToDelete()
+    {
+        Copies at;
+        lay(at);
+        at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false); // so the deletes wait
+        const bool albumFirst =
+            m_move->job()->entry(QStringLiteral("c1"))->step == MoveJob::Step::Pointing;
+        const QStringList order = albumFirst
+                                      ? QStringList{QStringLiteral("c1"), QStringLiteral("k1")}
+                                      : QStringList{QStringLiteral("k1"), QStringLiteral("c1")};
+        for (const QString &hash : order)
+            passCopy(at, hash, hash == u"c1" ? QStringLiteral("Album") : QStringLiteral("Single"));
+        QCOMPARE(m_move->stateName(), QStringLiteral("done"));
+
+        m_move->leaveServer();
+        qbtfeed::full(*m_engine->torrents(), {});
+        m_move->setServer(QStringLiteral("home"));
+        m_move->closeSummary();
+        QTest::qWait(50);
+        at.probe.setServer(at.home, 500LL << 30, omaseed::core::PathMap(), false);
+        qbtfeed::full(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("c1"), torrent(QStringLiteral("Album"), at.dst, 8)},
+                        {QStringLiteral("k1"), torrent(QStringLiteral("Single"), at.dst, 8)}});
+        Q_EMIT m_engine->synced(true);
+        QTRY_VERIFY(!QFile::exists(at.src + u"/Album/f.bin"));
+        QTRY_VERIFY(!QFile::exists(at.src + u"/Single/f.bin"));
+        m_engine->setClient(nullptr);
+    }
+
     void aServerThatCantListSaysSo()
     {
         ListingServer server;

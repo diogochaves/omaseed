@@ -248,6 +248,9 @@ before it will tag a release.
   before omaseed knew whether it sees the server's disks, so on Transmission a file already at the
   destination was replaced. It now waits for that; if it can't be known, a Transmission's move is
   dropped, and said. (#388)
+- **Editing the server while a move waits doesn't drop it.** Renamed, or given a new password, the server
+  has an empty list until it answers: the waiting move could be dropped as one that can't move, and old
+  copies still to be deleted were forgotten. (#388)
 - **A move waiting behind another survives a restart on a server elsewhere.** When its turn came after
   omaseed had started again, or after a switch to another server and back, it was dropped with
   "nothing in it can move any more", though all of it could: what the server had listed was gone. It now
