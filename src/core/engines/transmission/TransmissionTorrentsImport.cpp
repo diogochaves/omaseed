@@ -555,11 +555,17 @@ void TransmissionTorrentsImport::runSteps(QList<Step> steps, std::function<void(
     });
 }
 
-TransmissionTorrentsImport::Item TransmissionTorrentsImport::itemFor(int index) const
+TransmissionTorrentsImport::Item TransmissionTorrentsImport::itemFor(int index)
 {
     Item item;
     item.record = m_contents.records.at(index);
     const TorrentRecord &r = item.record;
+    // #383: its names and choices as its .torrent has them. A .torrent that can't be read is
+    // said where it is sent.
+    if (!r.isMagnet())
+        TorrentsImportPlan::fit(item.record,
+                                TorrentsBackup::torrentBytes(m_file.get(), m_contents, r.id),
+                                &m_outcome.errors);
     // Transmission keys a torrent by its v1 info hash, a hybrid's too.
     item.hash = r.infohashV1.isEmpty() ? r.id : r.infohashV1;
     item.savePath = TorrentsImportPlan::mapPath(r.savePath, m_options.rows);

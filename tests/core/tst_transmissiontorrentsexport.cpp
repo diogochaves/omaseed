@@ -71,6 +71,7 @@ private Q_SLOTS:
     void theManifestSaysTheSession();
     void limitsAndModes();
     void trackersPrioritiesAndUnits();
+    void paddingIsNoRename();
     void aHybridsIdIsQbittorrents();
     void theFolderGivenIsReadByFileName();
     void anUnreadableOrForeignTorrentIsALink();
@@ -572,6 +573,48 @@ void TestTransmissionTorrentsExport::trackersPrioritiesAndUnits()
     QCOMPARE(r.priorities.value(1), 0);
     QVERIFY(r.renamed.isEmpty());
     QCOMPARE(r.id, m_pack);
+}
+
+// #383: Transmission counts a torrent's padding as files; the .torrent's names, as qBittorrent
+// numbers them, leave it out. Paired by place, a file read as renamed to its neighbour's padding.
+void TestTransmissionTorrentsExport::paddingIsNoRename()
+{
+    const QByteArray bytes = torrentBytes("multi_file_padded_v1.torrent");
+    const QString hash = TorrentFile::parse(bytes).infoHashV1;
+    const auto listed = [&hash](const QString &last) {
+        QJsonArray files, stats;
+        for (const auto &[name, size] :
+             QList<QPair<QString, int>>{{QStringLiteral("disc/one.bin"), 20000},
+                                        {QStringLiteral(".pad/12768"), 12768},
+                                        {last, 5000}}) {
+            files.append(
+                QJsonObject{{QStringLiteral("name"), QStringLiteral("Padded Pack/") + name},
+                            {QStringLiteral("length"), size}});
+            stats.append(QJsonObject{{QStringLiteral("wanted"), name != last},
+                                     {QStringLiteral("priority"), 0}});
+        }
+        return QJsonObject{{QStringLiteral("hash_string"), hash},
+                           {QStringLiteral("metadata_percent_complete"), 1},
+                           {QStringLiteral("magnet_link"), QStringLiteral("magnet:?xt=urn:btih:x")},
+                           {QStringLiteral("files"), files},
+                           {QStringLiteral("file_stats"), stats}};
+    };
+    TorrentRecord r = Export::recordFrom(listed(QStringLiteral("notes.txt")), 1000, 0, bytes);
+    QVERIFY(!r.isMagnet());
+    QCOMPARE(r.renamed, QList<TorrentRecord::Rename>());
+    QCOMPARE(r.priorities, QList<int>({1, 0})); // notes.txt, the second real file
+
+    // A real rename beside the padding is told, by the real file's number.
+    r = Export::recordFrom(listed(QStringLiteral("read me.txt")), 1000, 0, bytes);
+    QCOMPARE(r.renamed,
+             QList<TorrentRecord::Rename>({{1,
+                                            QStringLiteral("Padded Pack/notes.txt"),
+                                            QStringLiteral("Padded Pack/read me.txt")}}));
+
+    // A link's padding is told by its name and size.
+    r = Export::recordFrom(listed(QStringLiteral("notes.txt")), 1000, 0, {});
+    QVERIFY(r.isMagnet());
+    QCOMPARE(r.priorities, QList<int>({1, 0}));
 }
 
 void TestTransmissionTorrentsExport::aHybridsIdIsQbittorrents()

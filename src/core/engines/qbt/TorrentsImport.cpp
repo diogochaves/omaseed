@@ -95,6 +95,7 @@ void TorrentsImport::start(const TorrentsBackup::Contents &contents,
     m_busy = true;
     ++m_generation;
     m_contents = contents;
+    m_contents.records.detach(); // fit() edits them in place, and references to them are held
     m_plan = plan;
     m_options = options;
     m_options.batch = std::max(1, m_options.batch);
@@ -284,6 +285,11 @@ void TorrentsImport::next()
         for (const int i : std::as_const(m_plan.finish)) {
             const TorrentRecord &r = record(i);
             const QString stage = m_journal.stages.value(r.id);
+            if (!r.isMagnet())
+                TorrentsImportPlan::fit(
+                    m_contents.records[i],
+                    TorrentsBackup::torrentBytes(m_file.get(), m_contents, r.id),
+                    &m_outcome.errors);
             Item item;
             item.index = i;
             item.savePath = mapPath(r.savePath, m_options.rows);
@@ -351,6 +357,7 @@ void TorrentsImport::addBatch()
                 return fail(error);
             // A file exported before #71 may carry piece layers libtorrent refuses.
             bytes = TorrentFile::repairPieceLayers(bytes);
+            TorrentsImportPlan::fit(m_contents.records[i], bytes, &m_outcome.errors); // #383
             const QStringList own = TorrentFile::parse(bytes).trackers();
             for (const QString &url : r.trackers) {
                 if (!own.contains(url))

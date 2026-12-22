@@ -261,6 +261,7 @@ public:
     QByteArray exported; ///< what torrents/export answers
     std::function<QJsonObject(const QString &id, int poll)> checked;
     QStringList started;
+    QStringList files; ///< what torrents/files answers
 
 protected:
     void incomingConnection(qintptr descriptor) override
@@ -307,8 +308,13 @@ private:
             return httpResponse(200, "OK", R"({"save_path":"/d"})");
         if (path.endsWith(u"/torrents/categories"))
             return httpResponse(200, "OK", "{}");
-        if (path.endsWith(u"/torrents/files") || path.endsWith(u"/torrents/tags") ||
-            path.endsWith(u"/torrents/trackers"))
+        if (path.endsWith(u"/torrents/files")) {
+            QJsonArray list;
+            for (const QString &name : std::as_const(files))
+                list.append(QJsonObject{{QStringLiteral("name"), name}});
+            return httpResponse(200, "OK", QJsonDocument(list).toJson(QJsonDocument::Compact));
+        }
+        if (path.endsWith(u"/torrents/tags") || path.endsWith(u"/torrents/trackers"))
             return httpResponse(200, "OK", "[]");
         if (path.endsWith(u"/torrents/info")) {
             const QStringList asked = QUrlQuery(url)
@@ -664,6 +670,12 @@ private Q_SLOTS:
             TorrentsBackup::renamesOf(single, {QStringLiteral("other.bin")});
         QCOMPARE(layout, QStringLiteral("Original"));
         QCOMPARE(renames.size(), 1);
+
+        // #383: lists of two lengths pair up with no file: no rename is guessed.
+        std::tie(layout, renames) = TorrentsBackup::renamesOf(
+            single, {QStringLiteral("other.bin"), QStringLiteral(".pad/12")});
+        QCOMPARE(layout, QStringLiteral("Original"));
+        QVERIFY(renames.isEmpty());
     }
 
     // The file read back for import: manifest, records, the .torrent fetched on demand; a
@@ -1214,6 +1226,51 @@ private Q_SLOTS:
         QCOMPARE(sent.size(), 2);
         QCOMPARE(sent.value(QStringLiteral("6")), QStringLiteral("1"));
         QCOMPARE(sent.value(QStringLiteral("0")), QStringLiteral("2"));
+    }
+
+    // #383: before it was fixed, an export from a Deluge or a Transmission held renames of a file
+    // to its neighbour's padding, and priorities that counted it. qBittorrent would have moved
+    // the person's file to `.pad/12768`, checked it whole there and started.
+    void anOlderExportsPaddingRenamesNothing()
+    {
+        QTemporaryDir dir;
+        const QByteArray bytes = fixture(QStringLiteral("multi_file_padded_v1.torrent"));
+        const TorrentFile parsed = TorrentFile::parse(bytes);
+        QCOMPARE(parsed.files.size(), 2);
+        TorrentRecord r = record(parsed.torrentId(), QStringLiteral("/d"));
+        r.infohashV1 = parsed.infoHashV1;
+        r.renamed = {
+            {1, QStringLiteral("Padded Pack/notes.txt"), QStringLiteral("Padded Pack/.pad/12768")}};
+        r.priorities = {1, 1, 0}; // one.bin, the padding, notes.txt
+        TorrentsManifest m = manifest();
+        m.engine = EngineKind::Deluge;
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        QVERIFY(writeExport(path, m, {r}, bytes));
+        const auto contents = TorrentsBackup::read(path);
+        QVERIFY(contents.has_value());
+
+        FakeQbt server;
+        server.files = {QStringLiteral("Padded Pack/disc/one.bin"),
+                        QStringLiteral("Padded Pack/notes.txt")};
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsImport import(&client);
+        TorrentsImport::Options options;
+        options.check = false;
+        options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
+        QSignalSpy finished(&import, &TorrentsImport::finished);
+        import.start(*contents, TorrentsImport::plan(*contents, {}), options);
+        QVERIFY(finished.wait(20000));
+        const auto outcome = finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+        QVERIFY2(outcome.complete, qPrintable(outcome.errors.join(u"; ")));
+        QVERIFY2(outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+        QStringList skipped;
+        for (const auto &[what, form] : std::as_const(server.posts)) {
+            QVERIFY2(what != QLatin1String("torrents/renameFile"), qPrintable(form.toString()));
+            if (what == QLatin1String("torrents/filePrio"))
+                skipped.append(form.queryItemValue(QStringLiteral("id"), QUrl::FullyDecoded));
+        }
+        QCOMPARE(skipped, QStringList({QStringLiteral("1")}));
     }
 
     // ---- what an export must hold (#389) -----------------------------------------------

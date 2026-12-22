@@ -4504,3 +4504,24 @@ in, the refusal is the answer, as it was.
   stopped (ST1), stays so, and the footer says the choices weren't set.
 - **ST3.** Any magnet whose list omaseed has looked up is added that way, choices or not: added
   stopped it has its files at once, so new names go on (#392) and the Files tab can choose.
+
+## C73 — One number per file, whatever the engine counts (#383, #386; assumed 2026-12-22)
+
+Settled on Transmission 4.1, Deluge 2.2 and qBittorrent 5.3 (`scripts/dev/research/383-padding-indexes`):
+qBittorrent leaves BEP-47 padding out of its lists and numbers; Transmission and Deluge count it,
+in the info's order; Deluge also pads a v2-only torrent, whose info names none, after each file that
+doesn't end on a piece. Transmission takes file choices by number; Deluge takes a list of its own
+length and drops any other without a word.
+
+- **FN1.** omaseed's number for a file is qBittorrent's, everywhere: the add sheet, an export's
+  records. `FileNumbers` (in `TorrentFile::numbers`) is the one map to an engine's own list.
+- **FN2.** An export pairs the engine's names with the `.torrent`'s only when there is one for each
+  file. Otherwise it writes no rename: a guessed one moves the person's file on import. A link's
+  padding has no `.torrent` to tell it by, so it goes by its name (`.pad/<size>`).
+- **FN3.** A file from an older omaseed is read as it was meant where that can be told: priorities as
+  long as the engine's list lose the padding's. Once one of a torrent's renames is to a padding's
+  name, all of them are dropped, as each is some other entry's name; the result says so only when a
+  file had really been renamed. Priorities that fit neither count are dropped and said.
+- **FN4** (completes C62 XC2). On an import, a torrent's padding follows its renamed top folder;
+  left behind, Transmission had one folder to turn into two, and the torrent stayed under its old
+  name.

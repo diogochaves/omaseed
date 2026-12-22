@@ -113,9 +113,11 @@ TorrentFile TorrentFile::parse(const QByteArray &data, QString *errorMessage)
             // are kept apart for what Transmission makes of them (C62 XC1, XC2).
             if (entry.value("attr").toString().contains('p')) {
                 result.padFiles.append(file);
+                result.numbers.addPadding();
                 continue;
             }
             result.files.append(file);
+            result.numbers.addFile();
             result.totalSize += file.size;
         }
     } else if (infoValue.value("length").isInteger()) {
@@ -123,12 +125,18 @@ TorrentFile TorrentFile::parse(const QByteArray &data, QString *errorMessage)
         file.path = result.name;
         file.size = infoValue.value("length").toInteger();
         result.files.append(file);
+        result.numbers.addFile();
         result.totalSize = file.size;
     } else {
         const Value fileTree = infoValue.value("file tree");
         if (fileTree.isDict()) {
             QStringList path;
             walkFileTree(fileTree, path, result.files, result.totalSize);
+            for (const TorrentFileEntry &file : std::as_const(result.files)) {
+                result.numbers.addFile();
+                if (result.pieceLength > 0 && file.size % result.pieceLength != 0)
+                    result.numbers.addPadding();
+            }
             // BEP-52 writes a single-file torrent as one leaf named like the torrent.
             result.multiFile = !(fileTree.toDict().size() == 1 && result.files.size() == 1 &&
                                  result.files.constFirst().path == result.name);

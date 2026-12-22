@@ -111,9 +111,11 @@ struct TorrentRecord
     bool sequential = false;
     bool firstLastPiecePrio = false;
     QString layout = QStringLiteral("Original"); ///< contentLayout for the add
-    QList<Rename> renamed;
-    /// One per file, in index order; empty when every file is normal. qBittorrent's values
-    /// (0 not wanted, 1 normal, 6 high, 7 maximal), and 2 for another engine's low.
+    QList<Rename> renamed; ///< by the file's number as qBittorrent counts, padding left out
+    /// One per file, padding left out (FileNumbers; an older omaseed's export from a Deluge or
+    /// a Transmission counted it: TorrentsImportPlan::fit), in index order; empty when every file
+    /// is normal. qBittorrent's values (0 not wanted, 1 normal, 6 high, 7 maximal), and 2 for
+    /// another engine's low.
     QList<int> priorities;
     QStringList trackers; ///< every tracker, in tier order
     QString magnet;       ///< a magnet without metadata: the link; empty otherwise
@@ -156,7 +158,8 @@ public:
     /// `name`s read before any rename.
     static QStringList namesUnder(const TorrentFile &parsed, const QString &layout);
     /// The content layout that leaves fewest renames between `parsed` and `names` (the files
-    /// as the server names them now), and those renames.
+    /// as the server names them now, one per file of `parsed`: an engine's padding left out by
+    /// `parsed.numbers`), and those renames; none when `names` is of another length.
     static QPair<QString, QList<TorrentRecord::Rename>> renamesOf(const TorrentFile &parsed,
                                                                   const QStringList &names);
 

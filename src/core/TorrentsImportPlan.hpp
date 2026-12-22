@@ -149,11 +149,19 @@ public:
     static bool
     renameWouldReplace(const QString &localBase, const QString &from, const QString &to);
 
+    /// `record` as its .torrent (`torrent`) can take it, before anything of it is sent (#383).
+    /// An older omaseed's export from a Deluge or a Transmission paired the padding they list
+    /// with the files: its priorities are brought back to one per file, and its renames, once
+    /// one is to a padding's name, are all dropped, as each is another entry's name. Priorities
+    /// that fit neither count are dropped too. What is lost is appended to `said`, a line each.
+    static void fit(TorrentRecord &record, const QByteArray &torrent, QStringList *said);
+
     /// The names `record` wants its files to have, given the daemon's `current` ones:
     /// TorrentsBackup::namesUnder its layout with its renames laid on. `parsed` is its
     /// .torrent, or null for a link, whose names are then the daemon's with the record's
-    /// renames (nothing when its layout isn't the .torrent's own). Files the daemon lists and
-    /// the record doesn't know keep their names.
+    /// renames (nothing when its layout isn't the .torrent's own, or when `current` is of
+    /// another length than the .torrent's). Padding the daemon lists goes with the files' top
+    /// folder and keeps the rest of its name.
     static std::optional<QStringList>
     namesWanted(const TorrentRecord &record, const TorrentFile *parsed, const QStringList &current);
 

@@ -86,6 +86,8 @@ private Q_SLOTS:
     void whereTheFilesAreNow();
     void trackersPrioritiesAndUnits();
     void aLinkKeepsItsRenames();
+    void paddingIsNoRename();
+    void aLinksPaddingIsLeftOut();
     void aHybridsIdIsQbittorrents();
     void theFolderGivenIsReadByFileName();
     void anUnreadableOrForeignTorrentIsALink();
@@ -546,6 +548,89 @@ void TestDelugeTorrentsExport::aLinkKeepsItsRenames()
     // A daemon that sends no `orig_files`: a link without renames.
     json.remove(QStringLiteral("orig_files"));
     QVERIFY(Export::recordFrom(json, true, 0, {}).renamed.isEmpty());
+}
+
+// #383: Deluge lists a torrent's padding among its files; the .torrent's names, as qBittorrent
+// numbers them, leave it out. Paired by place, a file read as renamed to its neighbour's padding.
+void TestDelugeTorrentsExport::paddingIsNoRename()
+{
+    const QByteArray bytes = torrentBytes("multi_file_padded_v1.torrent");
+    const auto listed = [](const QStringList &names, const QList<int> &priorities) {
+        QJsonArray own;
+        for (const int priority : priorities)
+            own.append(priority);
+        return QJsonObject{
+            {QStringLiteral("hash"),
+             TorrentFile::parse(torrentBytes("multi_file_padded_v1.torrent")).infoHashV1},
+            {QStringLiteral("num_pieces"), 3},
+            {QStringLiteral("files"), filesOf(names)},
+            {QStringLiteral("file_priorities"), own}};
+    };
+    const QStringList names{QStringLiteral("Padded Pack/disc/one.bin"),
+                            QStringLiteral("Padded Pack/.pad/12768"),
+                            QStringLiteral("Padded Pack/notes.txt")};
+    TorrentRecord r = Export::recordFrom(listed(names, {4, 4, 0}), true, 0, bytes);
+    QVERIFY(!r.isMagnet());
+    QCOMPARE(r.layout, QStringLiteral("Original"));
+    QCOMPARE(r.renamed, QList<TorrentRecord::Rename>());
+    QCOMPARE(r.priorities, QList<int>({1, 0})); // notes.txt, the second real file
+
+    // A real rename beside the padding is told, by the real file's number.
+    QStringList renamed = names;
+    renamed[2] = QStringLiteral("Padded Pack/read me.txt");
+    r = Export::recordFrom(listed(renamed, {4, 4, 4}), true, 0, bytes);
+    QCOMPARE(r.renamed, QList<TorrentRecord::Rename>({{1, names.at(2), renamed.at(2)}}));
+    QVERIFY(r.priorities.isEmpty());
+
+    // A list that is neither: no rename is guessed.
+    r = Export::recordFrom(listed({names.at(1)}, {4}), true, 0, bytes);
+    QCOMPARE(r.renamed, QList<TorrentRecord::Rename>());
+
+    // A v2-only .torrent names no padding, and libtorrent lists it all the same.
+    const QByteArray v2 =
+        "d4:infod9:file treed"
+        "5:a.bind0:d6:lengthi20000e11:pieces root32:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaee"
+        "5:b.bind0:d6:lengthi5000e11:pieces root32:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbee"
+        "e12:meta versioni2e4:name2:v212:piece lengthi16384eee";
+    QVERIFY(TorrentFile::parse(v2).isV2Only());
+    r = Export::recordFrom(listed({QStringLiteral("v2/a.bin"),
+                                   QStringLiteral("v2/.pad/12768"),
+                                   QStringLiteral("v2/b.bin"),
+                                   QStringLiteral("v2/.pad/11384")},
+                                  {4, 4, 0, 4}),
+                           true,
+                           0,
+                           v2);
+    QCOMPARE(r.renamed, QList<TorrentRecord::Rename>());
+    QCOMPARE(r.priorities, QList<int>({1, 0}));
+}
+
+// #383: a link has no .torrent to tell its padding by: `.pad/<its size>`, libtorrent's name for it.
+void TestDelugeTorrentsExport::aLinksPaddingIsLeftOut()
+{
+    const auto list = [](const QString &top) {
+        QJsonArray files;
+        const QList<QPair<QString, int>> entries{{QStringLiteral("a.bin"), 20000},
+                                                 {QStringLiteral(".pad/12768"), 12768},
+                                                 {QStringLiteral("b.bin"), 5000}};
+        for (const auto &[name, size] : entries)
+            files.append(QJsonObject{{QStringLiteral("index"), int(files.size())},
+                                     {QStringLiteral("path"), top + QLatin1Char('/') + name},
+                                     {QStringLiteral("size"), size}});
+        return files;
+    };
+    const QJsonObject json{{QStringLiteral("hash"), m_pack},
+                           {QStringLiteral("num_pieces"), 3},
+                           {QStringLiteral("files"), list(QStringLiteral("New"))},
+                           {QStringLiteral("orig_files"), list(QStringLiteral("Old"))},
+                           {QStringLiteral("file_priorities"), QJsonArray{4, 4, 0}}};
+    const TorrentRecord r = Export::recordFrom(json, true, 0, {}, daemonMagnet(m_pack));
+    QVERIFY(r.isMagnet());
+    QCOMPARE(r.renamed,
+             QList<TorrentRecord::Rename>(
+                 {{0, QStringLiteral("Old/a.bin"), QStringLiteral("New/a.bin")},
+                  {1, QStringLiteral("Old/b.bin"), QStringLiteral("New/b.bin")}}));
+    QCOMPARE(r.priorities, QList<int>({1, 0}));
 }
 
 void TestDelugeTorrentsExport::aHybridsIdIsQbittorrents()

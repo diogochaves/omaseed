@@ -99,6 +99,23 @@ QList<int> ints(const QJsonValue &array)
     return out;
 }
 
+/// The files as the daemon lists them: the .torrent's names with its padding in place, which
+/// Transmission and Deluge count (scripts/dev/research/383-padding-indexes).
+QStringList daemonNames(const TorrentFile &parsed)
+{
+    const QStringList files = TorrentsBackup::namesUnder(parsed, QStringLiteral("Original"));
+    QStringList names;
+    qsizetype pad = 0;
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        while (names.size() < parsed.numbers.toListed(int(i)))
+            names.append(parsed.name + QLatin1Char('/') + parsed.padFiles.at(pad++).path);
+        names.append(files.at(i));
+    }
+    for (; pad < parsed.padFiles.size(); ++pad)
+        names.append(parsed.name + QLatin1Char('/') + parsed.padFiles.at(pad).path);
+    return names;
+}
+
 /// One torrent as the fake daemon holds it.
 struct Held
 {
@@ -146,6 +163,9 @@ private Q_SLOTS:
     void stopAndResumeThroughTheJournal();
     void aDaemonGoneKeepsTheJournal();
     void whatCantBeKeptIsInTheOutcome();
+    // #383, #386: a record's numbers leave the padding out, Deluge's count it
+    void anOlderExportsPaddingRenamesNothing();
+    void renamedTopFolderTakesItsPadding();
 
 private:
     QJsonValue answer(const QString &method, const QJsonArray &params);
@@ -245,7 +265,7 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
                 TorrentFile::parse(QByteArray::fromBase64(params.at(1).toString().toLatin1()));
             hash = parsed.infoHashV1;
             held.name = parsed.name;
-            held.files = TorrentsBackup::namesUnder(parsed, QStringLiteral("Original"));
+            held.files = daemonNames(parsed);
         } else {
             hash = params.at(0).toString().section(QStringLiteral("btih:"), 1).left(40);
             held.name = hash;
@@ -1231,6 +1251,40 @@ void TestDelugeTorrentsImport::whatCantBeKeptIsInTheOutcome()
     // A Deluge's own file loses nothing.
     const TorrentsBackup::Contents own = write({r}, {{r.id, kPack}});
     QVERIFY(Import::losses(own, Import::plan(own, {})).isEmpty());
+}
+
+// "Padded Pack": disc/one.bin, .pad/12768, notes.txt as Deluge numbers them.
+const char *const kPadded = "multi_file_padded_v1.torrent";
+
+void TestDelugeTorrentsImport::anOlderExportsPaddingRenamesNothing()
+{
+    TorrentRecord r = recordOf(kPadded);
+    r.renamed = {
+        {1, QStringLiteral("Padded Pack/notes.txt"), QStringLiteral("Padded Pack/.pad/12768")}};
+    const TorrentsBackup::Contents contents = write({r}, {{r.id, kPadded}});
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QVERIFY(outcome.misplaced.isEmpty());
+    QCOMPARE(methodsFor(r.id).filter(QStringLiteral("rename")), QStringList());
+    QCOMPARE(outcome.started, 1);
+}
+
+void TestDelugeTorrentsImport::renamedTopFolderTakesItsPadding()
+{
+    // Left under the old name, the padding would be in another folder than the files, and the
+    // torrent would have no folder of its own.
+    TorrentRecord r = recordOf(kPadded);
+    r.renamed = {
+        {0, QStringLiteral("Padded Pack/disc/one.bin"), QStringLiteral("Other/disc/one.bin")},
+        {1, QStringLiteral("Padded Pack/notes.txt"), QStringLiteral("Other/notes.txt")}};
+    const TorrentsBackup::Contents contents =
+        write({r}, {{r.id, kPadded}}, EngineKind::Qbittorrent);
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(m_held.value(r.id).files,
+             QStringList({"Other/disc/one.bin", "Other/.pad/12768", "Other/notes.txt"}));
+    QCOMPARE(methodsFor(r.id).filter(QStringLiteral("rename")),
+             QStringList({"core.rename_folder"}));
 }
 
 QTEST_GUILESS_MAIN(TestDelugeTorrentsImport)

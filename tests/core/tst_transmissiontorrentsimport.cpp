@@ -183,6 +183,23 @@ QList<int> ints(const QJsonValue &array)
     return out;
 }
 
+/// The files as the daemon lists them: the .torrent's names with its padding in place, which
+/// Transmission and Deluge count (scripts/dev/research/383-padding-indexes).
+QStringList daemonNames(const TorrentFile &parsed)
+{
+    const QStringList files = TorrentsBackup::namesUnder(parsed, QStringLiteral("Original"));
+    QStringList names;
+    qsizetype pad = 0;
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        while (names.size() < parsed.numbers.toListed(int(i)))
+            names.append(parsed.name + QLatin1Char('/') + parsed.padFiles.at(pad++).path);
+        names.append(files.at(i));
+    }
+    for (; pad < parsed.padFiles.size(); ++pad)
+        names.append(parsed.name + QLatin1Char('/') + parsed.padFiles.at(pad).path);
+    return names;
+}
+
 /// One torrent as the fake daemon holds it.
 struct Held
 {
@@ -235,6 +252,8 @@ private Q_SLOTS:
     void padConflictKeepsStopped();
     void unseenHybridStaysShort();
     void renamedTopFolderGetsThePads();
+    // #383, #386: a record's numbers leave the padding out, Transmission's count it
+    void anOlderExportsPaddingRenamesNothing();
 
     // DECISIONS C64: "Add .part to unfinished files" off during a crossing
     void partialNamesOffBeforeTheFirstAddAndBackAfterTheLastCheck();
@@ -368,7 +387,7 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
                 params.value(QStringLiteral("metainfo")).toString().toLatin1()));
             hash = parsed.infoHashV1;
             held.name = parsed.name;
-            held.files = TorrentsBackup::namesUnder(parsed, QStringLiteral("Original"));
+            held.files = daemonNames(parsed);
         } else {
             const QString link = params.value(QStringLiteral("filename")).toString();
             hash = link.section(QStringLiteral("btih:"), 1).left(40);
@@ -1504,9 +1523,40 @@ void TestTransmissionTorrentsImport::renamedTopFolderGetsThePads()
     QVERIFY(!QFileInfo::exists(local + QStringLiteral("/hy")));
     // The top folder renamed on the daemon, then checked and started.
     QCOMPARE(m_held.value(r.infohashV1).files,
-             QStringList({QStringLiteral("Other/0.bin"), QStringLiteral("Other/1.bin")}));
+             QStringList({"Other/0.bin", "Other/.pad/12768", "Other/1.bin", "Other/.pad/15536"}));
     QCOMPARE(methodsFor(r.infohashV1),
              QStringList({"torrent_rename_path", "torrent_verify", "torrent_start"}));
+}
+
+// ---- padding in the daemon's numbers (#383, #386) ---------------------------------------------
+
+void TestTransmissionTorrentsImport::anOlderExportsPaddingRenamesNothing()
+{
+    const QByteArray bytes = hybrid("hy", {20000, 30000, 5000});
+    TorrentRecord r = recordOfBytes(bytes);
+    // What an older omaseed made of the daemon's list: each file "renamed" to the entry at its
+    // place, and the padding with it.
+    r.renamed = {{1, QStringLiteral("hy/1.bin"), QStringLiteral("hy/.pad/12768")},
+                 {2, QStringLiteral("hy/2.bin"), QStringLiteral("hy/1.bin")}};
+    m_raw.insert(r.id, bytes);
+    TorrentsBackup::Contents contents = write({r}, {});
+    Import::Outcome outcome = run(contents, Import::plan(contents, {}), options());
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QVERIFY(callsOf(QStringLiteral("torrent_rename_path")).isEmpty());
+    QVERIFY(outcome.misplaced.isEmpty());
+    QCOMPARE(outcome.started, 1);
+
+    // A rename among them that is real: the names past the ones it holds are lost, so none is
+    // guessed, and the result says so.
+    init();
+    m_raw.insert(r.id, bytes);
+    r.renamed.prepend({0, QStringLiteral("hy/0.bin"), QStringLiteral("hy/first.bin")});
+    contents = write({r}, {});
+    outcome = run(contents, Import::plan(contents, {}), options());
+    QVERIFY(callsOf(QStringLiteral("torrent_rename_path")).isEmpty());
+    QCOMPARE(outcome.errors.size(), 1);
+    QVERIFY2(outcome.errors.at(0).startsWith(QStringLiteral("hy: its files' names")),
+             qPrintable(outcome.errors.at(0)));
 }
 
 // ---- C64: "Add .part to unfinished files" off during a crossing -----------------------------

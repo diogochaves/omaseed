@@ -299,37 +299,113 @@ bool TorrentsImportPlan::renameWouldReplace(const QString &localBase,
     return disk.fileTaken(from) && disk.fileTaken(to);
 }
 
+void TorrentsImportPlan::fit(TorrentRecord &record, const QByteArray &torrent, QStringList *said)
+{
+    if (record.isMagnet() || (record.renamed.isEmpty() && record.priorities.isEmpty()))
+        return;
+    const TorrentFile parsed = TorrentFile::parse(torrent);
+    if (!parsed.isValid())
+        return;
+    const FileNumbers &numbers = parsed.numbers;
+    const auto toPadding = [&parsed](const TorrentRecord::Rename &rename) {
+        return FileNumbers::isPadding(rename.to) ||
+               std::any_of(parsed.padFiles.cbegin(),
+                           parsed.padFiles.cend(),
+                           [&rename](const TorrentFileEntry &pad) {
+                               return rename.to == pad.path ||
+                                      rename.to.endsWith(QLatin1Char('/') + pad.path);
+                           });
+    };
+    if (numbers.padded() &&
+        std::any_of(record.renamed.cbegin(), record.renamed.cend(), toPadding)) {
+        // The record's names are the daemon's first ones, padding and all, as many as there
+        // are files. The rest are lost: a file really renamed among those that are there is
+        // said, and none is guessed.
+        const QStringList under = TorrentsBackup::namesUnder(parsed, record.layout);
+        QStringList listed = under;
+        for (const TorrentRecord::Rename &rename : std::as_const(record.renamed)) {
+            if (rename.index >= 0 && rename.index < listed.size())
+                listed[rename.index] = rename.to;
+        }
+        bool real = false;
+        for (int i = 0; i < numbers.files() && numbers.toListed(i) < listed.size(); ++i)
+            real = real || listed.at(numbers.toListed(i)) != under.at(i);
+        record.renamed.clear();
+        if (real && said)
+            said->append(QStringLiteral("%1: its files' names were not kept: an older omaseed "
+                                        "exported them mixed with its padding")
+                             .arg(record.name));
+    }
+    if (record.priorities.isEmpty())
+        return;
+    const std::optional<QList<int>> priorities = numbers.toFiles(record.priorities);
+    if (!priorities && said)
+        said->append(QStringLiteral("%1: its file choices were not set: the export has %2, for "
+                                    "%3 files")
+                         .arg(record.name)
+                         .arg(record.priorities.size())
+                         .arg(numbers.files()));
+    record.priorities = priorities.value_or(QList<int>());
+}
+
 std::optional<QStringList> TorrentsImportPlan::namesWanted(const TorrentRecord &record,
                                                            const TorrentFile *parsed,
                                                            const QStringList &current)
 {
     const QString kOriginal = QStringLiteral("Original");
-    QStringList original;
+    const bool link = parsed == nullptr || !parsed->isValid();
+    FileNumbers numbers;
     QStringList wanted;
-    if (parsed != nullptr && parsed->isValid()) {
-        original = TorrentsBackup::namesUnder(*parsed, kOriginal);
-        wanted = TorrentsBackup::namesUnder(*parsed, record.layout);
-    } else {
-        // A link: only the daemon knows the .torrent's names, and only under its own layout.
+    if (link) {
+        // Only the daemon knows the .torrent's names, and only under its own layout.
         if (record.layout != kOriginal)
             return std::nullopt;
-        original = current;
-        wanted = current;
+        QList<std::pair<QString, qint64>> listed;
+        for (const QString &name : current)
+            listed.append({name, -1});
+        numbers = FileNumbers::ofListed(listed);
+        wanted = numbers.toFiles(current).value_or(QStringList());
+    } else {
+        numbers = parsed->numbers;
+        wanted = TorrentsBackup::namesUnder(*parsed, record.layout);
     }
+    if (current.size() != numbers.files() && current.size() != numbers.listed())
+        return std::nullopt; // not this torrent's files: which is which can't be told
+    const auto isRenames = [](const QString &name, const TorrentRecord::Rename &rename) {
+        return name == rename.from || name == rename.to;
+    };
     for (const TorrentRecord::Rename &rename : record.renamed) {
-        if (rename.index < 0 || rename.index >= wanted.size())
+        int file = rename.index;
+        if (link && numbers.padded() && !isRenames(wanted.value(file), rename) &&
+            isRenames(current.value(rename.index), rename)) {
+            // #383: an older omaseed's link numbered its files with the padding.
+            if (FileNumbers::isPadding(rename.to))
+                continue;
+            file = 0;
+            while (file < numbers.files() && numbers.toListed(file) != rename.index)
+                ++file;
+        }
+        if (file < 0 || file >= wanted.size())
             return std::nullopt;
-        wanted[rename.index] = rename.to;
+        wanted[file] = rename.to;
     }
-    // The daemon's files are the record's, one for one: an earlier run may have renamed some.
-    if (current.size() == wanted.size())
+    if (current.size() == numbers.files())
         return wanted;
-    // Or it lists files the record leaves out (padding): by the .torrent's names.
-    QStringList out;
-    for (const QString &name : current) {
-        const qsizetype at = original.indexOf(name);
-        out.append(at < 0 ? name : wanted.at(at));
+    // The daemon counts the padding. It goes where the files' top folder does, or that folder
+    // would be two.
+    QString top = wanted.value(0).section(QLatin1Char('/'), 0, 0);
+    const bool oneTop = std::all_of(wanted.cbegin(), wanted.cend(), [&top](const QString &name) {
+        return name.startsWith(top + QLatin1Char('/'));
+    });
+    QStringList out = current;
+    if (oneTop) {
+        for (QString &name : out) {
+            if (const qsizetype slash = name.indexOf(QLatin1Char('/')); slash > 0)
+                name = top + name.mid(slash);
+        }
     }
+    for (int i = 0; i < numbers.files(); ++i)
+        out[numbers.toListed(i)] = wanted.at(i);
     return out;
 }
 

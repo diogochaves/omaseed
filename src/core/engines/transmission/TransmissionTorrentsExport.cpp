@@ -322,23 +322,29 @@ TorrentRecord TransmissionTorrentsExport::recordFrom(const QJsonObject &json,
     // high 6. Low is 2 (FilePriority::Low), which qBittorrent has no place for: its importer
     // takes it as normal, a Transmission's as low again (C40 X6).
     QStringList names;
+    QList<std::pair<QString, qint64>> listed;
     const QJsonArray files = json.value(QLatin1String("files")).toArray();
     const QJsonArray stats = json.value(QLatin1String("file_stats")).toArray();
     QList<int> priorities;
     bool allNormal = true;
     for (qsizetype i = 0; i < files.size(); ++i) {
-        names.append(files.at(i).toObject().value(QLatin1String("name")).toString());
+        const QJsonObject file = files.at(i).toObject();
+        names.append(text(file, "name"));
+        listed.append({names.constLast(), integer(file, "length")});
         const QJsonObject stat = stats.at(i).toObject();
         const int priority = TT::filePriority(stat.value(QLatin1String("wanted")).toBool(true),
                                               int(integer(stat, "priority")));
         priorities.append(priority);
         allNormal = allNormal && priority == int(FilePriority::Normal);
     }
-    if (!allNormal)
-        r.priorities = priorities;
-
     const TorrentFile parsed = torrent.isEmpty() ? TorrentFile() : TorrentFile::parse(torrent);
-    if (!parsed.isValid() || !hasMetadata(json)) {
+    const bool link = !parsed.isValid() || !hasMetadata(json);
+    // #383: Transmission counts the padding, a record doesn't. A list that is neither stays as
+    // it is, for the import to say it doesn't fit.
+    const FileNumbers numbers = link ? FileNumbers::ofListed(listed) : parsed.numbers;
+    if (!allNormal)
+        r.priorities = numbers.toFiles(priorities).value_or(priorities);
+    if (link) {
         // C40 X3: a link, with everything above. Its renames can't be told without the
         // .torrent's own names.
         r.magnet = text(json, "magnet_link");
@@ -348,8 +354,8 @@ TorrentRecord TransmissionTorrentsExport::recordFrom(const QJsonObject &json,
     // short: what a qBittorrent will call it once it is added there.
     r.infohashV2 = parsed.infoHashV2;
     r.id = parsed.torrentId();
-    if (!names.isEmpty()) {
-        const auto [layout, renames] = TorrentsBackup::renamesOf(parsed, names);
+    if (const auto real = numbers.toFiles(names); real && !real->isEmpty()) {
+        const auto [layout, renames] = TorrentsBackup::renamesOf(parsed, *real);
         r.layout = layout;
         r.renamed = renames;
     }

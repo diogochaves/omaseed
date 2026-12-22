@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/FileNumbers.hpp"
+
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -37,6 +39,10 @@ public:
     /// apart so `files` stays qBittorrent's numbering; Transmission counts them as files
     /// (DECISIONS C62 XC1, XC2).
     QList<TorrentFileEntry> padFiles;
+    /// Each of `files`' place in the list an engine that counts padding numbers. A v2-only
+    /// torrent's too, though its info names no padding: libtorrent puts one after each file
+    /// that doesn't end on a piece.
+    FileNumbers numbers;
 
     /// Lowercase hex SHA-1 of the original "info" dict bytes. Empty only when parsing failed.
     QString infoHashV1;

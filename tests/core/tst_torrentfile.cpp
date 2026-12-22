@@ -12,6 +12,7 @@
 #error "OMASEED_FIXTURES_DIR must be defined by CMake"
 #endif
 
+using omaseed::core::FileNumbers;
 using omaseed::core::TorrentFile;
 namespace bencode = omaseed::core::bencode;
 
@@ -106,7 +107,8 @@ private slots:
     void multiFileUnicodePathsJoinWithSlash();
     void magnetLinkIncludesHashNameAndTrackers();
     void padFilesAreLeftOut();
-    void padFilesOfAHybridAreKeptApart(); // #257, C62 XC1
+    void padFilesOfAHybridAreKeptApart();   // #257, C62 XC1
+    void numbersMapTheListWithItsPadding(); // #383, #386
     void filesKeepTheirMetainfoOrder();
     void torrentIdIsV1WhenPresentAndTruncatedV2Otherwise();
     void torrentIdOfAHybridIsItsTruncatedV2Hash();
@@ -272,6 +274,40 @@ void TestTorrentFile::padFilesOfAHybridAreKeptApart()
     const TorrentFile v2 =
         TorrentFile::parse(readFile(QStringLiteral(OMASEED_FIXTURES_DIR "/v2_stub.torrent")));
     QVERIFY(v2.isV2Only() && !v2.isHybrid() && v2.padFiles.isEmpty());
+}
+
+void TestTorrentFile::numbersMapTheListWithItsPadding()
+{
+    // disc/one.bin, .pad/12768, notes.txt: 0, 1, 2 on Transmission and Deluge.
+    const FileNumbers numbers =
+        TorrentFile::parse(
+            readFile(QStringLiteral(OMASEED_FIXTURES_DIR "/multi_file_padded_v1.torrent")))
+            .numbers;
+    QVERIFY(numbers.padded());
+    QCOMPARE(numbers.files(), 2);
+    QCOMPARE(numbers.listed(), 3);
+    QCOMPARE(numbers.toListed(1), 2);
+    // Padding goes with the file whose last piece it fills.
+    QCOMPARE(numbers.toListed(QList<int>{0, 1}), QList<int>({0, 0, 1}));
+    QCOMPARE(numbers.toListed(QList<int>{1, 0}), QList<int>({1, 1, 0}));
+    QCOMPARE(numbers.toFiles(QList<int>{7, 8, 9}).value(), QList<int>({7, 9}));
+    QCOMPARE(numbers.toFiles(QList<int>{7, 9}).value(), QList<int>({7, 9}));
+    QVERIFY(!numbers.toFiles(QList<int>{7}));
+
+    // Without padding, or made of nothing, every number is its own.
+    const FileNumbers plain =
+        TorrentFile::parse(
+            readFile(QStringLiteral(OMASEED_FIXTURES_DIR "/multi_file_v1_unicode.torrent")))
+            .numbers;
+    QVERIFY(!plain.padded());
+    QCOMPARE(plain.toListed(1), 1);
+    QCOMPARE(FileNumbers().toListed(4), 4);
+    QCOMPARE(FileNumbers().toListed(QList<int>{1, 0}), QList<int>({1, 0}));
+
+    QVERIFY(FileNumbers::isPadding(QStringLiteral("Show/.pad/12768"), 12768));
+    QVERIFY(!FileNumbers::isPadding(QStringLiteral("Show/.pad/12768"), 5));
+    QVERIFY(!FileNumbers::isPadding(QStringLiteral("Show/.pad/readme")));
+    QVERIFY(FileNumbers::isPadding(QStringLiteral("Show/_____padding_file_0_if you see this")));
 }
 
 void TestTorrentFile::filesKeepTheirMetainfoOrder()

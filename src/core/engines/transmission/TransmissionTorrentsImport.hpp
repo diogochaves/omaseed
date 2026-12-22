@@ -265,7 +265,7 @@ private:
     bool live(int generation) const { return m_busy && generation == m_generation; }
     void saveJournal();
     void begin(const Options &options);
-    Item itemFor(int index) const;
+    Item itemFor(int index);
     void emitFinished();
     static QJsonObject linkEntry(const Item &item, const QString &stage);
 

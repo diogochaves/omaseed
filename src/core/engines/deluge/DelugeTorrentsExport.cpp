@@ -58,6 +58,17 @@ QStringList paths(const QJsonObject &json, const char *name)
     return list;
 }
 
+/// The daemon's list told apart by name, where there is no .torrent to ask (FileNumbers).
+FileNumbers listedNumbers(const QJsonObject &json)
+{
+    QList<std::pair<QString, qint64>> list;
+    for (const QJsonValue &value : json.value(QLatin1String("files")).toArray()) {
+        const QJsonObject file = value.toObject();
+        list.append({text(file, "path"), integer(file, "size")});
+    }
+    return FileNumbers::ofListed(list);
+}
+
 /// core.get_torrents_status' params: `keys` of the torrents of `ids`, of every one when empty.
 QJsonArray statusOf(const QStringList &keys, const QStringList &ids = {})
 {
@@ -229,21 +240,26 @@ TorrentRecord DelugeTorrentsExport::recordFrom(const QJsonObject &json,
         priorities.append(priority);
         allNormal = allNormal && priority == int(FilePriority::Normal);
     }
-    if (!allNormal)
-        r.priorities = priorities;
-
     const bool metadata = hasMetadata(json);
     const TorrentFile parsed = torrent.isEmpty() ? TorrentFile() : TorrentFile::parse(torrent);
-    if (!parsed.isValid() || !metadata) {
+    const bool link = !parsed.isValid() || !metadata;
+    // #383: Deluge counts the padding, a record doesn't. A list that is neither stays as it is,
+    // for the import to say it doesn't fit.
+    const FileNumbers numbers = link ? listedNumbers(json) : parsed.numbers;
+    if (!allNormal)
+        r.priorities = numbers.toFiles(priorities).value_or(priorities);
+    if (link) {
         // C40 X3: a link, with everything above. Deluge keeps the .torrent's own names
         // (`orig_files`) beside the current ones, so a link's renames are told from those,
         // as they read under the layout "Original".
         r.magnet = magnet.startsWith(QLatin1String("magnet:?")) ? magnet : magnetOf(json);
-        const QStringList original = paths(json, "orig_files");
-        if (metadata && !names.isEmpty() && original.size() == names.size()) {
-            for (qsizetype i = 0; i < names.size(); ++i) {
-                if (original.at(i) != names.at(i))
-                    r.renamed.append({int(i), original.at(i), names.at(i)});
+        const QStringList original =
+            numbers.toFiles(paths(json, "orig_files")).value_or(QStringList());
+        const QStringList now = numbers.toFiles(names).value_or(QStringList());
+        if (metadata && original.size() == now.size()) {
+            for (qsizetype i = 0; i < now.size(); ++i) {
+                if (original.at(i) != now.at(i))
+                    r.renamed.append({int(i), original.at(i), now.at(i)});
             }
         }
         return r;
@@ -253,8 +269,8 @@ TorrentRecord DelugeTorrentsExport::recordFrom(const QJsonObject &json,
     r.infohashV1 = parsed.infoHashV1; // the daemon's id may be the v2 hash cut short
     r.infohashV2 = parsed.infoHashV2;
     r.id = parsed.torrentId();
-    if (!names.isEmpty()) {
-        const auto [layout, renames] = TorrentsBackup::renamesOf(parsed, names);
+    if (const auto files = numbers.toFiles(names); files && !files->isEmpty()) {
+        const auto [layout, renames] = TorrentsBackup::renamesOf(parsed, *files);
         r.layout = layout;
         r.renamed = renames;
     }

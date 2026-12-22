@@ -382,11 +382,17 @@ void DelugeTorrentsImport::runSteps(QList<Step> steps, std::function<void()> the
     });
 }
 
-DelugeTorrentsImport::Item DelugeTorrentsImport::itemFor(int index) const
+DelugeTorrentsImport::Item DelugeTorrentsImport::itemFor(int index)
 {
     Item item;
     item.record = m_contents.records.at(index);
     const TorrentRecord &r = item.record;
+    // #383: its names and choices as its .torrent has them. A .torrent that can't be read is
+    // said where it is sent.
+    if (!r.isMagnet())
+        TorrentsImportPlan::fit(item.record,
+                                TorrentsBackup::torrentBytes(m_file.get(), m_contents, r.id),
+                                &m_outcome.errors);
     // Deluge keys a torrent by its v1 info hash, a hybrid's too; its add says which.
     item.hash = r.infohashV1.isEmpty() ? r.id : r.infohashV1;
     item.savePath = TorrentsImportPlan::mapPath(r.savePath, m_options.rows);

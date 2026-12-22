@@ -309,6 +309,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     TorrentExtras.cpp
     TorrentExtras.hpp
     TorrentFile.cpp
+    FileNumbers.cpp
+    FileNumbers.hpp
     TorrentFile.hpp
     TorrentFilesModel.cpp
     TorrentFilesModel.hpp

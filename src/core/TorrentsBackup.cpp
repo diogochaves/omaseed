@@ -315,7 +315,11 @@ QPair<QString, QList<TorrentRecord::Rename>> TorrentsBackup::renamesOf(const Tor
     for (const QString &layout : layouts) {
         const QStringList under = namesUnder(parsed, layout);
         QList<TorrentRecord::Rename> renames;
-        for (qsizetype i = 0; i < under.size() && i < names.size(); ++i) {
+        // #383: lists of two lengths don't pair up. No rename is guessed: on import it would
+        // move a file that is where it should be.
+        if (under.size() != names.size())
+            return {QStringLiteral("Original"), {}};
+        for (qsizetype i = 0; i < under.size(); ++i) {
             if (under.at(i) != names.at(i))
                 renames.append({int(i), under.at(i), names.at(i)});
         }

@@ -9,6 +9,13 @@ before it will tag a release.
 
 ### Fixed
 
+- **An export from Deluge or Transmission no longer records renames that never happened.** Those two
+  count a torrent's padding (the filler some torrents, hybrids most of all, carry between their
+  files) as files. The export paired that list with the real files, so a file read as renamed to
+  the filler next to it, and importing the file into a qBittorrent over the same disk moved it
+  there. Exports now leave the padding out, and an import ignores such renames in files an older
+  omaseed made. A torrent with padding whose top folder was renamed is imported into Transmission
+  under its new name again. (#383)
 - **A delete or a move no longer takes files another torrent reaches by another path.** Two
   torrents saved in `/data/films` and `/alias/films` weren't seen as sharing their files when one
   folder was a symlink to the other, a bind mount of it, or a pool and the drive under it (one
