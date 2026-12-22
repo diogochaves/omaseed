@@ -137,6 +137,17 @@ public:
     /// their files outside a root (#376): what a delete of `hashes` needs.
     QStringList missingFilesForDelete(const QStringList &hashes) const;
 
+    /// The torrents a delete leaves, to look up what they use: each one's files placed once,
+    /// however many torrents go. Paths by text and by place.
+    struct Outside
+    {
+        QSet<QString> files;   ///< every file of a known list
+        QSet<QString> holders; ///< those, unknown lists' content paths, and every folder above
+        QSet<QString> whole;   ///< content paths of unknown lists, a folder or file of its own
+        QSet<QString> loose;   ///< the same with no folder of its own: the save path
+    };
+    void addOutside(const QString &hash, Outside *outside) const;
+
     /// How the torrents outside a delete use the files of `hash` (one of it).
     struct Use
     {
@@ -144,7 +155,10 @@ public:
         bool doubt = false; ///< a torrent whose list is unknown, with no folder of its own, may
                             ///< use them; or its own list is unknown and another is beside it
     };
-    Use usedOutside(const QString &hash, const QSet<QString> &deleting) const;
+    Use usedOutside(const QString &hash, const Outside &outside) const;
+    /// Whether one of them has files at or under the server path `path`, or may: its list is
+    /// unknown and its content path holds `path`.
+    bool isOutsideAt(const QString &path, const Outside &outside) const;
     /// Whether the server path `path` is `folder` or under it, by text or by place.
     bool isAt(const QString &path, const QString &folder) const;
 
@@ -209,8 +223,6 @@ private:
     QStringList sharing(const QString &hash, bool needed) const;
     QString localOf(const QString &serverPath) const;
     void buildOwned() const;
-    /// `files`' paths and every folder above them, by text and by place, into `holders`.
-    void addHolders(const QList<File> &files, QSet<QString> *holders) const;
 
     QList<OwnershipTorrent> m_library;
     QHash<QString, qsizetype> m_index;

@@ -87,6 +87,8 @@ private slots:
     void aSharerThroughAnotherPathKeepsItsFiles();
     void aSharerThroughAnotherPathKeepsTheSource_data();
     void aSharerThroughAnotherPathKeepsTheSource();
+    void aTorrentThatStaysKeepsItsFilesFromTheRest();
+    void aBigDeletePlacesEachFileOnce();
     void aSharerThroughEachOfTwoPoolsKeepsItsFile_data();
     void aSharerThroughEachOfTwoPoolsKeepsItsFile();
     void aHardLinkOfAnotherTorrentGoes();
@@ -705,6 +707,73 @@ void TestDeleteKeeps::aSharerThroughAnotherPathKeepsTheSource()
     QDir(films).removeRecursively();
 }
 
+// #376: a torrent of the delete that is left alone is still there, so one of the same delete that
+// shares its files can't take them either, nor one that shares with that one.
+void TestDeleteKeeps::aTorrentThatStaysKeepsItsFilesFromTheRest()
+{
+    const QString save = QStringLiteral("/srv/films"); // not seen from here
+    const auto one = [&save](const char *hash, const QStringList &names) {
+        QList<OwnershipFile> files;
+        for (const QString &name : names)
+            files.append({name, 100, 100});
+        OwnershipTorrent t =
+            torrent(QString::fromLatin1(hash), QStringLiteral("Loose"), save, files);
+        t.contentPath = save;
+        return t;
+    };
+    const QString x = QStringLiteral("x.bin");
+    const QString y = QStringLiteral("y.bin");
+    const QString z = QStringLiteral("z.bin");
+    const QList<OwnershipTorrent> library{one("outside", {x}),
+                                          one("last", {z}),
+                                          one("next", {y, z}),
+                                          one("first", {x, y}),
+                                          one("alone", {QStringLiteral("own.bin")})};
+    const FileOwnership ownership(library, {});
+    const DeleteKeeps check = DeleteKeeps::check(ownership,
+                                                 library,
+                                                 {QStringLiteral("last"),
+                                                  QStringLiteral("next"),
+                                                  QStringLiteral("first"),
+                                                  QStringLiteral("alone")},
+                                                 {});
+    QCOMPARE(
+        check.left(),
+        QStringList({QStringLiteral("last"), QStringLiteral("next"), QStringLiteral("first")}));
+}
+
+// #397: where a file is costs a few lookups, so each is worked out a few times at most, not once
+// for each torrent of the delete (37 million times for 1,000 of 3,500, half a minute).
+void TestDeleteKeeps::aBigDeletePlacesEachFileOnce()
+{
+    const int torrents = 200;
+    const int perTorrent = 5;
+    QTemporaryDir dir;
+    QList<OwnershipTorrent> library;
+    QStringList hashes;
+    for (int i = 0; i < torrents; ++i) {
+        const QString name = QStringLiteral("Pack %1").arg(i);
+        QList<OwnershipFile> files;
+        for (int f = 0; f < perTorrent; ++f)
+            files.append({QStringLiteral("%1/%2.bin").arg(name).arg(f), 100, 100});
+        library << torrent(
+            QString::number(i), name, dir.path() + QStringLiteral("/%1").arg(i % 20), files);
+        if (i * 7 < torrents * 2)
+            hashes << library.constLast().hash;
+    }
+    qint64 asked = 0;
+    const FileOwnership ownership(
+        library,
+        [&asked](const QString &path) {
+            ++asked;
+            return path;
+        },
+        FileOwnership(library, same()).readPlacesFor(hashes));
+    const DeleteKeeps check = DeleteKeeps::check(ownership, library, hashes, {});
+    QVERIFY(check.keeping().isEmpty() && check.left().isEmpty());
+    QVERIFY2(asked <= 5 * torrents * perTorrent, qPrintable(QString::number(asked)));
+}
+
 void TestDeleteKeeps::aSharerThroughEachOfTwoPoolsKeepsItsFile_data()
 {
     // Under OMASEED_TEST_POOL_FS: the deleted torrent's save folder, and the two others'.
@@ -853,10 +922,11 @@ void TestDeleteKeeps::aThirdTorrentsFileStaysInAChain()
     DeleteKeeps::deleteOwn(library, check.keeping(), same());
     QVERIFY2(QFile::exists(save + QStringLiteral("/D.mkv")), "the third torrent's file went");
 
-    // Where omaseed can't see the disks, the pack is left alone and said.
+    // Where omaseed can't see the disks, the pack is left alone and said, and so is A: its file is
+    // the pack's too.
     const FileOwnership unseen(library, [](const QString &) { return QString(); });
     const DeleteKeeps blind = DeleteKeeps::check(unseen, library, both, {});
-    QCOMPARE(blind.left(), QStringList{QStringLiteral("c")});
+    QCOMPARE(blind.left(), both);
     QCOMPARE(blind.torrents.last().leftReason(), DeleteKeeps::sharedReason());
 }
 

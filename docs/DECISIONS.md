@@ -4397,6 +4397,7 @@ server writes them" and C56 RF2.
 - **FP5.** At the delete itself, a torrent whose own file another one uses is deleted by omaseed file
   by file (RF2), those files kept; where omaseed can't see the disks, or a torrent without a
   folder of its own beside it has no readable list, it is left alone and said.
+  A torrent left alone counts as outside the delete for the others in it (assumed 2026-12-22, #376).
 - **FP6.** While a list that could name them can't be read, no file in a moved folder counts as
   loose.
 - **FP7** (#377). The carry trusts no list read before it was wanted, nor the sheet's dry run alone:

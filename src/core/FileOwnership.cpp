@@ -52,6 +52,32 @@ QStringList outermost(const QStringList &folders)
     return result;
 }
 
+/// The folder above `path`: "/" for "/a", "" for "/" and for a place's top ("8:1:").
+QString above(const QString &path)
+{
+    const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+    return slash == 0 && path.size() > 1 ? QStringLiteral("/")
+                                         : path.left(std::max<qsizetype>(0, slash));
+}
+
+/// `path` and every folder above it, into `holders`.
+void addHolders(const QString &path, QSet<QString> *holders)
+{
+    for (QString at = path; !at.isEmpty() && !holders->contains(at); at = above(at))
+        holders->insert(at);
+}
+
+/// Whether `path` is one of `folders`, or under one.
+bool isUnderOne(const QString &path, const QSet<QString> &folders)
+{
+    if (folders.isEmpty())
+        return false;
+    for (QString at = path; !at.isEmpty(); at = above(at))
+        if (folders.contains(at))
+            return true;
+    return false;
+}
+
 } // namespace
 
 FileOwnership::FileOwnership(const QList<OwnershipTorrent> &library,
@@ -256,7 +282,10 @@ QStringList FileOwnership::missingFilesForDelete(const QStringList &hashes) cons
     // are then looked up in it, not compared with each file.
     QSet<QString> holders;
     for (const QString &hash : hashes)
-        addHolders(filesOf(hash), &holders);
+        for (const File &file : filesOf(hash)) {
+            addHolders(file.path, &holders);
+            addHolders(placeOf(file.path), &holders);
+        }
     QStringList result;
     for (const OwnershipTorrent &torrent : m_library) {
         if (torrent.filesKnown)
@@ -269,72 +298,60 @@ QStringList FileOwnership::missingFilesForDelete(const QStringList &hashes) cons
     return result;
 }
 
-void FileOwnership::addHolders(const QList<File> &files, QSet<QString> *holders) const
+void FileOwnership::addOutside(const QString &hash, Outside *outside) const
 {
-    const auto add = [holders](QString path) {
-        while (!path.isEmpty() && !holders->contains(path)) {
-            holders->insert(path);
-            const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
-            path = slash == 0 && path.size() > 1 ? QStringLiteral("/")
-                                                 : path.left(std::max<qsizetype>(0, slash));
+    const OwnershipTorrent *torrent = find(hash);
+    if (!torrent)
+        return;
+    QList<File> files = filesOf(hash);
+    if (!torrent->filesKnown)
+        files = {{contentPath(hash), 0, 0}};
+    QSet<QString> &own = torrent->filesKnown ? outside->files
+                         : files.constFirst().path == SharedData::normalize(torrent->savePath)
+                             ? outside->loose
+                             : outside->whole;
+    for (const File &file : std::as_const(files)) {
+        const QString place = placeOf(file.path);
+        own.insert(file.path);
+        addHolders(file.path, &outside->holders);
+        if (!place.isEmpty()) {
+            own.insert(place);
+            addHolders(place, &outside->holders);
         }
-    };
-    for (const File &file : files) {
-        add(file.path);
-        add(placeOf(file.path));
     }
 }
 
-FileOwnership::Use FileOwnership::usedOutside(const QString &hash,
-                                              const QSet<QString> &deleting) const
+FileOwnership::Use FileOwnership::usedOutside(const QString &hash, const Outside &outside) const
 {
     Use use;
     const OwnershipTorrent *own = find(hash);
     if (!own)
         return use;
-    const QString ownContent = contentPath(hash);
-    QSet<QString> mine;
-    QSet<QString> holders;
+    if (!own->filesKnown) {
+        use.doubt = isOutsideAt(contentPath(hash), outside);
+        return use;
+    }
     const QList<File> files = filesOf(hash);
     for (const File &file : files) {
-        mine.insert(file.path);
-        if (const QString place = placeOf(file.path); !place.isEmpty())
-            mine.insert(place);
-    }
-    addHolders(files, &holders);
-    for (const OwnershipTorrent &other : m_library) {
-        if (deleting.contains(other.hash) || (use.used && use.doubt))
-            continue;
-        const QString content = contentPath(other.hash);
-        if (!own->filesKnown) {
-            const QList<File> theirs = filesOf(other.hash);
-            use.doubt =
-                use.doubt ||
-                (other.filesKnown
-                     ? std::any_of(theirs.cbegin(),
-                                   theirs.cend(),
-                                   [&](const File &file) { return isAt(file.path, ownContent); })
-                     : isAt(content, ownContent) || isAt(ownContent, content));
-            continue;
-        }
-        if (!other.filesKnown) {
-            if (!holders.contains(content) && !holders.contains(placeOf(content)))
-                continue;
-            // With a folder of its own, what is in it is its; without one it may be any file.
-            if (content == SharedData::normalize(other.savePath))
-                use.doubt = true;
-            else
-                use.used = true;
-            continue;
-        }
-        if (use.used)
-            continue;
-        const QList<File> theirs = filesOf(other.hash);
-        use.used = std::any_of(theirs.cbegin(), theirs.cend(), [&](const File &file) {
-            return mine.contains(file.path) || mine.contains(placeOf(file.path));
-        });
+        const QString place = placeOf(file.path);
+        use.used = use.used || outside.files.contains(file.path) || outside.files.contains(place) ||
+                   isUnderOne(file.path, outside.whole) || isUnderOne(place, outside.whole);
+        // With a folder of its own, what is in it is its; without one it may be any file.
+        use.doubt =
+            use.doubt || isUnderOne(file.path, outside.loose) || isUnderOne(place, outside.loose);
+        if (use.used && use.doubt)
+            break;
     }
     return use;
+}
+
+bool FileOwnership::isOutsideAt(const QString &path, const Outside &outside) const
+{
+    const auto meets = [&outside](const QString &at) {
+        return outside.holders.contains(at) || isUnderOne(at, outside.whole) ||
+               isUnderOne(at, outside.loose);
+    };
+    return meets(path) || meets(placeOf(path));
 }
 
 void FileOwnership::buildOwned() const

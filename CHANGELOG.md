@@ -57,6 +57,11 @@ before it will tag a release.
 - **"Add it again" frees only what is skipped now.** After "Free the space…" had been opened once, a
   later "add it again" went by that first list: a file ticked and downloaded since was deleted.
   The files are now read again each time, and once more right before the remove. (#389)
+- **A torrent a delete leaves alone keeps its files.** One that omaseed can't delete safely isn't
+  removed, but another of the same delete that shares its files was, files and all. That one now
+  stays too, or loses only what no other torrent has. (#376)
+- **The check before a big delete is quick again.** Looking up where each file really is for every
+  pair of torrents took about half a minute for 1,000 torrents of 3,500; it takes a moment. (#397)
 - **An agent can delete, remove or move more than about 40 torrents beside a pool or a network
   mount.** With one among the save folders every torrent's file list is read first, and each answer
   counted as a try out of 40, so a longer list always ended in `failed`. The wait now goes on while

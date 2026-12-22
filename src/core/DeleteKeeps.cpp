@@ -103,6 +103,10 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
     DeleteKeeps out;
     out.library = library;
     const QSet<QString> deleting(hashes.cbegin(), hashes.cend());
+    FileOwnership::Outside outside;
+    for (const OwnershipTorrent &one : library)
+        if (!deleting.contains(one.hash))
+            ownership.addOutside(one.hash, &outside);
     for (const QString &hash : hashes) {
         if (!ownership.contains(hash))
             continue;
@@ -118,40 +122,37 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
         torrent.kept = walk.notOwned;
         torrent.seen = walk.seen;
         torrent.capped = walk.capped;
-        // A torrent outside the delete with files under these roots: the engine's delete of
-        // the folder would take them too, so omaseed deletes this one's files itself.
-        const QStringList roots = ownership.rootsOf(hash);
-        const auto underRoots = [&roots, &ownership](const QString &path) {
-            return std::any_of(roots.cbegin(), roots.cend(), [&](const QString &root) {
-                return ownership.isAt(path, root);
-            });
-        };
-        // #376, #397: a file of its own that one of them uses, wherever it is; the files of one
-        // still downloading elsewhere aren't there.
-        if (!torrent.elsewhere) {
-            const FileOwnership::Use use = ownership.usedOutside(hash, deleting);
-            torrent.sharesFiles = use.used;
-            torrent.doubt = use.doubt;
-        }
-        for (const OwnershipTorrent &other : library) {
-            if (deleting.contains(other.hash) || torrent.othersInRoots)
-                continue;
-            if (!other.filesKnown) {
-                const QString content = ownership.contentPath(other.hash);
-                torrent.othersInRoots =
-                    underRoots(content) ||
-                    std::any_of(roots.cbegin(), roots.cend(), [&](const QString &root) {
-                        return ownership.isAt(root, content);
-                    });
-                continue;
-            }
-            const QList<FileOwnership::File> files = ownership.filesOf(other.hash);
-            torrent.othersInRoots =
-                std::any_of(files.cbegin(), files.cend(), [&underRoots](const auto &file) {
-                    return underRoots(file.path);
-                });
-        }
         out.torrents << torrent;
+    }
+    // One left alone is outside the delete too: the rest are looked at again beside it, until no
+    // other is.
+    for (bool again = true; again;) {
+        again = false;
+        QStringList stay;
+        for (Torrent &torrent : out.torrents) {
+            if (torrent.left())
+                continue;
+            // A torrent outside the delete with files under these roots: the engine's delete of
+            // the folder would take them too, so omaseed deletes this one's files itself.
+            const QStringList roots = ownership.rootsOf(torrent.hash);
+            torrent.othersInRoots =
+                std::any_of(roots.cbegin(), roots.cend(), [&](const QString &root) {
+                    return ownership.isOutsideAt(root, outside);
+                });
+            // #376, #397: a file of its own that one of them uses, wherever it is; the files of
+            // one still downloading elsewhere aren't there.
+            if (!torrent.elsewhere) {
+                const FileOwnership::Use use = ownership.usedOutside(torrent.hash, outside);
+                torrent.sharesFiles = use.used;
+                torrent.doubt = use.doubt;
+            }
+            if (torrent.left())
+                stay << torrent.hash;
+        }
+        for (const QString &hash : std::as_const(stay)) {
+            ownership.addOutside(hash, &outside);
+            again = true;
+        }
     }
     return out;
 }
