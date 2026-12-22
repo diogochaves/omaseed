@@ -1504,6 +1504,7 @@ private:
     void applyAddFilePriorities(const QString &id,
                                 const QVariantList &priorities,
                                 bool keepStopped,
+                                const omaseed::core::ServerSession &session,
                                 int attempt = 0);
     /// After a stopped add, before the priorities (manual box M18): reads `torrents/files`
     /// once to learn the root folder the server puts in front of the paths (`anchor` is a
@@ -1517,6 +1518,7 @@ private:
                          const QVariantMap &anchor,
                          const QVariantList &priorities,
                          bool keepStopped,
+                         const omaseed::core::ServerSession &session,
                          int attempt = 0);
     /// #64: what the details torrent's renames would land on, on disk. Sees nothing (and so
     /// refuses nothing) unless `hash` is the details torrent and this machine reads the
@@ -1538,7 +1540,8 @@ private:
                        int at,
                        const QString &root,
                        const QVariantList &priorities,
-                       bool keepStopped);
+                       bool keepStopped,
+                       const omaseed::core::ServerSession &session);
 
     /// Makes m_addLookup and wires it to the client, the server's state and the demo.
     void setUpMetadataLookup();
@@ -1557,13 +1560,15 @@ private:
     void retryUrlAdd(const QVariantMap &request,
                      const omaseed::core::AddOptions &options,
                      const QString &torrentId,
+                     const omaseed::core::ServerSession &session,
                      int attempt = 0);
     /// A magnet or link is in: its renames (M18) and then its start, or the priorities a
     /// fallback add could not send (`laterPriorities`), then `addFinished`.
     void afterUrlAdd(const omaseed::core::AddResult &added,
                      const QVariantMap &request,
                      const QString &torrentId,
-                     const QVariantList &laterPriorities);
+                     const QVariantList &laterPriorities,
+                     const omaseed::core::ServerSession &session);
     /// #193: qBittorrent 5.3.0 crashes on its next sync once the metadata comes in for a
     /// magnet that `torrents/add` took while a `torrents/fetchMetadata` lookup of the same
     /// magnet was still running. The API can't end a lookup (docs/29 D6), so an add of the

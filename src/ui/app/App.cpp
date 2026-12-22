@@ -2810,6 +2810,8 @@ void App::addTorrent(const QVariantMap &request)
         options.stopCondition = StopCondition::MetadataReceived;
     }
 
+    // #385 (DECISIONS C70): what follows the add, tries again included, is this server's.
+    const ServerSession session = m_sessions.current();
     Reply<AddResult> *reply = nullptr;
     QString torrentId = hash;
     if (isFile) {
@@ -2835,7 +2837,7 @@ void App::addTorrent(const QVariantMap &request)
                 qInfo().noquote() << QStringLiteral("add: the file choices were refused (%1); "
                                                     "asking for the metadata again")
                                          .arg(result.error().toString());
-                retryUrlAdd(request, options, torrentId);
+                retryUrlAdd(request, options, torrentId, session);
                 return;
             }
             qWarning().noquote() << QStringLiteral("add failed: %1").arg(result.error().toString());
@@ -2849,7 +2851,7 @@ void App::addTorrent(const QVariantMap &request)
             return;
         }
         if (!isFile) {
-            afterUrlAdd(result.value(), request, torrentId, {});
+            afterUrlAdd(result.value(), request, torrentId, {}, session);
             return;
         }
         // #146 (C27 CR7): the site's copy is in: the made-here record has done its work.
@@ -2870,9 +2872,9 @@ void App::addTorrent(const QVariantMap &request)
             return;
         m_addsInFollowUp.insert(id, request.value(QStringLiteral("name")).toString());
         if (withRenames)
-            applyAddRenames(id, renames, renameAnchor, filePriorities, keepStopped);
+            applyAddRenames(id, renames, renameAnchor, filePriorities, keepStopped, session);
         else
-            applyAddFilePriorities(id, filePriorities, keepStopped);
+            applyAddFilePriorities(id, filePriorities, keepStopped, session);
     });
 }
 
@@ -2967,15 +2969,20 @@ void App::applyAddRenames(const QString &id,
                           const QVariantMap &anchor,
                           const QVariantList &priorities,
                           bool keepStopped,
+                          const ServerSession &session,
                           int attempt)
 {
+    if (session.over()) {
+        failAfterAdd(id, AddStep::Names, tr("the server was switched"));
+        return;
+    }
     if (id.isEmpty()) {
         failAfterAdd(id, AddStep::Names, tr("The server did not say which torrent it added."));
         return;
     }
     const auto retry = [=, this]() {
         QTimer::singleShot(250, this, [=, this]() {
-            applyAddRenames(id, renames, anchor, priorities, keepStopped, attempt + 1);
+            applyAddRenames(id, renames, anchor, priorities, keepStopped, session, attempt + 1);
         });
     };
     m_client->files(id)->then(this, [=, this](const Result<QList<ContentFile>> &result) {
@@ -3014,7 +3021,7 @@ void App::applyAddRenames(const QString &id,
                 id, AddStep::Names, tr("The server's file list did not match the .torrent."));
             return;
         }
-        sendAddRename(id, renames, 0, root, priorities, keepStopped);
+        sendAddRename(id, renames, 0, root, priorities, keepStopped, session);
     });
 }
 
@@ -3023,10 +3030,11 @@ void App::sendAddRename(const QString &id,
                         int at,
                         const QString &root,
                         const QVariantList &priorities,
-                        bool keepStopped)
+                        bool keepStopped,
+                        const ServerSession &session)
 {
     if (at >= renames.size()) {
-        applyAddFilePriorities(id, priorities, keepStopped);
+        applyAddFilePriorities(id, priorities, keepStopped, session);
         return;
     }
     const QVariantMap rename = renames.at(at).toMap();
@@ -3042,15 +3050,20 @@ void App::sendAddRename(const QString &id,
             failAfterAdd(id, AddStep::Names, QString(), result.error());
             return;
         }
-        sendAddRename(id, renames, at + 1, root, priorities, keepStopped);
+        sendAddRename(id, renames, at + 1, root, priorities, keepStopped, session);
     });
 }
 
 void App::applyAddFilePriorities(const QString &id,
                                  const QVariantList &priorities,
                                  bool keepStopped,
+                                 const ServerSession &session,
                                  int attempt)
 {
+    if (session.over()) {
+        failAfterAdd(id, AddStep::Choices, tr("the server was switched"));
+        return;
+    }
     if (id.isEmpty()) {
         failAfterAdd(id, AddStep::Choices, tr("The server did not say which torrent it added."));
         return;
@@ -3083,7 +3096,7 @@ void App::applyAddFilePriorities(const QString &id,
                 QVariantList rest = priorities;
                 for (int at : ids)
                     rest[at] = int(FilePriority::Normal);
-                applyAddFilePriorities(id, rest, keepStopped, attempt);
+                applyAddFilePriorities(id, rest, keepStopped, session, attempt);
                 return;
             }
             const ApiError::Kind kind = result.error().kind();
@@ -3092,7 +3105,7 @@ void App::applyAddFilePriorities(const QString &id,
             if ((kind == ApiError::Kind::NotFound || kind == ApiError::Kind::Conflict) &&
                 attempt < 20) {
                 QTimer::singleShot(250, this, [=, this]() {
-                    applyAddFilePriorities(id, priorities, keepStopped, attempt + 1);
+                    applyAddFilePriorities(id, priorities, keepStopped, session, attempt + 1);
                 });
                 return;
             }
@@ -3130,6 +3143,8 @@ void App::failAfterAdd(const QString &id, AddStep step, const QString &line, con
     }
     if (!line.isEmpty())
         words.line = line;
+    else if (error.kind() == ApiError::Kind::Cancelled)
+        words.line = tr("the server was switched");
     if (words.kind.isEmpty())
         words.kind = QStringLiteral("request");
     m_actionFailure = words.toMap();
@@ -3626,7 +3641,8 @@ void App::takeFetchedMetadata()
 void App::afterUrlAdd(const AddResult &added,
                       const QVariantMap &request,
                       const QString &torrentId,
-                      const QVariantList &laterPriorities)
+                      const QVariantList &laterPriorities,
+                      const ServerSession &session)
 {
     const QString token = request.value(QStringLiteral("token")).toString();
     if (!token.isEmpty())
@@ -3649,18 +3665,28 @@ void App::afterUrlAdd(const AddResult &added,
                         renames,
                         request.value(QStringLiteral("renameAnchor")).toMap(),
                         laterPriorities,
-                        keepStopped);
+                        keepStopped,
+                        session);
         return;
     }
     if (!AddFilesModel::priorityGroups(laterPriorities).isEmpty())
-        applyAddFilePriorities(id, laterPriorities, keepStopped);
+        applyAddFilePriorities(id, laterPriorities, keepStopped, session);
 }
 
 void App::retryUrlAdd(const QVariantMap &request,
                       const AddOptions &options,
                       const QString &torrentId,
+                      const ServerSession &session,
                       int attempt)
 {
+    // A fetch the switch dropped ends here too: it was no answer to fall back from.
+    const auto left = [=, this]() {
+        if (session.over())
+            failAddLeft(request.value(QStringLiteral("name")).toString());
+        return session.over();
+    };
+    if (left())
+        return;
     const QString value = request.value(QStringLiteral("value")).toString();
     // The last way: added to stop once its metadata is in, the priorities set then.
     const auto fallback = [=, this]() {
@@ -3677,11 +3703,14 @@ void App::retryUrlAdd(const QVariantMap &request,
                 afterUrlAdd(result.value(),
                             request,
                             torrentId,
-                            request.value(QStringLiteral("filePriorities")).toList());
+                            request.value(QStringLiteral("filePriorities")).toList(),
+                            session);
             });
     };
     m_client->fetchMetadata(value, options.downloader.value_or(QString()))
         ->then(this, [=, this](const Result<FetchedMetadata> &fetched) {
+            if (left())
+                return;
             if (fetched.isError()) {
                 fallback();
                 return;
@@ -3690,7 +3719,7 @@ void App::retryUrlAdd(const QVariantMap &request,
                 // The swarm is known by now: a few seconds at most.
                 if (attempt < 20) {
                     QTimer::singleShot(250, this, [=, this]() {
-                        retryUrlAdd(request, options, torrentId, attempt + 1);
+                        retryUrlAdd(request, options, torrentId, session, attempt + 1);
                     });
                 } else {
                     fallback();
@@ -3700,10 +3729,15 @@ void App::retryUrlAdd(const QVariantMap &request,
             m_client->addUrls(QStringList{value}, options)
                 ->then(this, [=, this](const Result<AddResult> &result) {
                     if (result.isError()) {
-                        fallback();
+                        // Dropped by a switch, it may be on the server all the same (C70 SS5).
+                        if (session.over())
+                            failAdd(result.error(),
+                                    request.value(QStringLiteral("name")).toString());
+                        else
+                            fallback();
                         return;
                     }
-                    afterUrlAdd(result.value(), request, torrentId, {});
+                    afterUrlAdd(result.value(), request, torrentId, {}, session);
                 });
         });
 }

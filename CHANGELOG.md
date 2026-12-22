@@ -125,6 +125,10 @@ before it will tag a release.
   the list; switching servers meanwhile added it to the other one, with the first one's folder and
   category. It now ends and says so ("Big Film wasn't added: the server was switched"); an add
   window left open still follows the switch, so pressing add again adds it there. (#385)
+- **What follows an add stays with its server.** Its new names, file choices and start, and asking
+  again for a magnet's list, are tried for a few seconds while the server loads the torrent. A
+  switch in between sent the next try to the other server, the add itself included. They now stop,
+  and omaseed says what wasn't done. (#385)
 
 ## v0.30.1 — 2026-12-22
 

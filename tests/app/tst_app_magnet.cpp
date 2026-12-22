@@ -62,6 +62,8 @@ public:
     /// The next add that carries filePriorities answers 400, as a replaced session does.
     bool refuseNextPriorities = false;
     bool withPrivateTorrent = false;
+    /// Endpoints that answer 409, as a torrent not loaded yet does.
+    QByteArrayList conflicts;
     QList<Request> requests;
 
     int count(const QByteArray &endpoint) const
@@ -157,6 +159,12 @@ protected:
                        R"({"index":1,"name":"Public Domain Sampler/sampler.mkv","size":25165824},)"
                        R"({"index":2,"name":"Public Domain Sampler/sampler.srt","size":43008}])";
             }
+            for (const QByteArray &endpoint : std::as_const(conflicts)) {
+                if (target.startsWith("/api/v2/" + endpoint)) {
+                    status = "409 Conflict";
+                    body = "Conflict";
+                }
+            }
             QByteArray response = "HTTP/1.1 " + status +
                                   "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n";
             if (requests.size() == 1)
@@ -187,13 +195,15 @@ private slots:
     void aMagnetHandedOverBeforeTheFirstSyncWaitsForTheLibrary();
     void anOldServerKeepsTodaysSheet();
     void aReplacedSessionIsAskedAgain();
-    void aBareInfoHashIsReadAsItsMagnet();    // #147
-    void anAddBeforeTheListWaitsForIt();      // #193
-    void aClosedSheetsWaitingAddStillGoes();  // #193
-    void aWaitingAddEndsWithItsServer_data(); // #385
-    void aWaitingAddEndsWithItsServer();      // #385
-    void aWaitingAddGoesAtTheMinute();        // #193
-    void aboutAfterTheLookupHasPieces();      // C47 I15
+    void aBareInfoHashIsReadAsItsMagnet();       // #147
+    void anAddBeforeTheListWaitsForIt();         // #193
+    void aClosedSheetsWaitingAddStillGoes();     // #193
+    void aWaitingAddEndsWithItsServer_data();    // #385
+    void aWaitingAddEndsWithItsServer();         // #385
+    void anAddsRetriesEndWithTheirServer_data(); // #385
+    void anAddsRetriesEndWithTheirServer();      // #385
+    void aWaitingAddGoesAtTheMinute();           // #193
+    void aboutAfterTheLookupHasPieces();         // C47 I15
 
 private:
     bool startOn(App &app, MagnetServer &server);
@@ -691,6 +701,80 @@ void TestAppMagnet::aWaitingAddEndsWithItsServer()
     // The open sheet follows the switch (docs/33 D14); a closed one's lookup is over.
     QCOMPARE(app.addLookup()->phase(),
              sheetOpen ? MetadataLookup::Phase::Done : MetadataLookup::Phase::Idle);
+    app.engine()->stop();
+}
+
+void TestAppMagnet::anAddsRetriesEndWithTheirServer_data()
+{
+    QTest::addColumn<bool>("replaced"); // the add's session was replaced (#44)
+    QTest::addColumn<QByteArrayList>("conflicts");
+    QTest::addColumn<QByteArray>("tried");
+    QTest::addColumn<QString>("said");
+    QTest::newRow("the list asked again")
+        << true << QByteArrayList() << QByteArray("torrents/fetchMetadata")
+        << QStringLiteral("Public Domain Sampler wasn't added: the server was switched");
+    QTest::newRow("the names") << false << QByteArrayList{"torrents/files"}
+                               << QByteArray("torrents/files")
+                               << QStringLiteral("Public Domain Sampler was added stopped, but the "
+                                                 "new names were not applied: the server was "
+                                                 "switched");
+    QTest::newRow("the file choices")
+        << true << QByteArrayList{"torrents/fetchMetadata", "torrents/filePrio"}
+        << QByteArray("torrents/filePrio")
+        << QStringLiteral("Public Domain Sampler was added stopped, but the file choices were not "
+                          "applied: the server was switched");
+}
+
+// #385 (DECISIONS C70): an add's steps that are tried again every 250 ms. The server is switched
+// between two tries, with nothing in flight: the next one isn't the other server's.
+void TestAppMagnet::anAddsRetriesEndWithTheirServer()
+{
+    QFETCH(bool, replaced);
+    QFETCH(QByteArrayList, conflicts);
+    QFETCH(QByteArray, tried);
+    QFETCH(QString, said);
+    MagnetServer server;
+    server.lookingFor = 0;
+    MagnetServer other;
+    App app;
+    QVERIFY(startOn(app, server));
+    const QString id = addOther(app, other);
+    QVERIFY(!id.isEmpty());
+    QVariantMap request = fetched(app);
+    app.loadAddFiles(request.value(QStringLiteral("token")).toString());
+    if (!replaced) {
+        QVERIFY(app.addFiles()->rename(app.addFiles()->rowOfPath(QStringLiteral("README.txt")),
+                                       QStringLiteral("READ ME.txt")));
+        request[QStringLiteral("fileRenames")] = app.addFiles()->renameList();
+        request[QStringLiteral("renameAnchor")] = app.addFiles()->renameAnchor();
+    }
+    request[QStringLiteral("filePriorities")] = QVariantList{1, 0, 1};
+    server.refuseNextPriorities = replaced;
+    server.lookingFor = 1000;
+    server.conflicts = conflicts;
+    QSignalSpy finished(&app, &App::addFinished);
+    QSignalSpy failed(&app, &App::actionFailed);
+    const int before = server.count(tried);
+    app.addTorrent(request);
+    QTRY_VERIFY_WITH_TIMEOUT(server.count(tried) >= before + 2, 5000);
+    QTest::qWait(80); // its answer is in, the next try waits
+    app.stopMetadataLookup();
+
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(app.engine()->globalState()->connected(), 5000);
+    QTest::qWait(700);
+    for (const char *endpoint : {"torrents/fetchMetadata",
+                                 "torrents/add",
+                                 "torrents/files",
+                                 "torrents/filePrio",
+                                 "torrents/rename",
+                                 "torrents/start"})
+        QVERIFY2(other.count(endpoint) == 0, endpoint);
+    QCOMPARE(finished.count(), 1);
+    const bool added = finished.first().at(0).toBool();
+    QCOMPARE(added, tried != "torrents/fetchMetadata");
+    QCOMPARE(failed.count(), added ? 1 : 0);
+    QCOMPARE(added ? failed.first().at(1).toString() : finished.first().at(1).toString(), said);
     app.engine()->stop();
 }
 

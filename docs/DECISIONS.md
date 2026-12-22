@@ -4475,4 +4475,5 @@ Assumed while the maintainer was away, to confirm.
   was switched"). One already started stays in its own server's journal, as before.
 - **SS8.** SS4's add sheet follows the switch only until its add is pressed. An add waiting for its
   file list (#193) ends with its server and is said as failed; the sheet, if still open, keeps what
-  was typed, now for the server on show.
+  was typed, now for the server on show. The steps after an add (names, file choices, start) end
+  the same way, and the torrent stays stopped where it was added.
