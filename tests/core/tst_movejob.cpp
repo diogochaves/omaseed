@@ -1173,6 +1173,49 @@ private slots:
         QCOMPARE(finished.count(), 1);
     }
 
+    void endingWaitsForTheCopyBeingChecked()
+    {
+        // #388: "end the move" with a copy under its check: the job is over once that is read, so
+        // its record has the torrent whose source copy goes.
+        QSignalSpy finished(m_job, &MoveJob::finished);
+        m_library.add(1, kMiB);
+        m_library.add(2, 2 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1, 2}), QStringLiteral("home")));
+        pointCopy(1);
+        checkingPoll(1, 0.6);
+        m_job->end();
+        QCOMPARE(m_job->state(), MoveJob::State::Ending);
+        QCOMPARE(finished.count(), 0);
+        stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+        QCOMPARE(m_job->state(), MoveJob::State::Ended);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(m_job->movedFrom().keys(), QStringList({hashOf(1)}));
+        // The one behind it was never touched.
+        QCOMPARE(m_pointed.size(), 1);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+    }
+
+    void endingStartsACopyThatNeverGotThere()
+    {
+        // #388: stopped by the job, its re-point lost: not sent again once the move ends, and not
+        // left stopped.
+        m_library.add(1, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        QCOMPARE(m_stopped.size(), 1);
+        m_job->end();
+        QCOMPARE(m_job->state(), MoveJob::State::Ending);
+        for (int i = 0; i < 3 && m_job->state() == MoveJob::State::Ending; ++i) {
+            wait(11);
+            poll();
+        }
+        QCOMPARE(m_job->state(), MoveJob::State::Ended);
+        QCOMPARE(m_pointed.size(), 1);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+    }
+
     void aWayBackThatFailsDoesNotHoldTheJobForGood()
     {
         // #378: every way it can stop ends the wait. Removed on the way:

@@ -497,6 +497,9 @@ private:
     static bool checkEnded(const Entry &entry, const Torrent &torrent, const QDateTime &at);
     void restoreCopies();
     void settle();
+    /// "End the move" can take effect: nothing of the job's is under way with the server.
+    bool canEnd() const;
+    void finishEnded();
     void checkStuck();
     void landed(Entry &entry);
     void finishTorrents();

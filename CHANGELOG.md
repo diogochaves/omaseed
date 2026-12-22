@@ -195,6 +195,10 @@ before it will tag a release.
   a folder's move. Stopped there in a move that had waited behind another, or in a move back, omaseed
   started again with nothing left to carry and a green band, the files split between the two
   folders. It now goes on from where it was. (#388)
+- **Ending a move waits for the copy it is checking.** A copy already at the destination that passed its
+  check just after "end the move" had its old files deleted, but the move was already in the history
+  without it, or in no history at all, with no way to move it back. Closed at that moment, the torrent
+  stayed stopped. (#388)
 
 ## v0.30.1 — 2026-12-22
 

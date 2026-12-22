@@ -625,18 +625,38 @@ void MoveJob::end()
 {
     if (m_state != State::Running && m_state != State::Pausing && m_state != State::Paused)
         return;
-    // Stuck: what is with the server may never land; the job ends now, and a late landing
-    // still counts on the next polls.
-    // A short copy on its way back is seen home first (#378): Ending until then.
-    if ((withServer() == 0 || m_pauseReason == PauseReason::Stuck) && copiesGoingBack() == 0) {
-        m_endedAt = now();
-        setState(State::Ended);
-        touch();
-        Q_EMIT finished();
+    if (canEnd()) {
+        finishEnded();
         return;
     }
     setState(State::Ending);
     touch();
+}
+
+bool MoveJob::canEnd() const
+{
+    // Stuck: what is with the server may never land; the job ends now, and a late landing
+    // still counts on the next polls.
+    // A copy being checked lands like any other, its source deleted (#388), and a short one on
+    // its way back is seen home (#378): Ending until then.
+    return (withServer() == 0 || m_pauseReason == PauseReason::Stuck) && copiesBusy() == 0 &&
+           copiesGoingBack() == 0;
+}
+
+void MoveJob::finishEnded()
+{
+    m_endedAt = now();
+    setState(State::Ended);
+    // A copy the job stopped but whose re-point was lost is where it was: it runs again.
+    QStringList stopped;
+    for (const Entry &entry : std::as_const(m_entries)) {
+        if (entry.useCopy && entry.step == Step::Waiting && entry.sends > 0 && entry.wasRunning)
+            stopped << entry.hash;
+    }
+    if (!stopped.isEmpty())
+        Q_EMIT startRequested(stopped);
+    touch();
+    Q_EMIT finished();
 }
 
 void MoveJob::keepWaiting()
@@ -1533,11 +1553,8 @@ void MoveJob::settle()
     const int with = withServer();
     if (m_state == State::Pausing && with == 0) {
         setState(State::Paused);
-    } else if (m_state == State::Ending && (with == 0 || m_pauseReason == PauseReason::Stuck) &&
-               copiesGoingBack() == 0) {
-        m_endedAt = now();
-        setState(State::Ended);
-        Q_EMIT finished();
+    } else if (m_state == State::Ending && canEnd()) {
+        finishEnded();
     } else if (m_state == State::Running && with == 0 && waiting() == 0 && copiesBusy() == 0 &&
                copiesGoingBack() == 0) {
         finishTorrents();

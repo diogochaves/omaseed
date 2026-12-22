@@ -1742,7 +1742,7 @@ QVariantMap MoveController::band() const
         headline = tr("Ending the move of %1").arg(name);
         line = tr("%1 · %2 still with %3, which finishes them · nothing more is sent")
                    .arg(moved())
-                   .arg(job.withServer())
+                   .arg(job.withServer() + job.copiesBusy() + job.copiesGoingBack())
                    .arg(engineName());
         actions << action(QStringLiteral("details"), tr("details"));
         break;

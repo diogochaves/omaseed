@@ -4573,3 +4573,6 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
   alone. Whether omaseed sees the server's disks is not known with the server's first answer: a
   carry with no list yet, and ME1's deletes, wait for its save path and free space. After 30
   answers without them the carry is paused, with its resume, rather than ended.
+- **ME3** (C61 FT2, FT5). "End the move" also waits for a copy that is being pointed at or checked, as
+  for what the server is moving; the band counts it in "N still with qBittorrent, which finishes
+  them". One whose re-point was lost isn't sent again: it starts where it was.
