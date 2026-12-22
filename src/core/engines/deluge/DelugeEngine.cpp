@@ -1581,25 +1581,26 @@ Reply<AddResult> *DelugeEngine::addMany(const QList<AddFile> &files,
                       {file.fileName, QString::fromLatin1(file.bytes.toBase64())}});
     for (const QString &url : urls) {
         const bool magnet = url.trimmed().startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive);
-        // #382 (DECISIONS C72): Deluge takes a magnet's file choices, shows them and downloads
-        // every file, as it can't set them before its metadata is in. With the list they were
-        // made on, the magnet goes in as that .torrent, so no file starts that shouldn't;
-        // named by the magnet, as Deluge's own clients do, which it then keeps as its magnet.
-        if (magnet && !options.filePriorities.isEmpty()) {
-            const std::shared_ptr<Prefetch> lookup = m_prefetches.value(url);
-            if (!lookup || !lookup->metadata) {
-                // 400: App asks for the list again, or adds it stopped (#44).
-                return settled<AddResult>(ApiError::fromHttpStatus(
-                    400,
-                    QStringLiteral("core.add_torrent_file: the magnet's file list isn't here "
-                                   "any more, and its file choices go with it")));
-            }
+        // #382, #392 (DECISIONS C72): Deluge takes a magnet's file choices, shows them and
+        // downloads every file, as it can't set them before its metadata is in; and a paused
+        // magnet never gets it, so its files can't be renamed. With its list looked up, the
+        // magnet goes in as that .torrent, its files there from the start; named by the magnet,
+        // as Deluge's own clients do, which it then keeps as its magnet.
+        const std::shared_ptr<Prefetch> lookup = magnet ? m_prefetches.value(url) : nullptr;
+        if (lookup && lookup->metadata) {
             calls.append(
                 {QStringLiteral("core.add_torrent_file"),
                  {url.trimmed(),
                   QString::fromLatin1(torrentOf(lookup->info, url.trimmed()).toBase64())}});
             continue;
         }
+        // The choices go with the list or not at all. 400: App asks for the list again, or adds
+        // the magnet stopped (#44).
+        if (magnet && !options.filePriorities.isEmpty())
+            return settled<AddResult>(ApiError::fromHttpStatus(
+                400,
+                QStringLiteral("core.add_torrent_file: the magnet's file list isn't here any "
+                               "more, and its file choices go with it")));
         calls.append({magnet ? QStringLiteral("core.add_torrent_magnet")
                              : QStringLiteral("core.add_torrent_url"),
                       {url.trimmed()}});

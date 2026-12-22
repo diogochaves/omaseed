@@ -246,6 +246,7 @@ private Q_SLOTS:
     void aMagnetsFilesComeFromThePrefetch();
     void aMagnetsChoicesGoWithItsList();
     void aMagnetsChoicesWithoutTheirListNeverStartIt();
+    void aMagnetsNewNamesAreApplied();
     void aMoveShowsDelugesOwnPercent();
     void aMoveDelugeNeverMadeHasFailed();
     void theStoryTellsOfAMoveDelugeNeverMade();
@@ -1017,6 +1018,60 @@ void TestAppDeluge::aMagnetsChoicesWithoutTheirListNeverStartIt()
              QJsonValue(true));
     QTest::qWait(500);
     QVERIFY(!daemon.lastOf(QStringLiteral("core.resume_torrents")).has_value());
+    app.engine()->stop();
+}
+
+// #392: new names go on after the add, while it is stopped, and need its files: a paused magnet
+// has none on Deluge, so they never went on and it stayed stopped. With its list looked up, the
+// torrent has them at once.
+void TestAppDeluge::aMagnetsNewNamesAreApplied()
+{
+    Daemon daemon;
+    const QString hash =
+        QString::fromLatin1(QCryptographicHash::hash(kTwoFiles, QCryptographicHash::Sha1).toHex());
+    daemon.prefetch = QJsonArray{hash, QString::fromLatin1(kTwoFiles.toBase64())};
+    const auto answer = daemon.web.answer;
+    daemon.web.answer = [&](const QString &method, const QJsonArray &params) -> QJsonValue {
+        // What each add leaves on the daemon: a magnet no files, a .torrent its own.
+        if (method == QLatin1String("core.add_torrent_magnet") ||
+            method == QLatin1String("core.add_torrent_file")) {
+            QJsonObject torrent = daemon.recorded.torrents.value(kMagnet).toObject();
+            torrent.insert(QStringLiteral("hash"), hash);
+            if (method == QLatin1String("core.add_torrent_file"))
+                torrent.insert(QStringLiteral("files"),
+                               QJsonArray{QJsonObject{{"index", 0}, {"path", "pack/a.bin"}},
+                                          QJsonObject{{"index", 1}, {"path", "pack/b.bin"}}});
+            daemon.recorded.torrents.insert(hash, torrent);
+            return hash;
+        }
+        if (method == QLatin1String("core.rename_files"))
+            return {};
+        return answer(method, params);
+    };
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy fetched(&app, &App::metadataFetched);
+    const QVariantMap magnet =
+        app.parseAddable(QStringLiteral("magnet:?xt=urn:btih:%1&dn=pack").arg(hash));
+    app.lookUpMetadata(magnet);
+    QTRY_COMPARE_WITH_TIMEOUT(fetched.count(), 1, 5000);
+    QVariantMap request = fetched.first().first().toMap();
+    request[QStringLiteral("fileRenames")] =
+        QVariantList{QVariantMap{{QStringLiteral("kind"), QStringLiteral("file")},
+                                 {QStringLiteral("from"), QStringLiteral("a.bin")},
+                                 {QStringLiteral("to"), QStringLiteral("one.bin")}}};
+    request[QStringLiteral("renameAnchor")] = QVariantMap{
+        {QStringLiteral("index"), 0}, {QStringLiteral("path"), QStringLiteral("a.bin")}};
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.addTorrent(request);
+    QTRY_VERIFY_WITH_TIMEOUT(!failed.isEmpty() ||
+                                 daemon.lastOf(QStringLiteral("core.resume_torrents")).has_value(),
+                             8000);
+    QVERIFY2(failed.isEmpty(), qPrintable(failed.value(0).value(1).toString()));
+    QCOMPARE(
+        daemon.lastOf(QStringLiteral("core.rename_files"))->params,
+        QJsonArray({hash, QJsonArray{QJsonValue(QJsonArray{0, QStringLiteral("pack/one.bin")})}}));
+    QCOMPARE(daemon.idsOf(QStringLiteral("core.resume_torrents")).last(), QStringList({hash}));
     app.engine()->stop();
 }
 

@@ -468,8 +468,18 @@ void TestDelugeEngineLive::aMagnetsChoicesReachTheDaemon()
                                           "&tr=http%3A%2F%2F127.0.0.1%3A9%2Ftwo");
     QTRY_VERIFY_WITH_TIMEOUT(ok(m_engine->fetchMetadata(magnet)).ready, 30000);
 
+    // #392: added stopped, its files are there to rename.
     AddOptions options;
     options.savePath = m_dir.path();
+    options.stopped = true;
+    ok(m_engine->addUrls({magnet}, options));
+    const QString top = QStringLiteral("omaseed live magnet/");
+    QCOMPARE(paths(hash).value(0), top + QStringLiteral("a.bin"));
+    ok(m_engine->renameFile(hash, top + QStringLiteral("a.bin"), top + QStringLiteral("one.bin")));
+    QTRY_COMPARE_WITH_TIMEOUT(paths(hash).value(0), top + QStringLiteral("one.bin"), 5000);
+    ok(m_engine->remove({hash}, true));
+
+    options.stopped.reset();
     options.filePriorities = {FilePriority::Normal, FilePriority::Skip, FilePriority::Normal};
     QCOMPARE(ok(m_engine->addUrls({magnet}, options)).addedIds, QStringList({hash}));
     const auto status = [&]() {

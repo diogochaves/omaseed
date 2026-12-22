@@ -158,6 +158,8 @@ before it will tag a release.
 - **Files unticked in a magnet's list stay out on Deluge.** Deluge showed them as skipped and downloaded
   them all the same. The choices now count from the start; if the list is lost before the add and
   can't be had again, the torrent goes in stopped and omaseed says the choices weren't set. (#382)
+- **Files renamed in a magnet's list keep their new names on Deluge.** The names were never applied, and
+  the torrent was left stopped. (#392)
 - **A magnet's numbered trackers (`tr.1=`, `tr.2=`) are read.** They were left out of what the add
   sheet shows. (#382)
 

@@ -4502,3 +4502,5 @@ in, the refusal is the answer, as it was.
   the metadata is in: nothing unticked starts in between, and nothing depends on omaseed being
   there. With the list gone it is looked up again (#44's way); if that fails, the magnet is added
   stopped (ST1), stays so, and the footer says the choices weren't set.
+- **ST3.** Any magnet whose list omaseed has looked up is added that way, choices or not: added
+  stopped it has its files at once, so new names go on (#392) and the Files tab can choose.
