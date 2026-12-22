@@ -37,8 +37,13 @@ struct Result
     bool all() const { return files > 0 && found == files; }
 };
 
-/// `files` looked for under `localFolder` (no trailing '/' needed).
-Result check(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat);
+/// `files` looked for under `localFolder` (no trailing '/' needed). `unfinished`: what the engine
+/// adds to an unfinished file's name and looks for in a recheck (".!qB", ".part"; #389), "" for
+/// nothing: a file not complete yet is found by that name too.
+Result check(const QList<ContentFile> &files,
+             const QString &localFolder,
+             const Stat &stat,
+             const QString &unfinished = {});
 
 /// A file's length and the bytes the disk gives it (`st_blocks` × 512).
 struct Space
@@ -57,7 +62,8 @@ bool holdsData(const Space &space);
 /// `do remove`'s guard (C50 GT1, C56 RF3): which of `files` are under `localFolder` holding
 /// their data, whatever their size, skipped ones too (`found` of `files`; `firstMissing` stays
 /// the first not found). A placeholder goes in `placeholders`, not in `found`. Any found
-/// means the torrent still has files there.
+/// means the torrent still has files there. An unfinished file's own names count as the file
+/// (NAME.!qB, NAME.part; #389), whatever the engine and its progress: `held` has NAME.
 Result present(const QList<ContentFile> &files, const QString &localFolder, const StatSpace &stat);
 
 /// The mount points this machine has now (/proc/self/mountinfo) and the ones /etc/fstab

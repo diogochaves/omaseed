@@ -10,7 +10,10 @@
 
 namespace omaseed::core::LocateCheck {
 
-Result check(const QList<ContentFile> &files, const QString &localFolder, const Stat &stat)
+Result check(const QList<ContentFile> &files,
+             const QString &localFolder,
+             const Stat &stat,
+             const QString &unfinished)
 {
     Result result;
     QString folder = localFolder;
@@ -20,9 +23,11 @@ Result check(const QList<ContentFile> &files, const QString &localFolder, const 
         if (file.priority && *file.priority == 0)
             continue; // Q9: a skipped file isn't required
         ++result.files;
-        const std::optional<qint64> size =
-            stat ? stat(folder + QLatin1Char('/') + file.path) : std::nullopt;
         const bool complete = file.progress >= 1.0;
+        const QString path = folder + QLatin1Char('/') + file.path;
+        std::optional<qint64> size = stat ? stat(path) : std::nullopt;
+        if (stat && !size && !complete && !unfinished.isEmpty())
+            size = stat(path + unfinished);
         const bool fits = size.has_value() && (complete ? *size == file.size : *size <= file.size);
         if (fits) {
             ++result.found;
@@ -47,15 +52,25 @@ Result present(const QList<ContentFile> &files, const QString &localFolder, cons
         folder.chop(1);
     for (const ContentFile &file : files) {
         ++result.files;
-        const std::optional<Space> space =
-            stat ? stat(folder + QLatin1Char('/') + file.path) : std::nullopt;
-        if (space.has_value() && holdsData(*space)) {
+        std::optional<Space> held;
+        bool there = false;
+        for (const char *suffix : {"", ".!qB", ".part"}) {
+            const std::optional<Space> space =
+                stat ? stat(folder + QLatin1Char('/') + file.path + QLatin1String(suffix))
+                     : std::nullopt;
+            there = there || space.has_value();
+            if (space.has_value() && holdsData(*space)) {
+                held = space;
+                break;
+            }
+        }
+        if (held) {
             ++result.found;
-            result.bytes += space->allocated;
+            result.bytes += held->allocated;
             result.held << file.path;
             continue;
         }
-        if (space.has_value())
+        if (there)
             result.placeholders << file.path;
         if (result.firstMissing.isEmpty())
             result.firstMissing = file.path;

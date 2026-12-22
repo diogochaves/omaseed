@@ -146,6 +146,26 @@ private slots:
         QCOMPARE(result.firstMissing, QStringLiteral("Rec/02.flac"));
     }
 
+    // #389: an unfinished file goes by NAME.!qB (qBittorrent) or NAME.part (Transmission) on
+    // disk; it is the torrent's all the same, named as the torrent lists it.
+    void presentSeesUnfinishedNames()
+    {
+        const QList<ContentFile> files{file(QStringLiteral("Ep/1.mkv"), 1000, 0.7),
+                                       file(QStringLiteral("Ep/2.mkv"), 1000, 0.7),
+                                       file(QStringLiteral("Ep/3.mkv"), 1000, 0.0)};
+        const auto result = LocateCheck::present(
+            files,
+            QStringLiteral("/d"),
+            spaces({{QStringLiteral("/d/Ep/1.mkv"), {1000, 0}}, // an empty shell beside it
+                    {QStringLiteral("/d/Ep/1.mkv.!qB"), {700, 4096}},
+                    {QStringLiteral("/d/Ep/2.mkv.part"), {700, 4096}},
+                    {QStringLiteral("/d/Ep/3.mkv.part"), {1000, 0}}}));
+        QCOMPARE(result.found, 2);
+        QCOMPARE(result.held,
+                 QStringList({QStringLiteral("Ep/1.mkv"), QStringLiteral("Ep/2.mkv")}));
+        QCOMPARE(result.placeholders, QStringList{QStringLiteral("Ep/3.mkv")});
+    }
+
     // C56 RF3 (#344): a file at its full length the disk holds less than half of is a
     // pre-allocated placeholder, not the torrent's data.
     void presentSkipsPlaceholders()

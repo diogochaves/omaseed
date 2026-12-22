@@ -64,6 +64,10 @@ before it will tag a release.
   the only copy. Such a plan is now refused before anything is asked, whichever line comes first,
   and so is a move that would take those files elsewhere; a delete, a remove or a move after
   a locate waits until the server shows where the torrent is. (#389)
+- **An agent's `do remove` and `do locate` see unfinished files.** qBittorrent can name one
+  `NAME.!qB` and Transmission `NAME.part`; looking for `NAME` alone, `do remove` told you none of
+  the torrent's files was on disk while they were, and `do locate` refused the folder that held
+  them. (#389)
 
 ## v0.30.1 — 2026-12-22
 

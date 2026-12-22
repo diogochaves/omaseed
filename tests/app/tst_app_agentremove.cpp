@@ -304,6 +304,8 @@ private slots:
     void keepFailureRefusesTheRemove();
     void dryRunSendsNothing();
     void aPlaceholderIsNotItsFiles();
+    void anUnfinishedFileStillThereIsNotRemovable_data();
+    void anUnfinishedFileStillThereIsNotRemovable();
     void aFileBeingDownloadedIsNamed();
     void aRefusalNamesTheDownload();
     void addBackAddsItStoppedWhereItWas();
@@ -634,6 +636,28 @@ void TestAppAgentRemove::dryRunSendsNothing()
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/export"), 0);
     QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// #389, GT1: an unfinished file is there under the engine's own name for it.
+void TestAppAgentRemove::anUnfinishedFileStillThereIsNotRemovable_data()
+{
+    QTest::addColumn<QString>("suffix");
+    QTest::newRow("qBittorrent") << QStringLiteral(".!qB");
+    QTest::newRow("Transmission") << QStringLiteral(".part");
+}
+
+void TestAppAgentRemove::anUnfinishedFileStillThereIsNotRemovable()
+{
+    QFETCH(QString, suffix);
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Unicode Pack/b.txt") + suffix, 10));
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, removeJson({kPack}, true));
+    QCOMPARE(codeOf(object), QStringLiteral("not-removable"));
+    QVERIFY2(messageOf(object).startsWith(
+                 QStringLiteral("Not removed: Unicode Pack has its files (1 of 2 at %1).\n")
+                     .arg(m_qbt.savePath)),
+             qPrintable(messageOf(object)));
 }
 
 // C56 RF3 (#344): a file pre-allocated at its full length holds none of its bytes: the torrent's

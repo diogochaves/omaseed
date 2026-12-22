@@ -11,6 +11,7 @@
 #include "core/ServerStore.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
+#include "core/engines/qbt/ServerPreferences.hpp"
 #include "ui/app/AgentAsk.hpp"
 #include "ui/app/AgentDo.hpp"
 #include "ui/app/AgentService.hpp"
@@ -61,8 +62,9 @@ struct Item
 /// moving nothing: the files are already where it points) and recheck.
 struct Qbt
 {
-    QString savePath;      ///< the default save path, as the server says it
-    QString localSavePath; ///< the same folder on this machine (its free space)
+    QString savePath;             ///< the default save path, as the server says it
+    QString localSavePath;        ///< the same folder on this machine (its free space)
+    bool unfinishedNames = false; ///< "Append .!qB to unfinished files"
     QHash<QString, Item> items;
 
     QByteArray answer(const Recorded &request)
@@ -73,10 +75,12 @@ struct Qbt
         if (target.startsWith("/api/v2/app/webapiVersion"))
             return httpResponse(200, "OK", "2.15.1");
         if (target.startsWith("/api/v2/app/preferences"))
-            return httpResponse(
-                200,
-                "OK",
-                QJsonDocument(QJsonObject{{QStringLiteral("save_path"), savePath}}).toJson());
+            return httpResponse(200,
+                                "OK",
+                                QJsonDocument(QJsonObject{{QStringLiteral("save_path"), savePath},
+                                                          {QStringLiteral("incomplete_files_ext"),
+                                                           unfinishedNames}})
+                                    .toJson());
         if (target.startsWith("/api/v2/sync/maindata")) {
             QJsonObject torrents;
             for (auto it = items.cbegin(); it != items.cend(); ++it) {
@@ -217,6 +221,7 @@ private slots:
     void foundRepointsAndRechecks();
     void noneFoundIsNotFound();
     void partialFindIsNotFound();
+    void unfinishedNamesAreFound();
     void filesNotMissingIsRefused();
     void incompleteFolderIsRefused();
     void askShowsTheFolderAndTheFind();
@@ -412,6 +417,33 @@ void TestAppAgentLocate::partialFindIsNotFound()
              QStringLiteral("Not located: found 2 of 3 files; 1 missing, the first "
                             "“02.flac”. A recheck there would download them again."));
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
+// #389: an unfinished file named NAME.!qB is found while qBittorrent names them so; with the
+// setting off it looks for NAME alone, so a recheck there wouldn't find it.
+void TestAppAgentLocate::unfinishedNamesAreFound()
+{
+    m_qbt.items[kLantern].progress = 0.5;
+    const QString found = path(QStringLiteral("found"));
+    const QString file = found + QStringLiteral("/Lantern Festival/b.flac");
+    QVERIFY(QFile::rename(file, file + QStringLiteral(".!qB")));
+    start();
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    QCOMPARE(codeOf(run(*m_service, locateJson(kLantern, found))), QStringLiteral("not-found"));
+
+    m_qbt.unfinishedNames = true;
+    m_app->serverPrefs()->reload();
+    QTRY_VERIFY(m_app->serverPrefs()->value(QStringLiteral("incomplete_files_ext")).toBool());
+    const QJsonObject object = run(*m_service, locateJson(kLantern, found));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(m_qbt.items.value(kLantern).savePath, found);
+
+    // A finished file has its own name: NAME.!qB isn't it.
+    m_qbt.items[kLantern].progress = 1.0;
+    m_qbt.items[kLantern].savePath = m_qbt.savePath;
+    m_qbt.items[kLantern].state = QStringLiteral("missingFiles");
+    QTRY_COMPARE(m_app->engine()->torrents()->torrent(kLantern).savePath, m_qbt.savePath);
+    QCOMPARE(codeOf(run(*m_service, locateJson(kLantern, found))), QStringLiteral("not-found"));
 }
 
 // GT2: a torrent whose files are all where it is isn't missing them: that's a move.

@@ -2381,6 +2381,14 @@ void AgentDo::locateFound(const QString &json,
     const core::TorrentModel *model = m_app->engine()->torrents();
     const core::ProblemLog *problems = m_app->engine()->problems();
     const core::FreeSpaceProbe &probe = m_app->freeSpaceProbe();
+    // #389: the name a recheck finds an unfinished file by besides its own: Transmission looks for
+    // NAME.part whatever its setting (C64), qBittorrent for NAME.!qB while it names them so.
+    const QString unfinished =
+        current.engine == QLatin1String("transmission") ? QStringLiteral(".part")
+        : current.engine == QLatin1String("qbittorrent") &&
+                m_app->serverPrefs()->value(QStringLiteral("incomplete_files_ext")).toBool()
+            ? QStringLiteral(".!qB")
+            : QString();
 
     struct Found
     {
@@ -2402,7 +2410,8 @@ void AgentDo::locateFound(const QString &json,
         }
         const core::Torrent &torrent = model->torrent(hash);
         const QList<core::ContentFile> list = files.value(hash);
-        const LocateCheck::Result find = LocateCheck::check(list, localTo, LocateCheck::statLocal);
+        const LocateCheck::Result find =
+            LocateCheck::check(list, localTo, LocateCheck::statLocal, unfinished);
         if (find.files == 0) {
             refuse(
                 QStringLiteral("Not located: %1 lists no file to look for yet.").arg(torrent.name));
@@ -2414,7 +2423,8 @@ void AgentDo::locateFound(const QString &json,
             problems != nullptr ? problems->problem(hash) : core::TorrentProblem();
         if (!saysMissing(torrent, problem)) {
             const QString here = probe.localPathFor(torrent.savePath);
-            if (here.isEmpty() || LocateCheck::check(list, here, LocateCheck::statLocal).all()) {
+            if (here.isEmpty() ||
+                LocateCheck::check(list, here, LocateCheck::statLocal, unfinished).all()) {
                 const bool same = core::SharedData::normalize(torrent.savePath) ==
                                   core::SharedData::normalize(to);
                 if (same) {

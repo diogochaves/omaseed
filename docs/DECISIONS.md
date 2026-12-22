@@ -4414,6 +4414,9 @@ server writes them" and C56 RF2.
   plan) or an earlier `move` points a torrent at is refused at the check (`shares-files`,
   `splits-shared`). At its turn such a line waits until the server says every torrent the plan
   located is where it was pointed, or fails after 15 s.
+- **FP11** (#389, C50 GT1, GT2). `do remove` counts NAME.!qB and NAME.part as NAME on every engine.
+  `do locate` finds an unfinished file by such a name only where a recheck would: `.part` on
+  Transmission, `.!qB` on qBittorrent while its setting is on, neither on Deluge.
 
 ## C69 — Adding again: nothing goes before it can come back (#389; assumed 2026-12-22)
 
