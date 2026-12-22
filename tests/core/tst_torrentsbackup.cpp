@@ -289,6 +289,7 @@ public:
     QString loses;               ///< the end of a path whose next request is lost, `onLost` run
     std::function<void()> onLost;
     QByteArray duplicates; ///< what an add that adds nothing answers; "" 409
+    qint64 clockOff = 0;   ///< its clock, in seconds from this machine's
     /// What torrents/info says of a torrent beside its hash: when it was added, where, its state.
     QHash<QString, QJsonObject> rows;
 
@@ -401,11 +402,12 @@ private:
                 if (added.contains(id))
                     continue;
                 added.insert(id, bytes);
-                rows.insert(id,
-                            {{QStringLiteral("added_on"), QDateTime::currentSecsSinceEpoch()},
-                             {QStringLiteral("save_path"),
-                              QString::fromUtf8(addFields.constLast().value("savepath"))},
-                             {QStringLiteral("state"), QStringLiteral("stoppedDL")}});
+                rows.insert(
+                    id,
+                    {{QStringLiteral("added_on"), QDateTime::currentSecsSinceEpoch() + clockOff},
+                     {QStringLiteral("save_path"),
+                      QString::fromUtf8(addFields.constLast().value("savepath"))},
+                     {QStringLiteral("state"), QStringLiteral("stoppedDL")}});
                 any = true;
             }
             if (const auto hook = std::exchange(onAdd, {}))
@@ -1467,6 +1469,77 @@ private Q_SLOTS:
     }
 
     // #387: the journal's word that an add was sent doesn't make the torrent the import's.
+    // #387: a torrent the person added since the plan was made, sent in a batch with another. An
+    // answer that names no torrent, or says one is there, doesn't make it the import's.
+    void aTorrentAddedSinceThePlanIsNotTheImports_data()
+    {
+        QTest::addColumn<bool>("readable"); // the other one; not: 415, then each on its own
+        QTest::addColumn<int>("clockOff");
+        QTest::newRow("beside a good one") << true << 0;
+        QTest::newRow("beside one that can't be read") << false << 0;
+        QTest::newRow("the server's clock is off") << true << 7200;
+    }
+
+    void aTorrentAddedSinceThePlanIsNotTheImports()
+    {
+        QFETCH(bool, readable);
+        QFETCH(int, clockOff);
+        QTemporaryDir dir;
+        QList<QPair<TorrentRecord, QByteArray>> torrents;
+        for (const QByteArray &bytes :
+             {fixture(QStringLiteral("single_file_v1.torrent")),
+              readable ? fixture(QStringLiteral("multi_file_v1_unicode.torrent"))
+                       : duplicateFilesTorrent("short", threeHashes().left(64))}) {
+            const TorrentFile parsed = TorrentFile::parse(bytes);
+            TorrentRecord r = record(parsed.torrentId(), QStringLiteral("/d"), 100, QString());
+            r.infohashV1 = parsed.infoHashV2.isEmpty() ? parsed.infoHashV1 : QString();
+            r.infohashV2 = parsed.infoHashV2;
+            torrents.append({r, bytes});
+        }
+        TorrentRecord &theirs = torrents[0].first;
+        theirs.name = QStringLiteral("theirs");
+        theirs.renamed = {{0, QStringLiteral("old.bin"), QStringLiteral("new.bin")}};
+        const QString other = torrents.at(1).first.id;
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        QVERIFY(writeExport(path, manifest(), torrents));
+        const auto contents = TorrentsBackup::read(path);
+        QVERIFY(contents.has_value());
+
+        FakeQbt server;
+        server.clockOff = clockOff;
+        server.files = {QStringLiteral("old.bin")};
+        server.added.insert(theirs.id, torrents.at(0).second);
+        server.rows.insert(
+            theirs.id,
+            {{QStringLiteral("added_on"), QDateTime::currentSecsSinceEpoch() + clockOff - 3600},
+             {QStringLiteral("save_path"), QStringLiteral("/d")},
+             {QStringLiteral("state"), QStringLiteral("stoppedUP")}});
+        server.checked = [](const QString &, int) {
+            return QJsonObject{{QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                               {QStringLiteral("progress"), 1.0},
+                               {QStringLiteral("amount_left"), 0}};
+        };
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsImport::Options options;
+        options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
+        options.pollMs = 20;
+        TorrentsImport import(&client);
+        QSignalSpy finished(&import, &TorrentsImport::finished);
+        import.start(*contents, TorrentsImport::plan(*contents, {}), options);
+        QVERIFY(finished.wait(20000));
+        const auto outcome = finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+        QVERIFY2(outcome.complete, qPrintable(outcome.errors.join(u"; ")));
+        QVERIFY2(outcome.errors.contains(QStringLiteral("theirs was not added")),
+                 qPrintable(outcome.errors.join(u"; ")));
+        QCOMPARE(outcome.errors.size(), readable ? 1 : 2);
+        QCOMPARE(outcome.added, readable ? 1 : 0);
+        QCOMPARE(server.started, readable ? QStringList({other}) : QStringList());
+        for (const auto &[what, form] : std::as_const(server.posts))
+            QVERIFY2(!form.toString().contains(theirs.id), qPrintable(what));
+        QVERIFY(!QFile::exists(options.journalPath));
+    }
+
     void aTorrentAddedByHandIsNotTheImports_data()
     {
         QTest::addColumn<bool>("before"); // there before the add, which so changes nothing

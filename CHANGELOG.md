@@ -212,6 +212,9 @@ before it will tag a release.
   `.torrent` or a dead link among several made the whole add read as failed, and those that did go in
   got no speed limit (Transmission) or label (Deluge). They now get them, and the sheet stays open
   with what was refused and why. (#387)
+- **An import never takes a torrent you added meanwhile for its own.** Added by hand while the import's
+  sheet was open, on a qBittorrent that doesn't say which torrents an add took, or beside a `.torrent`
+  it couldn't read, it was renamed, checked and started as the file had it. It is now left alone. (#387)
 - **Renaming a folder on Deluge leaves its neighbours alone.** Renaming "Season 1" also moved the files
   of "Season 10" and "Season 1 extras", into folders nobody asked for, and renaming it back didn't
   undo that. (#381)

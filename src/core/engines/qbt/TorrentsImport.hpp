@@ -169,6 +169,11 @@ private:
     /// answered, may have put it there: confirmSent() then says (#387).
     bool alreadyThere(int index);
     void acceptAdded(const QList<Item> &items, const QByteArray &answer);
+    void take(const Item &item);
+    /// #387: the ones of `m_unproved` this run's add made, taken; the rest are the person's.
+    /// `rows` is what the server lists of them, by hash.
+    void proveAdded(const QHash<QString, QJsonObject> &rows);
+    bool isSentAdd(int index, const QDateTime &sent, const QJsonObject &row) const;
     void addAnswered(const std::shared_ptr<int> &waiting);
     void awaitAdded(int attempt);
     /// #387: `m_plan.finish` without the torrents an unanswered add doesn't make the import's.
@@ -200,6 +205,13 @@ private:
     QList<int> m_order;  ///< plan.add + plan.magnets, queue order first
     QList<int> m_late;   ///< duplicates of an add an earlier run never heard back from
     QList<Item> m_items; ///< the batch on its way
+    /// A request's torrents whose answer didn't say which it added.
+    struct Unproved
+    {
+        QList<Item> items;
+        bool some = false; ///< it said that it added at least one
+    };
+    QList<Unproved> m_unproved;
     QList<int> m_queued; ///< indexes to move to the bottom of the queue, in order
     QHash<QString, Item> m_byId;
     QStringList m_checking; ///< ids the check waits for

@@ -4557,6 +4557,10 @@ length and drops any other without a word.
   started, so its state isn't asked. Measured on the three playgrounds: the server's time is the
   add's own second. An earlier run's time outlives a second send that adds nothing (a duplicate, or the
   run stopped before it): the late torrent may be that first add's, and the run asks the same way.
+  The answer of an add that doesn't say which torrents went in is asked the same way: "Ok." to several
+  at once (a qBittorrent that sends no ids), and a 409 for one sent again alone after its batch was
+  refused. "Ok." says that at least one went in, so when none fits that time the server's clock is
+  off, and the last one added there gives it.
 - **IM3** (#387, #393). A torrent whose check is over stays in the journal until automatic management
   and its start are answered. A server lost there ends the run, as anywhere else; refused, the
   torrent is counted as left stopped, and stays in the journal for the next import to ask again.

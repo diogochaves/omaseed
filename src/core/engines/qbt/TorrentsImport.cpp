@@ -32,6 +32,17 @@ bool fine(const ApiError &error)
     return !error.isError() || error.kind() == ApiError::Kind::Conflict;
 }
 
+/// torrents/info's rows by hash.
+QHash<QString, QJsonObject> byHash(const QJsonArray &list)
+{
+    QHash<QString, QJsonObject> rows;
+    for (const QJsonValue &v : list) {
+        const QJsonObject row = v.toObject();
+        rows.insert(row.value(QStringLiteral("hash")).toString().toLower(), row);
+    }
+    return rows;
+}
+
 constexpr int kChunk = 100;    ///< hashes per recheck, start or info request
 constexpr int kQuietPolls = 3; ///< polls with nothing checking before an unseen one settles
 
@@ -101,6 +112,7 @@ void TorrentsImport::start(const TorrentsBackup::Contents &contents,
     m_options.batch = std::max(1, m_options.batch);
     m_outcome = Outcome();
     m_items.clear();
+    m_unproved.clear();
     m_late.clear();
     m_byId.clear();
     m_queued.clear();
@@ -501,10 +513,10 @@ void TorrentsImport::sendAdd(const std::shared_ptr<AddGroup> &group,
                         .arg(record(group->items.constFirst().index).name));
                 return addAnswered(waiting);
             }
-            // Sent again on its own after its batch was refused: qBittorrent had added it
-            // before it came to the one it couldn't read, and now says it is there (409).
+            // Sent again on its own after its batch was refused, and there (409): qBittorrent had
+            // added it before it came to the one it couldn't read, or the person has.
             if (error.kind() == ApiError::Kind::Conflict && group->again) {
-                acceptAdded(group->items, QByteArray());
+                m_unproved.append({group->items, false});
                 return addAnswered(waiting);
             }
             // 409: none of them went in, each is there already (#387). After any other error
@@ -542,6 +554,11 @@ void TorrentsImport::acceptAdded(const QList<Item> &items, const QByteArray &ans
             ids.insert(id.toString().toLower());
     }
     const bool refused = body == "Fails.";
+    // Of several, "Ok." says that one went in: the others may be the person's (#387).
+    if (!refused && !knows && items.size() > 1) {
+        m_unproved.append({items, true});
+        return;
+    }
     for (const Item &item : items) {
         const TorrentRecord &rec = record(item.index);
         const QStringList recIds = rec.ids();
@@ -556,15 +573,65 @@ void TorrentsImport::acceptAdded(const QList<Item> &items, const QByteArray &ans
             m_outcome.errors.append(QStringLiteral("%1 was not added").arg(rec.name));
             continue;
         }
-        m_journal.sending.remove(rec.id);
-        m_journal.stages.insert(rec.id, QStringLiteral("added"));
-        m_byId.insert(rec.id, item);
-        m_items.append(item);
-        if (rec.isMagnet())
-            ++m_outcome.magnets;
-        else
-            ++m_outcome.added;
+        take(item);
     }
+}
+
+void TorrentsImport::take(const Item &item)
+{
+    const TorrentRecord &rec = record(item.index);
+    m_journal.sending.remove(rec.id);
+    m_journal.stages.insert(rec.id, QStringLiteral("added"));
+    m_byId.insert(rec.id, item);
+    m_items.append(item);
+    if (rec.isMagnet())
+        ++m_outcome.magnets;
+    else
+        ++m_outcome.added;
+}
+
+bool TorrentsImport::isSentAdd(int index, const QDateTime &sent, const QJsonObject &row) const
+{
+    const TorrentRecord &rec = record(index);
+    const QString state = row.value(QStringLiteral("state")).toString();
+    // Sent stopped, all but a link: one that runs has been taken in hand.
+    const bool idle = rec.isMagnet() || isChecking(state) ||
+                      QbtTranslate::status(state).phase == TorrentPhase::Stopped;
+    return idle && TorrentsImportPlan::isSentAdd(sent,
+                                                 mapPath(rec.savePath, m_options.rows),
+                                                 row.value(QStringLiteral("added_on")).toInteger(),
+                                                 row.value(QStringLiteral("save_path")).toString());
+}
+
+void TorrentsImport::proveAdded(const QHash<QString, QJsonObject> &rows)
+{
+    for (const Unproved &group : std::exchange(m_unproved, {})) {
+        QSet<int> ours;
+        qint64 newest = 0;
+        for (const Item &item : group.items) {
+            const QString id = record(item.index).id;
+            const QJsonObject row = rows.value(id);
+            newest = std::max(newest, row.value(QStringLiteral("added_on")).toInteger());
+            if (isSentAdd(item.index, m_journal.sending.value(id), row))
+                ours.insert(item.index);
+        }
+        if (ours.isEmpty() && group.some) {
+            // One of them is, so the server's clock is off: by its own, the last added was now.
+            const QDateTime sent = QDateTime::fromSecsSinceEpoch(newest - 60);
+            for (const Item &item : group.items) {
+                if (isSentAdd(item.index, sent, rows.value(record(item.index).id)))
+                    ours.insert(item.index);
+            }
+        }
+        for (const Item &item : group.items) {
+            if (ours.contains(item.index))
+                take(item);
+            else if (!alreadyThere(item.index))
+                m_outcome.errors.append(
+                    QStringLiteral("%1 was not added").arg(record(item.index).name));
+        }
+    }
+    followUps(0);
 }
 
 bool TorrentsImport::alreadyThere(int index)
@@ -588,29 +655,33 @@ void TorrentsImport::awaitAdded(int attempt)
     // qBittorrent answers an add before the torrent is in its session: torrents/files says 404
     // for a moment. The batch's steps wait until every one of them is listed.
     QStringList ids;
-    for (const Item &item : std::as_const(m_items))
+    QHash<QString, QString> names;
+    QList<Item> items = m_items;
+    for (const Unproved &group : std::as_const(m_unproved))
+        items += group.items;
+    for (const Item &item : std::as_const(items)) {
         ids.append(record(item.index).id);
+        names.insert(ids.constLast(), record(item.index).name);
+    }
     if (ids.isEmpty())
         return followUps(0);
     const int generation = m_generation;
     TorrentsInfoQuery query;
     query.hashes = ids;
     m_client->torrentsInfo(query)->then(
-        this, [this, generation, attempt, ids](const Result<QJsonArray> &r) {
+        this, [this, generation, attempt, ids, names](const Result<QJsonArray> &r) {
             if (!live(generation))
                 return;
             if (r.isError())
                 return fail(r.error().toString());
-            QSet<QString> listed;
-            for (const QJsonValue &v : r.value())
-                listed.insert(v.toObject().value(QStringLiteral("hash")).toString().toLower());
+            const QHash<QString, QJsonObject> listed = byHash(r.value());
             if (listed.size() >= ids.size())
-                return followUps(0);
+                return proveAdded(listed);
             if (attempt >= 150) { // 30 s
                 for (const QString &id : ids) {
                     if (!listed.contains(id))
                         return fail(QStringLiteral("%1 did not show up after its add")
-                                        .arg(record(m_byId.value(id).index).name));
+                                        .arg(names.value(id)));
                 }
             }
             QTimer::singleShot(200, this, [this, generation, attempt] {
@@ -639,24 +710,11 @@ void TorrentsImport::confirmSent()
                 return;
             if (r.isError())
                 return fail(r.error().toString());
-            QHash<QString, QJsonObject> rows;
-            for (const QJsonValue &v : r.value()) {
-                const QJsonObject row = v.toObject();
-                rows.insert(row.value(QStringLiteral("hash")).toString().toLower(), row);
-            }
+            const QHash<QString, QJsonObject> rows = byHash(r.value());
             for (auto it = indexOf.cbegin(); it != indexOf.cend(); ++it) {
                 const TorrentRecord &rec = record(it.value());
-                const QJsonObject row = rows.value(it.key());
                 const QDateTime sent = m_journal.sending.take(rec.id);
-                const QString state = row.value(QStringLiteral("state")).toString();
-                // Sent stopped, all but a link: one that runs has been taken in hand.
-                const bool idle = rec.isMagnet() || isChecking(state) ||
-                                  QbtTranslate::status(state).phase == TorrentPhase::Stopped;
-                if (idle && TorrentsImportPlan::isSentAdd(
-                                sent,
-                                mapPath(rec.savePath, m_options.rows),
-                                row.value(QStringLiteral("added_on")).toInteger(),
-                                row.value(QStringLiteral("save_path")).toString())) {
+                if (isSentAdd(it.value(), sent, rows.value(it.key()))) {
                     m_journal.stages.insert(rec.id, QStringLiteral("added"));
                 } else {
                     m_plan.finish.removeAll(it.value());
