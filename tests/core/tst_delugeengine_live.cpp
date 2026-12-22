@@ -3,20 +3,24 @@
 // on. Proves that what the fake deluge-web in tst_delugeengine checks is what a real 2.2 takes:
 // every call's method, params and option names are accepted, and each change shows up on the
 // server and in the poll. Adds one fixture torrent of its own (multi_file_v1_unicode.torrent,
-// paused, into a folder of the test's) and one label, and removes both again; the server's
+// paused, into a folder of the test's), one made here (three files of one byte, two folders with
+// one's name at the start of the other's) and one label, and removes them again; the server's
 // other torrents are only read. QSKIPs when nothing listens on :8086 or DELUGE_TEST_PASS isn't
 // in the environment (set -a; . ~/.config/omaseed/dev.env; set +a).
 
 #include "LiveServer.hpp"
 
+#include "core/Bencode.hpp"
 #include "core/engines/deluge/DelugeEngine.hpp"
 #include "core/engines/deluge/DelugeRpc.hpp"
 
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
@@ -61,6 +65,30 @@ QString fixtureHash(const char *name)
 const char *const kTorrent = "multi_file_v1_unicode.torrent";
 const QString kLabel = QStringLiteral("omaseed-live");
 
+/// The info dictionary of a torrent of `name`, a file of `bytes` at each path, whose data nobody
+/// has.
+QByteArray madeInfo(const QString &name, const QStringList &paths, qint64 bytes = 1)
+{
+    bencode::List files;
+    for (const QString &path : paths) {
+        bencode::List parts;
+        for (const QString &part : path.split(QLatin1Char('/')))
+            parts.append(part.toUtf8());
+        files.append(bencode::Dict{{"length", bytes}, {"path", parts}});
+    }
+    constexpr qint64 kPiece = 16 * 1024;
+    const qint64 pieces = (bytes * paths.size() + kPiece - 1) / kPiece;
+    return bencode::encode(bencode::Dict{{"files", files},
+                                         {"name", name.toUtf8()},
+                                         {"piece length", kPiece},
+                                         {"pieces", QByteArray(pieces * 20, 'x')}});
+}
+
+QString hashOf(const QByteArray &info)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(info, QCryptographicHash::Sha1).toHex());
+}
+
 QString password()
 {
     return QProcessEnvironment::systemEnvironment().value(QStringLiteral("DELUGE_TEST_PASS"));
@@ -79,6 +107,7 @@ private Q_SLOTS:
     void signsInAgainAndLatchesARefusal();
     void pollsAndSeesAnAdd();
     void actionsReachTheDaemon();
+    void aFolderRenameLeavesSiblingsOfItsPrefix();
     void aMagnetIsLookedUpWithoutAnAdd();
     void removeShowsInThePoll();
     void settingsReadAndWriteCoreConf();
@@ -94,6 +123,13 @@ private:
         return result.value();
     }
     TorrentPatch row();
+    QStringList paths(const QString &hash)
+    {
+        QStringList out;
+        for (const ContentFile &file : ok(m_engine->files(hash)))
+            out.append(file.path);
+        return out;
+    }
     std::unique_ptr<DelugeEngine> makeEngine(const QString &password);
 
     std::unique_ptr<DelugeEngine> m_engine;
@@ -336,6 +372,31 @@ void TestDelugeEngineLive::actionsReachTheDaemon()
     QVERIFY(prefs.contains(QStringLiteral("listen_port")));
     ok(m_engine->setSessionPreferences(
         {{QStringLiteral("dht"), prefs.value(QStringLiteral("dht"))}}));
+}
+
+// #381: "Season 1" renamed and back, "Season 10" and "Season 1 extras" untouched.
+void TestDelugeEngineLive::aFolderRenameLeavesSiblingsOfItsPrefix()
+{
+    const QByteArray info = madeInfo(QStringLiteral("omaseed live show"),
+                                     {QStringLiteral("Season 1/a.mkv"),
+                                      QStringLiteral("Season 10/b.mkv"),
+                                      QStringLiteral("Season 1 extras/c.mkv")});
+    const QString hash = hashOf(info);
+    const auto away = qScopeGuard([&]() { await(this, m_engine->remove({hash}, true), 20000); });
+    await(this, m_engine->remove({hash}, true), 20000); // an earlier run's
+    AddOptions options;
+    options.savePath = m_dir.path();
+    options.stopped = true;
+    ok(m_engine->addFile(QStringLiteral("show.torrent"), "d4:info" + info + "e", options));
+    const QString top = QStringLiteral("omaseed live show/");
+    const QStringList before = paths(hash);
+    QCOMPARE(before.value(0), top + QStringLiteral("Season 1/a.mkv"));
+    ok(m_engine->renameFolder(hash, top + QStringLiteral("Season 1"), top + QStringLiteral("S01")));
+    QStringList renamed = before;
+    renamed[0] = top + QStringLiteral("S01/a.mkv");
+    QTRY_COMPARE_WITH_TIMEOUT(paths(hash), renamed, 5000);
+    ok(m_engine->renameFolder(hash, top + QStringLiteral("S01"), top + QStringLiteral("Season 1")));
+    QTRY_COMPARE_WITH_TIMEOUT(paths(hash), before, 5000);
 }
 
 void TestDelugeEngineLive::aMagnetIsLookedUpWithoutAnAdd()

@@ -1047,7 +1047,14 @@ DelugeEngine::renameFolder(const QString &hash, const QString &oldPath, const QS
         return doneNow();
     m_roots.remove(hash);
     m_rootAskedAt.remove(hash);
-    return done(m_rpc->call(QStringLiteral("core.rename_folder"), {hash, oldPath, newPath}));
+    // #381: Deluge renames every file whose path starts with this text, so "Season 1" would take
+    // "Season 10" along: a folder ends in its slash. An empty new name stays so: the files go to
+    // the top.
+    const auto folder = [](const QString &path) {
+        return path.isEmpty() || path.endsWith(QLatin1Char('/')) ? path : path + QLatin1Char('/');
+    };
+    return done(m_rpc->call(QStringLiteral("core.rename_folder"),
+                            {hash, folder(oldPath), folder(newPath)}));
 }
 
 Reply<Done> *

@@ -149,6 +149,9 @@ before it will tag a release.
   `.torrent` or a dead link among several made the whole add read as failed, and those that did go in
   got no speed limit (Transmission) or label (Deluge). They now get them, and the sheet stays open
   with what was refused and why. (#387)
+- **Renaming a folder on Deluge leaves its neighbours alone.** Renaming "Season 1" also moved the files
+  of "Season 10" and "Season 1 extras", into folders nobody asked for, and renaming it back didn't
+  undo that. (#381)
 
 ## v0.30.1 — 2026-12-22
 

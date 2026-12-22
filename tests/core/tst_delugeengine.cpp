@@ -97,6 +97,7 @@ private Q_SLOTS:
     void forceStartTakesItOutOfTheQueue();
     void filePrioritiesAreReadAndSentWhole();
     void renamesFindTheirFileAndForgetTheRoot();
+    void aFolderRenameLeavesSiblingsOfItsPrefix();
     void limitsLeaveInKibibytes();
     void shareLimitsAreARatioThenStopOrRemove();
     void globalLimitsAndPreferences();
@@ -860,8 +861,8 @@ void TestDelugeEngine::renamesFindTheirFileAndForgetTheRoot()
                 .isValid());
     QCOMPARE(m_web->callsOf(QStringLiteral("core.rename_folder")).first().params,
              QJsonArray({kPack,
-                         QStringLiteral("Fixture Pack/disc 1"),
-                         QStringLiteral("Fixture Pack/disc one")}));
+                         QStringLiteral("Fixture Pack/disc 1/"),
+                         QStringLiteral("Fixture Pack/disc one/")}));
     QCOMPARE(wait(m_engine->renameFile(kPack, QStringLiteral("nope"), QStringLiteral("x")))
                  .error()
                  .kind(),
@@ -873,6 +874,45 @@ void TestDelugeEngine::renamesFindTheirFileAndForgetTheRoot()
     QCOMPARE(roots.size(), 1);
     QCOMPARE(roots.first().params.at(0).toObject().value(QStringLiteral("id")).toArray(),
              strings({kPack}));
+}
+
+// #381: Deluge renames every file whose path starts with the folder's text, so without its last
+// slash "Season 1" takes "Season 10" along (seen on 2.2: "S01/0/b.mkv").
+void TestDelugeEngine::aFolderRenameLeavesSiblingsOfItsPrefix()
+{
+    signIn();
+    const QStringList before{QStringLiteral("Show/Season 1/a.mkv"),
+                             QStringLiteral("Show/Season 10/b.mkv"),
+                             QStringLiteral("Show/Season 1 extras/c.mkv")};
+    QStringList files = before;
+    m_web->answer = [this, &files](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method != QLatin1String("core.rename_folder"))
+            return m_daemon->answer(method, params);
+        // Torrent.rename_folder: the new name always ends in one slash, unless it is empty.
+        const QString from = params.at(1).toString();
+        QString to = params.at(2).toString();
+        if (!to.isEmpty())
+            to = to.split(QLatin1Char('/'), Qt::SkipEmptyParts).join(QLatin1Char('/')) +
+                 QLatin1Char('/');
+        for (QString &file : files) {
+            if (file.startsWith(from))
+                file =
+                    (to + file.mid(from.size())).replace(QLatin1String("//"), QLatin1String("/"));
+        }
+        return {};
+    };
+    const auto rename = [this](const QString &from, const QString &to) {
+        return wait(m_engine->renameFolder(kPack, from, to)).isValid();
+    };
+    QVERIFY(rename(QStringLiteral("Show/Season 1"), QStringLiteral("Show/S01")));
+    QCOMPARE(files, QStringList({QStringLiteral("Show/S01/a.mkv"), before.at(1), before.at(2)}));
+    QVERIFY(rename(QStringLiteral("Show/S01"), QStringLiteral("Show/Season 1")));
+    QCOMPARE(files, before);
+    // A path that has its slash keeps one; an empty name puts the files at the top.
+    QVERIFY(rename(QStringLiteral("Show/Season 1/"), QStringLiteral("Show/S01/")));
+    QCOMPARE(files.first(), QStringLiteral("Show/S01/a.mkv"));
+    QVERIFY(rename(QStringLiteral("Show/S01"), QString()));
+    QCOMPARE(files, QStringList({QStringLiteral("a.mkv"), before.at(1), before.at(2)}));
 }
 
 void TestDelugeEngine::limitsLeaveInKibibytes()
