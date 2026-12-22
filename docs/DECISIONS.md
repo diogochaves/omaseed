@@ -4593,3 +4593,6 @@ Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
 - **BU1.** An end the server didn't take is owed: it is sent again as soon as the server answers again,
   and every 30 s while it answers, until the turtle is back. The chip keeps saying burst meanwhile,
   as that is what the server has. A turtle typed while the end is on its way is the one written back.
+- **BU2.** The turtle a burst keeps is read from the server at the pick. A change of omaseed's own still
+  on its way counts as made. When it can't be read the burst doesn't start: there would be nothing sure
+  to put back. Another pick, a quit or a switch before the answer wins over it.

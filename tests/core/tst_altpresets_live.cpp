@@ -143,8 +143,8 @@ void TestAltPresetsLive::burstIsWrittenOverTheSetAndTurtleBack()
     QCOMPARE(presets.burstUp(), AltPresets::kDefaultBurstUp);
 
     QVERIFY(presets.pick(QStringLiteral("burst")));
-    // The turtle is in the store before anything lands on the server.
-    QVERIFY(stored.count() >= 1);
+    // The turtle, read at the pick, is in the store before anything is written on the server.
+    QTRY_VERIFY_WITH_TIMEOUT(stored.count() >= 1, 10000);
     const QJsonObject running = presets.store()
                                     .value(QStringLiteral("live"))
                                     .toObject()

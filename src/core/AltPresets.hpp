@@ -5,8 +5,9 @@
 //
 // qBittorrent keeps one alternative set, and its scheduler turns on whatever set is stored.
 // So turtle *is* that set at rest: the server's `alt_dl_limit`/`alt_up_limit`, which its
-// schedule and every other client see. Burst is omaseed's own preset: picking it saves the
-// turtle (in the store, before anything is sent, so a crash can't lose it), writes burst's
+// schedule and every other client see. Burst is omaseed's own preset: picking it reads the set
+// and saves it as the turtle (in the store, before anything is written, so a crash can't lose
+// it; the pick fails when it can't be read), writes burst's
 // limits over the set and turns the alternative limits on. When burst ends (picked off or
 // turtle, its time up, omaseed quitting) the turtle is written back; the alternative limits
 // then stay on for turtle, go off for off, and follow the schedule otherwise. A burst found
@@ -150,6 +151,8 @@ private:
     QDateTime now() const;
     /// pick("burst") for `minutes` (0 until it is stopped).
     bool startBurst(int minutes);
+    /// Its second half, once the turtle is known: kept, then burst written over the set.
+    void beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp);
     QJsonObject entry() const;
     void setEntry(const QJsonObject &entry);
     QJsonObject running() const;

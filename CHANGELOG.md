@@ -15,6 +15,9 @@ before it will tag a release.
 - **A burst whose end finds the server away is ended once it is back.** The write that puts the turtle
   back was tried once: with the server restarting or out of reach at that moment, burst's limits
   stayed on until omaseed quit. (#395)
+- **A burst puts back the turtle the server had, not the one last read.** Alternative limits changed in
+  qBittorrent's Web UI, or by another client, were replaced by the old ones when the next burst ended.
+  They are now read when the burst is picked; when they can't be, it doesn't start. (#395)
 - **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
   now noted before they are sent. A torrent you added yourself is still left alone.

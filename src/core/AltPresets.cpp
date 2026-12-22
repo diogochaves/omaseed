@@ -106,6 +106,7 @@ void AltPresets::setServer(const QString &id)
     m_server = id;
     m_recovered = false;
     m_endOwed = false;
+    ++m_picks;
     m_timer.stop();
     Q_EMIT changed();
     recover();
@@ -420,13 +421,42 @@ bool AltPresets::startBurst(int minutes)
 {
     if (m_server.isEmpty() || !m_client || !isLoaded())
         return false;
-    QJsonObject e = entry();
-    QJsonObject run = e.value(kRunning).toObject();
-    if (run.isEmpty()) {
-        // The turtle is saved before anything is sent: a crash from here on still finds it.
-        run.insert(QStringLiteral("turtleDl"), qMax<qint64>(0, serverLimit("alt_dl_limit")));
-        run.insert(QStringLiteral("turtleUp"), qMax<qint64>(0, serverLimit("alt_up_limit")));
+    const quint64 picks = ++m_picks;
+    if (burstOn()) {
+        // Its turtle is kept already; what the server has is burst's.
+        const QJsonObject run = running();
+        beginBurst(minutes,
+                   run.value(QStringLiteral("turtleDl")).toInteger(),
+                   run.value(QStringLiteral("turtleUp")).toInteger());
+        return true;
     }
+    // The turtle is the server's set now, not as last read: another client may have changed it
+    // since, or it still reads as the last burst's. A change of ours on its way counts.
+    const QStringList pending = pendingKeys();
+    const qint64 readDl = qMax<qint64>(0, serverLimit("alt_dl_limit"));
+    const qint64 readUp = qMax<qint64>(0, serverLimit("alt_up_limit"));
+    m_client->globalLimits()->then(
+        this, [this, picks, minutes, pending, readDl, readUp](const Result<GlobalLimits> &result) {
+            if (picks != m_picks)
+                return; // another pick, or another server, meanwhile
+            if (result.isError()) {
+                qWarning().noquote() << QStringLiteral("burst not started, turtle not read: %1")
+                                            .arg(result.error().toString());
+                return;
+            }
+            const GlobalLimits &set = result.value();
+            beginBurst(minutes,
+                       pending.contains(kTurtleDl) ? readDl : limitOf(set.altDownload.value_or(0)),
+                       pending.contains(kTurtleUp) ? readUp : limitOf(set.altUpload.value_or(0)));
+        });
+    return true;
+}
+
+void AltPresets::beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp)
+{
+    QJsonObject e = entry();
+    // The turtle is saved before anything is written: a crash from here on still finds it.
+    QJsonObject run{{QStringLiteral("turtleDl"), turtleDl}, {QStringLiteral("turtleUp"), turtleUp}};
     run.insert(QStringLiteral("dl"), burstDl());
     run.insert(QStringLiteral("up"), burstUp());
     run.insert(QStringLiteral("until"),
@@ -435,7 +465,6 @@ bool AltPresets::startBurst(int minutes)
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
     m_recovered = true; // what runs is this run's own
     m_endOwed = false;
-    ++m_picks;
     setEntry(e);
     armTimer();
     const qint64 dl = burstDl();
@@ -445,7 +474,6 @@ bool AltPresets::startBurst(int minutes)
         if (ok && server == m_server)
             Q_EMIT picked(QStringLiteral("burst"), dl, up, minutes);
     });
-    return true;
 }
 
 bool AltPresets::pickFor(const QString &kind, int minutes)
@@ -547,6 +575,7 @@ void AltPresets::finishBurst(bool mode, std::function<void()> landed)
 
 void AltPresets::endBurstAndWait(int ms)
 {
+    ++m_picks; // a burst still reading the turtle doesn't start now
     if (!burstOn() || !m_client)
         return;
     endBurst();

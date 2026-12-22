@@ -34,6 +34,9 @@ private slots:
     void anEndWithTheServerAwayWaitsForIt();
     void aBurstLeftWithNoEndIsEndedOnceTheServerTakesIt();
     void aTurtleTypedWhileABurstEndsIsTheOneWrittenBack();
+    void aBurstKeepsTheTurtleTheServerHasNow();
+    void aBurstWhoseTurtleCantBeReadDoesNotStart();
+    void aPickMadeWhileTheTurtleIsReadWins();
 };
 
 namespace {
@@ -411,6 +414,64 @@ void TestAltPresets::aTurtleTypedWhileABurstEndsIsTheOneWrittenBack()
     QCOMPARE(at.up(), 50 * 1024);
     QVERIFY(!at.on);
     QCOMPARE(landed.count(), 1);
+}
+
+// #395: the alternative limits changed elsewhere (qBittorrent's Web UI) since omaseed last read
+// them: the turtle kept aside is what the server has at the pick, not what was last read.
+void TestAltPresets::aBurstKeepsTheTurtleTheServerHasNow()
+{
+    Stand at;
+    at.set.insert(QStringLiteral("alt_dl_limit"), 2048 * 1024);
+    QCOMPARE(at.presets.turtleDl(), 300 * 1024);
+    at.burst(60);
+    QCOMPARE(at.presets.turtleDl(), 2048 * 1024);
+    QCOMPARE(at.presets.turtleUp(), 50 * 1024);
+    // Burst again as soon as it is over, before the preferences are read back: they still hold
+    // burst's limits.
+    qint64 lastRead = -1;
+    const auto again = connect(&at.presets, &AltPresets::picked, this, [&](const QString &kind) {
+        if (kind != QLatin1String("off"))
+            return;
+        lastRead = at.prefs.value(QStringLiteral("alt_up_limit")).toLongLong();
+        QCOMPARE(at.dl(), 2048 * 1024);
+        QVERIFY(at.presets.pick(QStringLiteral("burst")));
+    });
+    QVERIFY(at.presets.pick(QStringLiteral("off")));
+    QTRY_COMPARE(lastRead, AltPresets::kDefaultBurstUp);
+    QTRY_VERIFY(at.presets.burstOn());
+    QCOMPARE(at.presets.turtleDl(), 2048 * 1024);
+    QCOMPARE(at.presets.turtleUp(), 50 * 1024);
+    disconnect(again);
+}
+
+// With nothing read there is no turtle to put back later: nothing is written, nothing kept.
+void TestAltPresets::aBurstWhoseTurtleCantBeReadDoesNotStart()
+{
+    Stand at;
+    at.refused.insert("app/preferences", 500);
+    QSignalSpy landed(&at.presets, &AltPresets::picked);
+    const qsizetype asked = at.server.requests.size();
+    QVERIFY(at.presets.pick(QStringLiteral("burst")));
+    QTRY_VERIFY(at.server.requests.size() > asked);
+    QTest::qWait(100);
+    QVERIFY(!at.presets.burstOn());
+    QVERIFY(at.posts.isEmpty());
+    QVERIFY(landed.isEmpty());
+}
+
+void TestAltPresets::aPickMadeWhileTheTurtleIsReadWins()
+{
+    Stand at;
+    at.server.hold = true;
+    QVERIFY(at.presets.pick(QStringLiteral("burst")));
+    QTRY_COMPARE(at.server.heldCount(), 1);
+    QVERIFY(at.presets.pick(QStringLiteral("turtle")));
+    QTRY_COMPARE(at.server.heldCount(), 2);
+    at.server.release();
+    QTRY_VERIFY(at.on);
+    QTest::qWait(100);
+    QVERIFY(!at.presets.burstOn());
+    QVERIFY(at.holdsTurtle());
 }
 
 QTEST_MAIN(TestAltPresets)
