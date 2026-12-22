@@ -83,9 +83,10 @@ public:
 
     /// Walks `folder`. `owned` are local paths: a torrent's content path (a folder covers
     /// everything below it, a file only itself) and the files of torrents added without a
-    /// subfolder. `now` and `minAge` decide what is recent. `stop`, called now and then, ends
-    /// the walk early when it returns true. With `places` (#397), a file owned by another path to
-    /// it (a symlink, a bind mount, a pool) is owned.
+    /// subfolder; "NAME.part" beside an owned file NAME is the torrent's too (#388). `now` and
+    /// `minAge` decide what is recent. `stop`, called now and then, ends the walk early when it
+    /// returns true. With `places` (#397), a file owned by another path to it (a symlink, a bind
+    /// mount, a pool) is owned.
     static Result scan(const QString &folder,
                        const QStringList &owned,
                        const QDateTime &now,

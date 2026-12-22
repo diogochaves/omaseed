@@ -81,6 +81,18 @@ struct Walk
         result.files << file;
     }
 
+    /// #388: Transmission's name for a torrent's unfinished file, NAME.part, as
+    /// FileOwnership::owns() knows it. Not one beside a torrent's own folder NAME.
+    bool isUnfinished(const QString &at) const
+    {
+        const QLatin1String end(".part");
+        if (!at.endsWith(end))
+            return false;
+        return (owned.contains(at.chopped(end.size())) ||
+                owned.contains(places->key(at).chopped(end.size()))) &&
+               !QFileInfo(at.chopped(end.size())).isDir();
+    }
+
     void folder(const QString &path)
     {
         const QDir dir(path);
@@ -111,6 +123,8 @@ struct Walk
                 add(info, LooseFile::Verdict::Unknown, tr("not a plain file"));
                 continue;
             }
+            if (isUnfinished(at))
+                continue;
             if (!info.isReadable()) {
                 add(info, LooseFile::Verdict::Unknown, tr("can't read"));
                 continue;

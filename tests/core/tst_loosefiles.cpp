@@ -8,6 +8,7 @@
 
 #include <unistd.h>
 
+using omaseed::core::FilePlaces;
 using omaseed::core::LooseFile;
 using omaseed::core::LooseFiles;
 using omaseed::core::ServerFolder;
@@ -107,6 +108,31 @@ private slots:
             LooseFiles::scan(games, {games + QStringLiteral("/Pack")}, kNow);
         QCOMPARE(listed(result, LooseFile::Verdict::Loose),
                  QStringList({QStringLiteral("Pack (copy)/a.bin")}));
+    }
+
+    void anUnfinishedFileIsItsTorrents()
+    {
+        // #388: Transmission writes a torrent's unfinished file as NAME.part, its content path
+        // and its file list saying NAME.
+        QTemporaryDir tmp;
+        const QString films = tmp.filePath(QStringLiteral("films"));
+        const QString alias = tmp.filePath(QStringLiteral("alias"));
+        write(films + QStringLiteral("/film.mkv.part"));
+        write(films + QStringLiteral("/flat/disc2.iso.part"));
+        write(films + QStringLiteral("/Pack/a.bin"));
+        write(films + QStringLiteral("/Pack.part"));  // beside a torrent's folder, not its file
+        write(films + QStringLiteral("/notes.part")); // no torrent's
+        QVERIFY(QFile::link(films, alias));
+        for (const QString &at : {films, alias}) {
+            const QStringList owned{at + QStringLiteral("/film.mkv"),
+                                    at + QStringLiteral("/flat/disc2.iso"),
+                                    at + QStringLiteral("/Pack")};
+            const LooseFiles::Result result = LooseFiles::scan(
+                films, owned, kNow, std::chrono::minutes(15), {}, FilePlaces::read({films, alias}));
+            QVERIFY(result.complete);
+            QCOMPARE(listed(result, LooseFile::Verdict::Loose),
+                     QStringList({QStringLiteral("notes.part"), QStringLiteral("Pack.part")}));
+        }
     }
 
     void unreadableIsUnknownNeverLoose()

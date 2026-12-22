@@ -35,6 +35,9 @@ before it will tag a release.
   The lists are now read again right before the carry, the sheet's minute-old ones too, and a
   list that couldn't be read is asked again instead of blocking the carry until omaseed restarts.
   A move that waited in the queue across a restart carries its loose files again. (#377)
+- **A torrent's unfinished `NAME.part` is no longer carried off as a loose file.** Transmission can
+  name an unfinished file `NAME.part`; when its torrent stayed behind in a folder's move, the
+  file was moved without it. (#388)
 
 ## v0.30.1 — 2026-12-22
 
