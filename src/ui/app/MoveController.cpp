@@ -377,6 +377,11 @@ void MoveController::detachJob()
     m_held.reset();
     m_deletingSource.clear();
     m_sourceDeleted.clear();
+    // #385: what this job carried is not the next server's.
+    m_carryResult = {};
+    m_carryProgress = {};
+    m_carryDone = false;
+    m_carryPaused = false;
     m_restoredAt = QDateTime();
 }
 

@@ -118,6 +118,9 @@ before it will tag a release.
 - **A move is never dropped without a word.** Accepted while omaseed was still reading its files' list,
   it was lost when a second move was asked for right after, or the server switched. Both moves now
   start, in order, and one that ends with its server says so. (#385)
+- **A move's loose files are its own server's.** After a switch, the other server's move could end
+  saying it had carried loose files the first one's did, in its notice, its summary and its history,
+  where Move back would have looked for them. (#385)
 
 ## v0.30.1 — 2026-12-22
 

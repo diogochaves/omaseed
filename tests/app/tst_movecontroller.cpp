@@ -426,6 +426,7 @@ private slots:
         qbtfeed::full(*m_engine->torrents(), library());
         make();
         QFile::remove(MoveJob::defaultFilePath(QStringLiteral("home")));
+        QFile::remove(MoveJob::defaultFilePath(QStringLiteral("other")));
     }
 
     void cleanup()
@@ -2875,6 +2876,35 @@ private slots:
         m_move->setServer(QStringLiteral("home"));
         QVERIFY(m_move->active());
         QCOMPARE(m_move->root(), QStringLiteral("/mnt/archive/games"));
+    }
+
+    // #385: the loose files one server's move carried are not told of another's, whose own move
+    // ends after a switch.
+    void aCarryIsNotToldOfAnotherServersMove()
+    {
+        FlatGames at;
+        lay(at);
+        m_move->setServer(QStringLiteral("other"));
+        QVERIFY(m_move->start(at.other, at.disks.filePath(QStringLiteral("fast/other")), false));
+        m_move->setServer(QStringLiteral("home"));
+        QVERIFY(m_move->start(at.games, at.fast, true));
+        landAllButFlat();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QVERIFY2(m_notices.constLast().contains(QStringLiteral("1 loose file carried")),
+                 qPrintable(m_notices.constLast()));
+
+        m_move->setServer(QStringLiteral("other"));
+        QVERIFY(m_move->active());
+        landSent();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QCOMPARE(m_notices.constLast(), QStringLiteral("other moved | 1 moved"));
+        const QJsonArray history = m_history.value(QStringLiteral("other"));
+        QCOMPARE(history.size(), 1);
+        const QByteArray record = QJsonDocument(history).toJson();
+        QVERIFY2(!record.contains("manual.pdf"), record.constData());
+        QCOMPARE(m_move->carryRows(), QVariantList());
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
     }
 
     void historyOfAnotherServer()
