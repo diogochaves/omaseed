@@ -68,6 +68,7 @@ void GlobalState::applyServerState(const ServerStatePatch &s)
     take(s.upSpeed, m_upInfoSpeed, this, &GlobalState::upInfoSpeedChanged);
     take(s.dlSession, m_dlInfoData, this, &GlobalState::dlInfoDataChanged);
     take(s.upSession, m_upInfoData, this, &GlobalState::upInfoDataChanged);
+    m_freeSpaceSaid = m_freeSpaceSaid || s.freeSpaceOnDisk.has_value();
     take(s.freeSpaceOnDisk, m_freeSpaceOnDisk, this, &GlobalState::freeSpaceOnDiskChanged);
     take(s.altSpeedLimits, m_useAltSpeedLimits, this, &GlobalState::useAltSpeedLimitsChanged);
     take(s.connectionStatus, m_connectionStatus, this, &GlobalState::connectionStatusChanged);
@@ -152,6 +153,7 @@ void GlobalState::reset()
     defaults.allTimeDownload = 0;
     defaults.globalRatio = -1.0;
     applyServerState(defaults);
+    m_freeSpaceSaid = false;
     setConnected(false);
     setSyncing(false);
     setLastError(ApiError());

@@ -2331,8 +2331,10 @@ bool MoveController::disksNeverKnown() const
 
 bool MoveController::awaitDisks()
 {
+    const core::GlobalState *state =
+        m_hooks.engine != nullptr ? m_hooks.engine->globalState() : nullptr;
     if (!disksUnknown() ||
-        (m_hooks.engine != nullptr && m_hooks.engine->globalState()->freeSpaceOnDisk() == 0))
+        (state != nullptr && state->freeSpaceSaid() && state->freeSpaceOnDisk() <= 0))
         return false;
     m_disksWait = true;
     return true;

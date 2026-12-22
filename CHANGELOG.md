@@ -267,7 +267,8 @@ before it will tag a release.
   keeps its place until the server has listed it again. (#388)
 - **A move asked for right after omaseed starts waits until it knows whether it sees the disks.** Sent
   before that, Transmission could replace a file of the same name at the destination. An agent's move
-  waits too. (#388)
+  waits too. Where the server's default folder isn't there, so that it has no free space to say, nothing
+  is waited for. (#388)
 
 ## v0.30.1 — 2026-12-22
 

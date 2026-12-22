@@ -91,7 +91,8 @@ struct Qbt
                 {QStringLiteral("rid"), 1},
                 {QStringLiteral("full_update"), true},
                 {QStringLiteral("server_state"),
-                 QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")}}},
+                 QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
+                             {QStringLiteral("free_space_on_disk"), 1LL << 40}}},
                 {QStringLiteral("torrents"),
                  present ? QJsonObject{{hash, torrent}} : QJsonObject()}}));
         if (path.startsWith("torrents/info")) {

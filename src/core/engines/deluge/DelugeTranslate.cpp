@@ -578,8 +578,9 @@ ServerStatePatch serverState(const QJsonObject &stats, const QJsonObject &sessio
         s.dlSession = number(sessionStatus, "total_payload_download");
     if (has(sessionStatus, "total_payload_upload"))
         s.upSession = number(sessionStatus, "total_payload_upload");
-    if (has(stats, "free_space") && number(stats, "free_space", -1) >= 0)
-        s.freeSpaceOnDisk = number(stats, "free_space");
+    // As in #357: -1 (a download folder that isn't there) is unknown, never the last figure.
+    if (has(stats, "free_space"))
+        s.freeSpaceOnDisk = std::max<qint64>(number(stats, "free_space", -1), -1);
     // libtorrent's own reading, as qBittorrent words it: incoming connections, or none yet.
     const QJsonObject &incoming = has(stats, "has_incoming_connections") ? stats : sessionStatus;
     if (has(incoming, "has_incoming_connections"))

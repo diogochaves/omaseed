@@ -163,6 +163,9 @@ private:
                         {QStringLiteral("torrents"), list},
                         {QStringLiteral("categories"), categoryList},
                         {QStringLiteral("tags"), QJsonArray::fromStringList(tags)}};
+        out.insert(QStringLiteral("server_state"),
+                   QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
+                               {QStringLiteral("free_space_on_disk"), 1LL << 40}});
         const bool partial = !categoriesRemoved.isEmpty() || !tagsRemoved.isEmpty();
         out.insert(QStringLiteral("full_update"), !partial);
         if (!categoriesRemoved.isEmpty())
@@ -223,6 +226,8 @@ private:
             body = "v5.2.4";
         } else if (path == QLatin1String("app/webapiVersion")) {
             body = "2.15.1";
+        } else if (path == QLatin1String("app/preferences")) {
+            body = json(QJsonObject{{QStringLiteral("save_path"), QStringLiteral("/srv/lib")}});
         } else if (path == QLatin1String("sync/maindata")) {
             body = maindata();
         } else if (path == QLatin1String("torrents/setCategory") ||

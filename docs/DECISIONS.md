@@ -4598,7 +4598,9 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
   dropped, and said: "names at the destination can't be checked on Transmission". A new move of a
   selection, a move back and a retry, asked for before the disks are known, wait and end the same way;
   an agent's gets no ask before it. A folder's start doesn't wait: its sheet says the names can't be
-  checked and that a file there may be replaced.
+  checked and that a file there may be replaced. Nor does one of these where the server has said that
+  its default folder is full, or isn't there (Transmission and Deluge then have no figure, for as
+  long as it is missing): nothing more would come, and it goes as one whose disks aren't seen.
 ## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.

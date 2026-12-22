@@ -82,6 +82,9 @@ public:
     qint64 dlInfoData() const { return m_dlInfoData; }
     qint64 upInfoData() const { return m_upInfoData; }
     qint64 freeSpaceOnDisk() const { return m_freeSpaceOnDisk; }
+    /// The server has said its free space since the last reset(), if only that it can't tell
+    /// (-1): what freeSpaceOnDisk's own -1 doesn't tell apart (#388).
+    bool freeSpaceSaid() const { return m_freeSpaceSaid; }
     bool useAltSpeedLimits() const { return m_useAltSpeedLimits; }
     QString connectionStatus() const { return m_connectionStatus; }
     int dhtNodes() const { return m_dhtNodes; }
@@ -171,6 +174,7 @@ private:
     qint64 m_dlInfoData = 0;
     qint64 m_upInfoData = 0;
     qint64 m_freeSpaceOnDisk = -1; ///< -1: not known (none said yet, or the server can't tell)
+    bool m_freeSpaceSaid = false;
     bool m_useAltSpeedLimits = false;
     QString m_connectionStatus = QStringLiteral("disconnected");
     int m_dhtNodes = 0;

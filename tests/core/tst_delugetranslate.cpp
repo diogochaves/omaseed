@@ -304,6 +304,13 @@ void TestDelugeTranslate::serverStateFromTheStatsAndTheSession()
     QCOMPARE(s.altSpeedLimits, std::optional<bool>(false));
     // K34: no all-time totals.
     QVERIFY(!s.allTimeDownload && !s.allTimeUpload && !s.globalRatio);
+    // #357, #388: -1 is Deluge's answer for a download folder that isn't there: unknown, said.
+    // Nothing said (its daemon didn't answer that call) changes nothing.
+    QJsonObject missing = poll.stats;
+    missing.insert(QStringLiteral("free_space"), -1);
+    QCOMPARE(DT::serverState(missing, {}).freeSpaceOnDisk, std::optional<qint64>(-1));
+    missing.remove(QStringLiteral("free_space"));
+    QVERIFY(!DT::serverState(missing, {}).freeSpaceOnDisk.has_value());
 }
 
 void TestDelugeTranslate::limitsAndPreferences()

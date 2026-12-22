@@ -915,14 +915,23 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
-    // #388: a full default drive is an answer too: nothing more would come to wait for.
-    void aFullDriveIsNotWaitedFor()
+    void anAnswerWithoutAFigureIsNotWaitedFor_data()
     {
+        QTest::addColumn<qint64>("free");
+        QTest::newRow("a full drive") << qint64(0);
+        QTest::newRow("its folder isn't there") << qint64(-1);
+    }
+
+    // #388: a full default drive is an answer too, and so is "can't tell" (-1, a default folder
+    // that isn't there): nothing more would come to wait for.
+    void anAnswerWithoutAFigureIsNotWaitedFor()
+    {
+        QFETCH(const qint64, free);
         FlatGames at;
         lay(at);
-        at.probe.setServer(at.games, 0, omaseed::core::PathMap(), false);
+        at.probe.setServer(at.games, free, omaseed::core::PathMap(), false);
         qbtfeed::serverState(*m_engine->globalState(),
-                             QJsonObject{{QStringLiteral("free_space_on_disk"), 0}});
+                             QJsonObject{{QStringLiteral("free_space_on_disk"), free}});
         QVERIFY(
             m_move->startSelection({QStringLiteral("o1")}, at.fast, QStringLiteral("oneFolder")));
         QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);

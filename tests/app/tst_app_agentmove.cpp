@@ -69,7 +69,7 @@ struct Qbt
     QHash<QString, QString> savePath;
     /// #325: a torrent's size when it is incomplete (only kFileSize of it on disk).
     QHash<QString, qint64> fullSize;
-    /// The server's free_space_on_disk; -1 reads the temporary folder's drive, -2 says none.
+    /// The server's free_space_on_disk; -1 reads the temporary folder's drive, -2 leaves it out.
     qint64 freeOnDisk = -1;
     /// C56 RF7: preallocate_all in its preferences; -1 leaves it out.
     int preallocate = -1;
@@ -116,16 +116,14 @@ struct Qbt
                                              savePath.value(hash) + QLatin1Char('/') + name},
                                             {QStringLiteral("added_on"), 1700000000}});
             }
-            const QJsonObject body{
-                {QStringLiteral("rid"), 1},
-                {QStringLiteral("full_update"), true},
-                {QStringLiteral("server_state"),
-                 QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
-                             {QStringLiteral("free_space_on_disk"),
-                              freeOnDisk >= 0    ? freeOnDisk
-                              : freeOnDisk == -2 ? -1
-                                                 : QStorageInfo(lib).bytesAvailable()}}},
-                {QStringLiteral("torrents"), torrents}};
+            QJsonObject state{{QStringLiteral("connection_status"), QStringLiteral("connected")}};
+            if (freeOnDisk != -2)
+                state.insert(QStringLiteral("free_space_on_disk"),
+                             freeOnDisk >= 0 ? freeOnDisk : QStorageInfo(lib).bytesAvailable());
+            const QJsonObject body{{QStringLiteral("rid"), 1},
+                                   {QStringLiteral("full_update"), true},
+                                   {QStringLiteral("server_state"), state},
+                                   {QStringLiteral("torrents"), torrents}};
             return httpResponse(200, "OK", QJsonDocument(body).toJson(QJsonDocument::Compact));
         }
         if (target.startsWith("/api/v2/torrents/files")) {
@@ -346,6 +344,8 @@ void TestAppAgentMove::start(const omaseed::core::StorageReader &reader)
     QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
                                  m_app->engine()->torrents()->count() == 2,
                              5000);
+    if (m_qbt.freeOnDisk == -2)
+        return; // whether it sees them isn't known yet
     // This machine sees the server's disks (the free space agrees), so the sheet's checks run:
     // a folder other than the default one is read here.
     const QString music = m_home->path() + QStringLiteral("/music");
@@ -405,14 +405,13 @@ void TestAppAgentMove::movesOffIsNotAllowed()
 // that, then finds the name already there.
 void TestAppAgentMove::aMoveWaitsUntilTheDisksAreKnown()
 {
+    m_qbt.freeOnDisk = -2; // not said yet
     start();
     m_app->setAgentMoves(QStringLiteral("ask"));
     const QString music = m_home->path() + QStringLiteral("/music");
     QFile there(music + QStringLiteral("/Lantern Festival"));
     QVERIFY(there.open(QIODevice::WriteOnly) && there.write("other") == 5);
     there.close();
-    m_qbt.freeOnDisk = -2; // not said
-    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->freeSpaceOnDisk() == -1, 5000);
     const auto pending = begin(*m_service, dryRunOf(moveLine({kLantern}, music)));
     QTest::qWait(400);
     QVERIFY2(pending->replies == 0, qPrintable(pending->json));

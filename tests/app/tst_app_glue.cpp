@@ -557,10 +557,14 @@ protected:
                 body = "v5.2.3";
             else if (target.startsWith("/api/v2/app/webapiVersion"))
                 body = "2.15.1";
+            else if (target.startsWith("/api/v2/app/preferences"))
+                body = R"({"save_path":"/srv/films"})";
             else if (target.startsWith("/api/v2/torrents/info"))
                 body = QStringLiteral(R"([{"hash":"%1","name":"t"}])").arg(hash).toUtf8();
             else if (target.startsWith("/api/v2/sync/maindata"))
-                body = QStringLiteral(R"({"rid":1,"full_update":true,"torrents":{"%1":)"
+                body = QStringLiteral(R"({"rid":1,"full_update":true,)"
+                                      R"("server_state":{"free_space_on_disk":1099511627776},)"
+                                      R"("torrents":{"%1":)"
                                       R"({"name":"t","seq_dl":false,"state":"downloading",)"
                                       R"("save_path":"/srv/films","content_path":"/srv/films/t",)"
                                       R"("inactive_seeding_time_limit":45}}})")

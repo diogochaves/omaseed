@@ -598,7 +598,8 @@ private:
     bool disksUnknown() const;
     bool disksNeverKnown() const;
     /// disksUnknown() for a move not started yet: planChanged says when it is over. A default
-    /// drive said to be full (0 free) tells nothing of the disks, and nothing more would come.
+    /// drive said to be full (0 free), or a default folder that isn't there (-1), tells nothing of
+    /// the disks, and nothing more would come.
     bool awaitDisks();
     QString namesUnchecked() const; ///< why one is dropped when it is given up
     void disksAnswered();           ///< the end of that wait, known or given up
