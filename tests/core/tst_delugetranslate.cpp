@@ -593,6 +593,18 @@ void TestDelugeTranslate::aPrefetchGivesTheFiles()
     QCOMPARE(metadata->files.at(1).size, 7);
     QCOMPARE(metadata->trackers, QStringList({"http://t/a"}));
 
+    // A hybrid's: Deluge with libtorrent 2 keys it by its v2 hash cut short.
+    const QByteArray hybrid =
+        "d9:file treed5:x.bind0:d6:lengthi5e11:pieces root32:" + QByteArray(32, 'r') +
+        "eee6:lengthi5e12:meta versioni2e4:name5:x.bin"
+        "12:piece lengthi16384e6:pieces" +
+        bencoded(pieces) + "e";
+    const auto both =
+        DT::metadata(QJsonArray{hash, QString::fromLatin1(hybrid.toBase64())}, magnet, &unreadable);
+    QVERIFY(both);
+    QCOMPARE(both->torrentId, both->infoHashV2.left(40));
+    QVERIFY(both->torrentId != both->infoHashV1);
+
     // Something that isn't an info dictionary.
     QVERIFY(
         !DT::metadata(QJsonArray{hash, QStringLiteral("bm90IGJlbmNvZGU=")}, magnet, &unreadable));

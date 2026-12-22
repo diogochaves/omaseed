@@ -11,6 +11,7 @@
 
 #include "FakeDeluge.hpp"
 
+#include "core/Bencode.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "core/engines/deluge/DelugeEngine.hpp"
@@ -65,6 +66,25 @@ TorrentRecord recordOf(const char *fixtureName)
     r.savePath = QStringLiteral("/data");
     r.state = QStringLiteral("started");
     return r;
+}
+
+/// A one-file torrent with a v2 hash, "hy.bin": a hybrid (v1 "pieces" too), or v2-only.
+QByteArray v2Torrent(bool hybrid)
+{
+    const bencode::Dict leaf{{"length", bencode::Value(qint64(20000))},
+                             {"pieces root", bencode::Value(QByteArray(32, 'r'))}};
+    bencode::Dict info{
+        {"file tree",
+         bencode::Value(bencode::Dict{
+             {"hy.bin", bencode::Value(bencode::Dict{{QByteArray(), bencode::Value(leaf)}})}})}};
+    if (hybrid)
+        info.append({"length", bencode::Value(qint64(20000))});
+    info.append({"meta version", bencode::Value(qint64(2))});
+    info.append({"name", bencode::Value(QByteArray("hy.bin"))});
+    info.append({"piece length", bencode::Value(qint64(16384))});
+    if (hybrid)
+        info.append({"pieces", bencode::Value(QByteArray(40, 'p'))});
+    return bencode::encode(bencode::Value(bencode::Dict{{"info", bencode::Value(info)}}));
 }
 
 TorrentRecord linkRecord()
@@ -168,6 +188,8 @@ private Q_SLOTS:
     void stoppedBeforeItsAddsAreAnswered();
     void aTorrentAddedByHandIsNotTheImports_data();
     void aTorrentAddedByHandIsNotTheImports();
+    void aV2TorrentGoesByDelugesKey_data();
+    void aV2TorrentGoesByDelugesKey();
     void whatCantBeKeptIsInTheOutcome();
     // #383, #386: a record's numbers leave the padding out, Deluge's count it
     void anOlderExportsPaddingRenamesNothing();
@@ -195,12 +217,13 @@ private:
     std::unique_ptr<DelugeEngine> m_engine;
     QTemporaryDir m_dir;
     QHash<QString, Held> m_held;
-    QStringList m_order;      ///< the daemon's torrents as added, then as queued
-    QStringList m_labels;     ///< the Label plugin's
-    QStringList m_incomplete; ///< hashes whose check finds files missing
-    QStringList m_refuse;     ///< torrent names whose add the daemon refuses
-    int m_renameLag = 2;      ///< reads before a rename shows; -1 never
-    int m_adding = 0;         ///< adds answered so far, for "one at a time"
+    QHash<QString, QByteArray> m_raw; ///< .torrents made here, by record id
+    QStringList m_order;              ///< the daemon's torrents as added, then as queued
+    QStringList m_labels;             ///< the Label plugin's
+    QStringList m_incomplete;         ///< hashes whose check finds files missing
+    QStringList m_refuse;             ///< torrent names whose add the daemon refuses
+    int m_renameLag = 2;              ///< reads before a rename shows; -1 never
+    int m_adding = 0;                 ///< adds answered so far, for "one at a time"
     bool m_plugin = true;
     bool m_down = false;           ///< every request answers 500
     std::function<void()> m_added; ///< runs as an add arrives, before its answer
@@ -274,7 +297,8 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
         if (file) {
             const TorrentFile parsed =
                 TorrentFile::parse(QByteArray::fromBase64(params.at(1).toString().toLatin1()));
-            hash = parsed.infoHashV1;
+            // libtorrent 2's: a torrent with a v2 hash goes by that one, cut short.
+            hash = parsed.torrentId();
             held.name = parsed.name;
             held.files = daemonNames(parsed);
         } else {
@@ -411,7 +435,8 @@ TestDelugeTorrentsImport::write(const QList<TorrentRecord> &records,
                                   0);
             if (!r.isMagnet())
                 ok = ok && writer.add(TorrentsBackup::torrentEntry(r.id),
-                                      torrentBytes(torrents.value(r.id)),
+                                      m_raw.contains(r.id) ? m_raw.value(r.id)
+                                                           : torrentBytes(torrents.value(r.id)),
                                       0);
         }
         if (!ok || !writer.finish())
@@ -1285,8 +1310,8 @@ void TestDelugeTorrentsImport::stoppedBeforeItsAddsAreAnswered()
     }
     QCOMPARE(cancelled, stopped);
     QVERIFY(m_held.contains(first.infohashV1));
-    // The requests already on their way arrive all the same.
-    QTRY_COMPARE(m_held.size(), stopped ? 1 : 1);
+    // Sent one at a time: nothing else was on its way.
+    QCOMPARE(m_held.size(), 1);
     m_down = false;
 
     Import::Here here;
@@ -1380,6 +1405,72 @@ void TestDelugeTorrentsImport::aTorrentAddedByHandIsNotTheImports()
     QCOMPARE(methodsFor(single.infohashV1), QStringList());
     QCOMPARE(m_held.value(single.infohashV1).files, namesOf(kSingle));
     QCOMPARE(!m_held.value(single.infohashV1).paused, running);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// #387: Deluge with libtorrent 2 keys a hybrid, and a v2-only torrent, by its v2 hash cut short.
+// Asked for by the v1 hash it wasn't there: an add never answered was the person's, and one an
+// earlier run had added was never renamed, checked or started.
+void TestDelugeTorrentsImport::aV2TorrentGoesByDelugesKey_data()
+{
+    QTest::addColumn<bool>("hybrid");
+    QTest::addColumn<QString>("stage"); // the journal's; none: its add is never answered
+    for (const bool hybrid : {true, false}) {
+        const char *const what = hybrid ? "hybrid" : "v2-only";
+        QTest::addRow("%s, unanswered", what) << hybrid << QString();
+        QTest::addRow("%s, added", what) << hybrid << QStringLiteral("added");
+        QTest::addRow("%s, checking", what) << hybrid << QStringLiteral("check");
+    }
+}
+
+void TestDelugeTorrentsImport::aV2TorrentGoesByDelugesKey()
+{
+    QFETCH(bool, hybrid);
+    QFETCH(QString, stage);
+    const QByteArray bytes = v2Torrent(hybrid);
+    const TorrentFile parsed = TorrentFile::parse(bytes);
+    TorrentRecord r;
+    r.id = parsed.torrentId();
+    r.infohashV1 = parsed.infoHashV1; // an export from a Deluge gives a v2-only one's too
+    r.infohashV2 = parsed.infoHashV2;
+    r.name = parsed.name;
+    r.size = parsed.totalSize;
+    r.progress = 1;
+    r.savePath = QStringLiteral("/data");
+    r.state = QStringLiteral("started");
+    r.renamed = {{0, QStringLiteral("hy.bin"), QStringLiteral("renamed.bin")}};
+    m_raw = {{r.id, bytes}};
+    const TorrentsBackup::Contents contents = write({r}, {});
+    const Import::Options o = options();
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_added = [&] { import.cancel(); };
+        import.start(contents, Import::plan(contents, {}), o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+    }
+    QCOMPARE(m_held.keys(), QStringList({r.id}));
+    QVERIFY(r.id != r.infohashV1);
+    Import::Journal journal = Import::Journal::load(o.journalPath);
+    if (!stage.isEmpty()) {
+        journal.sending.clear();
+        journal.stages.insert(r.id, stage);
+        QVERIFY(journal.save(o.journalPath));
+    }
+    if (stage == QLatin1String("check")) {
+        m_held[r.id].files = QStringList{QStringLiteral("renamed.bin")};
+        m_held[r.id].checked = true;
+    }
+
+    Import::Here here;
+    here.ids = {r.id};
+    m_daemon->calls.clear();
+    const Import::Outcome resumed = run(contents, Import::plan(contents, here, journal), o);
+    QVERIFY2(resumed.complete && resumed.errors.isEmpty(), qPrintable(resumed.errors.join(u"; ")));
+    QCOMPARE(resumed.finished, 1);
+    QCOMPARE(resumed.started, 1);
+    QVERIFY(!m_held.value(r.id).paused);
+    QCOMPARE(m_held.value(r.id).files, QStringList({"renamed.bin"}));
     QVERIFY(!QFile::exists(o.journalPath));
 }
 

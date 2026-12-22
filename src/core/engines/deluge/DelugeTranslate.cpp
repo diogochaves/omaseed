@@ -1000,7 +1000,7 @@ metadata(const QJsonValue &answer, const QString &magnet, bool *unreadable)
     TorrentMetadata metadata;
     metadata.infoHashV1 = file.infoHashV1;
     metadata.infoHashV2 = file.infoHashV2;
-    metadata.torrentId = file.infoHashV1; // Deluge keys torrents by their v1 hash
+    metadata.torrentId = file.torrentId(); // it is added as a .torrent
     metadata.name = file.name;
     metadata.totalSize = file.totalSize;
     metadata.pieceLength = file.pieceLength;

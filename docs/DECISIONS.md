@@ -4549,6 +4549,8 @@ length and drops any other without a word.
   after), is in the folder it was sent to, and is still stopped as it was sent. Otherwise it is the
   person's: skipped, never renamed, checked or started. A server whose clock is further off than
   that reads as the person's too, which is what happened to all of them before. On
+  Deluge the torrent is asked for by every hash its record has, as libtorrent 2's Deluge keys one
+  with a v2 hash by that, cut short; the hash it answers by is the one the run then uses. On
   qBittorrent a 409 is a duplicate for every torrent of its request; a link may have been sent
   started, so its state isn't asked. Measured on the three playgrounds: the server's time is the
   add's own second.

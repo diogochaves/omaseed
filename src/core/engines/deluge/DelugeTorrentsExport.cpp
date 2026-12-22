@@ -179,7 +179,7 @@ TorrentRecord DelugeTorrentsExport::recordFrom(const QJsonObject &json,
                                                const QString &magnet)
 {
     TorrentRecord r;
-    // Deluge's id for a torrent is its v1 info hash, a hybrid's too.
+    // Deluge's id for a torrent: its v1 info hash, or its v2 one cut short (put right below).
     r.id = text(json, "hash").toLower();
     r.infohashV1 = r.id;
     r.name = text(json, "name");

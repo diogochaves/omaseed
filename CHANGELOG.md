@@ -11,7 +11,8 @@ before it will tag a release.
 
 - **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
-  now noted before they are sent. A torrent you added yourself is still left alone. (#387)
+  now noted before they are sent. A torrent you added yourself is still left alone.
+  Hybrid and v2-only torrents are finished on Deluge too, which knows them by another hash. (#387)
 - **An import into a qBittorrent that keeps incomplete torrents in a folder of their own no longer
   moves your files there.** A torrent under automatic management had it turned on before the check,
   while qBittorrent still took it for unfinished: a whole library could be copied to that folder and

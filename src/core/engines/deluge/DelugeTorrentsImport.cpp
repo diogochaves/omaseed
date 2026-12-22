@@ -251,6 +251,7 @@ void DelugeTorrentsImport::begin(const Options &options)
     m_batch.clear();
     m_items.clear();
     m_byHash.clear();
+    m_keys.clear();
     m_queued.clear();
     m_checking.clear();
     m_seenChecking.clear();
@@ -397,8 +398,8 @@ DelugeTorrentsImport::Item DelugeTorrentsImport::itemFor(int index)
         TorrentsImportPlan::fit(item.record,
                                 TorrentsBackup::torrentBytes(m_file.get(), m_contents, r.id),
                                 &m_outcome.errors);
-    // Deluge keys a torrent by its v1 info hash, a hybrid's too; its add says which.
-    item.hash = r.infohashV1.isEmpty() ? r.id : r.infohashV1;
+    // Its add says what the daemon keys it by; confirmSent asked for one an earlier run added.
+    item.hash = m_keys.value(index, r.infohashV1.isEmpty() ? r.id : r.infohashV1);
     item.savePath = TorrentsImportPlan::mapPath(r.savePath, m_options.rows);
     item.label = labelHere(m_contents.manifest, r);
     item.link = r.isMagnet();
@@ -587,16 +588,11 @@ void DelugeTorrentsImport::sendAdd()
 
 void DelugeTorrentsImport::confirmSent()
 {
-    // #387: the torrents of adds never answered: the import's own, or the person's.
+    // With libtorrent 2 Deluge keys a torrent by its v2 hash cut short when it has one (a
+    // hybrid's too), by its v1 hash otherwise: asked for by every hash, the answer says which.
     QStringList hashes;
-    QHash<QString, int> indexOf;
-    for (const int i : std::as_const(m_plan.finish)) {
-        const TorrentRecord &r = m_contents.records.at(i);
-        if (m_journal.stages.contains(r.id))
-            continue;
-        hashes.append(r.infohashV1.isEmpty() ? r.id : r.infohashV1);
-        indexOf.insert(hashes.constLast(), i);
-    }
+    for (const int i : std::as_const(m_plan.finish))
+        hashes.append(m_contents.records.at(i).ids());
     if (hashes.isEmpty())
         return next();
     const int generation = m_generation;
@@ -605,7 +601,7 @@ void DelugeTorrentsImport::confirmSent()
     m_rpc
         ->call(
             QStringLiteral("core.get_torrents_status"), statusOf(hashes, keys), Retry::OnTransient)
-        ->then(this, [this, indexOf, generation](const Result<QJsonValue> &x) {
+        ->then(this, [this, generation](const Result<QJsonValue> &x) {
             if (!live(generation))
                 return;
             if (x.isError())
@@ -614,9 +610,18 @@ void DelugeTorrentsImport::confirmSent()
             const QJsonObject said = x.value().toObject();
             for (auto it = said.constBegin(); it != said.constEnd(); ++it)
                 rows.insert(it.key().toLower(), it.value().toObject());
-            for (auto it = indexOf.cbegin(); it != indexOf.cend(); ++it) {
-                const TorrentRecord &r = m_contents.records.at(it.value());
-                const QJsonObject row = rows.value(it.key());
+            for (const int i : QList<int>(m_plan.finish)) {
+                const TorrentRecord &r = m_contents.records.at(i);
+                for (const QString &id : r.ids()) {
+                    if (rows.contains(id)) {
+                        m_keys.insert(i, id);
+                        break;
+                    }
+                }
+                if (m_journal.stages.contains(r.id))
+                    continue;
+                // #387: an add never answered: the import's own torrent, or the person's.
+                const QJsonObject row = rows.value(m_keys.value(i));
                 const QDateTime sent = m_journal.sending.take(r.id);
                 // Every add is sent paused: one that runs has been taken in hand.
                 const bool idle = isChecking(row) || text(row, "state") == QLatin1String("Paused");
@@ -625,11 +630,11 @@ void DelugeTorrentsImport::confirmSent()
                                  TorrentsImportPlan::mapPath(r.savePath, m_options.rows),
                                  qint64(row.value(QLatin1String("time_added")).toDouble()),
                                  text(row, "save_path"))) {
-                    m_plan.finish.removeAll(it.value());
+                    m_plan.finish.removeAll(i);
                     continue;
                 }
                 if (r.isMagnet())
-                    m_journal.links.insert(r.id, linkEntry(itemFor(it.value()), kStageLink));
+                    m_journal.links.insert(r.id, linkEntry(itemFor(i), kStageLink));
                 else
                     m_journal.stages.insert(r.id, kStageAdded);
             }

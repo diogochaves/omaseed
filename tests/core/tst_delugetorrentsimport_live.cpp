@@ -4,7 +4,8 @@
 // test's, under the names a record says rather than the .torrent's, then imports a file with
 // that record: once with its top folder and a file renamed, a skipped file, a label and
 // started (back at 100 % of what is wanted, seeding, labelled), once without its top folder
-// and stopped (100 %, paused: a recheck leaves a torrent paused). The server's other torrents
+// and stopped (100 %, paused: a recheck leaves a torrent paused); and a hybrid of one 16 KiB file
+// whose add was never answered, finished by the id Deluge gives it. The server's other torrents
 // are only read (they are "already there"); the test's own and its label are removed, with
 // more than a second between a removal and the next add of the same torrent. QSKIPs when
 // nothing listens on :8086 or DELUGE_TEST_PASS isn't in the environment
@@ -28,6 +29,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -82,6 +84,7 @@ private Q_SLOTS:
     void cleanupTestCase();
     void renamedWithASkippedFileComesBackSeedingAndLabelled();
     void withoutItsTopFolderComesBackPaused();
+    void aHybridsUnansweredAddIsFinished();
 
 private:
     QJsonValue call(const QString &method, const QJsonArray &params = {});
@@ -279,11 +282,12 @@ Import::Outcome TestDelugeTorrentsImportLive::import(const TorrentsBackup::Conte
         here.ids.insert(it.key().toLower());
     for (const QJsonValue &label : call(QStringLiteral("label.get_labels")).toArray())
         here.categories.append(label.toString());
-    const Import::Plan made = Import::plan(contents, here);
-    if (plan != nullptr)
-        *plan = made;
     Import::Options options;
     options.journalPath = m_dir.filePath(QStringLiteral("imports/live.json"));
+    const Import::Plan made =
+        Import::plan(contents, here, Import::Journal::load(options.journalPath));
+    if (plan != nullptr)
+        *plan = made;
     options.pollMs = 100;
     // The daemon is on this machine: its folders are this machine's.
     options.localPathFor = [](const QString &path) { return path; };
@@ -421,6 +425,73 @@ void TestDelugeTorrentsImportLive::withoutItsTopFolderComesBackPaused()
     QCOMPARE(names, flat);
     QVERIFY(!QFile::exists(data + QLatin1Char('/') + kTop));
     removeOwn();
+}
+
+// #387: libtorrent 2's Deluge keys a hybrid by its v2 hash cut short. Added as the import adds it
+// (paused, its name still the .torrent's), the answer never heard: the next run renames, checks
+// and starts it.
+void TestDelugeTorrentsImportLive::aHybridsUnansweredAddIsFinished()
+{
+    const QByteArray content = contentOf(9, 16384);
+    const QByteArray name("omaseed-deluge-hybrid-live.bin");
+    const bencode::Value size(qint64(content.size()));
+    // One block: its hash is the file's root.
+    const bencode::Dict leaf{
+        {"length", size},
+        {"pieces root",
+         bencode::Value(QCryptographicHash::hash(content, QCryptographicHash::Sha256))}};
+    const bencode::Dict info{
+        {"file tree",
+         bencode::Value(bencode::Dict{
+             {name, bencode::Value(bencode::Dict{{QByteArray(), bencode::Value(leaf)}})}})},
+        {"length", size},
+        {"meta version", bencode::Value(qint64(2))},
+        {"name", bencode::Value(name)},
+        {"piece length", size},
+        {"pieces", bencode::Value(QCryptographicHash::hash(content, QCryptographicHash::Sha1))},
+        {"private", bencode::Value(qint64(1))}};
+    const QByteArray plain = std::exchange(
+        m_torrent, bencode::encode(bencode::Value(bencode::Dict{{"info", bencode::Value(info)}})));
+    const QString plainHash = std::exchange(m_hash, TorrentFile::parse(m_torrent).torrentId());
+    const auto back = qScopeGuard([&] {
+        await(this, m_engine->remove({m_hash}, false), 20000);
+        m_torrent = plain;
+        m_hash = plainHash;
+    });
+    removeOwn(); // an earlier run's
+
+    const QString data = m_dir.filePath(QStringLiteral("hybrid"));
+    QVERIFY(QDir().mkpath(data));
+    QFile file(data + QStringLiteral("/renamed.bin"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(content);
+    file.close();
+    TorrentRecord r = record(data);
+    r.infohashV2 = TorrentFile::parse(m_torrent).infoHashV2;
+    r.renamed = {{0, QString::fromLatin1(name), QStringLiteral("renamed.bin")}};
+    const TorrentsBackup::Contents contents = write(r, EngineKind::Qbittorrent);
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.sending.insert(r.id, QDateTime::currentDateTimeUtc());
+    QVERIFY(journal.save(m_dir.filePath(QStringLiteral("imports/live.json"))));
+    const QString id = call(QStringLiteral("core.add_torrent_file"),
+                            {QStringLiteral("hybrid.torrent"),
+                             QString::fromLatin1(m_torrent.toBase64()),
+                             Import::addOptions(r, data)})
+                           .toString();
+    QCOMPARE(id, r.id);
+    QVERIFY(id != r.infohashV1);
+
+    Import::Plan plan;
+    const Import::Outcome outcome = import(contents, &plan);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(plan.finish.size(), 1);
+    QCOMPARE(outcome.finished, 1);
+    QCOMPARE(outcome.started, 1);
+    QVERIFY(waitFor([this] {
+        const QString state =
+            status({QStringLiteral("state")}).value(QStringLiteral("state")).toString();
+        return state == QLatin1String("Seeding") || state == QLatin1String("Queued");
+    }));
 }
 
 QTEST_GUILESS_MAIN(TestDelugeTorrentsImportLive)

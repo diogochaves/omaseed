@@ -208,7 +208,8 @@ private:
     void readLabels();
     void addBatch();
     void sendAdd();
-    /// #387: `m_plan.finish` without the torrents an unanswered add does not make the import's.
+    /// What the daemon keys each of `m_plan.finish` by; and #387: without the torrents an
+    /// unanswered add does not make the import's.
     void confirmSent();
     void followUps(int at);
     void setLabel(const std::shared_ptr<Item> &item, std::function<void()> then);
@@ -248,6 +249,7 @@ private:
     QList<int> m_batch;  ///< record indexes of the batch on its way, not yet sent
     QList<Item> m_items; ///< the batch's torrents that were added: their steps are next
     QList<QPair<int, QString>> m_queued; ///< exported place and id: to the queue's end, in order
+    QHash<int, QString> m_keys; ///< the daemon's id for each of `m_plan.finish` that is there
     QHash<QString, Tracked> m_byHash;
     QStringList m_checking; ///< ids the check waits for
     QSet<QString> m_seenChecking;
