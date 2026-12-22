@@ -4576,3 +4576,6 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
 - **ME3** (C61 FT2, FT5). "End the move" also waits for a copy that is being pointed at or checked, as
   for what the server is moving; the band counts it in "N still with qBittorrent, which finishes
   them". One whose re-point was lost isn't sent again: it starts where it was.
+- **ME4** (C15 M5, M11). The room read before each send is the plan's: a rename needs none, only what is
+  on its way to the same drive is taken from it, less what the moving one has written. Where this
+  machine can't read the drives, everything with the server is taken, as before.

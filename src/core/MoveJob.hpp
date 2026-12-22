@@ -123,6 +123,10 @@ public:
         QString from;
         QString to;
         qint64 bytes = 0;
+        /// #388: it moves within its own drive, so it needs no room; and the drive it goes to
+        /// (MovePlan::Item::drive, "" unknown).
+        bool rename = false;
+        QString drive;
         Step step = Step::Waiting;
         QString reason;   ///< a failure: libtorrent's text, or the refusal
         QString causeKey; ///< noAccess, diskFull… (TorrentProblem)
@@ -476,6 +480,9 @@ private:
     bool isRunningNow(const QString &hash) const;
     void setState(State state);
     void pump();
+    /// What free space at `entry`'s target would be once it and those with the server on the
+    /// way to that drive have landed. `known` false: it needs no room, or none can be read.
+    qint64 freeAfter(const Entry &entry, bool *known) const;
     /// DECISIONS C61 FT2: the next copy, smallest first, one at a time.
     void pumpCopies();
     void sendCopy(Entry &entry);

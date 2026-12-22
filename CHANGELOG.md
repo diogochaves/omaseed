@@ -199,6 +199,10 @@ before it will tag a release.
   check just after "end the move" had its old files deleted, but the move was already in the history
   without it, or in no history at all, with no way to move it back. Closed at that moment, the torrent
   stayed stopped. (#388)
+- **A move no longer pauses as "nearly full" when there is room.** Before each torrent the free space is
+  checked again, and that check counted torrents that only change folder on their own drive, those
+  going to another drive, and what the one moving had already written. A move the sheet had
+  approved could then pause at the same torrent every time it was resumed. (#388)
 
 ## v0.30.1 — 2026-12-22
 

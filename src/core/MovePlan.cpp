@@ -780,7 +780,7 @@ void MovePlan::landingsFor(const Input &input)
     m_landings.clear();
     const FreeSpaceProbe *probe = input.probe;
     QMap<QString, Landing> by;
-    for (const Item &item : std::as_const(m_items)) {
+    for (Item &item : m_items) {
         if ((item.kind != Item::Kind::Move && item.kind != Item::Kind::PulledIn) ||
             item.to.isEmpty())
             continue;
@@ -789,9 +789,13 @@ void MovePlan::landingsFor(const Input &input)
             there = probe->answer(item.to);
             // C56 RF7: read here on both sides, so the server's default folder (answered by its
             // own figure) is a drive too.
-            if (m_seesDisks && FreeSpaceProbe::sameDrive(probe->answerLocal(item.from),
-                                                         probe->answerLocal(item.to)))
-                continue; // a rename: it grows where it already is
+            if (m_seesDisks) {
+                const FreeSpaceProbe::Answer here = probe->answerLocal(item.to);
+                item.drive = here.where;
+                item.rename = FreeSpaceProbe::sameDrive(probe->answerLocal(item.from), here);
+                if (item.rename)
+                    continue; // it grows where it already is
+            }
         }
         const bool known = there.source != FreeSpaceProbe::Source::Unknown;
         const QString key = known && !there.where.isEmpty() ? there.where : item.to;

@@ -10,9 +10,12 @@
 #include <QTimeZone>
 
 using omaseed::core::ApiError;
+using omaseed::core::FreeSpaceProbe;
 using omaseed::core::MoveFeed;
 using omaseed::core::MoveJob;
 using omaseed::core::MovePlan;
+using omaseed::core::PathMap;
+using omaseed::core::StorageReading;
 using omaseed::core::Torrent;
 using omaseed::core::TorrentField;
 using omaseed::core::TorrentModel;
@@ -456,6 +459,118 @@ private slots:
         QCOMPARE(m_job->pauseReason(), MoveJob::PauseReason::NearlyFull);
         QCOMPARE(m_job->nearlyFullTorrent(), hashOf(3));
         QCOMPARE(paused.count(), 1);
+    }
+
+    /// Two drives this machine reads, /drive/a and /drive/b, with this much free on each.
+    static FreeSpaceProbe twoDrives(const qint64 *a, const qint64 *b)
+    {
+        FreeSpaceProbe probe([a, b](const QString &path) {
+            StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.rootPath = path.startsWith(QLatin1String("/usb")) ? QStringLiteral("/usb")
+                               : path.startsWith(QLatin1String("/drive/b"))
+                                   ? QStringLiteral("/drive/b")
+                                   : QStringLiteral("/drive/a");
+            reading.bytesFree = reading.rootPath.endsWith(u'b') ? *b : *a;
+            reading.bytesTotal = 1LL << 50;
+            return reading;
+        });
+        probe.setServer(QStringLiteral("/drive/a/default"), *a, PathMap(), false);
+        return probe;
+    }
+
+    void aRenameNeedsNoRoomBeforeItsSend()
+    {
+        // #388: 10 GiB cross to b, 200 GiB already there are renamed: b's 50 GiB are enough.
+        constexpr qint64 kGiB = 1024 * kMiB;
+        qint64 a = 500 * kGiB;
+        qint64 b = 50 * kGiB;
+        const FreeSpaceProbe probe = twoDrives(&a, &b);
+        const QString to = QStringLiteral("/drive/b/new");
+        m_library.add(1, 10 * kGiB, QStringLiteral("/drive/a/x"));
+        m_library.add(2, 200 * kGiB, QStringLiteral("/drive/b/old"));
+        poll();
+        m_job->setRoomProbe([&](const QString &path) { return probe.answer(path).bytesFree; });
+        MovePlan::Input in;
+        in.torrents = m_library.torrents();
+        in.hashes = {hashOf(1), hashOf(2)};
+        in.newPath = to;
+        in.rule = MovePlan::Rule::OneFolder;
+        in.probe = &probe;
+        const MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.room(), MovePlan::Check::Ok);
+        QVERIFY(m_job->start(
+            plan, QStringLiteral("home"), false, 0, spec(QStringLiteral("2 torrents"))));
+        // What it still writes, for the add sheet's room: the one that crosses.
+        QCOMPARE(m_job->promisedMoves().size(), 1);
+        const QJsonObject saved = m_job->toJson(); // kept through a restart
+        QVERIFY(m_job->fromJson(saved));
+        b -= 10 * kGiB;
+        m_library.land(1, to);
+        poll();
+        QCOMPARE(m_job->state(), MoveJob::State::Running);
+        QCOMPARE(sentHashes(), QStringList({hashOf(1), hashOf(2)}));
+    }
+
+    void roomCountsOnlyWhatGoesToThatDrive()
+    {
+        // #388: a move back to two drives: what is on its way to a takes nothing from b.
+        constexpr qint64 kGiB = 1024 * kMiB;
+        qint64 a = 500 * kGiB;
+        qint64 b = 50 * kGiB;
+        const FreeSpaceProbe probe = twoDrives(&a, &b);
+        const QString usb = QStringLiteral("/usb/x");
+        m_library.add(1, kGiB, usb);
+        m_library.add(2, 30 * kGiB, usb);
+        m_library.add(3, 31 * kGiB, usb);
+        poll();
+        m_job->setRoomProbe([&](const QString &path) { return probe.answer(path).bytesFree; });
+        MovePlan::Input in;
+        in.torrents = m_library.torrents();
+        in.hashes = {hashOf(1), hashOf(2), hashOf(3)};
+        in.rule = MovePlan::Rule::EachOwn;
+        in.targets = {{hashOf(1), QStringLiteral("/drive/b/1")},
+                      {hashOf(2), QStringLiteral("/drive/a/2")},
+                      {hashOf(3), QStringLiteral("/drive/b/3")}};
+        in.probe = &probe;
+        const MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.room(), MovePlan::Check::Ok);
+        QVERIFY(m_job->start(
+            plan, QStringLiteral("home"), false, 0, spec(QStringLiteral("3 torrents"))));
+        b -= kGiB;
+        m_library.land(1, QStringLiteral("/drive/b/1"));
+        poll();
+        QCOMPARE(m_job->state(), MoveJob::State::Running);
+        QCOMPARE(sentHashes(), QStringList({hashOf(1), hashOf(2), hashOf(3)}));
+    }
+
+    void whatIsAlreadyCopiedIsNotCountedTwice()
+    {
+        // #388: half of the one moving is written, so the free space has it already.
+        constexpr qint64 kGiB = 1024 * kMiB;
+        qint64 free = 50 * kGiB;
+        qint64 copied = -1;
+        m_library.add(1, kGiB);
+        m_library.add(2, 20 * kGiB);
+        m_library.add(3, 25 * kGiB);
+        poll();
+        m_job->setAhead(1);
+        m_job->setRoomProbe([&free](const QString &) { return free; });
+        m_job->setGrowthProbe([&copied](const QString &, const QString &) { return copied; });
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        free -= kGiB;
+        m_library.land(1);
+        poll();
+        m_library.moving(2);
+        copied = 0;
+        poll();
+        copied = 10 * kGiB;
+        free -= copied;
+        m_job->setAhead(2);
+        poll();
+        QCOMPARE(m_job->state(), MoveJob::State::Running);
+        QCOMPARE(m_sent.size(), 3);
     }
 
     void stuckAfterFourTimesTheExpectedTime()

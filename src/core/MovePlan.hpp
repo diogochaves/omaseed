@@ -148,6 +148,10 @@ public:
         /// #325: what it takes once it lands and finishes there: its size when that is more
         /// than what it has on disk (an incomplete torrent grows where it goes).
         qint64 fullBytes = 0;
+        /// #388: it moves within its own drive, a rename; and the drive it goes to, by its
+        /// mount point here ("" where this machine can't read it).
+        bool rename = false;
+        QString drive;
         Kind kind = Kind::Move;
         QString why; ///< for LeftOut and Spans: the path that decided it
         /// LeftOut (#161 a): what is at `why`. Its size, -1 unknown (the disks unseen).

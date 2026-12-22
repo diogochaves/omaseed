@@ -262,6 +262,10 @@ MoveJob::planJson(const MovePlan &plan, bool carryLoose, qint64 looseBytes, cons
                          {QStringLiteral("why"), item.why}};
         if (item.autoTmm)
             json.insert(QStringLiteral("autoTmm"), true);
+        if (item.rename)
+            json.insert(QStringLiteral("rename"), true);
+        if (!item.drive.isEmpty())
+            json.insert(QStringLiteral("drive"), item.drive);
         // #330: the summary's left-out words, each by what was found there.
         if (!copy && (item.kind == MovePlan::Item::Kind::LeftOut ||
                       item.kind == MovePlan::Item::Kind::UseCopy)) {
@@ -339,6 +343,8 @@ void MoveJob::startPlan(const QJsonObject &plan)
         entry.why = item.value(QStringLiteral("why")).toString();
         entry.found = item.value(QStringLiteral("found")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
+        entry.rename = item.value(QStringLiteral("rename")).toBool();
+        entry.drive = item.value(QStringLiteral("drive")).toString();
         const QString kind = item.value(QStringLiteral("kind")).toString();
         entry.useCopy = kind == QLatin1String("useCopy");
         entry.step = kind == QLatin1String("move") || entry.useCopy ? Step::Waiting
@@ -437,8 +443,9 @@ QList<std::pair<QString, qint64>> MoveJob::promisedMoves() const
     if (m_state != State::Idle && !m_sameDrive) {
         for (const Entry &entry : m_entries) {
             // C61 FT2: a copy already there writes nothing.
-            if (!entry.useCopy && (entry.step == Step::Waiting || entry.step == Step::Queued ||
-                                   entry.step == Step::Moving))
+            if (!entry.useCopy && !entry.rename &&
+                (entry.step == Step::Waiting || entry.step == Step::Queued ||
+                 entry.step == Step::Moving))
                 out.append({entry.to, entry.bytes});
         }
     }
@@ -447,7 +454,8 @@ QList<std::pair<QString, qint64>> MoveJob::promisedMoves() const
             continue;
         for (const QJsonValue &value : plan.value(QStringLiteral("items")).toArray()) {
             const QJsonObject item = value.toObject();
-            if (item.value(QStringLiteral("kind")).toString() == QLatin1String("move"))
+            if (item.value(QStringLiteral("kind")).toString() == QLatin1String("move") &&
+                !item.value(QStringLiteral("rename")).toBool())
                 out.append({item.value(QStringLiteral("to")).toString(),
                             item.value(QStringLiteral("bytes")).toInteger()});
         }
@@ -731,17 +739,34 @@ void MoveJob::setConnected(bool connected)
     Q_EMIT changed();
 }
 
+qint64 MoveJob::freeAfter(const Entry &entry, bool *known) const
+{
+    *known = false;
+    if (m_sameDrive || entry.rename || !m_roomProbe)
+        return -1;
+    const qint64 free = m_roomProbe(entry.to);
+    if (free < 0)
+        return -1;
+    *known = true;
+    qint64 pending = 0;
+    for (const Entry &other : m_entries) {
+        // Only what is known to go to another drive takes nothing from this one.
+        const bool elsewhere =
+            !entry.drive.isEmpty() && !other.drive.isEmpty() && other.drive != entry.drive;
+        if (!::omaseed::core::withServer(other.step) || other.rename || elsewhere)
+            continue;
+        // What is written already is no longer in `free`.
+        pending += other.bytes - std::max<qint64>(0, liveBytes(other.hash));
+    }
+    return free - pending - entry.bytes;
+}
+
 void MoveJob::pump()
 {
     if (m_state != State::Running || !m_connected)
         return;
     int with = withServer();
     const int limit = m_probeDone ? m_ahead : 1;
-    qint64 pending = 0;
-    for (const Entry &entry : std::as_const(m_entries)) {
-        if (::omaseed::core::withServer(entry.step))
-            pending += entry.bytes;
-    }
     bool gone = false;
     for (Entry &entry : m_entries) {
         if (with >= limit || m_state != State::Running)
@@ -760,15 +785,14 @@ void MoveJob::pump()
                 continue;
             }
         }
-        if (!m_sameDrive && m_roomProbe) {
-            const qint64 free = m_roomProbe(entry.to);
-            if (free >= 0 && free - pending - entry.bytes < m_lowDiskThreshold) {
-                m_nearlyFullHash = entry.hash;
-                m_nearlyFullFreeAfter = free - pending - entry.bytes;
-                pause(PauseReason::NearlyFull);
-                Q_EMIT pausedItself(PauseReason::NearlyFull);
-                return;
-            }
+        bool known = false;
+        const qint64 after = freeAfter(entry, &known);
+        if (known && after < m_lowDiskThreshold) {
+            m_nearlyFullHash = entry.hash;
+            m_nearlyFullFreeAfter = after;
+            pause(PauseReason::NearlyFull);
+            Q_EMIT pausedItself(PauseReason::NearlyFull);
+            return;
         }
         // C20 (#138): whether it was running, as the job first sends it; a later send (after a
         // restart or a stuck move) finds it in whatever state the move left it.
@@ -780,7 +804,6 @@ void MoveJob::pump()
         entry.quietPolls = 0;
         ++entry.sends;
         ++with;
-        pending += entry.bytes;
         touch();
         const QString hash = entry.hash;
         const QString to = entry.to;
@@ -1802,6 +1825,10 @@ QJsonObject MoveJob::toJson() const
             json.insert(QStringLiteral("autoTmm"), true);
         if (entry.wasRunning)
             json.insert(QStringLiteral("wasRunning"), true);
+        if (entry.rename)
+            json.insert(QStringLiteral("rename"), true);
+        if (!entry.drive.isEmpty())
+            json.insert(QStringLiteral("drive"), entry.drive);
         if (entry.useCopy) {
             // DECISIONS C61 FT3 (#349): the noted sizes survive a quit.
             json.insert(QStringLiteral("useCopy"), true);
@@ -1908,6 +1935,8 @@ bool MoveJob::fromJson(const QJsonObject &json)
         entry.later = item.value(QStringLiteral("later")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
         entry.wasRunning = item.value(QStringLiteral("wasRunning")).toBool();
+        entry.rename = item.value(QStringLiteral("rename")).toBool();
+        entry.drive = item.value(QStringLiteral("drive")).toString();
         entry.sentAt = dateOf(item.value(QStringLiteral("sentAt")));
         entry.movingSince = dateOf(item.value(QStringLiteral("movingSince")));
         entry.landedAt = dateOf(item.value(QStringLiteral("landedAt")));
