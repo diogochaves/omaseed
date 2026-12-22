@@ -506,6 +506,17 @@ void App::failAdd(const ApiError &error, const QString &torrent)
     Q_EMIT addFinished(false, sentence.isEmpty() ? error.message() : sentence, QString());
 }
 
+void App::failAddLeft(const QString &torrent)
+{
+    ErrorWords::Text words;
+    words.kind = QStringLiteral("request");
+    words.headline = tr("%1 wasn't added").arg(torrent.isEmpty() ? tr("The torrent") : torrent);
+    words.line = tr("the server was switched");
+    m_addFailure = words.toMap();
+    Q_EMIT addFailureChanged();
+    Q_EMIT addFinished(false, words.sentence(), QString());
+}
+
 void App::loadEmptyDemo()
 {
     startDemo(1, false);

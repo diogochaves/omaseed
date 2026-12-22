@@ -121,6 +121,10 @@ before it will tag a release.
 - **A move's loose files are its own server's.** After a switch, the other server's move could end
   saying it had carried loose files the first one's did, in its notice, its summary and its history,
   where Move back would have looked for them. (#385)
+- **An add you pressed stays with its server.** A magnet added before its file list is in waits for
+  the list; switching servers meanwhile added it to the other one, with the first one's folder and
+  category. It now ends and says so ("Big Film wasn't added: the server was switched"); an add
+  window left open still follows the switch, so pressing add again adds it there. (#385)
 
 ## v0.30.1 — 2026-12-22
 

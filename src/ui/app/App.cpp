@@ -3308,6 +3308,7 @@ void App::setUpMetadataLookup()
         m_addLookup->setClockScale(scale);
     connect(m_addLookup, &MetadataLookup::fetched, this, &App::takeFetchedMetadata);
     connect(m_addLookup, &MetadataLookup::changed, this, &App::releaseHeldAdd);
+    connect(this, &App::serverLeft, this, &App::endHeldAdd);
     connect(
         m_engine->globalState(), &GlobalState::connectedChanged, this, &App::updateLookupServer);
     connect(
@@ -3528,6 +3529,19 @@ void App::releaseHeldAdd()
     if (m_lookupAddable.isEmpty() && sameMagnet)
         m_addLookup->stop();
     addTorrent(request);
+}
+
+void App::endHeldAdd()
+{
+    if (m_addAfterLookup.isEmpty())
+        return;
+    const QVariantMap request = std::exchange(m_addAfterLookup, {});
+    Q_EMIT addWaitsForListChanged();
+    // The sheet closed meanwhile: nothing else wants the lookup. An open one follows the switch
+    // (docs/33 D14), and so does its lookup.
+    if (m_lookupAddable.isEmpty())
+        m_addLookup->stop();
+    failAddLeft(request.value(QStringLiteral("name")).toString());
 }
 
 void App::setLookupTestClock(double ms)

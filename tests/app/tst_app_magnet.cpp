@@ -187,16 +187,20 @@ private slots:
     void aMagnetHandedOverBeforeTheFirstSyncWaitsForTheLibrary();
     void anOldServerKeepsTodaysSheet();
     void aReplacedSessionIsAskedAgain();
-    void aBareInfoHashIsReadAsItsMagnet();   // #147
-    void anAddBeforeTheListWaitsForIt();     // #193
-    void aClosedSheetsWaitingAddStillGoes(); // #193
-    void aWaitingAddGoesAtTheMinute();       // #193
-    void aboutAfterTheLookupHasPieces();     // C47 I15
+    void aBareInfoHashIsReadAsItsMagnet();    // #147
+    void anAddBeforeTheListWaitsForIt();      // #193
+    void aClosedSheetsWaitingAddStillGoes();  // #193
+    void aWaitingAddEndsWithItsServer_data(); // #385
+    void aWaitingAddEndsWithItsServer();      // #385
+    void aWaitingAddGoesAtTheMinute();        // #193
+    void aboutAfterTheLookupHasPieces();      // C47 I15
 
 private:
     bool startOn(App &app, MagnetServer &server);
     /// Looks the Sampler's magnet up and waits for its 200; the addable map with its token.
     QVariantMap fetched(App &app);
+    /// Saves `other` beside the server on show; its id.
+    static QString addOther(App &app, MagnetServer &other);
 
     std::unique_ptr<QTemporaryDir> m_home;
 };
@@ -629,6 +633,64 @@ void TestAppMagnet::aClosedSheetsWaitingAddStillGoes()
     QVERIFY(!sent.form.hasQueryItem(QStringLiteral("stopCondition")));
     // Nothing else wants the lookup now.
     QCOMPARE(app.addLookup()->phase(), MetadataLookup::Phase::Idle);
+    app.engine()->stop();
+}
+
+QString TestAppMagnet::addOther(App &app, MagnetServer &other)
+{
+    if (!other.listen(QHostAddress::LocalHost))
+        return {};
+    return app.addServer(
+        {{QStringLiteral("name"), QStringLiteral("other")},
+         {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(other.serverPort())},
+         {QStringLiteral("authMode"), QStringLiteral("none")}});
+}
+
+void TestAppMagnet::aWaitingAddEndsWithItsServer_data()
+{
+    QTest::addColumn<bool>("sheetOpen");
+    QTest::newRow("the sheet closed") << false;
+    QTest::newRow("the sheet open") << true;
+}
+
+// #385 (DECISIONS C70): the add waits for its list when the server is switched. It ends there, and
+// says so; the other server never gets it, with the first one's folder and category.
+void TestAppMagnet::aWaitingAddEndsWithItsServer()
+{
+    QFETCH(bool, sheetOpen);
+    MagnetServer server;
+    server.lookingFor = 1000;
+    MagnetServer other;
+    other.lookingFor = 0;
+    App app;
+    QVERIFY(startOn(app, server));
+    const QString id = addOther(app, other);
+    QVERIFY(!id.isEmpty());
+    const QVariantMap addable = app.parseAddable(samplerMagnet());
+    app.lookUpMetadata(addable);
+    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > 0, 3000);
+    QVariantMap request = addable;
+    request[QStringLiteral("savePath")] = QStringLiteral("/first/films");
+    request[QStringLiteral("category")] = QStringLiteral("films");
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(request);
+    QVERIFY(app.addWaitsForList());
+    if (!sheetOpen)
+        app.stopMetadataLookup();
+
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(app.engine()->globalState()->connected(), 5000);
+    QTest::qWait(1500); // past the lookup's next poll
+    QCOMPARE(other.count("torrents/add"), 0);
+    QCOMPARE(server.count("torrents/add"), 0);
+    QVERIFY(!app.addWaitsForList());
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(!finished.first().at(0).toBool());
+    QCOMPARE(finished.first().at(1).toString(),
+             QStringLiteral("Public Domain Sampler wasn't added: the server was switched"));
+    // The open sheet follows the switch (docs/33 D14); a closed one's lookup is over.
+    QCOMPARE(app.addLookup()->phase(),
+             sheetOpen ? MetadataLookup::Phase::Done : MetadataLookup::Phase::Idle);
     app.engine()->stop();
 }
 

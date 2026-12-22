@@ -1574,6 +1574,8 @@ private:
     bool holdAddForLookup(const QVariantMap &request);
     /// The held add goes once the lookup has answered, reached F4, or let go of its magnet.
     void releaseHeldAdd();
+    /// #385 (DECISIONS C70): its server was left: it ends, said as failed.
+    void endHeldAdd();
     QVariantMap m_addAfterLookup;
     omaseed::core::MetadataLookup *m_addLookup = nullptr;
     /// C26 SR9: the search plugin that fetches the lookup's link (`downloader`), or "".
@@ -2644,6 +2646,8 @@ Q_SIGNALS:
 private:
     /// An add the API refused: `addFailure` in words, then `addFinished(false, sentence)`.
     void failAdd(const omaseed::core::ApiError &error, const QString &torrent);
+    /// An add that ended before it was sent, its server left (#385, DECISIONS C70).
+    void failAddLeft(const QString &torrent);
     /// What a step after the add was doing (DECISIONS C20, #124).
     enum class AddStep { Names, Choices, Start };
     /// A step after qBittorrent took the add (its file names, file choices or start) failed.
