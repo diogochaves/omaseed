@@ -2829,6 +2829,27 @@ private slots:
                  QStringLiteral("/mnt/archive/games"));
     }
 
+    // #385: each move accepted while its lists are read starts once they are in; the second one
+    // took the first one's place, which was never sent nor said.
+    void twoMovesAcceptedWhileTheirListsAreReadBothStart()
+    {
+        FlatGames at;
+        lay(at);
+        at.server.files.insert(QStringLiteral("a1"), {{QStringLiteral("Arcade/rom.bin"), 8}});
+        at.server.files.insert(QStringLiteral("o1"), {{QStringLiteral("Other/o.bin"), 8}});
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("a1")}, at.fast, QStringLiteral("oneFolder")));
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("o1")}, at.fast, QStringLiteral("oneFolder")));
+        QVERIFY(!m_move->active()); // both wait for a list
+        QTRY_VERIFY(m_move->active());
+        QTRY_COMPARE(m_move->queued().size(), 1);
+        QCOMPARE(QStringList({m_move->title(), m_move->queued().constFirst()}),
+                 QStringList({QStringLiteral("Arcade"), QStringLiteral("Other")}));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
     void quitPausesAndTheNextStartRunsAgain()
     {
         // J5: "pause and quit" is taken up again, running, at the next start.

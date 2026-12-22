@@ -115,6 +115,9 @@ before it will tag a release.
   stopped torrents of the same hash and forgot what the first one held. It now ends, and Resume
   Torrents is still there when you are back. An agent's pause or resume cut off by a switch is noted
   under the server it was asked of. (#385)
+- **A move is never dropped without a word.** Accepted while omaseed was still reading its files' list,
+  it was lost when a second move was asked for right after, or the server switched. Both moves now
+  start, in order, and one that ends with its server says so. (#385)
 
 ## v0.30.1 — 2026-12-22
 

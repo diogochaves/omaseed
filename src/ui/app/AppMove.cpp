@@ -78,6 +78,8 @@ void App::setUpMove()
     // DECISIONS C18 D1 (changes C16 L7, L9): a quick move that landed, or didn't, is said in
     // the strip in the selection bar's place, and on its rows; no longer in the footer.
     connect(m_move, &MoveController::outcome, m_outcomes, &core::ActionOutcomes::reportMap);
+    connect(m_move, &MoveController::movesLeft, m_outcomes, &core::ActionOutcomes::reportWords);
+    connect(this, &App::serverLeft, m_move, &MoveController::leaveServer);
     // Another server's torrents: what the last one's strip and marks said means nothing there.
     connect(this, &App::serverChanged, m_outcomes, &core::ActionOutcomes::clear);
     connect(this, &App::serverChanged, this, &App::updateMoveServer);

@@ -6,6 +6,7 @@
 #include "FakeHttp.hpp"
 
 #include "core/GlobalState.hpp"
+#include "core/ServerListModel.hpp"
 #include "core/ServerStore.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TarArchive.hpp"
@@ -13,6 +14,7 @@
 #include "core/TorrentsBackup.hpp"
 #include "core/engines/qbt/TorrentsImport.hpp"
 #include "ui/app/App.hpp"
+#include "ui/app/MoveController.hpp"
 
 #include <QFile>
 #include <QJsonArray>
@@ -100,6 +102,13 @@ struct Qbt
         if (path.startsWith("torrents/categories") || path.startsWith("rss/items") ||
             path.startsWith("rss/rules"))
             return httpResponse(200, "OK", "{}");
+        if (path.startsWith("torrents/files"))
+            return json(QJsonDocument(
+                QJsonArray{QJsonObject{{QStringLiteral("index"), 0},
+                                       {QStringLiteral("name"), QStringLiteral("Single.bin")},
+                                       {QStringLiteral("size"), 1000},
+                                       {QStringLiteral("progress"), 1.0},
+                                       {QStringLiteral("priority"), 1}}}));
         if (path.startsWith("log/") || path.startsWith("torrents/tags") ||
             path.startsWith("torrents/trackers"))
             return httpResponse(200, "OK", "[]");
@@ -121,6 +130,8 @@ private slots:
     void aSwitchEndsTheSettingsImport();
     void aSheetReadForOneServerIsNotAppliedToAnother();
     void aCopyAskedIntoOneServerIsNotOfferedToAnother();
+    void aMoveWaitingForItsListEndsWithItsServer();
+    void aMoveWaitingForItsListEndsWithAnEdit();
 
 private:
     /// "first" and "second" saved, `app` on the first and connected.
@@ -355,6 +366,64 @@ void TestAppTransferSwitch::aCopyAskedIntoOneServerIsNotOfferedToAnother()
     QCOMPARE(info.value(QStringLiteral("error")).toString(),
              QStringLiteral("Could not read first's settings: the server was switched"));
     QVERIFY(!app.qbtBackupBusy());
+    app.engine()->stop();
+}
+
+// A move is accepted and its torrent's file list still on its way: the switch dropped it with
+// nothing said.
+void TestAppTransferSwitch::aMoveWaitingForItsListEndsWithItsServer()
+{
+    m_first->present = m_second->present = true;
+    m_first->checking = m_second->checking = false;
+    App app;
+    QVERIFY(startOnFirst(app));
+    QTRY_COMPARE_WITH_TIMEOUT(app.torrents()->count(), 1, 5000);
+    m_first->posts.clear();
+    m_second->posts.clear();
+    m_first->server.hold = true;
+    QVERIFY(app.move()->startSelection(
+        {m_first->hash}, QStringLiteral("/data/elsewhere"), QStringLiteral("oneFolder")));
+    QVERIFY(!app.move()->active());
+    QVERIFY(switchTo(app, m_secondId));
+    const QVariantMap said = app.outcomes()->current();
+    m_first->server.release();
+    QVERIFY(switchTo(app, m_firstId));
+    QTest::qWait(300);
+    QVERIFY(!app.move()->active());
+    QVERIFY2(!m_first->posts.contains("torrents/setLocation") &&
+                 !m_second->posts.contains("torrents/setLocation"),
+             "the move was sent");
+    QCOMPARE(said.value(QStringLiteral("headline")).toString(),
+             QStringLiteral("Single.bin didn't move"));
+    QCOMPARE(said.value(QStringLiteral("line")).toString(),
+             QStringLiteral("the server was switched"));
+    app.engine()->stop();
+}
+
+// The same with the server edited, here to another address; asked for again there, it is sent.
+void TestAppTransferSwitch::aMoveWaitingForItsListEndsWithAnEdit()
+{
+    m_first->present = m_second->present = true;
+    m_first->checking = m_second->checking = false;
+    App app;
+    QVERIFY(startOnFirst(app));
+    QTRY_COMPARE_WITH_TIMEOUT(app.torrents()->count(), 1, 5000);
+    m_second->posts.clear();
+    m_first->server.hold = true;
+    QVERIFY(app.move()->startSelection(
+        {m_first->hash}, QStringLiteral("/data/elsewhere"), QStringLiteral("oneFolder")));
+    QVariantMap fields = app.serverList()->serverMap(m_firstId);
+    fields.insert(QStringLiteral("url"), m_second->server.url().toString());
+    QVERIFY(app.updateServer(fields));
+    const QVariantMap said = app.outcomes()->current();
+    QTest::qWait(300);
+    QVERIFY(!app.move()->active());
+    QTRY_COMPARE_WITH_TIMEOUT(app.torrents()->count(), 1, 5000);
+    QVERIFY(app.move()->startSelection(
+        {m_first->hash}, QStringLiteral("/data/elsewhere"), QStringLiteral("oneFolder")));
+    QTRY_VERIFY_WITH_TIMEOUT(m_second->posts.contains("torrents/setLocation"), 3000);
+    QCOMPARE(said.value(QStringLiteral("line")).toString(),
+             QStringLiteral("the server was switched"));
     app.engine()->stop();
 }
 

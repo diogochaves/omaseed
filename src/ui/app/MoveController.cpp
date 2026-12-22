@@ -157,8 +157,10 @@ void MoveController::setHooks(Hooks hooks)
 
 void MoveController::setServer(const QString &serverId)
 {
-    if (serverId == m_serverId && (m_job != nullptr || serverId.isEmpty()))
+    if (serverId == m_serverId && (m_job != nullptr || serverId.isEmpty())) {
+        sayLeft(); // edited
         return;
+    }
     detachJob();
     m_serverId = serverId;
     m_files.clear();
@@ -178,7 +180,7 @@ void MoveController::setServer(const QString &serverId)
     m_rechecks.clear();
     m_recheckStarts.clear();
     m_recheckHash.clear();
-    m_pending = QJsonObject();
+    m_pending.clear();
     m_recents =
         !serverId.isEmpty() && m_hooks.loadRecents ? m_hooks.loadRecents(serverId) : QStringList();
     // C18 D8: that server's finished moves, what is past the limits dropped.
@@ -195,6 +197,28 @@ void MoveController::setServer(const QString &serverId)
     bump();
     Q_EMIT planChanged();
     Q_EMIT rechecksChanged();
+    sayLeft();
+}
+
+void MoveController::leaveServer()
+{
+    for (const QJsonObject &spec : std::exchange(m_pending, {}))
+        m_left << spec.value(QStringLiteral("title")).toString();
+}
+
+void MoveController::sayLeft()
+{
+    const QStringList left = std::exchange(m_left, {});
+    if (left.isEmpty())
+        return;
+    const QString why = tr("the server was switched");
+    for (const QString &title : left)
+        Q_EMIT note(tr("%1 wasn't moved: %2").arg(title, why), {}, true);
+    Q_EMIT movesLeft(
+        {{QStringLiteral("kind"), QStringLiteral("failed")},
+         {QStringLiteral("mark"), QStringLiteral("✕")},
+         {QStringLiteral("headline"), tr("%1 didn't move").arg(left.join(QStringLiteral(", ")))},
+         {QStringLiteral("line"), why}});
 }
 
 core::MoveHistory MoveController::historyOf(const QString &serverId) const
@@ -669,12 +693,13 @@ bool MoveController::startSpec(const QJsonObject &specIn)
     if (!asked.isEmpty())
         spec.insert(QStringLiteral("replace"), QJsonArray::fromStringList(asked));
     MovePlan plan = planFor(spec);
-    // The file lists and the server's listings first (M8, #102): it starts once they are in.
-    if (fetchFor(plan)) {
-        m_pending = spec;
+    // The file lists and the server's listings first (M8, #102): it starts once they are in, and
+    // after those asked for before it.
+    if (fetchFor(plan) || !m_pending.isEmpty()) {
+        if (!m_pending.contains(spec)) // asked for twice is one move
+            m_pending << spec;
         return true;
     }
-    m_pending = QJsonObject();
     // C28 (#176): "replace it": the empty files in the way go first, then the plan again.
     const QStringList replace = spec.take(QStringLiteral("replace")).toVariant().toStringList();
     const QStringList replaced = removeReplaced(plan, replace);
@@ -771,11 +796,10 @@ QStringList MoveController::removeReplaced(const MovePlan &plan, const QStringLi
 
 void MoveController::tryPending()
 {
-    if (m_pending.isEmpty())
-        return;
-    const QJsonObject spec = m_pending;
-    m_pending = QJsonObject();
-    startSpec(spec);
+    QList<QJsonObject> waiting = std::exchange(m_pending, {});
+    while (!waiting.isEmpty() && m_pending.isEmpty()) // one that still waits puts itself back
+        startSpec(waiting.takeFirst());
+    m_pending << waiting;
 }
 
 void MoveController::rememberDestination(const QString &path)

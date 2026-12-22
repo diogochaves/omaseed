@@ -4470,3 +4470,6 @@ Assumed while the maintainer was away, to confirm.
   torrents import's journal stays (C9), under its server, so the same file finishes it there; a
   Transmission's `Add .part to unfinished files` held off (C64, C66) goes back on at the next look
   once that server is on show again.
+- **SS7.** A move accepted but still waiting for its torrents' file lists is not kept for later: it
+  ends with its server, and the strip on the next one says so ("Big Film didn't move", "the server
+  was switched"). One already started stays in its own server's journal, as before.

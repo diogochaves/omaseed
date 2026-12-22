@@ -137,6 +137,9 @@ public:
     /// The server the window is on now; "" for none (first run, demo). The job of the one it
     /// leaves is saved and let go; that server's file takes it up again on the way back.
     void setServer(const QString &serverId);
+    /// #385 (DECISIONS C70): that server is about to be left, or edited. The moves waiting for its
+    /// lists end here; setServer() says so (movesLeft()), once the window is on the next one.
+    void leaveServer();
     QString serverId() const { return m_serverId; }
     /// The server's engine (board 47 §E, C25 K21–K23): where a failed move is learnt, how many
     /// go at once, which checks the sheet runs on the server and how it words them.
@@ -360,6 +363,9 @@ Q_SIGNALS:
     /// core::ActionOutcome's fields by name (`action` "move" or "moveBack", `hashes`,
     /// `failedHashes`, `name`, `failedName`, `target`, `cause`, `details`).
     void outcome(const QVariantMap &outcome);
+    /// #385: moves that ended with their server before they started, as the strip's words
+    /// (ActionOutcomes::reportWords()): no marks, the rows are another server's by now.
+    void movesLeft(const QVariantMap &words);
     void historyChanged();
 
 private:
@@ -510,7 +516,9 @@ private:
     int m_historyRevision = 0;
     /// ownsMoveOf(): by server id, a line break, then the hash → when its job ended.
     QHash<QString, QDateTime> m_ownMoveEndedAt;
-    QJsonObject m_pending;  ///< a start waiting for file lists or listings
+    QList<QJsonObject> m_pending; ///< starts waiting for file lists or listings, in order
+    QStringList m_left;           ///< leaveServer()'s, by title, for setServer() to say
+    void sayLeft();
     QStringList m_replace;  ///< C28 (#176): replaceNext()'s, for the next start
     QString m_nextBy;       ///< C45 V18: startNextBy()'s, for the next start
     QDateTime m_restoredAt; ///< J4's line shows for a while after a restore
