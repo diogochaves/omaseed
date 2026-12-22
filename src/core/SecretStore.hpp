@@ -50,11 +50,10 @@ Q_SIGNALS:
 /// unlocked it), the store switches to Keychain for the rest of the session.
 ///
 /// The choice is made per session, so a secret may sit in the backend not in use (stored
-/// while the keyring was locked, or the other way round). A read that misses therefore looks
-/// in the other backend too: a secret found in the file while on Keychain is answered and
-/// moved into the keychain; one found only in the keychain while on File is answered as is
-/// (that lookup is bounded by the probe timeout). A write on Keychain drops any stale file
-/// copy, and a remove clears both.
+/// while the keyring was locked, or the other way round). A write on Keychain drops the file
+/// copy, so a file copy is always the newer one: on Keychain it is answered first and moved
+/// into the keychain, over what was there (#394). One found only in the keychain while on File
+/// is answered as is (that lookup is bounded by the probe timeout). A remove clears both.
 ///
 /// Nothing in the store spins a nested event loop: every operation — the probe included —
 /// runs through one queue, strictly one at a time, and the next one starts only once the

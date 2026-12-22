@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **A password changed while the keyring was locked is the one used.** It went to a file, and once the
+  keyring answered again omaseed signed in with the old one from there. The file's is now used and
+  moved into the keyring. (#394)
 - **A damaged settings file is kept, not replaced.** A `state.json` with a typo or bad bytes in it was
   overwritten at the next start: settings, stories and move history gone. It is now moved to
   `state.json.unreadable-…` and the window says so; one that can't be opened is left alone. A backup

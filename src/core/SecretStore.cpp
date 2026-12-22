@@ -524,8 +524,15 @@ SecretStore::setSecret(const QString &serverId, Kind kind, const QString &value,
                           KeychainStatus status, const QString &, const QString &error) {
                           // A copy left in a file by a session that could not reach the
                           // keychain is stale now, and plaintext: drop it.
-                          if (status == KeychainStatus::Ok && crossBackendFallback())
+                          if (status == KeychainStatus::Ok && crossBackendFallback()) {
                               fileRemove(serverId, kind);
+                              if (fileRead(serverId, kind).status == KeychainStatus::Ok)
+                                  qCWarning(lcSecrets).noquote()
+                                      << QStringLiteral("an older copy of the %1 secret could not "
+                                                        "be removed from %2")
+                                             .arg(keychainKey(serverId, kind),
+                                                  secretFilePath(serverId));
+                          }
                           answerJob(alive, status == KeychainStatus::Ok, QString(), error);
                           done();
                       });
@@ -538,37 +545,30 @@ void SecretStore::runRead(const QPointer<Job> &alive, const QString &serverId, K
     const QString key = keychainKey(serverId, kind);
 
     if (resolvedBackend() == Backend::Keychain) {
-        keychainRead(key,
-                     [this, alive, serverId, kind, key, done](
-                         KeychainStatus status, const QString &value, const QString &error) {
-                         if (status == KeychainStatus::Ok || !crossBackendFallback()) {
-                             answerJob(alive, status == KeychainStatus::Ok, value, error);
-                             done();
-                             return;
-                         }
-                         const FileAnswer fromFile = fileRead(serverId, kind);
-                         if (fromFile.status != KeychainStatus::Ok) {
-                             answerJob(alive, false, QString(), error);
-                             done();
-                             return;
-                         }
-                         // Stored while this machine's keychain was out of reach: answer it,
-                         // then move it where it belongs.
-                         answerJob(alive, true, fromFile.value, QString());
-                         qCInfo(lcSecrets).noquote()
-                             << QStringLiteral("moving the %1 secret from its file into the "
-                                               "keychain")
-                                    .arg(key);
-                         keychainWrite(key,
-                                       fromFile.value,
-                                       [serverId, kind, done](KeychainStatus written,
-                                                              const QString &,
-                                                              const QString &) {
-                                           if (written == KeychainStatus::Ok)
-                                               fileRemove(serverId, kind);
-                                           done();
-                                       });
-                     });
+        // A file copy was stored while this machine's keychain was out of reach, and a write to
+        // the keychain drops it: where there is one it is the newer of the two (#394). Answer
+        // it, then move it where it belongs; it stays until the keychain has it.
+        const FileAnswer fromFile =
+            crossBackendFallback() ? fileRead(serverId, kind) : FileAnswer{};
+        if (fromFile.status == KeychainStatus::Ok) {
+            answerJob(alive, true, fromFile.value, QString());
+            qCInfo(lcSecrets).noquote()
+                << QStringLiteral("moving the %1 secret from its file into the keychain").arg(key);
+            keychainWrite(
+                key,
+                fromFile.value,
+                [serverId, kind, done](KeychainStatus written, const QString &, const QString &) {
+                    if (written == KeychainStatus::Ok)
+                        fileRemove(serverId, kind);
+                    done();
+                });
+            return;
+        }
+        keychainRead(
+            key, [alive, done](KeychainStatus status, const QString &value, const QString &error) {
+                answerJob(alive, status == KeychainStatus::Ok, value, error);
+                done();
+            });
         return;
     }
 

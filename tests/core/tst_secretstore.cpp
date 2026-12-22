@@ -77,6 +77,8 @@ private slots:
 
     // INT-7: a secret stored under the other backend is still found.
     void keychainSessionFindsAndMovesAFileSecret();
+    void aSecretChangedInAFileSessionWinsOverTheKeychain(); // #394
+    void aFileCopyStaysUntilTheKeychainHasIt();             // #394
     void fileSessionFindsAKeychainSecret();
     void fileSessionKeychainLookupIsBounded();
     void removeClearsBothBackends();
@@ -470,6 +472,53 @@ void TestSecretStore::keychainSessionFindsAndMovesAFileSecret()
     // Moved: in the keychain now, gone from the plaintext file.
     QTRY_COMPARE(keychain.entries.value(QStringLiteral("s/apiKey")), QStringLiteral("from-file"));
     QTRY_VERIFY(!QFileInfo::exists(m_dir.path() + QStringLiteral("/omaseed/secrets/s.json")));
+}
+
+void TestSecretStore::aSecretChangedInAFileSessionWinsOverTheKeychain()
+{
+    // The keychain has the old password; it was changed while the keychain was out of reach.
+    FakeKeychain keychain;
+    keychain.entries.insert(QStringLiteral("w/password"), QStringLiteral("old"));
+    {
+        SecretStore fileSession;
+        fileSession.setForcedBackend(SecretStore::Backend::File);
+        QVERIFY(run(fileSession.setSecret(
+                        QStringLiteral("w"), SecretStore::Kind::Password, QStringLiteral("new")))
+                    .ok);
+    }
+    SecretStore store;
+    store.setForcedBackend(SecretStore::Backend::Keychain);
+    store.setKeychainHooks(keychain.hooks());
+
+    QCOMPARE(run(store.secret(QStringLiteral("w"), SecretStore::Kind::Password)).value,
+             QStringLiteral("new"));
+    QTRY_COMPARE(keychain.entries.value(QStringLiteral("w/password")), QStringLiteral("new"));
+    QTRY_VERIFY(!QFileInfo::exists(m_dir.path() + QStringLiteral("/omaseed/secrets/w.json")));
+    QCOMPARE(run(store.secret(QStringLiteral("w"), SecretStore::Kind::Password)).value,
+             QStringLiteral("new"));
+}
+
+void TestSecretStore::aFileCopyStaysUntilTheKeychainHasIt()
+{
+    FakeKeychain keychain;
+    keychain.entries.insert(QStringLiteral("x/password"), QStringLiteral("old"));
+    {
+        SecretStore fileSession;
+        fileSession.setForcedBackend(SecretStore::Backend::File);
+        QVERIFY(run(fileSession.setSecret(
+                        QStringLiteral("x"), SecretStore::Kind::Password, QStringLiteral("new")))
+                    .ok);
+    }
+    SecretStore store;
+    store.setForcedBackend(SecretStore::Backend::Keychain);
+    SecretStore::KeychainHooks hooks = keychain.hooks();
+    hooks.write = [](const QString &, const QString &, SecretStore::KeychainAnswer answer) {
+        answer(SecretStore::KeychainStatus::Failed, QString(), QStringLiteral("locked"));
+    };
+    store.setKeychainHooks(hooks);
+    for (int i = 0; i < 2; ++i)
+        QCOMPARE(run(store.secret(QStringLiteral("x"), SecretStore::Kind::Password)).value,
+                 QStringLiteral("new"));
 }
 
 void TestSecretStore::fileSessionFindsAKeychainSecret()
