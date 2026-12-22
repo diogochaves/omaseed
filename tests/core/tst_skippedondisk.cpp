@@ -228,8 +228,10 @@ void TestSkippedOnDisk::planOnAHybridLeavesFilesWithPieces()
     QCOMPARE(plan.leftWithPieces, 1);
     QCOMPARE(plan.leftWithPiecesBytes, 400 * kMiB);
     QCOMPARE(plan.items.last().verdict, FreeItem::Verdict::Pieces);
-    QCOMPARE(plan.piecesPaths(), QStringList{QStringLiteral("/m/Archive/Encore.mp4")});
-    QCOMPARE(plan.deletePaths(), QStringList{QStringLiteral("/m/Archive/Concert part 1.mp4")});
+    // What adding it again frees: both.
+    QCOMPARE(plan.leftovers(),
+             (QMap<int, QString>{{1, QStringLiteral("/m/Archive/Concert part 1.mp4")},
+                                 {3, QStringLiteral("/m/Archive/Encore.mp4")}}));
 }
 
 void TestSkippedOnDisk::planOnAV2OnlyTorrentLeavesFilesWithPieces()
@@ -263,12 +265,11 @@ void TestSkippedOnDisk::planOnAV2OnlyTorrentLeavesFilesWithPieces()
     QCOMPARE(plan.items.at(2).verdict, FreeItem::Verdict::Pieces); // the biggest first
     QCOMPARE(plan.items.at(2).file.index, 4);
     QCOMPARE(plan.items.at(3).verdict, FreeItem::Verdict::Pieces);
-    QCOMPARE(plan.piecesPaths(),
-             (QStringList{QStringLiteral("/m/Archive/Interview.mov"),
-                          QStringLiteral("/m/Archive/Encore.mp4")}));
-    QCOMPARE(plan.deletePaths(),
-             (QStringList{QStringLiteral("/m/Archive/Concert part 1.mp4"),
-                          QStringLiteral("/m/Archive/Concert part 2.mp4")}));
+    QCOMPARE(plan.leftovers(),
+             (QMap<int, QString>{{1, QStringLiteral("/m/Archive/Concert part 1.mp4")},
+                                 {2, QStringLiteral("/m/Archive/Concert part 2.mp4")},
+                                 {3, QStringLiteral("/m/Archive/Encore.mp4")},
+                                 {4, QStringLiteral("/m/Archive/Interview.mov")}}));
 
     // The same reading on a v1-only torrent: everything goes, with the recheck.
     const FreePlan v1 =

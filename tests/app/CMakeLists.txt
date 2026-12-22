@@ -147,6 +147,7 @@ omaseed_add_test(tst_app_deluge
 omaseed_add_test(tst_app_skipped
     SOURCES tst_app_skipped.cpp
     LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 
 # DECISIONS C18 D1–D3 (board 45 §2): a table action's outcome is the strip, against a small

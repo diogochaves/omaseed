@@ -244,23 +244,26 @@ FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
 
 void App::planFreeSkipped(const QString &hash)
 {
-    makeFreePlan(hash, [this](const QVariantMap &plan) { Q_EMIT freeSkippedPlanned(plan); });
+    makeFreePlan(hash, [this](const QVariantMap &plan, const FreePlan &) {
+        Q_EMIT freeSkippedPlanned(plan);
+    });
 }
 
-void App::makeFreePlan(const QString &hash, const std::function<void(QVariantMap)> &done)
+void App::makeFreePlan(const QString &hash,
+                       const std::function<void(const QVariantMap &, const FreePlan &)> &done)
 {
     if (hash.isEmpty() || m_demoMode || !m_hasServer || m_engine->torrents()->indexOfHash(hash) < 0)
         return;
     const Torrent torrent = m_engine->torrents()->torrent(hash);
     const FreeSkippedJob::Input input = freeInputFor(torrent);
-    auto answer = [hash, done](QVariantMap plan) {
-        plan.insert(QStringLiteral("hash"), hash);
-        done(plan);
+    auto answer = [hash, done](QVariantMap map, const FreePlan &plan) {
+        map.insert(QStringLiteral("hash"), hash);
+        done(map, plan);
     };
     m_client->files(hash)->then(
         this, [this, input, answer](const Result<QList<ContentFile>> &files) {
             if (files.isError()) {
-                answer({{QStringLiteral("error"), actionFailureText(files.error())}});
+                answer({{QStringLiteral("error"), actionFailureText(files.error())}}, FreePlan());
                 return;
             }
             const QList<ContentFile> list = files.value();
@@ -284,8 +287,6 @@ void App::makeFreePlan(const QString &hash, const std::function<void(QVariantMap
                                             input.contentLocal,
                                             input.sharedRoots,
                                             SkippedOnDisk::openFileHolders(paths, input.procRoot));
-                    m_lastFreePlan = plan;
-                    m_lastFreePlanHash = input.hash;
                     QVariantList items;
                     for (const FreeItem &item : plan.items) {
                         if (items.size() >= kPlanRows)
@@ -314,7 +315,8 @@ void App::makeFreePlan(const QString &hash, const std::function<void(QVariantMap
                              Format::size(plan.freed + plan.leftWithPiecesBytes)},
                             {QStringLiteral("kept"), int(plan.items.size()) - plan.deletes},
                             {QStringLiteral("items"), items},
-                            {QStringLiteral("more"), int(plan.items.size()) - int(items.size())}});
+                            {QStringLiteral("more"), int(plan.items.size()) - int(items.size())}},
+                           plan);
                 });
         });
 }
@@ -365,41 +367,49 @@ void App::addTorrentAgain(const QString &hash, bool freeLeftovers)
     QbtEngine *engine = qbtEngine();
     if (!engine || !m_features.addAgain)
         return;
-    // DECISIONS C30 F13, F16: shift+f went straight to the confirm, so no sheet planned it.
-    // The plan is read now (files and pieces again), then the add goes as from the sheet.
-    if (freeLeftovers && m_lastFreePlanHash != hash) {
-        m_skippedStep = QStringLiteral("reading");
-        Q_EMIT skippedOnDiskChanged();
-        const quint64 generation = m_serverGeneration;
-        makeFreePlan(hash, [this, hash, generation](const QVariantMap &plan) {
-            m_skippedStep.clear();
-            QString error = plan.value(QStringLiteral("error")).toString();
-            // #389: the torrent is the server's it was asked on, never another's of that hash.
-            if (error.isEmpty() && generation != m_serverGeneration)
-                error = tr("the server was switched, so nothing was removed");
-            if (!error.isEmpty() || m_lastFreePlanHash != hash) {
-                Q_EMIT skippedOnDiskChanged();
-                Q_EMIT torrentAddedAgain(
-                    {{QStringLiteral("hash"), hash},
-                     {QStringLiteral("ok"), false},
-                     {QStringLiteral("error"), error},
-                     {QStringLiteral("name"), plan.value(QStringLiteral("name"))},
-                     {QStringLiteral("deleted"), 0}});
-                return;
-            }
-            addTorrentAgain(hash, true);
-        });
+    const QString name = m_engine->torrents()->torrent(hash).name;
+    if (!freeLeftovers) {
+        startAddAgain(engine, hash, name, {});
         return;
     }
-    const QString name = m_engine->torrents()->torrent(hash).name;
+    // DECISIONS C30 F13, F16: the files and pieces are read now, whatever a sheet planned before
+    // (#389: a file ticked since then stays), or with no sheet (shift+f, straight to the confirm).
+    m_skippedStep = QStringLiteral("reading");
+    Q_EMIT skippedOnDiskChanged();
+    makeFreePlan(hash,
+                 [this, engine, hash, name, generation = m_serverGeneration](const QVariantMap &map,
+                                                                             const FreePlan &plan) {
+                     QString error = map.value(QStringLiteral("error")).toString();
+                     // #389: the torrent is the server's it was asked on, never another's of
+                     // that hash.
+                     if (error.isEmpty() && generation != m_serverGeneration)
+                         error = tr("the server was switched, so nothing was removed");
+                     if (error.isEmpty()) {
+                         startAddAgain(engine, hash, name, plan.leftovers());
+                         return;
+                     }
+                     m_skippedStep.clear();
+                     Q_EMIT skippedOnDiskChanged();
+                     Q_EMIT torrentAddedAgain({{QStringLiteral("hash"), hash},
+                                               {QStringLiteral("ok"), false},
+                                               {QStringLiteral("error"), error},
+                                               {QStringLiteral("name"), name},
+                                               {QStringLiteral("deleted"), 0}});
+                 });
+}
+
+void App::startAddAgain(QbtEngine *engine,
+                        const QString &hash,
+                        const QString &name,
+                        const QMap<int, QString> &leftovers)
+{
     AddAgainJob::Input input;
     input.hash = hash;
     input.server.appVersion = version();
     input.server.serverName = m_server.name;
     input.server.serverUrl = m_server.url.toString();
     input.server.engine = m_server.engine;
-    if (freeLeftovers && m_lastFreePlanHash == hash)
-        input.deletePaths = m_lastFreePlan.deletePaths() + m_lastFreePlan.piecesPaths();
+    input.leftovers = leftovers;
     // What a program opened since the plan stays (C17 D3).
     input.remove = [](const QString &path) {
         if (!SkippedOnDisk::openFileHolders({path}).isEmpty())
@@ -417,7 +427,6 @@ void App::addTorrentAgain(const QString &hash, bool freeLeftovers)
             [this, job, hash, name](const AddAgainJob::Outcome &outcome) {
                 job->deleteLater();
                 m_skippedStep.clear();
-                m_lastFreePlanHash.clear();
                 Q_EMIT torrentAddedAgain(
                     {{QStringLiteral("hash"), outcome.hash.isEmpty() ? hash : outcome.hash},
                      {QStringLiteral("ok"), outcome.ok},

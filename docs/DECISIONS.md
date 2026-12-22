@@ -4421,3 +4421,5 @@ Assumed while the maintainer was away, to confirm. **Amends** C17 D3 and C29.
   Without that copy on disk nothing is removed.
 - **AA3.** An answer lost on the way to a remove or an add doesn't end it: the torrents list says
   whether it went through. A switch to another server does, and nothing is sent to the other one.
+- **AA4.** What goes while the torrent is away is planned when it is confirmed, never taken from an
+  earlier sheet, and a file wanted again by the remove stays (C30 F16).

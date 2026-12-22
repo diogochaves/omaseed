@@ -28,6 +28,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -108,8 +109,8 @@ struct FreePlan
     int leftWithPieces = 0;
     qint64 leftWithPiecesBytes = 0;
 
-    QStringList deletePaths() const;
-    QStringList piecesPaths() const; ///< the local paths of the Pieces items
+    /// The local paths, by file id, that adding it again frees: the Delete and Pieces items.
+    QMap<int, QString> leftovers() const;
 };
 
 class SkippedOnDisk : public QObject

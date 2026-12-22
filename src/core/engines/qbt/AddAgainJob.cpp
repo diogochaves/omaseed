@@ -106,6 +106,17 @@ void AddAgainJob::readRecord()
                     return;
                 }
                 const QJsonArray fileList = files.value();
+                // C30 F16: only what is still skipped goes, whatever the plan said (#389).
+                QMap<int, QString> skipped;
+                for (qsizetype at = 0; at < fileList.size(); ++at) {
+                    const QJsonObject file = fileList.at(at).toObject();
+                    const int id = file.value(QStringLiteral("index")).toInt(int(at));
+                    const auto leftover = m_input.leftovers.constFind(id);
+                    if (leftover != m_input.leftovers.cend() &&
+                        file.value(QStringLiteral("priority")).toInt(1) == 0)
+                        skipped.insert(id, *leftover);
+                }
+                m_input.leftovers = skipped;
                 m_client->torrentsTrackers(m_input.hash)
                     ->then(this, [this, object, fileList](const Result<QJsonArray> &trackers) {
                         if (switched())
@@ -179,9 +190,9 @@ void AddAgainJob::waitGone(int waited)
         if (switched())
             return;
         if (!r.isError() && r.value().isEmpty()) {
-            if (!m_input.deletePaths.isEmpty())
+            if (!m_input.leftovers.isEmpty())
                 Q_EMIT step(QStringLiteral("deleting"));
-            for (const QString &path : std::as_const(m_input.deletePaths)) {
+            for (const QString &path : std::as_const(m_input.leftovers)) {
                 if (m_input.remove(path))
                     ++m_outcome.deleted;
             }

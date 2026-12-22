@@ -48,10 +48,10 @@ public:
         QString hash;
         /// Who the server is, for the kept file: its name, URL and engine (RemovedKeep).
         TorrentsManifest server;
-        /// Local paths deleted once the torrent is gone and before it comes back: a hybrid's or
-        /// a v2-only torrent's skipped files that hold downloaded pieces (C29). Empty for an
-        /// errored hybrid (board 28).
-        QStringList deletePaths;
+        /// Local paths by file id, deleted once the torrent is gone and before it comes back: a
+        /// hybrid's or a v2-only torrent's skipped files that hold downloaded pieces (C29).
+        /// One wanted again by then stays (C30 F16). Empty for an errored hybrid (board 28).
+        QMap<int, QString> leftovers;
         std::function<bool(const QString &)> remove = [](const QString &path) {
             return QFile::remove(path);
         };

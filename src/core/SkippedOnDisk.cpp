@@ -52,22 +52,12 @@ QHash<int, qint64> SkippedReading::allocatedByIndex() const
     return result;
 }
 
-QStringList FreePlan::deletePaths() const
+QMap<int, QString> FreePlan::leftovers() const
 {
-    QStringList paths;
+    QMap<int, QString> paths;
     for (const FreeItem &item : items) {
-        if (item.verdict == FreeItem::Verdict::Delete)
-            paths.append(item.file.localPath);
-    }
-    return paths;
-}
-
-QStringList FreePlan::piecesPaths() const
-{
-    QStringList paths;
-    for (const FreeItem &item : items) {
-        if (item.verdict == FreeItem::Verdict::Pieces)
-            paths.append(item.file.localPath);
+        if (item.verdict == FreeItem::Verdict::Delete || item.verdict == FreeItem::Verdict::Pieces)
+            paths.insert(item.file.index, item.file.localPath);
     }
     return paths;
 }

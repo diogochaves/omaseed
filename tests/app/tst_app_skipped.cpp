@@ -11,6 +11,7 @@
 // bigger answer tends to.
 
 #include "core/TorrentDetails.hpp"
+#include "core/TorrentFile.hpp"
 #include "core/TorrentFilesModel.hpp"
 #include "core/TorrentModel.hpp"
 #include "ui/app/App.hpp"
@@ -55,6 +56,8 @@ public:
     int polls = 0;
     int fileReads = 0;
     QStringList prioritySends; ///< "id=priority" per torrents/filePrio
+    QByteArray torrent;        ///< torrents/export's answer, its id `hash`
+    bool present = true;       ///< torrents/info lists it; a delete and an add change it
 
 protected:
     void incomingConnection(qintptr descriptor) override
@@ -159,6 +162,19 @@ private:
                 prioritySends << QStringLiteral("%1=%2").arg(index).arg(priority);
             }
             reply(socket, "Ok.");
+        } else if (target.startsWith("/api/v2/torrents/info")) {
+            const QJsonObject info{{QStringLiteral("hash"), hash},
+                                   {QStringLiteral("name"), QStringLiteral("Pack")},
+                                   {QStringLiteral("save_path"), dir}};
+            reply(socket,
+                  QJsonDocument(present ? QJsonArray{info} : QJsonArray())
+                      .toJson(QJsonDocument::Compact));
+        } else if (target.startsWith("/api/v2/torrents/export")) {
+            reply(socket, torrent);
+        } else if (target.startsWith("/api/v2/torrents/delete") ||
+                   target.startsWith("/api/v2/torrents/add")) {
+            present = target.startsWith("/api/v2/torrents/add");
+            reply(socket, "Ok.");
         } else if (target.startsWith("/api/v2/sync/torrentPeers")) {
             reply(socket, "{}");
         } else if (target.startsWith("/api/v2/torrents/")) {
@@ -206,6 +222,7 @@ private slots:
     void aPollThatChangesNothingReadsNothing();
     void aV1TorrentFreesWhatHasPieces();
     void aHybridOnlyFreesByAddingItAgain();
+    void addingAgainFreesWhatIsSkippedNow();
     void theRowSaysItsWordsAndItsStory();
 
 private:
@@ -221,6 +238,7 @@ void TestAppSkipped::init()
 {
     m_home = std::make_unique<QTemporaryDir>();
     qputenv("XDG_CONFIG_HOME", m_home->path().toUtf8());
+    qputenv("XDG_DATA_HOME", m_home->path().toUtf8());
     m_data = std::make_unique<QTemporaryDir>();
     QVERIFY(m_data->isValid());
     QVERIFY(QDir(m_data->path()).mkpath(QStringLiteral("Pack")));
@@ -382,6 +400,36 @@ void TestAppSkipped::aHybridOnlyFreesByAddingItAgain()
                               3000);
     QCOMPARE(app.skippedOnDiskMap().value(QStringLiteral("outlook")).toString(),
              QStringLiteral("readd"));
+    app.engine()->stop();
+}
+
+// #389, C30 F16: the sheet planned big.bin's delete and was closed. Since then big.bin is wanted
+// again (and all there) and small.bin skipped: adding it again frees small.bin alone.
+void TestAppSkipped::addingAgainFreesWhatIsSkippedNow()
+{
+    SkippedServer server;
+    QFile file(QStringLiteral(OMASEED_FIXTURES_DIR "/single_file_v1.torrent"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    server.torrent = file.readAll();
+    server.hash = omaseed::core::TorrentFile::parse(server.torrent).torrentId();
+    server.infohashV2 = QStringLiteral("ab").repeated(32);
+    server.priorities = {0, 1};
+    App app;
+    QVERIFY(openFilesTab(app, server));
+    QSignalSpy planned(&app, &App::freeSkippedPlanned);
+    app.planFreeSkipped(server.hash);
+    QTRY_COMPARE_WITH_TIMEOUT(planned.count(), 1, 3000);
+    QCOMPARE(planned.constFirst().constFirst().toMap().value(QStringLiteral("leftWithPieces")), 1);
+
+    server.priorities = {1, 0};
+    QSignalSpy again(&app, &App::torrentAddedAgain);
+    app.addTorrentAgain(server.hash, true);
+    QTRY_COMPARE_WITH_TIMEOUT(again.count(), 1, 8000);
+    const QVariantMap outcome = again.constFirst().constFirst().toMap();
+    QVERIFY2(outcome.value(QStringLiteral("ok")).toBool(),
+             qPrintable(outcome.value(QStringLiteral("error")).toString()));
+    QVERIFY(QFile::exists(m_data->filePath(QStringLiteral("Pack/big.bin"))));
+    QVERIFY(!QFile::exists(m_data->filePath(QStringLiteral("Pack/small.bin"))));
     app.engine()->stop();
 }
 

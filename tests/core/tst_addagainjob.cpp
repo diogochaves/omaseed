@@ -75,7 +75,7 @@ public:
     QString hash;
     bool present = true;
     QByteArray exported; ///< torrents/export's whole answer
-    QList<int> priorities;
+    QList<int> priorities{0};
     QStringList calls;
     QByteArray added; ///< the add's body
     QString state = QStringLiteral("stoppedUP");
@@ -151,6 +151,7 @@ private slots:
     void aDamagedExportRemovesNothing_data();
     void aDamagedExportRemovesNothing();
     void itsWayBackIsOnDiskUntilItIsBack();
+    void aLeftoverWantedAgainStays();
     void noWayBackNoRemove();
     void aRefusedAddLeavesAWayBack();
     void aServerThatStopsAnsweringLeavesAWayBack();
@@ -196,7 +197,7 @@ AddAgainJob::Input TestAddAgainJob::input() const
     input.hash = m_server->hash;
     input.pollMs = 10;
     input.waitMs = 100;
-    input.deletePaths = {QStringLiteral("/data/leftover.bin")};
+    input.leftovers = {{0, QStringLiteral("/data/leftover.bin")}};
     return input;
 }
 
@@ -258,6 +259,17 @@ void TestAddAgainJob::itsWayBackIsOnDiskUntilItIsBack()
     QCOMPARE(atDelete.constFirst().savePath, QStringLiteral("/data"));
     QCOMPARE(m_deleted.size(), 1);
     QCOMPARE(RemovedKeep::list().size(), 0);
+}
+
+// C30 F16: file 1 was ticked again since the plan, so the priorities read now say it stays.
+void TestAddAgainJob::aLeftoverWantedAgainStays()
+{
+    m_server->priorities = {0, 1};
+    AddAgainJob::Input in = input();
+    in.leftovers.insert(1, QStringLiteral("/data/wanted.bin"));
+    const AddAgainJob::Outcome outcome = run(in);
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    QCOMPARE(m_deleted, QStringList{QStringLiteral("/data/leftover.bin")});
 }
 
 void TestAddAgainJob::noWayBackNoRemove()

@@ -2854,9 +2854,9 @@ public:
     Q_INVOKABLE void freeSkippedSpace(const QString &hash);
     /// D3's "add it again": remove `hash` keeping its files, add it back stopped with the same
     /// selection, names, category, tags and limits, start it if it was started. With
-    /// `freeLeftovers`, the files the last plan would delete and the leftovers with pieces (a
-    /// hybrid's or a v2-only torrent's, C29) go while it is away; with no plan for `hash` in
-    /// hand (shift+f straight to the confirm, C30 F13), it is read first. Answers with
+    /// `freeLeftovers`, the files a free would delete and the leftovers with pieces (a
+    /// hybrid's or a v2-only torrent's, C29) go while it is away, by a plan made now (C30 F16,
+    /// #389), never the sheet's. Answers with
     /// `torrentAddedAgain({hash, ok, error, name, deleted})`; when it was removed and didn't come
     /// back, the outcome strip offers the copy kept for it (C69 AA2).
     Q_INVOKABLE void addTorrentAgain(const QString &hash, bool freeLeftovers);
@@ -2872,9 +2872,16 @@ private:
     /// What the free and the plan need about `torrent` on this machine.
     core::FreeSkippedJob::Input freeInputFor(const core::Torrent &torrent) const;
     core::SkippedOnDisk::LocalPathOf localPathOfFiles(const core::Torrent &torrent) const;
-    /// Reads `hash`'s files, pieces and open files now, keeps the plan (m_lastFreePlan) and
-    /// answers `done` with planFreeSkipped()'s map.
-    void makeFreePlan(const QString &hash, const std::function<void(QVariantMap)> &done);
+    /// Reads `hash`'s files, pieces and open files now and answers `done` with
+    /// planFreeSkipped()'s map and the plan it says.
+    void makeFreePlan(
+        const QString &hash,
+        const std::function<void(const QVariantMap &, const omaseed::core::FreePlan &)> &done);
+    /// addTorrentAgain()'s run, `leftovers` (by file id) deleted while it is away.
+    void startAddAgain(omaseed::core::QbtEngine *engine,
+                       const QString &hash,
+                       const QString &name,
+                       const QMap<int, QString> &leftovers);
     /// #180: the file list just came in; while the Files tab shows, reads the disk again if
     /// m_skippedAfterRefresh asks, or if its priorities are not m_skippedPriorities.
     void readSkippedIfDue();
@@ -2888,8 +2895,6 @@ private:
     /// The server's priorities the last reading was taken with (serverPrioritiesOf).
     QHash<int, int> m_skippedPriorities;
     QString m_skippedStep; ///< the running free's or add-again's step, "" when none
-    core::FreePlan m_lastFreePlan;
-    QString m_lastFreePlanHash;
     // --- end #118 -----------------------------------------------------------------------------
 
     // --- #119: a big selection waits ----------------------------------------------------------
