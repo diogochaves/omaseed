@@ -125,6 +125,13 @@ omaseed_add_test(tst_app_transmissionimport
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 
+# #385 (DECISIONS C70): a switch while a qBittorrent's torrents or settings are imported.
+omaseed_add_test(tst_app_transferswitch
+    SOURCES tst_app_transferswitch.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
+)
+
 # #88 (C40 X1, X3-X8): a Deluge's torrents exported and imported in the app: the engine's
 # exporter and importer, a daemon that tells no folder, the one label and the labels made
 # first, the Label plugin off said before and after, the links finished later.

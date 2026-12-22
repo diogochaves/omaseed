@@ -8091,6 +8091,7 @@ void App::applyQbtImport(const QVariantMap &choice)
     auto *import =
         new QbtSettingsImport(m_demoMode || !m_features.qbtSettings ? nullptr : qbtEngine(), this);
     import->setPreferences(m_prefs);
+    import->setSession(m_sessions.current());
     const QString name = m_server.name;
     ++m_qbtBusy;
     Q_EMIT qbtBackupChanged();

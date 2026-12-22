@@ -14,6 +14,7 @@
 #include "core/TorrentFile.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/TorrentsBackup.hpp"
+#include "core/engines/qbt/TorrentsImport.hpp"
 #include "ui/app/App.hpp"
 #include "ui/i18n/Translations.hpp"
 
@@ -71,6 +72,7 @@ private Q_SLOTS:
     void namesBackWithTheSettingHeldOff();
     void namesBackWithTheSettingAlreadyOff();
     void theSwitchOffTouchesNothing();
+    void aServerSwitchEndsTheExport();
 
 private:
     /// A recorded row as the torrent of `fixtureName`, its .torrent in `m_folder`, the daemon
@@ -638,6 +640,45 @@ void TestAppTransmissionBackup::theSwitchOffTouchesNothing()
                  .arg(path));
     QVERIFY(m_verified.isEmpty());
     QVERIFY(m_settingSet.isEmpty());
+    app.engine()->stop();
+}
+
+// #385 (DECISIONS C70): switched away while the unfinished ones check. The rest of the run was the
+// other server's: its torrents went into the first one's file. It ends, writes no file, and the
+// journal keeps the setting held off on the first.
+void TestAppTransmissionBackup::aServerSwitchEndsTheExport()
+{
+    App app;
+    QVERIFY(!startShort(app).isEmpty());
+    const QString journal =
+        TorrentsImport::Journal::pathFor(app.servers()->servers().constFirst().id);
+    FakeServer server;
+    FakeTransmission other;
+    server.setHandler(other.handler());
+    PollAnswers library = m_library; // nothing of it checks
+    other.answer = [&library](const QString &method, const QJsonObject &params) {
+        return library.answer(method, params);
+    };
+    QUrl url = server.url();
+    url.setPath(QStringLiteral("/transmission/web/"));
+    const QString id = app.addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                      {QStringLiteral("url"), url.toString()},
+                                      {QStringLiteral("authMode"), QStringLiteral("none")},
+                                      {QStringLiteral("engine"), QStringLiteral("transmission")}});
+    app.setExportPollMs(400);
+    QSignalSpy finished(&app, &App::torrentsExportFinished);
+    const QString path = m_home->filePath(QStringLiteral("left.omaseed-torrents"));
+    app.exportTorrents(path, true);
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrentsBackupProgress().startsWith(QStringLiteral("checking")),
+                             5000);
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 8000);
+    QVERIFY(!finished.at(0).at(1).toBool());
+    QVERIFY2(finished.at(0).at(0).toString().startsWith(
+                 QStringLiteral("Export stopped; no file was written.")),
+             qPrintable(finished.at(0).at(0).toString()));
+    QVERIFY(!QFile::exists(path));
+    QVERIFY(TorrentsImport::Journal::load(journal).partialNamesOff.isValid());
     app.engine()->stop();
 }
 

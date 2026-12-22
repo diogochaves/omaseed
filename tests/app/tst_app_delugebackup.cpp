@@ -12,6 +12,7 @@
 #include "core/ActionOutcome.hpp"
 #include "core/GlobalState.hpp"
 #include "core/RemovedKeep.hpp"
+#include "core/SecretStore.hpp"
 #include "core/ServerStore.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TarArchive.hpp"
@@ -119,6 +120,7 @@ public:
     QHash<QString, Held> held;
     QStringList order;
     QStringList labels{QStringLiteral("music")};
+    int recheckPolls = 1; ///< polls a torrent shows as checking after a force_recheck
 
     Daemon()
     {
@@ -252,7 +254,7 @@ private:
                     continue;
                 Held &torrent = held[hash];
                 if (method == QLatin1String("core.force_recheck")) {
-                    torrent.checks = 1;
+                    torrent.checks = recheckPolls;
                     torrent.checked = true;
                 } else if (method == QLatin1String("core.resume_torrents")) {
                     torrent.paused = false;
@@ -281,6 +283,7 @@ private Q_SLOTS:
     void aDelugesOwnFileIsNoCrossing();
     void linksAreFinishedLater();
     void oneTorrentIsKeptForAnAgentsRemove();
+    void aSwitchEndsTheImportAndKeepsItsJournal();
 
 private:
     /// A recorded row as the torrent of `fixtureName`, its .torrent in `m_folder`.
@@ -827,6 +830,40 @@ void TestAppDelugeBackup::oneTorrentIsKeptForAnAgentsRemove()
     QVERIFY2(unreachable.second.startsWith(QStringLiteral("omaseed can't keep a way back for ")),
              qPrintable(unreachable.second));
     QCOMPARE(RemovedKeep::list().size(), 2);
+    app.engine()->stop();
+}
+
+// #385 (DECISIONS C70): switched away while its torrent checks. The run ends with its server: the
+// other one is asked nothing of it, and the journal keeps it for the first.
+void TestAppDelugeBackup::aSwitchEndsTheImportAndKeepsItsJournal()
+{
+    Daemon other;
+    Daemon daemon;
+    daemon.recheckPolls = 1000;
+    daemon.recorded.torrents = {};
+    other.recorded.torrents = {};
+    TorrentRecord single = recordOf(kSingle);
+    const QString path = write({single}, {{single.id, kSingle}}, EngineKind::Deluge);
+    App app;
+    app.secretStore()->setForcedBackend(SecretStore::Backend::File);
+    QVERIFY(startOn(app, daemon, 0));
+    const QString journal = Import::Journal::pathFor(QStringLiteral("environment"));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    app.applyTorrentsImport({});
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrentsBackupProgress().startsWith(QStringLiteral("checking")),
+                             10000);
+    const QString id = app.addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                      {QStringLiteral("url"), other.url().toString()},
+                                      {QStringLiteral("authMode"), QStringLiteral("password")},
+                                      {QStringLiteral("engine"), QStringLiteral("deluge")}},
+                                     other.web.password);
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(app.engine()->globalState()->connected(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QTest::qWait(2500); // past the importer's poll
+    QCOMPARE(other.methodsFor(single.infohashV1), QStringList());
+    QCOMPARE(Import::Journal::load(journal).stages.size(), 1);
     app.engine()->stop();
 }
 

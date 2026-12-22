@@ -571,6 +571,12 @@ void QbtSettingsImport::apply(const QbtSettingsSnapshot &file,
 
 void QbtSettingsImport::next()
 {
+    // A step that failed doesn't stop the rest, so one the switch cancelled would send the rest
+    // to the next server.
+    if (!m_steps.isEmpty() && m_session.over()) {
+        m_steps.clear();
+        m_outcome.errors.prepend(tr("the server was switched before the import was over"));
+    }
     if (m_steps.isEmpty()) {
         done();
         return;

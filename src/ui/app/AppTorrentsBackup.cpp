@@ -705,6 +705,7 @@ void App::exportTorrents(const QString &path, bool nameBack)
                 [exporter, finished](const TorrentsExport::Outcome &outcome) {
                     finished(exporter, outcome);
                 });
+        endWithServer(exporter);
         exporter->start(path, m_server.name, m_server.url.toString(), omaseed::core::version());
     };
     // The folder given for this server, while the last look found the files under it;
@@ -792,7 +793,7 @@ QString App::readTorrentsImport(const QString &path)
     if (shapes)
         ++pending->waiting;
     const int which = ++m_torrentsRead;
-    const auto settle = [this, which, pending] {
+    const auto settle = [this, which, pending, name = m_server.name] {
         if (--pending->waiting > 0 || which != m_torrentsRead || !m_torrentsFile)
             return;
         setTorrentsRunning(QString());
@@ -801,7 +802,7 @@ QString App::readTorrentsImport(const QString &path)
             Q_EMIT torrentsImportRead(
                 {{QStringLiteral("ok"), false},
                  {QStringLiteral("error"),
-                  tr("Could not read %1's torrents: %2").arg(m_server.name, pending->failure)}});
+                  tr("Could not read %1's torrents: %2").arg(name, pending->failure)}});
             return;
         }
         m_torrentsShapes = std::move(pending->shapes);
@@ -841,6 +842,7 @@ QString App::readTorrentsImport(const QString &path)
 void App::readServerHere(
     const std::function<void(const TorrentsImport::Here &, const QString &)> &done)
 {
+    const ServerSession session = m_sessions.current();
     // What the server has now: every hash a torrent there can be known by, its categories
     // and tags. Read afresh, not from the last poll, so the plan is the server's own.
     struct Read
@@ -860,9 +862,11 @@ void App::readServerHere(
         m_torrentsPartialNames = TransmissionTorrentsImport::holdsPartialNames(
             TorrentsImport::Journal::pathFor(m_server.id));
     }
-    const auto settle = [read, done] {
-        if (--read->waiting == 0)
-            done(read->here, read->error);
+    const auto settle = [read, done, session] {
+        if (--read->waiting > 0)
+            return;
+        // #385: a switch cancels what is still to come, and what came is the last server's.
+        done(read->here, session.over() ? tr("the server was switched") : read->error);
     };
     m_client->torrents()->then(this, [read, settle](const Result<QList<TorrentPatch>> &r) {
         if (r.isError())
@@ -1161,6 +1165,7 @@ QString App::torrentsImportPathsNote(const QVariantList &rows) const
 
 QString App::torrentsImportResult(const TorrentsImport::Outcome &o,
                                   const QString &name,
+                                  EngineKind engine,
                                   int total,
                                   const QString &source) const
 {
@@ -1318,7 +1323,7 @@ QString App::torrentsImportResult(const TorrentsImport::Outcome &o,
     // The shapes' kinds are named above; the run counts only the others.
     const EngineKind fileEngine =
         m_torrentsFile ? knownEngine(m_torrentsFile->manifest.engine) : EngineKind::Qbittorrent;
-    for (const QVariant &line : lossLines(fileEngine, knownEngine(m_server.engine), o.losses))
+    for (const QVariant &line : lossLines(fileEngine, knownEngine(engine), o.losses))
         say(line.toMap().value(QStringLiteral("text")).toString() + QLatin1Char('.'));
     // C40 X8: the import never talks to the server the file came from; the result only says
     // the torrents are still there.
@@ -1376,11 +1381,11 @@ void App::applyTorrentsImport(const QVariantMap &choice)
                                ? tr("checking files: %1 of %2…").arg(done).arg(of)
                                : tr("adding %1 of %2…").arg(done).arg(of));
     };
-    const auto finished = [this, name, total, old](QObject *import,
-                                                   const TorrentsImport::Outcome &o) {
+    const auto finished = [this, name, engine = m_server.engine, total, old](
+                              QObject *import, const TorrentsImport::Outcome &o) {
         import->deleteLater();
         setTorrentsRunning(QString());
-        const QString text = torrentsImportResult(o, name, total, old);
+        const QString text = torrentsImportResult(o, name, engine, total, old);
         qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
         m_torrentsFile.reset();
         // Its links wait a full interval from here: their details can't be there yet.
@@ -1397,6 +1402,7 @@ void App::applyTorrentsImport(const QVariantMap &choice)
                 &Importer::finished,
                 this,
                 [import, finished](const TorrentsImport::Outcome &o) { finished(import, o); });
+        endWithServer(import);
         import->start(*m_torrentsFile, m_torrentsPlan, options);
     };
     if (transmission != nullptr) {
@@ -1439,7 +1445,8 @@ void App::finishImportedLinks()
         connect(putBack,
                 &TransmissionTorrentsImport::partialNamesPutBack,
                 this,
-                [this, putBack, journal](const TorrentsImport::Outcome &o) {
+                [this, putBack, journal, session = m_sessions.current()](
+                    const TorrentsImport::Outcome &o) {
                     putBack->deleteLater();
                     if (m_linksFinisher == putBack)
                         m_linksFinisher.clear();
@@ -1452,7 +1459,8 @@ void App::finishImportedLinks()
                                                  {QStringLiteral("mark"), QStringLiteral("✓")},
                                                  {QStringLiteral("headline"), text}});
                     }
-                    if (m_torrentsRunning.isEmpty() && !m_linksFinisher)
+                    // #385: the links in `journal` are that server's, never the next one's.
+                    if (!session.over() && m_torrentsRunning.isEmpty() && !m_linksFinisher)
                         finishLinksIn(journal);
                 });
         putBack->putBackPartialNames(journal);
@@ -1497,6 +1505,7 @@ void App::finishLinksIn(const QString &journal)
                                              {QStringLiteral("mark"), QStringLiteral("✓")},
                                              {QStringLiteral("headline"), text}});
                 });
+        endWithServer(finisher);
         finisher->finishLinks(options);
     };
     if (transmission != nullptr)
@@ -1571,6 +1580,7 @@ void App::keepRemoved(const QString &hash,
                 [exporter, finished](const TorrentsExport::Outcome &outcome) {
                     finished(exporter, outcome);
                 });
+        endWithServer(exporter);
         exporter->start(path,
                         m_server.name,
                         m_server.url.toString(),
@@ -1617,17 +1627,17 @@ void App::addBackRemoved(const QString &id, const std::function<void(const QStri
     auto contents = std::make_shared<TorrentsBackup::Contents>(std::move(*taken));
     const QString name = contents->records.constFirst().name;
     setTorrentsRunning(QStringLiteral("import"), tr("adding %1 back…").arg(name));
-    readServerHere([this, id, contents, name, done](const TorrentsImport::Here &here,
-                                                    const QString &failure) {
+    readServerHere([this, id, contents, name, done, server = m_server](
+                       const TorrentsImport::Here &here, const QString &failure) {
         if (!failure.isEmpty()) {
             setTorrentsRunning(QString());
-            done(tr("Could not read %1's torrents: %2").arg(m_server.name, failure));
+            done(tr("Could not read %1's torrents: %2").arg(server.name, failure));
             return;
         }
         const TorrentsImport::Plan plan = torrentsPlanHere(*contents, here);
         if (plan.count() == 0) {
             setTorrentsRunning(QString());
-            done(tr("%1 is on %2 already.").arg(name, m_server.name));
+            done(tr("%1 is on %2 already.").arg(name, server.name));
             return;
         }
         // The journal is one run's at a time: a look at its links (C40 X7) gives way.
@@ -1643,19 +1653,19 @@ void App::addBackRemoved(const QString &id, const std::function<void(const QStri
         options.localPathFor = [this](const QString &serverPath) {
             return m_freeSpace.localPathFor(serverPath);
         };
-        const auto finished = [this, id, name, done, total = plan.count()](
+        const auto finished = [this, id, name, done, server, total = plan.count()](
                                   QObject *import, const TorrentsImport::Outcome &o) {
             import->deleteLater();
             setTorrentsRunning(QString());
             if (!o.complete || !o.errors.isEmpty() || !o.refused.isEmpty() ||
                 o.added + o.magnets + o.finished == 0) {
-                done(torrentsImportResult(o, m_server.name, total, QString()));
+                done(torrentsImportResult(o, server.name, server.engine, total, QString()));
                 return;
             }
             RemovedKeep::forget(id);
             refreshRemovedKept();
             qInfo().noquote()
-                << QStringLiteral("removed: %1 added back to %2, stopped").arg(name, m_server.name);
+                << QStringLiteral("removed: %1 added back to %2, stopped").arg(name, server.name);
             done(QString());
         };
         const auto run = [this, contents, plan, options, finished](auto *import) {
@@ -1664,6 +1674,7 @@ void App::addBackRemoved(const QString &id, const std::function<void(const QStri
                     &Importer::finished,
                     this,
                     [import, finished](const TorrentsImport::Outcome &o) { finished(import, o); });
+            endWithServer(import);
             import->start(*contents, plan, options);
         };
         if (TransmissionEngine *transmission = transmissionEngine())

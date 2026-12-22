@@ -374,6 +374,13 @@ private:
     /// The session with the last server ends, before anything of it is torn down: what an agent
     /// asked about it is withdrawn, and serverLeft is said.
     void beginServerSession();
+    /// #385: `run`, an export or an import on the server on show, is cancelled when that server is
+    /// left. The journals are kept by server, so the same file finishes it there.
+    template<typename Run>
+    void endWithServer(Run *run)
+    {
+        connect(this, &App::serverLeft, run, &Run::cancel);
+    }
 
     // --- T3.4: details -------------------------------------------------------------------
     // Everything the details pane (spec §2) adds to App lives in this one block, at the end
@@ -2393,10 +2400,12 @@ Q_SIGNALS:
 
 private:
     void setTorrentsRunning(const QString &what, const QString &progress = QString());
-    /// The words after an import (docs/24 §7; docs/DECISIONS.md C40 X5, X7, X8): `total` what
-    /// the plan was to send, `source` the saved server the file came from ("" for none).
+    /// The words after an import (docs/24 §7; docs/DECISIONS.md C40 X5, X7, X8): `name`
+    /// and `engine` the server it went into, `total` what the plan was to send, `source` the saved
+    /// server the file came from ("" for none).
     QString torrentsImportResult(const omaseed::core::TorrentsImportPlan::Outcome &outcome,
                                  const QString &name,
+                                 omaseed::core::EngineKind engine,
                                  int total,
                                  const QString &source) const;
     QList<omaseed::core::TorrentsImport::PathRow> torrentsRows(const QVariantList &rows) const;

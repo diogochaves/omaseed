@@ -213,6 +213,8 @@ private Q_SLOTS:
     void resultSaysWhatBecameOfTheSetting_data();
     void resultSaysWhatBecameOfTheSetting();
     void cutOffImportPutsTheSettingBackLater();
+    void aSwitchEndsTheImportAndKeepsItsJournal();
+    void aSwitchDuringThePutBackKeepsTheLinks();
 
 private:
     QJsonObject answer(const QString &method, const QJsonObject &params);
@@ -232,6 +234,8 @@ private:
     bool startOn(App &app);
     /// Polls quickly and waits for the daemon's first answer.
     bool connected(App &app);
+    /// #385: another Transmission, empty, saved and switched to.
+    bool switchToOther(App &app, FakeServer &server, FakeTransmission &daemon);
     /// Reads `path` for the sheet: its info, or `{error}`.
     QVariantMap read(App &app, const QString &path);
     /// "ok: …" or "failed: …", the import's result.
@@ -1004,6 +1008,95 @@ void TestAppTransmissionImport::cutOffImportPutsTheSettingBackLater()
                             "while omaseed checked files)."));
     QVERIFY(partialOn());
     QVERIFY(!Import::holdsPartialNames(journal));
+    app.engine()->stop();
+}
+
+bool TestAppTransmissionImport::switchToOther(App &app,
+                                              FakeServer &server,
+                                              FakeTransmission &daemon)
+{
+    server.setHandler(daemon.handler());
+    daemon.answer = [this](const QString &method, const QJsonObject &params) {
+        if (method == QLatin1String("torrent_get") && !params.contains(QStringLiteral("format")))
+            return QJsonObject{{QStringLiteral("torrents"), QJsonArray()}};
+        return m_poll.answer(method, params);
+    };
+    QUrl url = server.url();
+    url.setPath(QStringLiteral("/transmission/web/"));
+    const QString id = app.addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                      {QStringLiteral("url"), url.toString()},
+                                      {QStringLiteral("authMode"), QStringLiteral("none")},
+                                      {QStringLiteral("engine"), QStringLiteral("transmission")}});
+    return app.setDefaultServer(id) &&
+           QTest::qWaitFor([&app]() { return app.engine()->globalState()->connected(); }, 5000);
+}
+
+// #385 (DECISIONS C70): switched away while its torrents check. The run ends with its server: the
+// other one is asked nothing of it, and the journal keeps the torrents, the link and the setting
+// held off for the first.
+void TestAppTransmissionImport::aSwitchEndsTheImportAndKeepsItsJournal()
+{
+    m_checks = 1000;
+    App app;
+    QVERIFY(startOn(app));
+    const QString journal = Import::Journal::pathFor(app.servers()->servers().constFirst().id);
+    QVERIFY(read(app, halfDoneFile()).value(QStringLiteral("ok")).toBool());
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    app.applyTorrentsImport({});
+    QVERIFY(QTest::qWaitFor(
+        [&app]() { return app.torrentsBackupProgress().startsWith(QStringLiteral("checking")); },
+        10000));
+    FakeServer server;
+    FakeTransmission daemon;
+    QVERIFY(switchToOther(app, server, daemon));
+    QVERIFY(!finished.isEmpty() || finished.wait(5000));
+    const QString text = finished.at(0).at(0).toString();
+    QVERIFY2(text.startsWith(QStringLiteral("Imported into seedbox: 2 torrents. ")) &&
+                 text.contains(QStringLiteral("Stopped after 2 of 2. ")),
+             qPrintable(text));
+    QTest::qWait(2500); // past the importer's poll
+    for (const Call &call : std::as_const(daemon.calls))
+        QVERIFY2(call.method != QLatin1String("session_set") &&
+                     (call.method != QLatin1String("torrent_get") ||
+                      call.params.contains(QStringLiteral("format"))),
+                 qPrintable(call.method));
+    QCOMPARE(Import::Journal::load(journal).stages.size(), 2);
+    QVERIFY(Import::holdsPartialNames(journal));
+    app.engine()->stop();
+}
+
+// #385 (DECISIONS C70): switched away while the setting a cut-off import held off is being put
+// back. The links come next in that look; they are the first server's, and the other, which has
+// none of them, would read as having lost them.
+void TestAppTransmissionImport::aSwitchDuringThePutBackKeepsTheLinks()
+{
+    App app;
+    QVERIFY(startOn(app));
+    const QString journal = Import::Journal::pathFor(app.servers()->servers().constFirst().id);
+    QVERIFY(read(app, write({linkRecord()}, {}, EngineKind::Transmission))
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(import(app).startsWith(QStringLiteral("ok: ")));
+    QCOMPARE(Import::linksWaiting(journal), 1);
+    Import::Journal held = Import::Journal::load(journal);
+    held.partialNamesOff = QDateTime::currentDateTimeUtc();
+    QVERIFY(held.save(journal));
+
+    // The put-back's own torrent_get is held.
+    m_daemon->answer = [this](const QString &method, const QJsonObject &params) {
+        if (method == QLatin1String("torrent_get") && !params.contains(QStringLiteral("format")))
+            m_server->hold = true;
+        return answer(method, params);
+    };
+    app.setLinksInterval(std::chrono::milliseconds(50));
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->hold, 5000);
+    app.setLinksInterval(std::chrono::minutes(1));
+    FakeServer server;
+    FakeTransmission daemon;
+    QVERIFY(switchToOther(app, server, daemon));
+    QTest::qWait(500);
+    QCOMPARE(Import::linksWaiting(journal), 1);
+    QVERIFY(Import::holdsPartialNames(journal));
     app.engine()->stop();
 }
 

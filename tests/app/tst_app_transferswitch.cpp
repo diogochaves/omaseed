@@ -1,0 +1,305 @@
+// #385 (DECISIONS C70): a switch while a qBittorrent's torrents or settings are imported, on two
+// stand-in qBittorrents. The import ends with its server: nothing of it reaches the other one, its
+// journal stays, and the same file finishes it once back. A sheet read for the first server is
+// not applied to the second. (Transmission's and Deluge's are in their own import tests.)
+
+#include "FakeHttp.hpp"
+
+#include "core/GlobalState.hpp"
+#include "core/ServerStore.hpp"
+#include "core/SyncEngine.hpp"
+#include "core/TarArchive.hpp"
+#include "core/TorrentFile.hpp"
+#include "core/TorrentsBackup.hpp"
+#include "core/engines/qbt/TorrentsImport.hpp"
+#include "ui/app/App.hpp"
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrlQuery>
+
+#include <memory>
+
+using fakehttp::FakeServer;
+using fakehttp::httpResponse;
+using fakehttp::Recorded;
+using omaseed::app::App;
+using namespace omaseed::core;
+
+namespace {
+
+QByteArray torrentBytes()
+{
+    QFile file(QStringLiteral(OMASEED_FIXTURES_DIR "/single_file_v1.torrent"));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+/// Just enough qBittorrent 5 for an import of the one torrent: it is there once it is added, and
+/// checks for as long as `checking` says.
+struct Qbt
+{
+    FakeServer server;
+    QString hash = TorrentFile::parse(torrentBytes()).torrentId();
+    bool present = false;
+    bool checking = true;
+    QByteArrayList posts; ///< every POST's path past /api/v2/, in order
+    QJsonObject preferences{{QStringLiteral("save_path"), QStringLiteral("/data")},
+                            {QStringLiteral("max_uploads"), 5}};
+
+    Qbt()
+    {
+        server.setHandler([this](const Recorded &request, int) { return answer(request); });
+    }
+
+    static QByteArray json(const QJsonDocument &document)
+    {
+        return httpResponse(200, "OK", document.toJson(QJsonDocument::Compact));
+    }
+
+    QByteArray answer(const Recorded &request)
+    {
+        const QByteArray path = request.target.mid(8);
+        if (request.method == "POST")
+            posts << path;
+        if (path.startsWith("app/version"))
+            return httpResponse(200, "OK", "v5.2.3");
+        if (path.startsWith("app/webapiVersion"))
+            return httpResponse(200, "OK", "2.15.1");
+        if (path.startsWith("app/preferences"))
+            return json(QJsonDocument(preferences));
+        const QJsonObject torrent{
+            {QStringLiteral("hash"), hash},
+            {QStringLiteral("infohash_v1"), hash},
+            {QStringLiteral("name"), QStringLiteral("Single.bin")},
+            {QStringLiteral("state"),
+             checking ? QStringLiteral("checkingResumeData") : QStringLiteral("stoppedUP")},
+            {QStringLiteral("progress"), checking ? 0.0 : 1.0},
+            {QStringLiteral("amount_left"), checking ? 1000 : 0},
+            {QStringLiteral("save_path"), QStringLiteral("/data")}};
+        if (path.startsWith("sync/maindata"))
+            return json(QJsonDocument(QJsonObject{
+                {QStringLiteral("rid"), 1},
+                {QStringLiteral("full_update"), true},
+                {QStringLiteral("server_state"),
+                 QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")}}},
+                {QStringLiteral("torrents"),
+                 present ? QJsonObject{{hash, torrent}} : QJsonObject()}}));
+        if (path.startsWith("torrents/info")) {
+            const QString only =
+                QUrlQuery(QUrl(QString::fromUtf8(request.target))).queryItemValue("hashes");
+            return json(QJsonDocument(
+                present && (only.isEmpty() || only == hash) ? QJsonArray{torrent} : QJsonArray()));
+        }
+        if (path.startsWith("torrents/add"))
+            present = true;
+        if (path.startsWith("torrents/categories") || path.startsWith("rss/items") ||
+            path.startsWith("rss/rules"))
+            return httpResponse(200, "OK", "{}");
+        if (path.startsWith("log/") || path.startsWith("torrents/tags") ||
+            path.startsWith("torrents/trackers"))
+            return httpResponse(200, "OK", "[]");
+        return httpResponse(200, "OK", "Ok.");
+    }
+};
+
+} // namespace
+
+class TestAppTransferSwitch : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+    void cleanup();
+
+    void aSwitchEndsTheImportAndKeepsItsJournal();
+    void aSwitchEndsTheSettingsImport();
+
+private:
+    /// "first" and "second" saved, `app` on the first and connected.
+    bool startOnFirst(App &app);
+    bool switchTo(App &app, const QString &id);
+    /// The file "attic" exported: the one torrent, complete and started.
+    QString write();
+    QVariantMap read(App &app, const QString &path);
+
+    std::unique_ptr<QTemporaryDir> m_home;
+    std::unique_ptr<Qbt> m_first;
+    std::unique_ptr<Qbt> m_second;
+    QString m_firstId;
+    QString m_secondId;
+};
+
+void TestAppTransferSwitch::init()
+{
+    m_home = std::make_unique<QTemporaryDir>();
+    qputenv("XDG_CONFIG_HOME", m_home->filePath(QStringLiteral("config")).toUtf8());
+    qputenv("XDG_DATA_HOME", m_home->filePath(QStringLiteral("data")).toUtf8());
+    m_first = std::make_unique<Qbt>();
+    m_second = std::make_unique<Qbt>();
+}
+
+void TestAppTransferSwitch::cleanup()
+{
+    m_first.reset();
+    m_second.reset();
+    m_home.reset();
+}
+
+bool TestAppTransferSwitch::startOnFirst(App &app)
+{
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    const auto add = [&app](const char *name, const Qbt &qbt) {
+        return app.addServer({{QStringLiteral("name"), QString::fromLatin1(name)},
+                              {QStringLiteral("url"), qbt.server.url().toString()},
+                              {QStringLiteral("authMode"), QStringLiteral("none")}});
+    };
+    m_firstId = add("first", *m_first);
+    m_secondId = add("second", *m_second);
+    return switchTo(app, m_firstId);
+}
+
+bool TestAppTransferSwitch::switchTo(App &app, const QString &id)
+{
+    return app.setDefaultServer(id) &&
+           QTest::qWaitFor([&app]() { return app.engine()->globalState()->connected(); }, 5000);
+}
+
+QString TestAppTransferSwitch::write()
+{
+    const TorrentFile parsed = TorrentFile::parse(torrentBytes());
+    TorrentRecord record;
+    record.id = parsed.torrentId();
+    record.infohashV1 = parsed.infoHashV1;
+    record.name = parsed.name;
+    record.size = parsed.totalSize;
+    record.progress = 1;
+    record.savePath = QStringLiteral("/data");
+    record.state = QStringLiteral("started");
+    TorrentsManifest manifest;
+    manifest.created = QDateTime::currentDateTimeUtc();
+    manifest.appVersion = QStringLiteral("test");
+    manifest.serverName = QStringLiteral("attic");
+    manifest.serverUrl = QStringLiteral("http://attic.test:8080");
+    manifest.version = QStringLiteral("v5.2.3");
+    manifest.savePath = QStringLiteral("/data");
+    manifest.count = 1;
+    const QString path = m_home->filePath(QStringLiteral("attic.omaseed-torrents"));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return {};
+    TarWriter writer(&file);
+    const bool ok =
+        writer.add(TorrentsBackup::kManifest, QJsonDocument(manifest.toJson()).toJson(), 0) &&
+        writer.add(
+            TorrentsBackup::recordEntry(record.id), QJsonDocument(record.toJson()).toJson(), 0) &&
+        writer.add(TorrentsBackup::torrentEntry(record.id), torrentBytes(), 0) && writer.finish();
+    return ok ? path : QString();
+}
+
+QVariantMap TestAppTransferSwitch::read(App &app, const QString &path)
+{
+    QSignalSpy spy(&app, &App::torrentsImportRead);
+    const QString error = app.readTorrentsImport(path);
+    if (!error.isEmpty() || !spy.wait(5000))
+        return {{QStringLiteral("error"), error}};
+    return spy.at(0).at(0).toMap();
+}
+
+// Between two polls of a check nothing is in flight, so the switch cancels nothing: the next poll
+// asked the second server, which has none of the torrents, and the journal went with them.
+void TestAppTransferSwitch::aSwitchEndsTheImportAndKeepsItsJournal()
+{
+    const QString path = write();
+    App app;
+    QVERIFY(startOnFirst(app));
+    const QString journal = TorrentsImport::Journal::pathFor(m_firstId);
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    app.applyTorrentsImport({});
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrentsBackupProgress().startsWith(QStringLiteral("checking")) &&
+                                 QFile::exists(journal),
+                             10000);
+    m_second->server.requests.clear();
+    QVERIFY(switchTo(app, m_secondId));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QVERIFY(!finished.at(0).at(1).toBool());
+    QCOMPARE(finished.at(0).at(0).toString(),
+             QStringLiteral("Imported into first: 1 torrent. Stopped after 1 of 1. Import the same "
+                            "file again to finish: what is here is kept."));
+    QVERIFY(app.torrentsBackupRunning().isEmpty());
+    QTest::qWait(2500); // past the importer's poll
+    for (const Recorded &request : std::as_const(m_second->server.requests))
+        QVERIFY2(!request.target.contains(m_first->hash.toLatin1()), request.target.constData());
+    QCOMPARE(TorrentsImport::Journal::load(journal).stages.size(), 1);
+
+    // Back on the first, its check over meanwhile: the same file finishes it.
+    m_first->checking = false;
+    QVERIFY(switchTo(app, m_firstId));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    m_first->posts.clear();
+    app.applyTorrentsImport({});
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 15000);
+    QVERIFY2(finished.at(1).at(1).toBool(), qPrintable(finished.at(1).at(0).toString()));
+    QVERIFY(m_first->posts.contains("torrents/start"));
+    QVERIFY(!QFile::exists(journal));
+    app.engine()->stop();
+}
+
+// A settings import goes on past a step that failed, so past one the switch cancelled too: the
+// steps left were the second server's.
+void TestAppTransferSwitch::aSwitchEndsTheSettingsImport()
+{
+    const QString path = m_home->filePath(QStringLiteral("settings.json"));
+    App app;
+    QVERIFY(startOnFirst(app));
+    QSignalSpy exported(&app, &App::qbtExportFinished);
+    app.exportQbtSettings(path);
+    QVERIFY(exported.wait(5000));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    root.insert(QStringLiteral("categories"),
+                QJsonObject{{QStringLiteral("a"), QJsonObject()},
+                            {QStringLiteral("b"), QJsonObject()},
+                            {QStringLiteral("c"), QJsonObject()},
+                            {QStringLiteral("d"), QJsonObject()}});
+    QJsonObject preferences = root.value(QStringLiteral("preferences")).toObject();
+    preferences.insert(QStringLiteral("max_uploads"), 77);
+    root.insert(QStringLiteral("preferences"), preferences);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(QJsonDocument(root).toJson());
+    file.close();
+
+    QSignalSpy sheet(&app, &App::qbtImportRead);
+    QCOMPARE(app.readQbtSettings(path), QString());
+    QVERIFY(sheet.wait(5000));
+    QVERIFY(sheet.at(0).at(0).toMap().value(QStringLiteral("ok")).toBool());
+    QSignalSpy finished(&app, &App::qbtImportFinished);
+    m_first->server.hold = true;
+    m_first->posts.clear();
+    app.applyQbtImport({{QStringLiteral("keys"), QStringList{QStringLiteral("max_uploads")}},
+                        {QStringLiteral("categories"), true}});
+    QTRY_COMPARE_WITH_TIMEOUT(m_first->posts, QByteArrayList{"torrents/createCategory"}, 5000);
+    m_second->posts.clear();
+    QVERIFY(switchTo(app, m_secondId));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QTest::qWait(300);
+    QCOMPARE(m_second->posts, QByteArrayList());
+    QCOMPARE(finished.at(0).at(0).toString(),
+             QStringLiteral("Nothing was imported. Not done: the server was switched before the "
+                            "import was over, and 1 more."));
+    QVERIFY(!app.qbtBackupBusy());
+    app.engine()->stop();
+}
+
+QTEST_MAIN(TestAppTransferSwitch)
+#include "tst_app_transferswitch.moc"

@@ -99,6 +99,13 @@ before it will tag a release.
 - **"Free the space…" stops when you switch servers.** It went on against the other one: where the same
   torrent was there, its skipped files were deleted and it was stopped or started. It now ends, says
   so, and says when the torrent may have been left stopped or running on the first server. (#385)
+- **An import or an export stops when you switch servers.** An import of torrents went on against
+  the other server, took its own torrents as deleted there and threw away the record that lets the
+  same file finish it: they stayed stopped for good. It now ends, and importing the same file again
+  on the first server finishes it. A Transmission's export that was naming unfinished files back put
+  the other server's torrents in the file, and an import of qBittorrent's settings sent the rest of
+  them to the other one; both stop too. Imported links waiting for their details are no longer
+  forgotten by a switch at the wrong moment. (#385)
 
 ## v0.30.1 — 2026-12-22
 

@@ -28,6 +28,7 @@
 // running it again skips it (§7). The preferences go through ServerPreferences when one is
 // given, so the Settings panes show them at once and App follows a Web UI move.
 
+#include "core/ServerSession.hpp"
 #include "core/engines/qbt/QbtSettingsExport.hpp"
 
 #include <QJsonObject>
@@ -154,6 +155,9 @@ public:
     explicit QbtSettingsImport(QbtEngine *engine, QObject *parent = nullptr);
     /// Preferences go through `prefs` (App's) instead of a POST of their own.
     void setPreferences(ServerPreferences *prefs);
+    /// #385 (DECISIONS C70): the server's session. Once it is over no step left is sent, and the
+    /// outcome says so.
+    void setSession(const ServerSession &session) { m_session = session; }
 
     /// Applies `plan`'s part of `file` to the server `here` was read from. One at a time.
     void apply(const QbtSettingsSnapshot &file, const QbtSettingsSnapshot &here, const Plan &plan);
@@ -191,6 +195,7 @@ private:
     Diff m_diff;
     Outcome m_outcome;
     QList<std::function<void()>> m_steps;
+    ServerSession m_session;
     bool m_busy = false;
 };
 

@@ -4463,3 +4463,8 @@ Assumed while the maintainer was away, to confirm.
   what the server did. An agent's remove that ends so is said to have failed, and what was kept of the
   torrent stays its 30 days in the Agents row's `add back…`; only a refusal drops it. It may then
   list a torrent that is still on the server.
+- **SS6.** An export or an import, of torrents or of settings, ends with its server, as "stop" ends
+  it: it doesn't hold the switch back, nor carry on out of sight. An export writes no file. A
+  torrents import's journal stays (C9), under its server, so the same file finishes it there; a
+  Transmission's `Add .part to unfinished files` held off (C64, C66) goes back on at the next look
+  once that server is on show again.
