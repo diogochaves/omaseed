@@ -830,6 +830,14 @@ omaseed_add_test(tst_freeskippedjob
     SOURCES tst_freeskippedjob.cpp
     LIBRARIES omaseed::core
 )
+# The same file by another path (#398), as tst_deletekeeps_pool below.
+add_test(NAME tst_freeskippedjob_pool
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run-pool-fs.sh" $<TARGET_FILE:tst_freeskippedjob>
+        aFileAnotherPathReachesStays)
+set_tests_properties(tst_freeskippedjob_pool PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home"
+)
 
 # Board 44 on a real ntfs3 loop image through udisks, against the playground (#118, #120).
 omaseed_add_test(tst_skipped_ntfs3_live LIVE

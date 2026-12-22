@@ -11,6 +11,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -187,6 +188,8 @@ private Q_SLOTS:
     void init();
     void theStopWaitsForTheStartAndTheFilesGo();
     void filesQbittorrentNeverLetsGoStayNamed();
+    void aFileAnotherPathReachesStays_data();
+    void aFileAnotherPathReachesStays();
 
 private:
     FreeSkippedJob::Input input();
@@ -291,6 +294,60 @@ void TestFreeSkippedJob::filesQbittorrentNeverLetsGoStayNamed()
     QCOMPARE(outcome.openBy, QStringList(3, QStringLiteral("qbittorrent-nox")));
     QVERIFY(m_removed.isEmpty());
     QCOMPARE(engine.calls.count(QStringLiteral("start")), 1);
+}
+
+// #398, DECISIONS C68: another torrent is on b.bin, saved by another path to the same folder. It
+// stays; the two only this torrent has go.
+void TestFreeSkippedJob::aFileAnotherPathReachesStays_data()
+{
+    QTest::addColumn<QString>("one");
+    QTest::addColumn<QString>("two");
+    const QString root = qEnvironmentVariable("OMASEED_TEST_POOL_FS");
+    const auto in = [&root](const char *name) {
+        return root.isEmpty() ? QString() : root + QLatin1Char('/') + QLatin1String(name);
+    };
+    const QString data = m_dir.filePath(QStringLiteral("data"));
+    QVERIFY(QDir().mkpath(data));
+    const QString alias = m_dir.filePath(QStringLiteral("alias"));
+    QVERIFY(QFileInfo(alias).isSymLink() || QFile::link(data, alias));
+    QTest::newRow("symlink") << data << alias;
+    QTest::newRow("bind") << in("drive") << in("bound");
+    QTest::newRow("pool") << in("drive") << in("pool");
+    QTest::newRow("drive") << in("pool") << in("drive");
+}
+
+void TestFreeSkippedJob::aFileAnotherPathReachesStays()
+{
+    QFETCH(QString, one);
+    QFETCH(QString, two);
+    if (one.isEmpty())
+        QSKIP("needs OMASEED_TEST_POOL_FS (ctest's tst_freeskippedjob_pool sets one up)");
+    letGo();
+    // One folder a row: an overlay caches names.
+    const QString name = QStringLiteral("/save-") + QLatin1String(QTest::currentDataTag());
+    const QString save = one + name;
+    QVERIFY(QDir().mkpath(save + QStringLiteral("/t")));
+    for (const char *file : {"b.bin", "c.bin", "d.bin"}) {
+        QFile out(save + QStringLiteral("/t/") + QLatin1String(file));
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(file);
+    }
+    FreeSkippedJob::Input in = input();
+    in.localPathOf = [save](const QString &path) { return save + QLatin1Char('/') + path; };
+    in.contentLocal = save + QStringLiteral("/t");
+    in.sharedRoots = {two + name + QStringLiteral("/t/b.bin")};
+    in.folders = {save, two + name};
+    FakeEngine engine;
+    FreeSkippedJob job(&engine);
+    QSignalSpy finished(&job, &FreeSkippedJob::finished);
+    job.start(in);
+    QVERIFY(finished.wait(5000));
+    const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    m_removed.sort();
+    QCOMPARE(m_removed,
+             (QStringList{save + QStringLiteral("/t/c.bin"), save + QStringLiteral("/t/d.bin")}));
+    QCOMPARE(outcome.kept, 1);
 }
 
 QTEST_GUILESS_MAIN(TestFreeSkippedJob)

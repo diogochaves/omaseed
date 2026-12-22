@@ -7,6 +7,7 @@
 #include "core/Format.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/RemovedKeep.hpp"
+#include "core/SharedData.hpp"
 #include "core/SkippedOutlook.hpp"
 #include "core/TorrentFilesModel.hpp"
 #include "core/Version.hpp"
@@ -15,6 +16,8 @@
 
 #include <QCoreApplication>
 #include <QSet>
+
+#include <algorithm>
 
 namespace omaseed::app {
 
@@ -74,6 +77,40 @@ QString verdictName(FreeItem::Verdict verdict)
         return QStringLiteral("outside");
     }
     return QString();
+}
+
+/// planFreeSkipped()'s map for `plan`, `folder` the torrent's content path.
+QVariantMap planMap(const FreeSkippedJob::Input &input,
+                    const QString &folder,
+                    const SkippedReading &reading,
+                    const FreePlan &plan)
+{
+    QVariantList items;
+    for (const FreeItem &item : plan.items) {
+        if (items.size() >= kPlanRows)
+            break;
+        items.append(QVariantMap{{QStringLiteral("name"), item.file.path},
+                                 {QStringLiteral("holdsText"), Format::size(item.file.allocated)},
+                                 {QStringLiteral("verdict"), verdictName(item.verdict)},
+                                 {QStringLiteral("openBy"), item.openBy}});
+    }
+    return {{QStringLiteral("name"), input.name},
+            {QStringLiteral("folder"), folder},
+            {QStringLiteral("seen"), reading.seen},
+            {QStringLiteral("hybrid"), input.version == HashVersion::Hybrid},
+            {QStringLiteral("version"), versionName(input.version)},
+            {QStringLiteral("running"), input.running},
+            {QStringLiteral("freed"), plan.freed},
+            {QStringLiteral("freedText"), Format::size(plan.freed)},
+            {QStringLiteral("deletes"), plan.deletes},
+            {QStringLiteral("recheck"), plan.recheck},
+            {QStringLiteral("leftWithPieces"), plan.leftWithPieces},
+            {QStringLiteral("leftText"), Format::size(plan.leftWithPiecesBytes)},
+            // C30 F15: what adding it again frees, all of it.
+            {QStringLiteral("allText"), Format::size(plan.freed + plan.leftWithPiecesBytes)},
+            {QStringLiteral("kept"), int(plan.items.size()) - plan.deletes},
+            {QStringLiteral("items"), items},
+            {QStringLiteral("more"), int(plan.items.size()) - int(items.size())}};
 }
 
 } // namespace
@@ -229,10 +266,24 @@ FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
     input.torrentSize = torrent.totalSize > 0 ? torrent.totalSize : torrent.size;
     input.localPathOf = localPathOfFiles(torrent);
     input.contentLocal = m_freeSpace.localPathFor(torrent.contentPath);
-    // Board 26's guard: what every other torrent of the library uses.
+    // Board 26's guard: what every other torrent of the library uses, and the folders all of
+    // it is in, to compare by where they really are (C68, #398).
     const TorrentModel *torrents = m_engine->torrents();
+    QSet<QString> seen;
+    const auto addFolder = [this, &input, &seen](const QString &serverPath) {
+        if (serverPath.isEmpty() || seen.contains(serverPath))
+            return;
+        seen.insert(serverPath);
+        if (const QString local = m_freeSpace.localPathFor(serverPath); !local.isEmpty())
+            input.folders.append(local);
+    };
     for (int row = 0; row < torrents->count(); ++row) {
         const Torrent &other = torrents->torrentAt(row);
+        addFolder(other.savePath);
+        // Content outside the save path (the incomplete folder): the folder it is in.
+        const QString content = SharedData::normalize(other.contentPath);
+        if (!SharedData::isUnder(content, SharedData::normalize(other.savePath)))
+            addFolder(content.left(std::max<qsizetype>(0, content.lastIndexOf(QLatin1Char('/')))));
         if (other.hash == torrent.hash)
             continue;
         const QString local = m_freeSpace.localPathFor(other.contentPath);
@@ -261,14 +312,16 @@ void App::makeFreePlan(const QString &hash,
         done(map, plan);
     };
     m_client->files(hash)->then(
-        this, [this, input, answer](const Result<QList<ContentFile>> &files) {
+        this,
+        [this, input, folder = torrent.contentPath, answer](
+            const Result<QList<ContentFile>> &files) {
             if (files.isError()) {
                 answer({{QStringLiteral("error"), actionFailureText(files.error())}}, FreePlan());
                 return;
             }
             const QList<ContentFile> list = files.value();
             m_client->pieceStates(input.hash)
-                ->then(this, [this, input, list, answer](const Result<QByteArray> &pieces) {
+                ->then(this, [this, input, folder, list, answer](const Result<QByteArray> &pieces) {
                     const QByteArray states = pieces.isError() ? QByteArray() : pieces.value();
                     const SkippedReading reading = SkippedOnDisk::read(input.hash,
                                                                        list,
@@ -276,47 +329,21 @@ void App::makeFreePlan(const QString &hash,
                                                                        input.torrentSize,
                                                                        input.localPathOf,
                                                                        input.reader);
-                    QSet<QString> paths;
-                    for (const SkippedFile &file : reading.files) {
-                        if (file.holdsSpace())
-                            paths.insert(file.localPath);
-                    }
-                    const FreePlan plan =
-                        SkippedOnDisk::plan(reading,
-                                            input.version,
-                                            input.contentLocal,
-                                            input.sharedRoots,
-                                            SkippedOnDisk::openFileHolders(paths, input.procRoot));
-                    QVariantList items;
-                    for (const FreeItem &item : plan.items) {
-                        if (items.size() >= kPlanRows)
-                            break;
-                        items.append(QVariantMap{
-                            {QStringLiteral("name"), item.file.path},
-                            {QStringLiteral("holdsText"), Format::size(item.file.allocated)},
-                            {QStringLiteral("verdict"), verdictName(item.verdict)},
-                            {QStringLiteral("openBy"), item.openBy}});
-                    }
-                    const Torrent &torrent = m_engine->torrents()->torrent(input.hash);
-                    answer({{QStringLiteral("name"), input.name},
-                            {QStringLiteral("folder"), torrent.contentPath},
-                            {QStringLiteral("seen"), reading.seen},
-                            {QStringLiteral("hybrid"), input.version == HashVersion::Hybrid},
-                            {QStringLiteral("version"), versionName(input.version)},
-                            {QStringLiteral("running"), input.running},
-                            {QStringLiteral("freed"), plan.freed},
-                            {QStringLiteral("freedText"), Format::size(plan.freed)},
-                            {QStringLiteral("deletes"), plan.deletes},
-                            {QStringLiteral("recheck"), plan.recheck},
-                            {QStringLiteral("leftWithPieces"), plan.leftWithPieces},
-                            {QStringLiteral("leftText"), Format::size(plan.leftWithPiecesBytes)},
-                            // C30 F15: what adding it again frees, all of it.
-                            {QStringLiteral("allText"),
-                             Format::size(plan.freed + plan.leftWithPiecesBytes)},
-                            {QStringLiteral("kept"), int(plan.items.size()) - plan.deletes},
-                            {QStringLiteral("items"), items},
-                            {QStringLiteral("more"), int(plan.items.size()) - int(items.size())}},
-                           plan);
+                    SkippedOnDisk::readPlaces(
+                        reading,
+                        input.folders,
+                        this,
+                        [input, folder, reading, answer](const FilePlaces &places) {
+                            const FreePlan plan =
+                                SkippedOnDisk::plan(reading,
+                                                    input.version,
+                                                    input.contentLocal,
+                                                    input.sharedRoots,
+                                                    SkippedOnDisk::openFileHolders(
+                                                        reading.holdingPaths(), input.procRoot),
+                                                    places);
+                            answer(planMap(input, folder, reading, plan), plan);
+                        });
                 });
         });
 }

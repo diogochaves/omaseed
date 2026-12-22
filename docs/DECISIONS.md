@@ -4406,6 +4406,9 @@ server writes them" and C56 RF2.
   temporary copy found without its source is put in place only with the size and the time the dry
   run noted: the copy is given that time last, once it is on disk and read back. Any other is
   left there and named, never deleted.
+- **FP9** (#398). "Free the space…" (C17 D3) and adding again go by FP1 and FP2 too, with the skipped
+  files that hold space at stake; the free reads the files' priorities again after it. So does
+  `omaseed files`.
 
 ## C69 — Adding again: nothing goes before it can come back (#389; assumed 2026-12-22)
 

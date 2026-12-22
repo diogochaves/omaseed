@@ -1,5 +1,6 @@
 #include "core/SkippedOnDisk.hpp"
 
+#include "core/FileOwnership.hpp"
 #include "core/PieceStates.hpp"
 #include "core/SharedData.hpp"
 
@@ -50,6 +51,16 @@ QHash<int, qint64> SkippedReading::allocatedByIndex() const
             result.insert(file.index, file.allocated);
     }
     return result;
+}
+
+QSet<QString> SkippedReading::holdingPaths() const
+{
+    QSet<QString> paths;
+    for (const SkippedFile &file : files) {
+        if (file.holdsSpace())
+            paths.insert(file.localPath);
+    }
+    return paths;
 }
 
 QMap<int, QString> FreePlan::leftovers() const
@@ -134,20 +145,38 @@ FreePlan SkippedOnDisk::plan(const SkippedReading &reading,
                              HashVersion version,
                              const QString &contentLocal,
                              const QStringList &sharedRoots,
-                             const QHash<QString, QString> &openBy)
+                             const QHash<QString, QString> &openBy,
+                             const FilePlaces &places)
 {
     FreePlan plan;
     plan.version = version;
+    // The others' content, by text and by place: a file is shared when it is one of them or
+    // under one.
+    QSet<QString> roots;
+    for (const QString &root : sharedRoots) {
+        const QString path = SharedData::normalize(root);
+        if (path.isEmpty())
+            continue;
+        roots.insert(path);
+        roots.insert(places.key(path));
+    }
+    const auto underRoot = [&roots](QString path) {
+        while (!path.isEmpty()) {
+            if (roots.contains(path))
+                return true;
+            const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+            path = slash == 0 && path.size() > 1 ? QStringLiteral("/")
+                                                 : path.left(std::max<qsizetype>(0, slash));
+        }
+        return false;
+    };
     for (const SkippedFile &file : reading.files) {
         if (!file.holdsSpace() || file.localPath.isEmpty())
             continue;
         FreeItem item;
         item.file = file;
         const QString path = SharedData::normalize(file.localPath);
-        const bool shared =
-            std::any_of(sharedRoots.cbegin(), sharedRoots.cend(), [&](const QString &root) {
-                return !root.isEmpty() && SharedData::isUnder(path, SharedData::normalize(root));
-            });
+        const bool shared = underRoot(path) || underRoot(places.key(path));
         if (contentLocal.isEmpty() ||
             !SharedData::isUnder(path, SharedData::normalize(contentLocal))) {
             item.verdict = FreeItem::Verdict::Outside;
@@ -180,6 +209,24 @@ FreePlan SkippedOnDisk::plan(const SkippedReading &reading,
             return a.file.allocated > b.file.allocated;
         });
     return plan;
+}
+
+void SkippedOnDisk::readPlaces(const SkippedReading &reading,
+                               const QStringList &folders,
+                               QObject *context,
+                               const std::function<void(const FilePlaces &)> &done)
+{
+    if (folders.isEmpty()) {
+        done(FilePlaces());
+        return;
+    }
+    const QSet<QString> holding = reading.holdingPaths();
+    const QStringList atStake(holding.cbegin(), holding.cend());
+    FileOwnership::run<FilePlaces>(
+        FileOwnership({}, {}),
+        [folders, atStake](const FileOwnership &) { return FilePlaces::read(folders, atStake); },
+        context,
+        done);
 }
 
 QHash<QString, QString> SkippedOnDisk::openFileHolders(const QSet<QString> &paths,

@@ -19,10 +19,12 @@
 //
 // `plan` is what "Free the space…" would do (D3): delete every skipped file that holds space
 // and no downloaded piece, only inside the content path, not shared with another torrent
-// (board 26's guard), not held open by a program (/proc/*/fd); a file with downloaded pieces
-// is deleted too on a v1-only torrent, with a recheck after the start, and left on a hybrid or
-// a v2-only torrent (C17 D3, C29), where adding it again frees it.
+// (board 26's guard; by text and by where the folders really are, C68, #398), not held open by a
+// program (/proc/*/fd); a file with downloaded pieces is deleted too on a v1-only torrent, with a
+// recheck after the start, and left on a hybrid or a v2-only torrent (C17 D3, C29), where adding it
+// again frees it.
 
+#include "core/FilePlaces.hpp"
 #include "core/engines/DetailsData.hpp"
 
 #include <QByteArray>
@@ -78,6 +80,8 @@ struct SkippedReading
 
     /// D2: the band shows when skipped files hold more than 1 GiB or 5 % of the torrent.
     bool bandShown() const;
+    /// The local paths of the files that take any.
+    QSet<QString> holdingPaths() const;
     /// The allocated bytes per file id, for the Files tab's column (D1).
     QHash<int, qint64> allocatedByIndex() const;
 };
@@ -137,12 +141,21 @@ public:
 
     /// D3's plan. `contentLocal` is the torrent's content path on this machine; `sharedRoots`
     /// the local content paths of every other torrent of the library; `openBy` what
-    /// openFileHolders() found for the files.
+    /// openFileHolders() found for the files; `places` what readPlaces() did.
     static FreePlan plan(const SkippedReading &reading,
                          HashVersion version,
                          const QString &contentLocal,
                          const QStringList &sharedRoots,
-                         const QHash<QString, QString> &openBy);
+                         const QHash<QString, QString> &openBy,
+                         const FilePlaces &places = {});
+
+    /// Where `folders` (this machine's: the library's save folders) really are, with the files of
+    /// `reading` that hold space looked for across a pool (C68). Read on a worker; `done` runs on
+    /// the main thread unless `context` is gone, at once when there are no folders.
+    static void readPlaces(const SkippedReading &reading,
+                           const QStringList &folders,
+                           QObject *context,
+                           const std::function<void(const FilePlaces &)> &done);
 
     /// Which of `paths` a running program holds open, and its name: every /proc/<pid>/fd link
     /// that can be read (another user's are not, and are skipped). `procRoot` is for tests.

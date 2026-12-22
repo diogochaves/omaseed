@@ -20,6 +20,7 @@
 #include <QFile>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -42,6 +43,8 @@ public:
         SkippedOnDisk::LocalPathOf localPathOf;
         QString contentLocal;
         QStringList sharedRoots;
+        /// The folders the library is saved in (SkippedOnDisk::readPlaces); empty: text alone.
+        QStringList folders;
         QString procRoot = QStringLiteral("/proc");
         SkippedOnDisk::AllocatedReader reader = SkippedOnDisk::readAllocated;
         std::function<bool(const QString &)> remove = [](const QString &path) {
@@ -85,7 +88,9 @@ private:
     Input m_input;
     Outcome m_outcome;
     FreePlan m_plan;
-    bool m_cycled = false; ///< started and stopped once so qBittorrent let go of the files
+    FilePlaces m_places;    ///< where the library's folders are, read with m_placed at stake
+    QSet<QString> m_placed; ///< the files it was read for
+    bool m_cycled = false;  ///< started and stopped once so qBittorrent let go of the files
     bool m_busy = false;
 };
 

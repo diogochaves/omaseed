@@ -271,6 +271,14 @@ omaseed_add_test(tst_agentservice
     SOURCES tst_agentservice.cpp
     LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
 )
+# `omaseed files` through a pool over the torrent's drive (#398), as core's tst_deletekeeps_pool.
+add_test(NAME tst_agentservice_pool
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/../core/run-pool-fs.sh" $<TARGET_FILE:tst_agentservice>
+        filesReadsWhoseFilesAreWhose)
+set_tests_properties(tst_agentservice_pool PROPERTIES
+    SKIP_RETURN_CODE 77
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home"
+)
 
 # #292 (DECISIONS C45 V14, V15; C50 GT3, GT5, GT8): `do`'s app side against a stand-in
 # qBittorrent: the gate, the checks before anything runs, each fix sent, dry run, pause/resume.

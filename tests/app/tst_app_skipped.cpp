@@ -57,6 +57,8 @@ public:
     int fileReads = 0;
     QStringList prioritySends; ///< "id=priority" per torrents/filePrio
     QByteArray torrent;        ///< torrents/export's answer, its id `hash`
+    QString alias;             ///< a second torrent saved here, its content Pack/big.bin; "" none
+    bool stopped = false;      ///< torrents/info says it is stopped
     bool present = true;       ///< torrents/info lists it; a delete and an add change it
 
 protected:
@@ -134,10 +136,19 @@ private:
                 {QStringLiteral("added_on"), 1761292800},
                 {QStringLiteral("infohash_v1"), infohashV1},
                 {QStringLiteral("infohash_v2"), infohashV2}};
+            QJsonObject torrents{{hash, torrent}};
+            if (!alias.isEmpty()) {
+                QJsonObject other = torrent;
+                other.insert(QStringLiteral("name"), QStringLiteral("big.bin"));
+                other.insert(QStringLiteral("save_path"), alias + QStringLiteral("/Pack"));
+                other.insert(QStringLiteral("content_path"),
+                             alias + QStringLiteral("/Pack/big.bin"));
+                torrents.insert(QString(40, QLatin1Char('a')), other);
+            }
             reply(socket,
                   json({{QStringLiteral("rid"), polls},
                         {QStringLiteral("full_update"), true},
-                        {QStringLiteral("torrents"), QJsonObject{{hash, torrent}}},
+                        {QStringLiteral("torrents"), torrents},
                         {QStringLiteral("server_state"),
                          QJsonObject{{QStringLiteral("free_space_on_disk"), free}}}}));
         } else if (target.startsWith("/api/v2/torrents/properties")) {
@@ -163,9 +174,12 @@ private:
             }
             reply(socket, "Ok.");
         } else if (target.startsWith("/api/v2/torrents/info")) {
-            const QJsonObject info{{QStringLiteral("hash"), hash},
-                                   {QStringLiteral("name"), QStringLiteral("Pack")},
-                                   {QStringLiteral("save_path"), dir}};
+            const QJsonObject info{
+                {QStringLiteral("hash"), hash},
+                {QStringLiteral("name"), QStringLiteral("Pack")},
+                {QStringLiteral("state"),
+                 stopped ? QStringLiteral("stoppedUP") : QStringLiteral("uploading")},
+                {QStringLiteral("save_path"), dir}};
             reply(socket,
                   QJsonDocument(present ? QJsonArray{info} : QJsonArray())
                       .toJson(QJsonDocument::Compact));
@@ -223,6 +237,7 @@ private slots:
     void aV1TorrentFreesWhatHasPieces();
     void aHybridOnlyFreesByAddingItAgain();
     void addingAgainFreesWhatIsSkippedNow();
+    void aSharerThroughASymlinkKeepsItsFile();
     void theRowSaysItsWordsAndItsStory();
 
 private:
@@ -428,6 +443,39 @@ void TestAppSkipped::addingAgainFreesWhatIsSkippedNow()
     const QVariantMap outcome = again.constFirst().constFirst().toMap();
     QVERIFY2(outcome.value(QStringLiteral("ok")).toBool(),
              qPrintable(outcome.value(QStringLiteral("error")).toString()));
+    QVERIFY(QFile::exists(m_data->filePath(QStringLiteral("Pack/big.bin"))));
+    QVERIFY(!QFile::exists(m_data->filePath(QStringLiteral("Pack/small.bin"))));
+    app.engine()->stop();
+}
+
+// #398: both files are skipped, and another torrent, saved through a symlink to the same folder,
+// is big.bin. The sheet says it is shared, and the free takes small.bin alone.
+void TestAppSkipped::aSharerThroughASymlinkKeepsItsFile()
+{
+    SkippedServer server;
+    server.priorities = {0, 0};
+    server.alias = m_home->filePath(QStringLiteral("alias"));
+    QVERIFY(QFile::link(m_data->path(), server.alias));
+    App app;
+    QVERIFY(openFilesTab(app, server));
+    QSignalSpy planned(&app, &App::freeSkippedPlanned);
+    app.planFreeSkipped(server.hash);
+    QTRY_COMPARE_WITH_TIMEOUT(planned.count(), 1, 3000);
+    const QVariantMap plan = planned.constFirst().constFirst().toMap();
+    QCOMPARE(plan.value(QStringLiteral("deletes")), 1);
+    QCOMPARE(plan.value(QStringLiteral("items"))
+                 .toList()
+                 .constLast()
+                 .toMap()
+                 .value(QStringLiteral("verdict"))
+                 .toString(),
+             QStringLiteral("shared"));
+
+    QSignalSpy freed(&app, &App::skippedSpaceFreed);
+    server.stopped = true; // its stop is seen at once
+    app.freeSkippedSpace(server.hash);
+    QTRY_COMPARE_WITH_TIMEOUT(freed.count(), 1, 8000);
+    QCOMPARE(freed.constFirst().constFirst().toMap().value(QStringLiteral("deleted")), 1);
     QVERIFY(QFile::exists(m_data->filePath(QStringLiteral("Pack/big.bin"))));
     QVERIFY(!QFile::exists(m_data->filePath(QStringLiteral("Pack/small.bin"))));
     app.engine()->stop();

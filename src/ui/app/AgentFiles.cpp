@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace omaseed::app {
 
@@ -81,8 +82,10 @@ void AgentService::files(const QString &options, Reply reply)
     auto read = std::make_shared<OwnershipRead>(m_app->engine()->torrents());
 
     const QString under = core::SharedData::normalize(parsed.options.under);
+    // Where the library's folders really are (DECISIONS C68, #398), once read.
+    auto places = std::make_shared<core::FilePlaces>();
     QPointer<AgentService> self(this);
-    const auto answer = [self, read, asked, under, current, reply, command](bool ok) {
+    const auto answer = [self, read, places, asked, under, current, reply, command](bool ok) {
         if (self.isNull())
             return;
         if (!ok) {
@@ -98,7 +101,7 @@ void AgentService::files(const QString &options, Reply reply)
         const QList<core::OwnershipTorrent> library = read->library;
         const QHash<QString, qsizetype> rowOf = read->rowOf;
         core::FileOwnership::run<QByteArray>(
-            core::FileOwnership(library, self->localFor()),
+            core::FileOwnership(library, self->localFor(), *places),
             [library, rowOf, asked, under, current](const core::FileOwnership &ownership) {
                 Answers::FilesInput input;
                 input.at = QDateTime::currentDateTimeUtc();
@@ -127,35 +130,87 @@ void AgentService::files(const QString &options, Reply reply)
             [reply](const QByteArray &json) { reply(QString::fromUtf8(json)); });
     };
 
+    // `then` once the folders are read, on a worker. Across a pool only a file tells: the asked
+    // torrents' files are looked for on its other side, and the ones no torrent seems to have.
+    const auto readPlaces = [self, read, places, asked, under](const std::function<void()> &then) {
+        core::FileOwnership::run<core::FilePlaces>(
+            core::FileOwnership(read->library, self->localFor()),
+            [library = read->library,
+             rowOf = read->rowOf,
+             asked,
+             under,
+             localFor = self->localFor()](const core::FileOwnership &ownership) {
+                QStringList folders;
+                QStringList atStake;
+                if (!under.isEmpty())
+                    folders << under;
+                for (const QString &hash : asked) {
+                    folders << library.at(rowOf.value(hash)).savePath;
+                    for (const core::FileOwnership::File &file : ownership.filesOf(hash))
+                        atStake << file.path;
+                }
+                const core::FilePlaces found =
+                    core::FileOwnership::readPlaces(library, localFor, folders, atStake);
+                QStringList locals;
+                for (const QString &folder : std::as_const(folders))
+                    if (const QString local = localFor(folder); !local.isEmpty())
+                        locals << local;
+                if (!found.acrossPool(locals))
+                    return found;
+                const core::FileOwnership placed(library, localFor, found);
+                const core::FileOwnership::Walk walk =
+                    under.isEmpty() ? placed.notOwnedInRoots(asked) : placed.notOwnedUnder({under});
+                for (const core::FileOwnership::File &file : walk.notOwned)
+                    atStake << file.path;
+                return core::FileOwnership::readPlaces(library, localFor, folders, atStake);
+            },
+            self.data(),
+            [places, then](const core::FilePlaces &found) {
+                *places = found;
+                then();
+            });
+    };
     if (!under.isEmpty()) {
-        const core::FileOwnership ownership(read->library, localFor());
-        OwnershipRead::fill(
-            read, m_app->client(), this, ownership.missingFilesFor({under}), answer);
+        readPlaces([self, read, places, under, answer]() {
+            const core::FileOwnership ownership(read->library, self->localFor(), *places);
+            OwnershipRead::fill(read,
+                                self->m_app->client(),
+                                self.data(),
+                                ownership.missingFilesFor({under}),
+                                answer);
+        });
         return;
     }
     // The asked torrents' own lists first: their roots come from them. Then every list a walk
     // of those roots, or board 26's check, needs.
-    OwnershipRead::fill(read, m_app->client(), this, asked, [self, read, asked, answer](bool ok) {
-        if (self.isNull())
-            return;
-        if (!ok) {
-            answer(false);
-            return;
-        }
-        const core::FileOwnership ownership(read->library, self->localFor());
-        QStringList roots;
-        QStringList more;
-        for (const QString &hash : asked) {
-            roots.append(ownership.rootsOf(hash));
-            for (const QString &other : ownership.missingFilesToShare(hash))
-                if (!more.contains(other))
-                    more.append(other);
-        }
-        for (const QString &other : ownership.missingFilesFor(roots))
-            if (!more.contains(other))
-                more.append(other);
-        OwnershipRead::fill(read, self->m_app->client(), self.data(), more, answer);
-    });
+    OwnershipRead::fill(
+        read,
+        m_app->client(),
+        this,
+        asked,
+        [self, read, places, asked, answer, readPlaces](bool ok) {
+            if (self.isNull())
+                return;
+            if (!ok) {
+                answer(false);
+                return;
+            }
+            readPlaces([self, read, places, asked, answer]() {
+                const core::FileOwnership ownership(read->library, self->localFor(), *places);
+                QStringList roots;
+                QStringList more;
+                for (const QString &hash : asked) {
+                    roots.append(ownership.rootsOf(hash));
+                    for (const QString &other : ownership.missingFilesToShare(hash))
+                        if (!more.contains(other))
+                            more.append(other);
+                }
+                for (const QString &other : ownership.missingFilesFor(roots))
+                    if (!more.contains(other))
+                        more.append(other);
+                OwnershipRead::fill(read, self->m_app->client(), self.data(), more, answer);
+            });
+        });
 }
 
 core::FileOwnership::LocalFor AgentService::localFor() const

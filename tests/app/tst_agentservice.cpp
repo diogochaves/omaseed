@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -717,7 +718,10 @@ void TestAgentService::readsOffAnswersNotAllowed()
 // folder on this machine: a file of its, half done, and a subtitle no torrent owns.
 void TestAgentService::filesReadsWhoseFilesAreWhose()
 {
-    QTemporaryDir disk;
+    // Under run-pool-fs.sh (tst_agentservice_pool) the torrent is on a pool's drive.
+    const QString pool = qEnvironmentVariable("OMASEED_TEST_POOL_FS");
+    QTemporaryDir disk(pool.isEmpty() ? QDir::tempPath() + QStringLiteral("/omaseed-XXXXXX")
+                                      : pool + QStringLiteral("/drive/XXXXXX"));
     QVERIFY(disk.isValid());
     const QString root = disk.path() + QStringLiteral("/Lantern Festival");
     QVERIFY(QDir().mkpath(root));
@@ -771,6 +775,25 @@ void TestAgentService::filesReadsWhoseFilesAreWhose()
     QCOMPARE(under.value(QLatin1String("under")).toString(), disk.path());
     QVERIFY(under.value(QLatin1String("seen")).toBool());
     QCOMPARE(under.value(QLatin1String("notOwned")).toArray().size(), 1);
+
+    // #398: the same folder through a symlink, or the pool: the torrent's file is still its own.
+    QTemporaryDir links;
+    QString alias = links.filePath(QStringLiteral("alias"));
+    if (pool.isEmpty())
+        QVERIFY(QFile::link(disk.path(), alias));
+    else
+        alias = pool + QStringLiteral("/pool/") + QFileInfo(disk.path()).fileName();
+    const QJsonArray aliased =
+        answer([&](AgentService::Reply reply) {
+            service.files(QJsonDocument(QJsonObject{{QStringLiteral("under"), alias}})
+                              .toJson(QJsonDocument::Compact),
+                          reply);
+        })
+            .value(QLatin1String("notOwned"))
+            .toArray();
+    QCOMPARE(aliased.size(), 1);
+    QCOMPARE(aliased.at(0).toObject().value(QLatin1String("path")).toString(),
+             alias + QStringLiteral("/Lantern Festival/extra.srt"));
 
     QCOMPARE(codeOf(answer([&](AgentService::Reply reply) {
                  service.files(QStringLiteral(R"({"torrents":["deadbeef00"]})"), reply);

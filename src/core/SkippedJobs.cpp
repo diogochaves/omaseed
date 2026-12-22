@@ -41,6 +41,8 @@ void FreeSkippedJob::start(const Input &input)
     m_input = input;
     m_outcome = Outcome();
     m_plan = FreePlan();
+    m_places = FilePlaces();
+    m_placed.clear();
     m_cycled = false;
     if (!m_input.running) {
         readAndDelete();
@@ -122,17 +124,25 @@ void FreeSkippedJob::readAndDelete()
                     finish(tr("this machine can't see its files"));
                     return;
                 }
-                QSet<QString> paths;
-                for (const SkippedFile &file : reading.files) {
-                    if (file.holdsSpace())
-                        paths.insert(file.localPath);
+                const QSet<QString> paths = reading.holdingPaths();
+                // C68: where these files really are is read first, on a worker, and then the
+                // files' priorities again: they are a moment old by then.
+                if (!m_input.folders.isEmpty() && !m_placed.contains(paths)) {
+                    m_placed = paths;
+                    SkippedOnDisk::readPlaces(
+                        reading, m_input.folders, this, [this](const FilePlaces &places) {
+                            m_places = places;
+                            readAndDelete();
+                        });
+                    return;
                 }
                 m_plan =
                     SkippedOnDisk::plan(reading,
                                         m_input.version,
                                         m_input.contentLocal,
                                         m_input.sharedRoots,
-                                        SkippedOnDisk::openFileHolders(paths, m_input.procRoot));
+                                        SkippedOnDisk::openFileHolders(paths, m_input.procRoot),
+                                        m_places);
                 // A tick on a stopped torrent leaves libtorrent holding the files it created
                 // (seen on ntfs3, #118): only a stop releases them, and a stopped torrent
                 // doesn't stop again. Started and stopped once, qBittorrent lets go.
