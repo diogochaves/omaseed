@@ -305,6 +305,9 @@ public:
     void keepWaiting();
     /// Loose files are carried (#98): the job is Done with these figures.
     void finishCarry(int carried, int stayed);
+    /// The summary was closed while the job still has something to finish: it shows no more, here
+    /// or after a restart, and closeSummary() comes later (#388).
+    void hideSummary();
     /// Closes the summary: the job is forgotten (its file goes), and the next queued one starts.
     void closeSummary();
 

@@ -187,6 +187,10 @@ before it will tag a release.
   the torrent was left stopped. (#392)
 - **A magnet's numbered trackers (`tr.1=`, `tr.2=`) are read.** They were left out of what the add
   sheet shows. (#382)
+- **A move's old copies are all deleted when you asked for it.** Moving torrents whose copies were
+  already at the destination deletes the ones they leave, one at a time. Those still waiting their turn were
+  forgotten when the green band was closed or the next move started, and nothing said so. The next
+  move now waits for them, and closing the band no longer stops them. (#388)
 
 ## v0.30.1 — 2026-12-22
 

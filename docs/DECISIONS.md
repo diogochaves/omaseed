@@ -4558,3 +4558,13 @@ length and drops any other without a word.
 - **IM3** (#387, #393). A torrent whose check is over stays in the journal until automatic management
   and its start are answered. A server lost there ends the run, as anywhere else; refused, the
   torrent is counted as left stopped, and stays in the journal for the next import to ask again.
+## C75 — What a move still owes when it ends (#388; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16 L12.
+
+- **ME1.** A job is over for the next one only once each source copy it was to delete has its answer.
+  Until then its summary stays, saying "deleting their copies in FROM", and a move queued behind it,
+  or started then, waits: it may be about the same files, and is checked again after them. Closing
+  the summary hides it at once and the deletes go on, also after a restart. Each delete reads who
+  owns the files again when its turn comes, and is given up when the torrent is no longer at its
+  copy, complete and without an error. Lists lost with the server are read again on its next answer.

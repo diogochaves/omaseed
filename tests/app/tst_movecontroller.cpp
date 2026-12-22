@@ -373,6 +373,98 @@ private:
         return m_move->plan(at.games, at.fast, true).value(QStringLiteral("loose")).toMap();
     }
 
+    // DECISIONS C61: copies already there. src and dst both hold Album (c1), Single (k1); Other
+    // (o1) is in src alone, for a move queued behind them.
+    struct Copies
+    {
+        QTemporaryDir disks;
+        QString src = disks.filePath(QStringLiteral("src"));
+        QString dst = disks.filePath(QStringLiteral("dst"));
+        QString far = disks.filePath(QStringLiteral("far"));
+        QString home = disks.filePath(QStringLiteral("home"));
+        ActionServer server;
+        omaseed::core::QbtEngine client;
+        omaseed::core::FreeSpaceProbe probe{[](const QString &) {
+            omaseed::core::StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.bytesFree = 500LL << 30;
+            reading.bytesTotal = 1000LL << 30;
+            reading.rootPath = QStringLiteral("/");
+            return reading;
+        }};
+
+        QJsonObject item(const QString &hash, const QString &name) const
+        {
+            return {{QStringLiteral("hash"), hash},
+                    {QStringLiteral("name"), name},
+                    {QStringLiteral("from"), src},
+                    {QStringLiteral("to"), dst},
+                    {QStringLiteral("bytes"), 8},
+                    {QStringLiteral("kind"), QStringLiteral("useCopy")},
+                    {QStringLiteral("copyFiles"),
+                     QJsonArray{QJsonObject{{QStringLiteral("path"), name + u"/f.bin"},
+                                            {QStringLiteral("size"), 8}}}},
+                    {QStringLiteral("copyBytes"), 8}};
+        }
+        QJsonObject plan() const
+        {
+            return {{QStringLiteral("root"), src},
+                    {QStringLiteral("newPath"), dst},
+                    {QStringLiteral("items"),
+                     QJsonArray{item(QStringLiteral("c1"), QStringLiteral("Album")),
+                                item(QStringLiteral("k1"), QStringLiteral("Single"))}},
+                    {QStringLiteral("spec"),
+                     QJsonObject{{QStringLiteral("kind"), QStringLiteral("selection")},
+                                 {QStringLiteral("title"), QStringLiteral("copies")},
+                                 {QStringLiteral("useCopies"), true}}}};
+        }
+    };
+    void lay(Copies &at)
+    {
+        for (const QString &file : {at.src + u"/Album/f.bin",
+                                    at.src + u"/Single/f.bin",
+                                    at.src + u"/Other/f.bin",
+                                    at.dst + u"/Album/f.bin",
+                                    at.dst + u"/Single/f.bin"})
+            FlatGames::put(file);
+        QVERIFY(QDir().mkpath(at.home));
+        at.client.setBaseUrl(at.server.url());
+        m_engine->setClient(&at.client);
+        qbtfeed::full(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("c1"), torrent(QStringLiteral("Album"), at.src, 8)},
+                        {QStringLiteral("k1"), torrent(QStringLiteral("Single"), at.src, 8)},
+                        {QStringLiteral("o1"), torrent(QStringLiteral("Other"), at.src, 8)}});
+        at.probe.setServer(at.home, 500LL << 30, omaseed::core::PathMap(), false);
+        m_probe = &at.probe;
+        make();
+        m_move->setServer(QStringLiteral("home"));
+        Q_EMIT m_engine->synced(false);
+        m_move->job()->setShowDelay(std::chrono::milliseconds(0));
+        QVERIFY(m_move->job()->startJson(at.plan(), QStringLiteral("home")));
+        QTRY_VERIFY(m_move->shown());
+    }
+    /// One poll that shows `hash` with `fields`; returns before the event loop runs.
+    void poll(const QString &hash, const QJsonObject &fields)
+    {
+        qbtfeed::partial(*m_engine->torrents(), QJsonObject{{hash, fields}}, {});
+        Q_EMIT m_engine->synced(false);
+    }
+    /// The copy being pointed passes its check at the destination.
+    void passCopy(const Copies &at, const QString &hash, const QString &name)
+    {
+        QCOMPARE(m_move->job()->entry(hash)->step, MoveJob::Step::Pointing);
+        poll(hash,
+             {{QStringLiteral("save_path"), at.dst},
+              {QStringLiteral("content_path"), at.dst + u'/' + name},
+              {QStringLiteral("state"), QStringLiteral("stoppedUP")}});
+        QCOMPARE(m_move->job()->entry(hash)->step, MoveJob::Step::Checking);
+        poll(hash, {{QStringLiteral("state"), QStringLiteral("checkingUP")}});
+        poll(hash, {{QStringLiteral("state"), QStringLiteral("stoppedUP")}});
+        QCOMPARE(m_move->job()->entry(hash)->step, MoveJob::Step::Checked);
+    }
+
     /// Demo Disc (b2) is hybrid, both hashes; Open Arena (a1) is v1 only.
     void markHybrid()
     {
@@ -1642,6 +1734,54 @@ private slots:
                  QStringLiteral("differs-at-destination"));
         QCOMPARE(m_move->lastMoveOf(QStringLiteral("c1")).value(QStringLiteral("title")).toString(),
                  QStringLiteral("Album"));
+        m_engine->setClient(nullptr);
+    }
+
+    // #388: a source copy still to be deleted isn't forgotten when the summary goes, for the
+    // move queued behind it or because it was closed: the job is kept until each has its answer.
+    void sourceCopiesGoAlthoughTheSummaryGoes_data()
+    {
+        QTest::addColumn<bool>("queued");
+        QTest::newRow("a move waits behind it") << true;
+        QTest::newRow("the summary is closed") << false;
+    }
+    void sourceCopiesGoAlthoughTheSummaryGoes()
+    {
+        QFETCH(const bool, queued);
+        Copies at;
+        lay(at);
+        if (queued)
+            QVERIFY(m_move->startSelection(
+                {QStringLiteral("o1")}, at.far, QStringLiteral("oneFolder")));
+        // Both pass before the first one's delete answers.
+        const bool albumFirst =
+            m_move->job()->entry(QStringLiteral("c1"))->step == MoveJob::Step::Pointing;
+        const QStringList order = albumFirst
+                                      ? QStringList{QStringLiteral("c1"), QStringLiteral("k1")}
+                                      : QStringList{QStringLiteral("k1"), QStringLiteral("c1")};
+        for (const QString &hash : order)
+            passCopy(at, hash, hash == u"c1" ? QStringLiteral("Album") : QStringLiteral("Single"));
+        QCOMPARE(m_move->stateName(), QStringLiteral("done"));
+        if (!queued) {
+            m_move->closeSummary();
+            QVERIFY(!m_move->shown()); // gone at once for the person
+        }
+        QTRY_VERIFY(!QFile::exists(at.src + u"/Album/f.bin"));
+        QTRY_VERIFY(!QFile::exists(at.src + u"/Single/f.bin"));
+        QVERIFY(QFile::exists(at.dst + u"/Album/f.bin"));
+        if (queued) {
+            // Then the one behind it goes, under a summary that says both deletes.
+            QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);
+            QVERIFY(m_move->queued().isEmpty());
+            const QString line = m_move->band().value(QStringLiteral("line")).toString();
+            QVERIFY2(m_move->kind() != u"selection" || !line.contains(u"deleting their copies"),
+                     qPrintable(line));
+        } else {
+            QTRY_COMPARE(m_move->stateName(), QStringLiteral("idle"));
+        }
+        const omaseed::core::MoveRecord &record = m_move->history().records().constLast();
+        QTRY_COMPARE(record.usedCopy.value(QStringLiteral("c1")).filesDeleted, 1);
+        QTRY_COMPARE(record.usedCopy.value(QStringLiteral("k1")).filesDeleted, 1);
         m_engine->setClient(nullptr);
     }
 

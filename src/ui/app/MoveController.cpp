@@ -364,6 +364,8 @@ void MoveController::attachJob()
             m_carryResult = core::LooseCarry::tally(files);
             m_carryDone = true;
         }
+        // It ended while its source copies were still going, a move behind it (#388).
+        m_closeDue = !m_job->isActive() && !m_job->queuedSpecs().isEmpty();
         // L6: a quiet move that ended unseen has nothing to show.
         if (!m_job->wasShown())
             closeQuietSummary();
@@ -382,6 +384,7 @@ void MoveController::detachJob()
     m_held.reset();
     m_deletingSource.clear();
     m_sourceDeleted.clear();
+    m_closeDue = false;
     // #385: what this job carried is not the next server's.
     m_carryResult = {};
     m_carryProgress = {};
@@ -410,6 +413,17 @@ void MoveController::onSynced()
     m_synced = true;
     if (m_carryWait == CarryWait::Sync)
         onCarryWanted();
+    // #388: a source copy whose delete waited for the server, and what waits for it. Queued: the
+    // job reads this answer first (after a restart, each gate again).
+    if (m_job != nullptr && (m_closeDue || sourcesDue())) {
+        QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                deleteCopiedSources();
+                closeWaiting();
+            },
+            Qt::QueuedConnection);
+    }
     scheduleFolders();
     if (!m_recheckHash.isEmpty())
         recheckNext();
@@ -589,7 +603,10 @@ bool MoveController::start(const QString &rootIn, const QString &newPathIn, bool
     if (!useCopies && plan.toMove().isEmpty())
         return false;
     // J3's "move the rest…": the summary of the last job gives way to the new one.
-    if (m_job->state() == MoveJob::State::Done || m_job->state() == MoveJob::State::Ended)
+    // With source copies still to delete it waits behind that job (#388).
+    if (closeHeldBack())
+        m_closeDue = true;
+    else if (m_job->state() == MoveJob::State::Done || m_job->state() == MoveJob::State::Ended)
         m_job->closeSummary();
     qint64 looseBytes = 0;
     if (carry) {
@@ -1008,6 +1025,10 @@ void MoveController::holdSummary()
     if (m_job == nullptr || !m_job->wasShown() ||
         (m_job->state() != MoveJob::State::Done && m_job->state() != MoveJob::State::Ended))
         return;
+    if (closeHeldBack()) {
+        m_closeDue = true;
+        return;
+    }
     Held held;
     held.band = band();
     held.kind = kind();
@@ -1203,16 +1224,55 @@ void MoveController::closeSummary()
         if (wasHolding)
             return;
     }
+    if (closeHeldBack())
+        m_job->hideSummary();
     forgetSummary();
+}
+
+bool MoveController::closeHeldBack() const
+{
+    // #388: closing it is what forgets the source copies still to go, and what starts the next
+    // move, which may be about the same files. After a restart that one is checked against the
+    // server's first answer.
+    return sourcesDue() ||
+           (m_job != nullptr && !m_job->isActive() && !m_synced && !m_job->queuedSpecs().isEmpty());
+}
+
+void MoveController::closeWaiting()
+{
+    if (!m_closeDue || closeHeldBack())
+        return;
+    m_closeDue = false;
+    if (m_job == nullptr || m_job->isActive())
+        return;
+    if (!m_job->wasShown()) {
+        forgetSummary();
+        return;
+    }
+    const QList<QJsonObject> next = m_job->queuedSpecs();
+    if (next.isEmpty())
+        return; // taken off the queue meanwhile: the summary stays until it is closed
+    // As startSpec(): a move back or a retry takes the summary's place, another runs under it.
+    const QString kind = next.constFirst().value(QStringLiteral("kind")).toString();
+    if (kind == QLatin1String("back") || kind == QLatin1String("retry"))
+        forgetSummary();
+    else
+        holdSummary();
 }
 
 void MoveController::forgetSummary()
 {
+    if (closeHeldBack()) {
+        m_closeDue = true;
+        bump();
+        return;
+    }
     if (m_job != nullptr &&
         (m_job->state() == MoveJob::State::Done || m_job->state() == MoveJob::State::Ended)) {
         QFile::remove(carryFilePath());
         m_carryResult = {};
         m_carryDone = false;
+        m_sourceDeleted.clear(); // the next job may be about the same torrents
     }
     if (m_job != nullptr)
         m_job->closeSummary();
@@ -2546,16 +2606,23 @@ QSet<QString> sourcePaths(const MoveJob::Entry &entry)
     return out;
 }
 
+bool rechecking(const core::Torrent &torrent)
+{
+    return torrent.status.phase == core::TorrentPhase::Checking ||
+           torrent.status.phase == core::TorrentPhase::Loading;
+}
+
 } // namespace
 
-void MoveController::deleteCopiedSources()
+QStringList MoveController::dueSources() const
 {
     // C61 FT3: each torrent alone, right after its own recheck passed; FT6: sharers in the same
     // move each find the copy, and their source goes only once none of them is still to check
     // (one that checks short is pointed back there, and its files then stay as its own). Every
     // checked copy whose sharers have all passed goes now, so the last to pass frees them all.
-    if (m_job == nullptr)
-        return;
+    if (m_job == nullptr || m_hooks.engine == nullptr)
+        return {};
+    const core::TorrentModel *torrents = m_hooks.engine->torrents();
     const QList<MoveJob::Entry> &entries = m_job->entries();
     QHash<QString, QSet<QString>> paths;
     for (const MoveJob::Entry &entry : entries) {
@@ -2567,6 +2634,15 @@ void MoveController::deleteCopiedSources()
         if (!entry.useCopy || entry.step != MoveJob::Step::Checked || entry.keepSource ||
             entry.deletedBytes >= 0 || m_deletingSource.contains(entry.hash) ||
             m_sourceDeleted.contains(entry.hash))
+            continue;
+        // #388: it may have waited since its check: only while it still is at its copy, and well.
+        if (torrents->indexOfHash(entry.hash) < 0)
+            continue;
+        const core::Torrent &torrent = torrents->torrent(entry.hash);
+        if (SharedData::normalize(torrent.savePath) != entry.to ||
+            torrent.status.phase == core::TorrentPhase::Errored ||
+            torrent.status.phase == core::TorrentPhase::Missing ||
+            (torrent.progress < 1.0 && !rechecking(torrent)))
             continue;
         const QSet<QString> &mine = paths[entry.hash];
         const bool waiting =
@@ -2580,12 +2656,27 @@ void MoveController::deleteCopiedSources()
         if (!waiting)
             due << entry.hash;
     }
+    return due;
+}
+
+bool MoveController::sourcesDue() const
+{
+    if (m_job == nullptr || m_job->isActive() || m_job->state() == MoveJob::State::Idle)
+        return false;
+    return !m_deletingSource.isEmpty() || m_job->copiesBusy() > 0 || m_job->copiesGoingBack() > 0 ||
+           !dueSources().isEmpty();
+}
+
+void MoveController::deleteCopiedSources()
+{
+    const QStringList due = dueSources();
     // One at a time, so sharers freed together don't split their files between them: the
     // first deletes them, the next finds them gone. The next starts when one ends.
     for (const QString &hash : std::as_const(due)) {
         if (!m_deletingSource.isEmpty())
             return;
-        deleteSourceOf(hash);
+        if (!rechecking(m_hooks.engine->torrents()->torrent(hash))) // someone's: after it
+            deleteSourceOf(hash);
     }
 }
 
@@ -2646,7 +2737,8 @@ void MoveController::deleteSourceOf(const QString &hash)
     // file lists of the torrents that could own something there.
     auto read = std::make_shared<OwnershipRead>(m_hooks.engine->torrents());
     QPointer<MoveController> self(this);
-    const auto run = [self, read, hash, from, to, used, files, localFor, bounds, keep]() {
+    const QString server = m_serverId;
+    const auto run = [self, server, read, hash, from, to, used, files, localFor, bounds, keep]() {
         if (self.isNull())
             return;
         const QList<core::OwnershipTorrent> library = read->library;
@@ -2657,8 +2749,9 @@ void MoveController::deleteSourceOf(const QString &hash)
                     hash, from, to, files, library, localFor, {}, bounds, keep);
             },
             self.data(),
-            [self, hash, used](const core::DeleteKeeps::SourceDeleted &result) {
-                if (self.isNull())
+            [self, server, hash, used](const core::DeleteKeeps::SourceDeleted &result) {
+                // Back on this server, its job finds the files gone and says so then.
+                if (self.isNull() || self->m_serverId != server)
                     return;
                 self->m_deletingSource.remove(hash);
                 self->m_sourceDeleted.insert(hash, result);
@@ -2673,6 +2766,7 @@ void MoveController::deleteSourceOf(const QString &hash)
                     self->m_job->noteSourceDeleted(hash, result.bytes);
                 self->bump();
                 self->deleteCopiedSources(); // the next one due
+                self->closeWaiting();
             });
     };
     core::EngineClient *client = m_hooks.engine->client();
@@ -2694,8 +2788,8 @@ void MoveController::deleteSourceOf(const QString &hash)
             return core::FileOwnership::readPlaces(before, localFor, {from}, atStake);
         },
         this,
-        [self, read, hash, roots, localFor, run](const core::FilePlaces &places) {
-            if (self.isNull())
+        [self, server, read, hash, roots, localFor, run](const core::FilePlaces &places) {
+            if (self.isNull() || self->m_serverId != server)
                 return;
             core::EngineClient *client =
                 self->m_hooks.engine == nullptr ? nullptr : self->m_hooks.engine->client();
@@ -2704,8 +2798,8 @@ void MoveController::deleteSourceOf(const QString &hash)
                                 client,
                                 self.data(),
                                 ownership.missingFilesFor(roots),
-                                [self, hash, run](bool ok) {
-                                    if (self.isNull())
+                                [self, server, hash, run](bool ok) {
+                                    if (self.isNull() || self->m_serverId != server)
                                         return;
                                     if (!ok) {
                                         // #346: lists never read delete nothing; the next pass (or

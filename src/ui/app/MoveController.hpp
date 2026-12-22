@@ -483,7 +483,7 @@ private:
     QJsonObject replan(const QJsonObject &spec) const;
     void rememberDestination(const QString &path);
     void closeQuietSummary();
-    /// The job's summary goes, and the next queued move starts.
+    /// The job's summary goes, and the next queued move starts; both once sourcesDue() is over.
     void forgetSummary();
     /// A shown job's summary is kept while the next move runs under it, unseen (#105).
     void holdSummary();
@@ -531,6 +531,15 @@ private:
     /// C61 FT3, FT6: the source copies of the job's checked copies whose sharers in the move
     /// have all passed, deleted (DeleteKeeps::deleteSource); after copyChecked, copyShort.
     void deleteCopiedSources();
+    /// Those due now, one at a time through deleteSourceOf().
+    QStringList dueSources() const;
+    /// #388: the ended job still has a source copy to delete, or a copy to see to its end: its
+    /// summary, and the move after it, wait for that.
+    bool sourcesDue() const;
+    /// Closes the summary that waited (m_closeDue) once nothing holds it.
+    void closeWaiting();
+    bool closeHeldBack() const;
+    bool m_closeDue = false;
     void deleteSourceOf(const QString &hash);
     /// FT8: the summary's parts for the copies (used, bytes deleted, what stayed and why).
     QStringList copySummary(const core::MoveJob::Summary &summary) const;

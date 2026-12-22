@@ -658,6 +658,14 @@ void MoveJob::finishCarry(int carried, int stayed)
     Q_EMIT finished();
 }
 
+void MoveJob::hideSummary()
+{
+    if (!m_shown || (m_state != State::Done && m_state != State::Ended))
+        return;
+    m_shown = false;
+    touch();
+}
+
 void MoveJob::closeSummary()
 {
     if (m_state != State::Done && m_state != State::Ended && m_state != State::Idle)
@@ -1364,7 +1372,8 @@ void MoveJob::onSynced(bool fullUpdate)
         Q_EMIT allGone();
         return;
     }
-    if (after && m_endedAt.isValid() && m_endedAt.secsTo(at) > kAfterSeconds && !m_restored)
+    if (after && m_endedAt.isValid() && m_endedAt.secsTo(at) > kAfterSeconds && !m_restored &&
+        copiesBusy() == 0 && copiesGoingBack() == 0)
         return;
 
     if (m_restored)
