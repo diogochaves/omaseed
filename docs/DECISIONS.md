@@ -4459,6 +4459,8 @@ Assumed while the maintainer was away, to confirm.
   sheet, a palette, a menu) closes when the server is left, one list in `MainView.qml`; nothing is
   carried to the other server's torrents of the same hash. The add and create sheets follow the
   switch as before (docs/33 D14). A delete with files is refused while the server's list isn't in.
+  Settings stays open and follows; an import sheet in it, or a change of the server's settings
+  waiting for its confirm, closes.
 - **SS5** (C50 GT6). An answer that never came, lost on the way or dropped by a switch, says nothing of
   what the server did. An agent's remove that ends so is said to have failed, and what was kept of the
   torrent stays its 30 days in the Agents row's `add back…`; only a refusal drops it. It may then

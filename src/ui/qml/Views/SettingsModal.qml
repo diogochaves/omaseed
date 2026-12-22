@@ -697,6 +697,18 @@ Item {
         sheet.close();
     }
 
+    /// #385 (DECISIONS C70 SS4): what is open here about the server on show, which is being left:
+    /// an import's plan for it, or a change of its settings. Settings itself follows the switch.
+    function closeServerSheets(): void {
+        const open = [torrentsImportSheet, qbtImportSheet, qbtConfirm, qbtListSheet, qbtMenu].filter(
+                       panel => panel.opened);
+        for (const panel of open)
+            panel.close();
+        qbtConfirm.pending = {};
+        if (open.length > 0)
+            bodyItem.forceActiveFocus();
+    }
+
     /// The pane head's `esc`, clicked: what the key does with nothing over the modal, close
     /// it as rejected.
     function dismiss(): void {

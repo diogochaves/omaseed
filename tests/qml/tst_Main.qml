@@ -2580,6 +2580,39 @@ TestCase {
         compare(open, false);
     }
 
+    // #385 (DECISIONS C70 SS4): nor does what Settings has open about its settings or an import into it.
+    function test_a_server_switch_closes_what_settings_has_open_about_it_data() {
+        return [
+                    {"tag": "torrents import", "panel": "torrentsImportSheet", "open": p => p.openFor({"title": "Import 1 torrent"})},
+                    {"tag": "settings import", "panel": "qbtImportSheet", "open": p => p.openFor({"title": "Copy settings"})},
+                    {"tag": "a change to confirm", "panel": "qbtConfirm", "open": p => {
+                            p.pending = {"web_ui_port": 8099};
+                            p.open();
+                        }},
+                    {"tag": "a list", "panel": "qbtListSheet", "open": p => p.openWith("Watched folders", "", [])},
+                    {"tag": "a pick", "panel": "qbtMenu", "open": p => p.open()}
+                ];
+    }
+
+    function test_a_server_switch_closes_what_settings_has_open_about_it(data) {
+        testCase._twoServers();
+        App.openSettings();
+        const panel = findChild(view.settingsModal, data.panel);
+        verify(panel !== null);
+        data.open(panel);
+        compare(panel.opened, true);
+        const other = [App.serverList.idAt(0), App.serverList.idAt(1)].find(
+                        id => App.serverList.serverMap(id).isDefault !== true);
+        App.setDefaultServer(other);
+        const open = panel.opened;
+        const modal = view.settingsModal.opened;
+        panel.close();
+        view.settingsModal.close();
+        testCase._noServers();
+        compare(open, false);
+        compare(modal, true, "Settings itself follows the switch");
+    }
+
     // Board 51 D4 a (DECISIONS C32): a right-click on a server in the rail opens its menu:
     // "switch to it" first on another; the current one's limits and pause torrents (resume
     // torrents while a pause is held, DECISIONS C36 M10, settled 2026-11-05); both

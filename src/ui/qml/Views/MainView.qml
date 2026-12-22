@@ -401,6 +401,7 @@ Item {
         for (const palette of [categoryPalette, tagPalette])
             if (!palette.choiceMode)
                 palette.close();
+        settingsModal.closeServerSheets();
     }
 
     /// True while anything is over the window.

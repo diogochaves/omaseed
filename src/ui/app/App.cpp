@@ -622,6 +622,12 @@ void App::beginServerSession()
 {
     m_sessions.next();
     m_agentAsk->withdraw();
+    // An import sheet's plan is for that server (#385). A run, or a read for the sheet, still on
+    // its way lets go of its file as it ends.
+    if (m_torrentsRunning != QLatin1String("import") && m_torrentsRunning != QLatin1String("read"))
+        m_torrentsFile.reset();
+    m_importFile.reset();
+    m_importHere.reset();
     Q_EMIT serverLeft();
 }
 
@@ -7766,7 +7772,8 @@ void App::readQbtImportHere(const QbtImportSource &source)
 {
     ++m_qbtBusy;
     Q_EMIT qbtBackupChanged();
-    collectQbtSettings([this, source](std::optional<QbtSettingsSnapshot> s, const QString &why) {
+    collectQbtSettings([this, source, name = m_server.name, session = m_sessions.current()](
+                           std::optional<QbtSettingsSnapshot> s, const QString &why) {
         --m_qbtBusy;
         Q_EMIT qbtBackupChanged();
         if (!s || !m_importFile) {
@@ -7774,7 +7781,8 @@ void App::readQbtImportHere(const QbtImportSource &source)
             Q_EMIT qbtImportRead(
                 {{QStringLiteral("ok"), false},
                  {QStringLiteral("error"),
-                  tr("Could not read %1's settings: %2").arg(m_server.name, why)}});
+                  tr("Could not read %1's settings: %2")
+                      .arg(name, session.over() ? tr("the server was switched") : why)}});
             return;
         }
         m_importHere = s;
@@ -7843,18 +7851,31 @@ QString App::copyQbtSettingsFrom(const QString &id)
     ++m_qbtBusy;
     Q_EMIT qbtBackupChanged();
     const Server server = *source;
-    withStoredSecret(server, [this, server, from](const QString &secret) {
+    // #385: asked into the server on show now, never into the next one.
+    const auto left = [this, name = m_server.name, session = m_sessions.current()]() {
+        if (!session.over())
+            return false;
+        Q_EMIT qbtBackupChanged();
+        Q_EMIT qbtImportRead(
+            {{QStringLiteral("ok"), false},
+             {QStringLiteral("error"),
+              tr("Could not read %1's settings: %2").arg(name, tr("the server was switched"))}});
+        return true;
+    };
+    withStoredSecret(server, [this, server, from, left](const QString &secret) {
         auto *fetch = new QbtSettingsFetch(this);
         m_qbtFetch = fetch;
         connect(fetch,
                 &QbtSettingsFetch::fetched,
                 this,
-                [this, fetch, server, from](const QbtSettingsSnapshot &s) {
+                [this, fetch, server, from, left](const QbtSettingsSnapshot &s) {
                     fetch->deleteLater();
                     --m_qbtBusy;
                     // What was just read is the newest omaseed has of that server: its next
                     // backup carries it (#32 D3 a).
                     m_qbtSnapshots.insert(server.id, QbtSettingsExport::toJson(s));
+                    if (left())
+                        return;
                     m_importFile = s;
                     qInfo().noquote()
                         << QStringLiteral("qBittorrent settings: read %1 to copy").arg(server.name);
@@ -7863,9 +7884,11 @@ QString App::copyQbtSettingsFrom(const QString &id)
         connect(fetch,
                 &QbtSettingsFetch::failed,
                 this,
-                [this, fetch, server, from](const QString &why) {
+                [this, fetch, server, from, left](const QString &why) {
                     fetch->deleteLater();
                     --m_qbtBusy;
+                    if (left())
+                        return;
                     Q_EMIT qbtBackupChanged();
                     qInfo().noquote() << QStringLiteral("qBittorrent settings: %1 not read: %2")
                                              .arg(server.name, why);

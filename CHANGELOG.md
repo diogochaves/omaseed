@@ -106,6 +106,10 @@ before it will tag a release.
   the other server's torrents in the file, and an import of qBittorrent's settings sent the rest of
   them to the other one; both stop too. Imported links waiting for their details are no longer
   forgotten by a switch at the wrong moment. (#385)
+- **An import sheet closes when you switch servers.** Read for one server and left open, it added the
+  torrents, or copied the settings, into the other one. A change to qBittorrent's settings waiting
+  for its confirm closes too, and copying settings from a server you switch to meanwhile no longer
+  offers to copy them into itself. (#385)
 
 ## v0.30.1 — 2026-12-22
 

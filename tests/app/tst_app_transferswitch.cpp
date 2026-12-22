@@ -119,6 +119,8 @@ private slots:
 
     void aSwitchEndsTheImportAndKeepsItsJournal();
     void aSwitchEndsTheSettingsImport();
+    void aSheetReadForOneServerIsNotAppliedToAnother();
+    void aCopyAskedIntoOneServerIsNotOfferedToAnother();
 
 private:
     /// "first" and "second" saved, `app` on the first and connected.
@@ -297,6 +299,61 @@ void TestAppTransferSwitch::aSwitchEndsTheSettingsImport()
     QCOMPARE(finished.at(0).at(0).toString(),
              QStringLiteral("Nothing was imported. Not done: the server was switched before the "
                             "import was over, and 1 more."));
+    QVERIFY(!app.qbtBackupBusy());
+    app.engine()->stop();
+}
+
+// The import sheets' plans, read for the first server: pressed after a switch, they went to the
+// second.
+void TestAppTransferSwitch::aSheetReadForOneServerIsNotAppliedToAnother()
+{
+    const QString path = write();
+    App app;
+    QVERIFY(startOnFirst(app));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    QVERIFY(switchTo(app, m_secondId));
+    m_second->posts.clear();
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    app.applyTorrentsImport({});
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15000);
+    QCOMPARE(m_second->posts, QByteArrayList());
+    QCOMPARE(finished.at(0).at(0).toString(), QStringLiteral("Choose a file to import first."));
+
+    // The settings' sheet: the second server's own copied into the first.
+    QVERIFY(switchTo(app, m_firstId));
+    m_second->preferences.insert(QStringLiteral("max_uploads"), 77);
+    QSignalSpy sheet(&app, &App::qbtImportRead);
+    QCOMPARE(app.copyQbtSettingsFrom(m_secondId), QString());
+    QVERIFY(sheet.wait(5000));
+    QVERIFY(sheet.at(0).at(0).toMap().value(QStringLiteral("ok")).toBool());
+    QVERIFY(switchTo(app, m_secondId));
+    m_second->posts.clear();
+    QSignalSpy imported(&app, &App::qbtImportFinished);
+    app.applyQbtImport({{QStringLiteral("keys"), QStringList{QStringLiteral("max_uploads")}}});
+    QTRY_COMPARE_WITH_TIMEOUT(imported.count(), 1, 5000);
+    QCOMPARE(m_second->posts, QByteArrayList());
+    QCOMPARE(imported.at(0).at(0).toString(), QStringLiteral("Choose a file to import first."));
+    app.engine()->stop();
+}
+
+// The other server's settings are read first, which takes a while: switched away meanwhile, the
+// sheet opened for the server now on show.
+void TestAppTransferSwitch::aCopyAskedIntoOneServerIsNotOfferedToAnother()
+{
+    App app;
+    QVERIFY(startOnFirst(app));
+    m_second->server.hold = true;
+    QSignalSpy sheet(&app, &App::qbtImportRead);
+    QCOMPARE(app.copyQbtSettingsFrom(m_secondId), QString());
+    QTRY_VERIFY_WITH_TIMEOUT(m_second->server.heldCount() > 0, 5000);
+    QVERIFY(app.setDefaultServer(m_secondId));
+    m_second->server.release();
+    QTRY_COMPARE_WITH_TIMEOUT(sheet.count(), 1, 10000);
+    const QVariantMap info = sheet.at(0).at(0).toMap();
+    QVERIFY2(!info.value(QStringLiteral("ok")).toBool(),
+             qPrintable(info.value(QStringLiteral("title")).toString()));
+    QCOMPARE(info.value(QStringLiteral("error")).toString(),
+             QStringLiteral("Could not read first's settings: the server was switched"));
     QVERIFY(!app.qbtBackupBusy());
     app.engine()->stop();
 }

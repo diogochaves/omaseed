@@ -793,22 +793,25 @@ QString App::readTorrentsImport(const QString &path)
     if (shapes)
         ++pending->waiting;
     const int which = ++m_torrentsRead;
-    const auto settle = [this, which, pending, name = m_server.name] {
-        if (--pending->waiting > 0 || which != m_torrentsRead || !m_torrentsFile)
-            return;
-        setTorrentsRunning(QString());
-        if (!pending->failure.isEmpty()) {
-            m_torrentsFile.reset();
-            Q_EMIT torrentsImportRead(
-                {{QStringLiteral("ok"), false},
-                 {QStringLiteral("error"),
-                  tr("Could not read %1's torrents: %2").arg(name, pending->failure)}});
-            return;
-        }
-        m_torrentsShapes = std::move(pending->shapes);
-        m_torrentsPlan = torrentsPlanHere(*m_torrentsFile, pending->here);
-        Q_EMIT torrentsImportRead(torrentsImportInfo());
-    };
+    const auto settle =
+        [this, which, pending, name = m_server.name, session = m_sessions.current()] {
+            if (--pending->waiting > 0 || which != m_torrentsRead || !m_torrentsFile)
+                return;
+            if (session.over()) // the shapes may be in last
+                pending->failure = tr("the server was switched");
+            setTorrentsRunning(QString());
+            if (!pending->failure.isEmpty()) {
+                m_torrentsFile.reset();
+                Q_EMIT torrentsImportRead(
+                    {{QStringLiteral("ok"), false},
+                     {QStringLiteral("error"),
+                      tr("Could not read %1's torrents: %2").arg(name, pending->failure)}});
+                return;
+            }
+            m_torrentsShapes = std::move(pending->shapes);
+            m_torrentsPlan = torrentsPlanHere(*m_torrentsFile, pending->here);
+            Q_EMIT torrentsImportRead(torrentsImportInfo());
+        };
     setTorrentsRunning(QStringLiteral("read"), tr("reading %1…").arg(m_server.name));
     readServerHere([pending, settle](const TorrentsImport::Here &here, const QString &failure) {
         pending->here = here;
