@@ -96,6 +96,9 @@ public:
     }
     int heldCount() const { return int(m_held.size()); }
 
+    /// A request that arrives while this is set is taken this much later: a slow machine.
+    int lateMs = 0;
+
 protected:
     void incomingConnection(qintptr socketDescriptor) override
     {
@@ -125,22 +128,30 @@ protected:
             recorded.body = buffer->mid(headerEnd + 4, bodyLength);
             buffer->clear();
 
-            const int index = int(requests.size());
-            requests.append(recorded);
-
-            const QByteArray response =
-                m_handler ? m_handler(recorded, index) : httpResponse(200, "OK", "ok");
-            if (hold) {
-                m_held.append({QPointer<QTcpSocket>(socket), response});
-                return;
-            }
-            socket->write(response);
-            socket->flush();
-            socket->disconnectFromHost();
+            if (lateMs > 0)
+                QTimer::singleShot(lateMs, socket, [=, this] { take(socket, recorded); });
+            else
+                take(socket, recorded);
         });
     }
 
 private:
+    void take(QTcpSocket *socket, const Recorded &recorded)
+    {
+        const int index = int(requests.size());
+        requests.append(recorded);
+
+        const QByteArray response =
+            m_handler ? m_handler(recorded, index) : httpResponse(200, "OK", "ok");
+        if (hold) {
+            m_held.append({QPointer<QTcpSocket>(socket), response});
+            return;
+        }
+        socket->write(response);
+        socket->flush();
+        socket->disconnectFromHost();
+    }
+
     Handler m_handler;
     QList<QPair<QPointer<QTcpSocket>, QByteArray>> m_held;
 };

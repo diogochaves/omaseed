@@ -315,6 +315,7 @@ private:
     QStringList m_refuse;             ///< torrent names whose add the daemon refuses
     std::function<void()> m_added;    ///< runs as a torrent_add arrives, before its answer
     bool m_down = false;              ///< every request answers 500
+    int m_addsTaken = 0;              ///< torrent_adds that arrived, those answered 500 too
     QHash<QString, QByteArray> m_raw; ///< built .torrents by record id, beside the fixtures
     QString m_padsWatch;              ///< a top folder whose .pad/ each torrent_add notes
     QStringList m_padsAtAdd;          ///< what was in it at the last torrent_add
@@ -340,6 +341,7 @@ void TestTransmissionTorrentsImport::init()
     m_refuse.clear();
     m_added = {};
     m_down = false;
+    m_addsTaken = 0;
     m_raw.clear();
     m_padsWatch.clear();
     m_padsAtAdd.clear();
@@ -358,6 +360,8 @@ void TestTransmissionTorrentsImport::init()
     };
     const FakeServer::Handler daemon = m_daemon->handler();
     m_server->setHandler([this, daemon](const Recorded &request, int n) {
+        if (request.body.contains("\"torrent_add\""))
+            ++m_addsTaken;
         if (m_down)
             return httpResponse(500, "Internal Server Error", "down");
         const QByteArray said = daemon(request, n);
@@ -1412,6 +1416,7 @@ void TestTransmissionTorrentsImport::stoppedBeforeItsAddsAreAnswered()
         Import import(m_engine.get());
         QSignalSpy finished(&import, &Import::finished);
         m_added = [&] {
+            m_server->lateMs = 100; // the others get there after the run is over
             QFile journal(o.journalPath);
             if (journal.open(QIODevice::ReadOnly))
                 onDisk = journal.readAll();
@@ -1426,9 +1431,12 @@ void TestTransmissionTorrentsImport::stoppedBeforeItsAddsAreAnswered()
     }
     QCOMPARE(cancelled, stopped);
     QVERIFY(m_held.contains(first.infohashV1));
-    // The requests already on their way arrive all the same.
-    QTRY_COMPARE(m_held.size(), stopped ? 3 : 1);
+    // The requests already on their way arrive all the same: before the daemon is back, or one
+    // would add its torrent then.
+    QTRY_COMPARE(m_addsTaken, 3);
+    QCOMPARE(m_held.size(), stopped ? 3 : 1);
     m_down = false;
+    m_server->lateMs = 0;
 
     Import::Here here;
     for (auto it = m_held.cbegin(); it != m_held.cend(); ++it)

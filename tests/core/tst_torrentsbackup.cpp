@@ -23,6 +23,7 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTest>
+#include <QTimer>
 #include <QUrlQuery>
 
 #include <functional>
@@ -278,6 +279,7 @@ public:
     /// The add's fields (not its files), one hash per request.
     QList<QHash<QByteArray, QByteArray>> addFields;
     int adds = 0;
+    int addsTaken = 0;   ///< adds that arrived, those answered 500 while down too
     QByteArray exported; ///< what torrents/export answers
     std::function<QJsonObject(const QString &id, int poll)> checked;
     QStringList started;
@@ -286,7 +288,8 @@ public:
     QByteArray categories = "{}";
     std::function<void()> onAdd; ///< runs once, as an add arrives, before its answer
     bool down = false;           ///< every request answers 500
-    QString loses;               ///< the end of a path whose next request is lost, `onLost` run
+    int lateMs = 0; ///< a request that arrives while it is set is taken this much later
+    QString loses;  ///< the end of a path whose next request is lost, `onLost` run
     std::function<void()> onLost;
     QByteArray duplicates; ///< what an add that adds nothing answers; "" 409
     qint64 clockOff = 0;   ///< its clock, in seconds from this machine's
@@ -320,9 +323,15 @@ protected:
             const QByteArray target = lines.constFirst().split(' ').value(1);
             const QByteArray body = buffer->mid(headerEnd + 4, length);
             buffer->clear();
-            socket->write(answer(target, contentType, body));
-            socket->flush();
-            socket->disconnectFromHost();
+            const auto take = [this, socket, target, contentType, body] {
+                socket->write(answer(target, contentType, body));
+                socket->flush();
+                socket->disconnectFromHost();
+            };
+            if (lateMs > 0)
+                QTimer::singleShot(lateMs, socket, take);
+            else
+                take();
         });
     }
 
@@ -337,6 +346,8 @@ private:
             onLost();
             return httpResponse(500, "Internal Server Error", "lost");
         }
+        if (path.endsWith(u"/torrents/add"))
+            ++addsTaken;
         if (down)
             return httpResponse(500, "Internal Server Error", "down");
         if (path.endsWith(u"/app/webapiVersion"))
@@ -1277,6 +1288,7 @@ private Q_SLOTS:
                 QFile journal(options.journalPath);
                 if (journal.open(QIODevice::ReadOnly))
                     onDisk = journal.readAll();
+                server.lateMs = 100; // the other gets there after the run is over
                 if (how == QLatin1String("stopped"))
                     import.cancel();
                 else if (how == QLatin1String("lost"))
@@ -1286,10 +1298,12 @@ private Q_SLOTS:
             QVERIFY(finished.count() == 1 || finished.wait(20000));
             QVERIFY(!finished.at(0).at(0).value<TorrentsImport::Outcome>().complete);
         }
-        // The other request arrives all the same, unless the server is down.
-        if (how != QLatin1String("lost"))
-            QTRY_COMPARE(server.added.size(), 2);
+        // The other request arrives all the same: before the server is back, or it would add its
+        // torrent then.
+        QTRY_COMPARE(server.addsTaken, 2);
+        QCOMPARE(server.added.size(), how == QLatin1String("lost") ? 1 : 2);
         server.down = false;
+        server.lateMs = 0;
 
         TorrentsImport::Here here;
         for (auto it = server.added.cbegin(); it != server.added.cend(); ++it)
