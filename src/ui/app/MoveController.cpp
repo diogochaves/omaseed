@@ -2483,6 +2483,7 @@ void MoveController::deleteSourceOf(const QString &hash)
     }
     m_deletingSource.insert(hash);
     const QString from = entry->from;
+    const QString to = entry->to;
     const MoveJob::Entry used = *entry; // its journal line, once the delete answers
     // FT3: the files as the plan noted them, each at the size it had then.
     QList<core::OwnershipFile> files;
@@ -2521,15 +2522,15 @@ void MoveController::deleteSourceOf(const QString &hash)
     // file lists of the torrents that could own something there.
     auto read = std::make_shared<OwnershipRead>(m_hooks.engine->torrents());
     QPointer<MoveController> self(this);
-    const auto run = [self, read, hash, from, used, files, localFor, bounds, keep]() {
+    const auto run = [self, read, hash, from, to, used, files, localFor, bounds, keep]() {
         if (self.isNull())
             return;
         const QList<core::OwnershipTorrent> library = read->library;
         core::FileOwnership::run<core::DeleteKeeps::SourceDeleted>(
             core::FileOwnership(library, localFor),
-            [hash, from, files, library, localFor, bounds, keep](const core::FileOwnership &) {
+            [hash, from, to, files, library, localFor, bounds, keep](const core::FileOwnership &) {
                 return core::DeleteKeeps::deleteSource(
-                    hash, from, files, library, localFor, {}, bounds, keep);
+                    hash, from, to, files, library, localFor, {}, bounds, keep);
             },
             self.data(),
             [self, hash, used](const core::DeleteKeeps::SourceDeleted &result) {
@@ -2581,11 +2582,12 @@ QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
                        tr("%1 used the copy already there, checked"),
                        tr("%1 used the copies already there, checked"));
     QStringList froms;
-    int seeded = 0;   // FT6: a torrent that stays still uses it
-    int asked = 0;    // FT4: the tick was off
-    int changed = 0;  // FT3: files whose size changed since the move was checked
-    int unseen = 0;   // refused: nothing deleted
-    int deleting = 0; // passed, its delete still to come
+    int seeded = 0;    // FT6: a torrent that stays still uses it
+    int asked = 0;     // FT4: the tick was off
+    int changed = 0;   // FT3: files whose size changed since the move was checked
+    int oneFolder = 0; // FROM and TO are one folder under two names: nothing to delete
+    int unseen = 0;    // refused: nothing deleted
+    int deleting = 0;  // passed, its delete still to come
     for (const MoveJob::Entry &entry : m_job->entries()) {
         if (!entry.useCopy || entry.step != MoveJob::Step::Checked)
             continue;
@@ -2605,6 +2607,7 @@ QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
             continue;
         }
         seeded += done->sharedWith.isEmpty() ? 0 : 1;
+        oneFolder += done->oneFile > 0 ? 1 : 0;
         for (const auto &stayed : done->stayed)
             changed += stayed.second.contains(QLatin1String("size changed")) ? 1 : 0;
     }
@@ -2632,6 +2635,8 @@ QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
                        tr("%1 files stayed in %2: their size changed since the move was "
                           "checked"))
                    .arg(from);
+    if (oneFolder > 0)
+        out << tr("nothing deleted from %1: it is the same folder under another name").arg(from);
     if (unseen > 0)
         out << counted(unseen,
                        tr("%1 copy stays in %2: this machine can't see it"),

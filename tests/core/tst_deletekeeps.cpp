@@ -10,6 +10,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <unistd.h>
+
 using omaseed::core::DeleteKeeps;
 using omaseed::core::FileOwnership;
 using omaseed::core::OwnershipFile;
@@ -70,6 +72,10 @@ private slots:
     void aSharerInTheMoveStillCheckingDeletesNothing();
     void sourceFoldersGoUpToTheBoundNotPast();
     void anUnseenSourceDeletesNothing();
+    void theSameFolderUnderAnotherNameDeletesNothing();
+    void aPoolAndItsDriveAreOneFile();
+    void aHardLinkedCopyGoes();
+    void aCopyGoneFromTheTargetKeepsTheSource();
 };
 
 // The film's folder holds a subtitle no torrent has: kept, named; the film, its part file and
@@ -279,6 +285,15 @@ QList<OwnershipFile> pack()
             {QStringLiteral("Pack/gone.bin"), 5, 5}};
 }
 
+/// The checked copy, in a folder of its own beside the test's (removed with it).
+QString target(const QTemporaryDir &dir)
+{
+    const QString to = dir.path() + QStringLiteral("/.copy");
+    write(to + QStringLiteral("/Pack/a.bin"), 10);
+    write(to + QStringLiteral("/Pack/sub/b.bin"), 20);
+    return to;
+}
+
 } // namespace
 
 // FT3: every listed file at its noted size goes, one already gone is counted gone (not
@@ -292,7 +307,7 @@ void TestDeleteKeeps::aSourceCopyGoesWhenItsSizesHold()
     const QList<OwnershipTorrent> library{
         torrent(QStringLiteral("a"), QStringLiteral("Pack"), kDest, pack())};
     const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {}, {source});
+        QStringLiteral("a"), source, target(dir), pack(), library, same(), {}, {source});
     QVERIFY(deleted.refused.isEmpty());
     QCOMPARE(deleted.files, 2);
     QCOMPARE(deleted.bytes, 30);
@@ -316,7 +331,7 @@ void TestDeleteKeeps::aSourceFileOfAnotherSizeStays()
     const QList<OwnershipTorrent> library{
         torrent(QStringLiteral("a"), QStringLiteral("Pack"), kDest, pack())};
     const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {}, {source});
+        QStringLiteral("a"), source, target(dir), pack(), library, same(), {}, {source});
     QCOMPARE(deleted.files, 1);
     QCOMPARE(deleted.bytes, 20);
     QCOMPARE(deleted.stayed.size(), 1);
@@ -341,7 +356,7 @@ void TestDeleteKeeps::aSourceLinkStays()
     const QList<OwnershipTorrent> library{
         torrent(QStringLiteral("a"), QStringLiteral("Pack"), kDest, pack())};
     const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {}, {dir.path()});
+        QStringLiteral("a"), source, target(dir), pack(), library, same(), {}, {dir.path()});
     QCOMPARE(deleted.files, 1);
     QCOMPARE(deleted.stayed.size(), 1);
     QCOMPARE(deleted.stayed.first().second, QStringLiteral("not deleted: a link"));
@@ -362,7 +377,7 @@ void TestDeleteKeeps::aSourceFileNoTorrentHasIsKept()
     const QList<OwnershipTorrent> library{
         torrent(QStringLiteral("a"), QStringLiteral("Pack"), kDest, pack())};
     const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {}, {source});
+        QStringLiteral("a"), source, target(dir), pack(), library, same(), {}, {source});
     QCOMPARE(deleted.files, 2);
     QCOMPARE(deleted.kept.size(), 1);
     QCOMPARE(deleted.kept.first().path, source + QStringLiteral("/Pack/notes.txt"));
@@ -388,7 +403,7 @@ void TestDeleteKeeps::anOutsideSharerKeepsTheSource()
                 source,
                 {{QStringLiteral("Pack/a.bin"), 10, 10}})};
     const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {}, {source});
+        QStringLiteral("a"), source, target(dir), pack(), library, same(), {}, {source});
     QCOMPARE(deleted.files, 1);
     QCOMPARE(deleted.sharedWith, QStringList{QStringLiteral("Pack (repack)")});
     QVERIFY(deleted.stayed.isEmpty());
@@ -411,8 +426,14 @@ void TestDeleteKeeps::aSharerInTheMoveStillCheckingDeletesNothing()
                 QStringLiteral("Pack (repack)"),
                 kDest,
                 {{QStringLiteral("Pack/a.bin"), 10, 10}})};
-    const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {QStringLiteral("b")}, {source});
+    const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(QStringLiteral("a"),
+                                                                         source,
+                                                                         target(dir),
+                                                                         pack(),
+                                                                         library,
+                                                                         same(),
+                                                                         {QStringLiteral("b")},
+                                                                         {source});
     QCOMPARE(deleted.refused,
              QStringLiteral("waiting for Pack (repack) to check: nothing deleted yet"));
     QCOMPARE(deleted.files, 0);
@@ -433,7 +454,7 @@ void TestDeleteKeeps::sourceFoldersGoUpToTheBoundNotPast()
     const QList<OwnershipTorrent> library{
         torrent(QStringLiteral("a"), QStringLiteral("Pack"), kDest, pack())};
     DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {}, {dir.path(), bound});
+        QStringLiteral("a"), source, target(dir), pack(), library, same(), {}, {dir.path(), bound});
     QCOMPARE(deleted.folders, 4); // sub, Pack, Torrents, library
     QVERIFY(!QFileInfo::exists(bound + QStringLiteral("/library")));
     QVERIFY(QFileInfo::exists(bound));
@@ -441,7 +462,7 @@ void TestDeleteKeeps::sourceFoldersGoUpToTheBoundNotPast()
     // With a folder to keep (a default save path), the sweep stops below it.
     write(source + QStringLiteral("/Pack/a.bin"), 10);
     deleted = DeleteKeeps::deleteSource(
-        QStringLiteral("a"), source, pack(), library, same(), {}, {bound}, {source});
+        QStringLiteral("a"), source, target(dir), pack(), library, same(), {}, {bound}, {source});
     QCOMPARE(deleted.files, 1);
     QCOMPARE(deleted.folders, 1); // Pack
     QVERIFY(QFileInfo::exists(source));
@@ -455,6 +476,7 @@ void TestDeleteKeeps::anUnseenSourceDeletesNothing()
     const DeleteKeeps::SourceDeleted deleted =
         DeleteKeeps::deleteSource(QStringLiteral("a"),
                                   QStringLiteral("/server/only"),
+                                  kDest,
                                   pack(),
                                   library,
                                   [](const QString &) { return QString(); },
@@ -462,6 +484,88 @@ void TestDeleteKeeps::anUnseenSourceDeletesNothing()
                                   {QStringLiteral("/server")});
     QCOMPARE(deleted.refused, DeleteKeeps::unseenSourceReason());
     QCOMPARE(deleted.files, 0);
+}
+
+// The "copy" at the destination is the source itself, the folder reached by another name: the
+// one file stays, said (#373).
+void TestDeleteKeeps::theSameFolderUnderAnotherNameDeletesNothing()
+{
+    QTemporaryDir dir;
+    const QString real = dir.path() + QStringLiteral("/real");
+    const QString alias = dir.path() + QStringLiteral("/alias");
+    write(real + QStringLiteral("/Pack/a.bin"), 10);
+    write(real + QStringLiteral("/Pack/sub/b.bin"), 20);
+    QVERIFY(QFile::link(real, alias));
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("Pack"), real, pack())};
+    const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
+        QStringLiteral("a"), alias, real, pack(), library, same(), {}, {dir.path()});
+    QCOMPARE(deleted.files, 0);
+    QCOMPARE(deleted.bytes, 0);
+    QCOMPARE(deleted.oneFile, 2);
+    QCOMPARE(deleted.stayed.size(), 2);
+    QVERIFY(QFile::exists(real + QStringLiteral("/Pack/a.bin")));
+    QVERIFY(QFile::exists(real + QStringLiteral("/Pack/sub/b.bin")));
+}
+
+// A pool and the drive under it give one file two devices: neither path's file is a copy (#373).
+void TestDeleteKeeps::aPoolAndItsDriveAreOneFile()
+{
+    const QString root = qEnvironmentVariable("OMASEED_TEST_POOL_FS");
+    if (root.isEmpty())
+        QSKIP("needs OMASEED_TEST_POOL_FS (ctest's tst_deletekeeps_pool sets one up)");
+    const QString drive = root + QStringLiteral("/drive");
+    const QString pool = root + QStringLiteral("/pool");
+    const qint64 size = QFileInfo(drive + QStringLiteral("/a.bin")).size();
+    const QList<OwnershipFile> files{{QStringLiteral("a.bin"), size, size}};
+    for (const auto &[from, to] : {std::pair(drive, pool), std::pair(pool, drive)}) {
+        const QList<OwnershipTorrent> library{
+            torrent(QStringLiteral("a"), QStringLiteral("a.bin"), to, files)};
+        const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
+            QStringLiteral("a"), from, to, files, library, same(), {}, {root});
+        QCOMPARE(deleted.files, 0);
+        QCOMPARE(deleted.oneFile, 1);
+        // Listed, not stat'd: a pool may go on answering for a file that has gone.
+        QCOMPARE(QDir(drive).entryList(QDir::Files | QDir::Hidden),
+                 QStringList{QStringLiteral("a.bin")});
+    }
+}
+
+// Two hard links are two names that can go one at a time: the source's goes, the data stays.
+void TestDeleteKeeps::aHardLinkedCopyGoes()
+{
+    QTemporaryDir dir;
+    const QString source = dir.path() + QStringLiteral("/src");
+    const QString to = dir.path() + QStringLiteral("/dst");
+    write(source + QStringLiteral("/a.bin"), 10);
+    QVERIFY(QDir().mkpath(to));
+    QCOMPARE(::link(QFile::encodeName(source + QStringLiteral("/a.bin")).constData(),
+                    QFile::encodeName(to + QStringLiteral("/a.bin")).constData()),
+             0);
+    const QList<OwnershipFile> files{{QStringLiteral("a.bin"), 10, 10}};
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("a.bin"), to, files)};
+    const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
+        QStringLiteral("a"), source, to, files, library, same(), {}, {dir.path()});
+    QCOMPARE(deleted.files, 1);
+    QCOMPARE(deleted.oneFile, 0);
+    QVERIFY(!QFile::exists(source + QStringLiteral("/a.bin")));
+    QCOMPARE(QFileInfo(to + QStringLiteral("/a.bin")).size(), 10);
+}
+
+// The copy went between its recheck and the delete: the source is the only one left, and stays.
+void TestDeleteKeeps::aCopyGoneFromTheTargetKeepsTheSource()
+{
+    QTemporaryDir dir;
+    const QString source = dir.path() + QStringLiteral("/src");
+    write(source + QStringLiteral("/Pack/a.bin"), 10);
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("Pack"), kDest, pack())};
+    const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
+        QStringLiteral("a"), source, kDest, pack(), library, same(), {}, {dir.path()});
+    QCOMPARE(deleted.files, 0);
+    QCOMPARE(deleted.stayed.size(), 1);
+    QVERIFY(QFile::exists(source + QStringLiteral("/Pack/a.bin")));
 }
 
 QTEST_GUILESS_MAIN(TestDeleteKeeps)

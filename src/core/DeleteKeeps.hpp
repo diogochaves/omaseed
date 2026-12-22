@@ -107,21 +107,25 @@ struct DeleteKeeps
         int folders = 0;     ///< empty folders removed
         QSet<QString> paths; ///< this machine's paths of the files removed
         QList<QPair<QString, QString>> stayed; ///< a file of the list left, and why
+        int oneFile = 0;        ///< files left because FROM and TO are one folder under two names
         QStringList sharedWith; ///< torrents still owning files there (FT6: "NAME seeds it")
         QList<FileOwnership::File> kept; ///< files no torrent owns under its roots there (RF2)
     };
     /// DECISIONS C61 FT3, FT4, FT6: a copy already at the destination has passed its recheck,
     /// and the torrent's source copy goes. `files` is its list with each size noted when the
-    /// move was checked; `sourceSave` the save path it left (the server's; the library says
-    /// the destination by now). Each file goes only if it is still a plain file at its noted
-    /// size and no torrent of `library` (read again, FileOwnership built from it) owns that
-    /// path at the source; a link, a changed size or an error stays, in `stayed`. Nothing of
-    /// the engines' working copies. Then the folders left empty, up to `bounds` (a drive's
-    /// mount point, the home folder) never past nor the bound itself, never one of `keep`
-    /// (RF6). No trash. `waiting`: sharers in the same move whose own copies haven't passed
-    /// yet; while there is one, nothing is deleted (`refused`). Reads the disk: on a worker.
+    /// move was checked; `sourceSave` the save path it left and `targetSave` the one it
+    /// went to (the server's). A file goes only while its copy at `targetSave` stays without
+    /// it (SecondCopy): never when both paths are one file under two names. Each file goes only if
+    /// it is still a plain file at its noted size and no torrent of `library` (read again,
+    /// FileOwnership built from it) owns that path at the source; a link, a changed size or an
+    /// error stays, in `stayed`. Nothing of the engines' working copies. Then the folders left
+    /// empty, up to `bounds` (a drive's mount point, the home folder) never past nor the bound
+    /// itself, never one of `keep` (RF6). No trash. `waiting`: sharers in the same move whose own
+    /// copies haven't passed yet; while there is one, nothing is deleted (`refused`). Reads the
+    /// disk: on a worker.
     static SourceDeleted deleteSource(const QString &hash,
                                       const QString &sourceSave,
+                                      const QString &targetSave,
                                       const QList<OwnershipFile> &files,
                                       const QList<OwnershipTorrent> &library,
                                       const FileOwnership::LocalFor &localFor,

@@ -3,6 +3,7 @@
 #include "core/EmptyFolders.hpp"
 #include "core/Format.hpp"
 #include "core/LocateCheck.hpp"
+#include "core/SecondCopy.hpp"
 #include "core/SharedData.hpp"
 
 #include <QDir>
@@ -232,6 +233,7 @@ QString DeleteKeeps::unseenSourceReason()
 
 DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
                                                      const QString &sourceSave,
+                                                     const QString &targetSave,
                                                      const QList<OwnershipFile> &files,
                                                      const QList<OwnershipTorrent> &library,
                                                      const FileOwnership::LocalFor &localFor,
@@ -255,7 +257,9 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
     }
     const QString serverSave = SharedData::normalize(sourceSave);
     const QString save = localFor ? SharedData::normalize(localFor(serverSave)) : QString();
-    if (save.isEmpty() || save == QLatin1String("/")) {
+    const QString target =
+        localFor ? SharedData::normalize(localFor(SharedData::normalize(targetSave))) : QString();
+    if (save.isEmpty() || save == QLatin1String("/") || target.isEmpty()) {
         out.refused = unseenSourceReason();
         return out;
     }
@@ -343,11 +347,26 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
             continue;
         }
         const std::optional<LocateCheck::Space> space = LocateCheck::statSpaceLocal(local);
-        if (::unlink(encoded.constData()) != 0) {
-            if (errno == ENOENT)
+        // Only a second copy: the same file under another name (a symlink or a bind mount above
+        // it, a pool and its drive) is the torrent's own data.
+        int error = 0;
+        switch (SecondCopy::remove(
+            local, QDir::cleanPath(target + QLatin1Char('/') + relative), &error)) {
+        case SecondCopy::Removed::Yes:
+            break;
+        case SecondCopy::Removed::OneFile:
+            ++out.oneFile;
+            stay(
+                local, server, QStringLiteral("not deleted: it is the same file as the one there"));
+            continue;
+        case SecondCopy::Removed::NoTarget:
+            stay(local, server, QStringLiteral("not deleted: its copy can't be read there"));
+            continue;
+        case SecondCopy::Removed::Failed:
+            if (error == ENOENT)
                 ++out.gone;
             else
-                stay(local, server, QString::fromLocal8Bit(std::strerror(errno)));
+                stay(local, server, QString::fromLocal8Bit(std::strerror(error)));
             continue;
         }
         out.paths.insert(local);

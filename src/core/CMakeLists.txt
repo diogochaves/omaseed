@@ -250,6 +250,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     SearchResults.hpp
     SearchWords.cpp
     SearchWords.hpp
+    SecondCopy.cpp
+    SecondCopy.hpp
     SecretStore.cpp
     SecretStore.hpp
     Server.cpp

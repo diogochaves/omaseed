@@ -1,5 +1,7 @@
 #include "core/LooseCarry.hpp"
 
+#include "core/SecondCopy.hpp"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -313,6 +315,16 @@ LooseCarry::Result LooseCarry::run(const QString &from,
         }
 
         if (hasTarget) {
+            // C15 M17: the folder under another name (a symlink, a bind mount, another case):
+            // the file is at the target already, and there is no second one to remove.
+            const auto oneFile = [&settle] {
+                settle(CarryFile::Outcome::AlreadyThere,
+                       tr("the same folder under another name: nothing to carry"));
+            };
+            if (SecondCopy::sameEntry(source, target)) {
+                oneFile();
+                continue;
+            }
             bool halted = false;
             bool same = false;
             if (S_ISREG(there.st_mode) && there.st_size == here.st_size) {
@@ -329,10 +341,20 @@ LooseCarry::Result LooseCarry::run(const QString &from,
                        tr("a different file is already at %1").arg(target));
                 continue;
             }
-            if (::unlink(local(source).constData()) != 0) {
+            int error = 0;
+            switch (SecondCopy::remove(source, target, &error)) {
+            case SecondCopy::Removed::Yes:
+                break;
+            case SecondCopy::Removed::OneFile:
+                oneFile();
+                continue;
+            case SecondCopy::Removed::NoTarget:
+                settle(CarryFile::Outcome::Failed, tr("it went from %1 meanwhile").arg(target));
+                continue;
+            case SecondCopy::Removed::Failed:
                 settle(CarryFile::Outcome::Kept,
                        tr("already at the target, but can't be removed here: %1")
-                           .arg(errorText(errno)));
+                           .arg(errorText(error)));
                 continue;
             }
             settle(CarryFile::Outcome::AlreadyThere, tr("the same file was already there"));

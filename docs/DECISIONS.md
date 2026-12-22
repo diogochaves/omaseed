@@ -4027,7 +4027,11 @@ none).
   noted in the plan and no torrent in the library owns that path (`FileOwnership`, read again
   then). Files no torrent owns under its folder stay and are named (RF2's kept); the folders left
   empty are removed, `rmdir` only, never the mount point or home (RF6, C15 M17). A file that
-  changed size stays, and the summary says so.
+  changed size stays, and the summary says so. Assumed 2026-12-22 (#373): a source file goes only
+  while its copy at the destination stays without it (`SecondCopy`). FROM and TO can be one
+  folder under two names (a symlink, a bind mount, another case on exFAT, a pool and its drive);
+  the files are then left, and the summary says "nothing deleted from FROM: it is the same folder
+  under another name". The loose files' carry (C15 M17) holds to the same (#374).
 - **FT4 a.** Deleted for good after the passing recheck, no trash, no 30-day keep. The sheet's
   line carries a tick "then delete their copies in FROM", on by default; unticked, the torrents
   are pointed and checked and the source copies left and listed. An agent says it with

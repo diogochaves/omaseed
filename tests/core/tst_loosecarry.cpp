@@ -63,6 +63,7 @@ private slots:
     void sameDriveRenames();
     void anotherDriveCopiesChecksAndRemoves();
     void sameFileAtTargetCountsAsCarried();
+    void theSameFolderUnderAnotherNameKeepsTheFile();
     void differentFileAtTargetStaysBothSides();
     void changedSinceTheDryRunStays();
     void tooRecentStays();
@@ -150,6 +151,22 @@ void TestLooseCarry::sameFileAtTargetCountsAsCarried()
     QCOMPARE(result.carried, 1);
     QVERIFY(!QFile::exists(from + u"/x.bin"));
     QCOMPARE(read(to + u"/x.bin"), QByteArray("same bytes"));
+}
+
+// The destination is the folder itself by another name: one file, never removed (#374).
+void TestLooseCarry::theSameFolderUnderAnotherNameKeepsTheFile()
+{
+    QTemporaryDir dir;
+    const QString real = dir.filePath(QStringLiteral("real"));
+    const QString alias = dir.filePath(QStringLiteral("alias"));
+    write(real + u"/sub/x.bin", "only copy");
+    QVERIFY(QFile::link(real, alias));
+    for (const auto &[from, to] : {std::pair(alias, real), std::pair(real, alias)}) {
+        const LooseCarry::Result result =
+            LooseCarry::run(from, to, {seen(from, QStringLiteral("sub/x.bin"))}, later());
+        QCOMPARE(result.files.first().outcome, CarryFile::Outcome::AlreadyThere);
+        QCOMPARE(read(real + u"/sub/x.bin"), QByteArray("only copy"));
+    }
 }
 
 void TestLooseCarry::differentFileAtTargetStaysBothSides()
