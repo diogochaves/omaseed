@@ -38,6 +38,10 @@ before it will tag a release.
 - **A torrent's unfinished `NAME.part` is no longer carried off as a loose file.** Transmission can
   name an unfinished file `NAME.part`; when its torrent stayed behind in a folder's move, the
   file was moved without it. (#388)
+- **A power cut while loose files are carried to another drive can't cost one.** A file's new place
+  is now on disk before its source is removed. A carry that resumes and finds only its own
+  temporary copy puts it in place when it is whole, and otherwise leaves it and says where it
+  is; it used to delete it. (#388)
 
 ## v0.30.1 — 2026-12-22
 

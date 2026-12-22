@@ -8,8 +8,9 @@
 //
 // - same drive: a rename that never replaces (renameat2 RENAME_NOREPLACE).
 // - another drive: copy to a temporary name beside the target, hashing as it reads; flush it
-//   to disk, read the copy back and compare; give it the source's time and mode; move it into
-//   place without replacing anything; only then remove the source.
+//   to disk, read the copy back and compare; give it the source's mode and time, which marks it
+//   as whole; move it into place without replacing anything and flush the folder; only then
+//   remove the source.
 // - already there: the same size and hash at the target counts as carried, and the source
 //   goes. A different file: both stay, and it is listed. Nothing at the target is replaced.
 // - changed since the dry run (size or time), or changed in the last 15 min: it stays.
@@ -17,7 +18,9 @@
 //   file not yet carried stays, "the destination is full".
 // - stopped (pause, quit): the partial copy is removed and the file is still to do. Running
 //   again picks up where it left off: a source that is gone with its target in place was
-//   carried by the earlier run.
+//   carried by the earlier run. A source that is gone with only its temporary copy left (a power
+//   cut, #388): a whole one (the source's size and time) is put in place, any other stays where
+//   it is and is named.
 //
 // Folders left empty at the source by the carry are removed, only when empty. Nothing is ever
 // deleted that has no checked copy at the target.

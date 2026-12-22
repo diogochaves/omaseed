@@ -69,6 +69,8 @@ private slots:
     void tooRecentStays();
     void settledFilesAreLeftAlone();
     void resumesAfterAStop();
+    void theOnlyCopyIsPutInPlace();
+    void anUnfinishedCopyWithoutItsSourceStays();
     void stopLeavesTheFileToDo();
     void emptyFoldersGoOnlyWhenEmpty();
     void jsonRoundTrip();
@@ -246,6 +248,79 @@ void TestLooseCarry::resumesAfterAStop()
     QCOMPARE(result.files.at(0).why, QStringLiteral("carried earlier"));
     QCOMPARE(read(to + u"/two.txt"), QByteArray("2222"));
     QVERIFY(!QFile::exists(LooseCarry::tempPathFor(to + u"/two.txt")));
+}
+
+namespace {
+
+/// Gives a file the time a finished temporary copy has: its source's.
+void stamp(const QString &path, const QDateTime &when)
+{
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadWrite));
+    QVERIFY(file.setFileTime(when, QFileDevice::FileModificationTime));
+}
+
+} // namespace
+
+// #388: after a power cut the source can be gone while its finished copy still has its temporary
+// name: those are the last bytes there are.
+void TestLooseCarry::theOnlyCopyIsPutInPlace()
+{
+    QTemporaryDir dir;
+    const QString from = dir.filePath(QStringLiteral("a"));
+    const QString to = dir.filePath(QStringLiteral("b"));
+    write(from + u"/deep/film.nfo", "all of it");
+    stamp(from + u"/deep/film.nfo", QDateTime::currentDateTime().addDays(-2));
+    const CarryFile file = seen(from, QStringLiteral("deep/film.nfo"));
+    QFile::remove(from + u"/deep/film.nfo");
+    const QString temp = LooseCarry::tempPathFor(to + u"/deep/film.nfo");
+    write(temp, "all of it");
+    stamp(temp, file.modified);
+
+    const LooseCarry::Result result = LooseCarry::run(from, to, {file}, later());
+    QCOMPARE(read(to + u"/deep/film.nfo"), QByteArray("all of it"));
+    QVERIFY(!QFile::exists(temp));
+    QCOMPARE(result.files.first().outcome, CarryFile::Outcome::Carried);
+
+    // Another file took the name meanwhile: neither is touched.
+    write(temp, "all of it");
+    stamp(temp, file.modified);
+    write(to + u"/deep/film.nfo", "different");
+    const LooseCarry::Result taken = LooseCarry::run(from, to, {file}, later());
+    QCOMPARE(taken.files.first().outcome, CarryFile::Outcome::Different);
+    QVERIFY(taken.files.first().why.contains(temp));
+    QCOMPARE(read(temp), QByteArray("all of it"));
+    QCOMPARE(read(to + u"/deep/film.nfo"), QByteArray("different"));
+}
+
+// A copy that stopped halfway, its source removed by someone else meanwhile: never put in place as
+// if it were whole, never deleted, and named.
+void TestLooseCarry::anUnfinishedCopyWithoutItsSourceStays()
+{
+    QTemporaryDir dir;
+    const QString from = dir.filePath(QStringLiteral("a"));
+    const QString to = dir.filePath(QStringLiteral("b"));
+    write(from + u"/half.bin", "12345678");
+    write(from + u"/untold.bin", "12345678");
+    stamp(from + u"/half.bin", QDateTime::currentDateTime().addDays(-2));
+    stamp(from + u"/untold.bin", QDateTime::currentDateTime().addDays(-2));
+    const CarryFile half = seen(from, QStringLiteral("half.bin"));
+    const CarryFile untold = seen(from, QStringLiteral("untold.bin"));
+    QDir(from).removeRecursively();
+    const QString halfTemp = LooseCarry::tempPathFor(to + u"/half.bin");
+    const QString untoldTemp = LooseCarry::tempPathFor(to + u"/untold.bin");
+    write(halfTemp, "1234");
+    write(untoldTemp,
+          QByteArray("1234").append(4, '\0')); // the whole size, not the time a finished one gets
+
+    const LooseCarry::Result result = LooseCarry::run(from, to, {half, untold}, later());
+    QCOMPARE(result.carried, 0);
+    QVERIFY(QFile::exists(halfTemp));
+    QVERIFY(QFile::exists(untoldTemp));
+    QVERIFY(!QFile::exists(to + u"/half.bin"));
+    QVERIFY(!QFile::exists(to + u"/untold.bin"));
+    QVERIFY(result.files.at(0).why.contains(halfTemp));
+    QVERIFY(result.files.at(1).why.contains(untoldTemp));
 }
 
 void TestLooseCarry::stopLeavesTheFileToDo()

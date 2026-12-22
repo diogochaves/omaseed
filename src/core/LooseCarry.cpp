@@ -70,6 +70,36 @@ int placeNoReplace(const QString &temp, const QString &target)
     return errno;
 }
 
+/// #388: the name `target` was just given, and the folders made for it, on disk before its source
+/// goes: a rename on one drive and an unlink on another reach the disk in any order. `synced` are
+/// the folders above already written in this run. 0, or the errno of a disk that failed; a
+/// filesystem that can't sync a folder is no failure.
+int syncFolders(const QString &target, QSet<QString> *synced)
+{
+    QString folder = QFileInfo(target).path();
+    struct stat first{};
+    if (::stat(local(folder).constData(), &first) != 0)
+        return errno;
+    for (bool own = true;; own = false) {
+        struct stat st{};
+        if (!own && (synced->contains(folder) || ::stat(local(folder).constData(), &st) != 0 ||
+                     st.st_dev != first.st_dev))
+            return 0;
+        const int fd = ::open(local(folder).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fd >= 0) {
+            const int error = ::fsync(fd) == 0 ? 0 : errno;
+            ::close(fd);
+            if (error == EIO || error == ENOSPC || error == EDQUOT)
+                return error;
+        }
+        synced->insert(folder);
+        const QString above = QFileInfo(folder).path();
+        if (above == folder)
+            return 0;
+        folder = above;
+    }
+}
+
 /// The hash of a whole file, or empty when it can't be read.
 QByteArray hashOf(const QString &path, const std::function<bool()> &stop, bool *stopped)
 {
@@ -98,6 +128,14 @@ bool sameAs(const struct stat &a, const CarryFile &file)
            (!file.modified.isValid() || ms == file.modified.toMSecsSinceEpoch());
 }
 
+/// #388: whether a temporary copy found on disk is whole: the size and the time of its source.
+/// copyChecked() gives it that time last, once it is on disk and read back; one that stopped
+/// earlier has the time it was written.
+bool isWhole(const struct stat &temp, const CarryFile &file)
+{
+    return S_ISREG(temp.st_mode) && file.modified.isValid() && sameAs(temp, file);
+}
+
 struct Copied
 {
     enum class How { Done, NoRoom, Changed, Stopped, Failed } how = How::Failed;
@@ -105,7 +143,8 @@ struct Copied
 };
 
 /// Copies `source` to `temp`, hashing it as it reads; checks the source didn't change under
-/// it; reads the copy back and compares; gives the copy the source's time and mode.
+/// it; reads the copy back and compares; last, gives the copy the source's mode and time, which
+/// marks it as whole (isWhole()).
 Copied copyChecked(const QString &source,
                    const QString &temp,
                    const struct stat &before,
@@ -188,28 +227,24 @@ Copied copyChecked(const QString &source,
         after.st_mtim.tv_nsec != before.st_mtim.tv_nsec || copied != qint64(before.st_size))
         return drop(Copied::How::Changed, tr("changed while it was copied"));
 
-    ::fchmod(fd, before.st_mode & 07777);
-    const struct timespec times[2] = {before.st_atim, before.st_mtim};
-    ::futimens(fd, times);
-    if (::close(fd) != 0) {
-        ::unlink(local(temp).constData());
-        out.how = Copied::How::Failed;
-        out.why = tr("can't write there: %1").arg(errorText(errno));
-        return out;
-    }
-
     advanced(copied - told, true);
     bool stopped = false;
     const QByteArray back = hashOf(temp, stop, &stopped);
-    if (stopped) {
-        ::unlink(local(temp).constData());
-        out.how = Copied::How::Stopped;
-        return out;
-    }
-    if (back.isEmpty() || back != hash.result()) {
+    if (stopped)
+        return drop(Copied::How::Stopped, {});
+    if (back.isEmpty() || back != hash.result())
+        return drop(Copied::How::Failed, tr("the copy read back different"));
+
+    ::fchmod(fd, before.st_mode & 07777);
+    const struct timespec times[2] = {before.st_atim, before.st_mtim};
+    ::futimens(fd, times);
+    if (::fsync(fd) != 0)
+        return drop(Copied::How::Failed, tr("can't write there: %1").arg(errorText(errno)));
+    if (::close(fd) != 0) {
+        const int error = errno;
         ::unlink(local(temp).constData());
         out.how = Copied::How::Failed;
-        out.why = tr("the copy read back different");
+        out.why = tr("can't write there: %1").arg(errorText(error));
         return out;
     }
     out.how = Copied::How::Done;
@@ -251,6 +286,7 @@ LooseCarry::Result LooseCarry::run(const QString &from,
     const QString fromRoot = QDir::cleanPath(from);
     const QString toRoot = QDir::cleanPath(to);
     QSet<QString> emptied; // source folders that lost a file
+    QSet<QString> synced;  // folders at the target written to disk (#388)
     bool full = false;
     bool stopped = false;
 
@@ -284,20 +320,51 @@ LooseCarry::Result LooseCarry::run(const QString &from,
             }
         };
 
-        // An earlier run stopped mid-copy: its temporary copy is ours to remove.
-        ::unlink(local(temp).constData());
-
         struct stat here{};
         struct stat there{};
         const bool hasSource = ::lstat(local(source).constData(), &here) == 0;
         const bool hasTarget = ::lstat(local(target).constData(), &there) == 0;
         if (!hasSource) {
-            if (hasTarget && S_ISREG(there.st_mode) && qint64(there.st_size) == file.size)
-                settle(CarryFile::Outcome::Carried, tr("carried earlier"));
-            else
-                settle(CarryFile::Outcome::Gone, tr("gone since the dry run"));
+            // #388: a temporary copy may then be the last bytes there are: put in place when it
+            // is whole, never removed but beside the same file.
+            struct stat left{};
+            bool hasTemp = ::lstat(local(temp).constData(), &left) == 0;
+            if (hasTemp && hasTarget &&
+                ((left.st_dev == there.st_dev && left.st_ino == there.st_ino) ||
+                 isWhole(there, file))) {
+                ::unlink(local(temp).constData());
+                hasTemp = false;
+            }
+            if (!hasTemp) {
+                if (hasTarget && S_ISREG(there.st_mode) && qint64(there.st_size) == file.size)
+                    settle(CarryFile::Outcome::Carried, tr("carried earlier"));
+                else
+                    settle(CarryFile::Outcome::Gone, tr("gone since the dry run"));
+                continue;
+            }
+            if (!isWhole(left, file)) {
+                settle(
+                    CarryFile::Outcome::Gone,
+                    tr("gone since the dry run; a copy that may not be whole is at %1").arg(temp));
+                continue;
+            }
+            const int placed = hasTarget ? EEXIST : placeNoReplace(temp, target);
+            if (placed == EEXIST) {
+                settle(
+                    CarryFile::Outcome::Different,
+                    tr("a different file is already at %1; the copy is at %2").arg(target, temp));
+            } else if (placed != 0) {
+                settle(CarryFile::Outcome::Failed,
+                       tr("can't put it in place: %1; the copy is at %2")
+                           .arg(errorText(placed), temp));
+            } else {
+                syncFolders(target, &synced);
+                settle(CarryFile::Outcome::Carried, tr("copied and checked"));
+            }
             continue;
         }
+        // An earlier run stopped mid-copy: the source is still here, so its temporary copy goes.
+        ::unlink(local(temp).constData());
         if (!S_ISREG(here.st_mode)) {
             settle(CarryFile::Outcome::Changed, tr("not a plain file any more"));
             continue;
@@ -339,6 +406,13 @@ LooseCarry::Result LooseCarry::run(const QString &from,
             if (!same) {
                 settle(CarryFile::Outcome::Different,
                        tr("a different file is already at %1").arg(target));
+                continue;
+            }
+            // An earlier run may have stopped right after putting it there (#388).
+            if (const int failed = syncFolders(target, &synced); failed != 0) {
+                settle(CarryFile::Outcome::Kept,
+                       tr("already at the target, but the disk there gave an error: %1")
+                           .arg(errorText(failed)));
                 continue;
             }
             int error = 0;
@@ -418,6 +492,12 @@ LooseCarry::Result LooseCarry::run(const QString &from,
             else
                 settle(CarryFile::Outcome::Failed,
                        tr("can't put it in place: %1").arg(errorText(placed)));
+            continue;
+        }
+        if (const int failed = syncFolders(target, &synced); failed != 0) {
+            settle(CarryFile::Outcome::Kept,
+                   tr("copied and checked, but the disk there gave an error: %1")
+                       .arg(errorText(failed)));
             continue;
         }
         if (::unlink(local(source).constData()) != 0) {

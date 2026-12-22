@@ -4402,3 +4402,7 @@ server writes them" and C56 RF2.
   stays ("a torrent uses it"). A list that fails is asked three times, on the server's next answers;
   then nothing is carried. After a restart it waits for the server's first answer. The sheet reads
   a list again once it is a minute old, as it does the folder.
+- **FP8** (#388). A carry to another drive removes a file only once its new name is on disk there. A
+  temporary copy found without its source is put in place only with the size and the time the dry
+  run noted: the copy is given that time last, once it is on disk and read back. Any other is
+  left there and named, never deleted.
