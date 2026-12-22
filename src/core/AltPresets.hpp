@@ -26,6 +26,8 @@
 // (`values`, `has`, `pendingKeys`, `apply`): the turtle's keys go to the server at rest and to
 // the saved copy while a burst runs; burst's keys stay here.
 
+#include "core/ApiError.hpp"
+
 #include <QDateTime>
 #include <QJsonObject>
 #include <QObject>
@@ -146,6 +148,9 @@ Q_SIGNALS:
     /// until it is stopped. Not for a pick that failed or that the server switch left behind,
     /// nor for a burst ending on its own.
     void picked(const QString &kind, qint64 dl, qint64 up, int minutes);
+    /// A `pick` the server didn't take (#395), `kind` as picked. Not for one that a switch or an
+    /// edit of the server cut off.
+    void pickFailed(const QString &kind, const omaseed::core::ApiError &error);
 
 private:
     QDateTime now() const;
@@ -159,11 +164,16 @@ private:
     /// The server's alternative set as it reads now (pending changes included); -1 when not
     /// read.
     qint64 serverLimit(const char *key) const;
-    /// Writes the set and the mode, then reads the preferences again; `done(ok)` after both.
-    void write(qint64 dl, qint64 up, bool on, std::function<void(bool)> done);
-    /// `landed` once the turtle is back on the server (not on a failure, nor when a new
-    /// burst started meanwhile).
-    void finishBurst(bool mode, std::function<void()> landed = {});
+    /// Turns the alternative limits on or off; `done` with no error once they are.
+    void setMode(bool on, std::function<void(const ApiError &)> done);
+    /// Writes the set and the mode, then reads the preferences again; `done` after both, with
+    /// the first error of the two.
+    void write(qint64 dl, qint64 up, bool on, std::function<void(const ApiError &)> done);
+    /// pickFailed(), unless the request was dropped with its server.
+    void fail(const QString &kind, const ApiError &error);
+    /// `done` once the turtle is back on the server, or with why not (not when a new burst
+    /// started meanwhile).
+    void finishBurst(bool mode, std::function<void(const ApiError &)> done = {});
     /// Whether the schedule has the alternative limits on now.
     bool scheduleOn() const;
     /// A burst left running on this server, once its preferences answered.

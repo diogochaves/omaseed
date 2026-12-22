@@ -4596,3 +4596,8 @@ Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
 - **BU2.** The turtle a burst keeps is read from the server at the pick. A change of omaseed's own still
   on its way counts as made. When it can't be read the burst doesn't start: there would be nothing sure
   to put back. Another pick, a quit or a switch before the answer wins over it.
+- **BU3** (completes C36 M9). A pick the server didn't take is said in the window's footer, in the words
+  of any failed action, and never announced. The mode is flipped only on a server that has no
+  `setSpeedLimitsMode` (404): one that didn't answer in time still does it later (measured on a
+  stopped and resumed qBittorrent 5.3.1, where the set and the flip after it ended on off). A pick cut
+  off by a switch or an edit of the server is not said.

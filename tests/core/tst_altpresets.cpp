@@ -37,6 +37,10 @@ private slots:
     void aBurstKeepsTheTurtleTheServerHasNow();
     void aBurstWhoseTurtleCantBeReadDoesNotStart();
     void aPickMadeWhileTheTurtleIsReadWins();
+    void aPickTheServerRefusedHasNotLanded();
+    void aModeTakenWithoutAnAnswerIsNotFlippedBack();
+    void anEditOfTheServerFlipsNothingBack();
+    void aServerWithoutTheModeCallIsFlipped();
 };
 
 namespace {
@@ -327,10 +331,11 @@ void TestAltPresets::offsLimitsAndWhatABurstHandsBackTo()
 // then, not left on until the next start.
 void TestAltPresets::anEndTheServerRefusedIsSentAgain()
 {
-    // Both halves, and the limits alone.
+    // Both halves, and each alone.
     const QList<QByteArrayList> halves{
         {"app/setPreferences", "transfer/setSpeedLimitsMode"},
         {"app/setPreferences"},
+        {"transfer/setSpeedLimitsMode"},
     };
     for (const QByteArrayList &half : halves) {
         Stand at;
@@ -472,6 +477,74 @@ void TestAltPresets::aPickMadeWhileTheTurtleIsReadWins()
     QTest::qWait(100);
     QVERIFY(!at.presets.burstOn());
     QVERIFY(at.holdsTurtle());
+}
+
+// #395: picked() is what the notice waits for (C36 M9), so a pick the server refused never says it.
+void TestAltPresets::aPickTheServerRefusedHasNotLanded()
+{
+    for (const bool burstFirst : {false, true}) {
+        Stand at;
+        if (burstFirst)
+            at.burst(60);
+        at.refused.insert("transfer/setSpeedLimitsMode", 500);
+        QSignalSpy landed(&at.presets, &AltPresets::picked);
+        QVERIFY(at.presets.pick(burstFirst ? QStringLiteral("off") : QStringLiteral("turtle")));
+        QTRY_VERIFY(at.posts.contains(QStringLiteral("transfer/setSpeedLimitsMode")));
+        QTest::qWait(100);
+        QVERIFY(landed.isEmpty());
+        QVERIFY(!at.posts.contains(QStringLiteral("transfer/toggleSpeedLimitsMode")));
+        QCOMPARE(at.on, burstFirst); // as it was
+        QCOMPARE(at.presets.burstOn(), burstFirst);
+    }
+}
+
+// #395: a server too busy to answer in time still does what it was asked (measured on a stopped
+// and resumed qBittorrent 5.3.1): flipping the mode after that would undo the pick.
+void TestAltPresets::aModeTakenWithoutAnAnswerIsNotFlippedBack()
+{
+    Stand at;
+    at.engine.setTimeout(std::chrono::milliseconds(150));
+    at.server.hold = true;
+    QVERIFY(at.presets.pick(QStringLiteral("turtle")));
+    QTRY_VERIFY(at.on);
+    QTest::qWait(400);
+    QCOMPARE(at.posts, QStringList{QStringLiteral("transfer/setSpeedLimitsMode")});
+    QVERIFY(at.on);
+}
+
+// The same for one cut off by an edit of the server's login (#395).
+void TestAltPresets::anEditOfTheServerFlipsNothingBack()
+{
+    Stand at;
+    at.server.hold = true;
+    QVERIFY(at.presets.pick(QStringLiteral("turtle")));
+    QTRY_VERIFY(at.on);
+    at.server.hold = false;
+    at.engine.clearAuth(); // as App applies the edit: what is in flight is dropped
+    QTest::qWait(200);
+    QVERIFY(!at.posts.contains(QStringLiteral("transfer/toggleSpeedLimitsMode")));
+    QVERIFY(at.on);
+}
+
+// A qBittorrent without setSpeedLimitsMode answers 404: that one is flipped.
+void TestAltPresets::aServerWithoutTheModeCallIsFlipped()
+{
+    Stand at;
+    at.refused.insert("transfer/setSpeedLimitsMode", 404);
+    QSignalSpy landed(&at.presets, &AltPresets::picked);
+    QVERIFY(at.presets.pick(QStringLiteral("turtle")));
+    QTRY_COMPARE(landed.count(), 1);
+    QVERIFY(at.on);
+    at.synced();
+
+    // Its flip refused as well: the pick hasn't landed.
+    at.refused.insert("transfer/toggleSpeedLimitsMode", 500);
+    at.posts.clear();
+    QVERIFY(at.presets.pick(QStringLiteral("off")));
+    QTRY_COMPARE(at.posts.size(), 2);
+    QTest::qWait(100);
+    QCOMPARE(landed.count(), 1);
+    QVERIFY(at.on);
 }
 
 QTEST_MAIN(TestAltPresets)

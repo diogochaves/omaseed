@@ -74,6 +74,8 @@ public:
                             {QStringLiteral("scheduler_enabled"), false}};
     QStringList modes;
     QList<QJsonObject> sets;
+    /// While set, the mode is refused (500), as asked and as a flip.
+    bool refuseModes = false;
 
 protected:
     void incomingConnection(qintptr descriptor) override
@@ -98,6 +100,11 @@ protected:
             buffer->clear();
 
             QByteArray body = "Ok.";
+            if (refuseModes && target.startsWith("/api/v2/transfer/")) {
+                socket->write("HTTP/1.1 500 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                socket->disconnectFromHost();
+                return;
+            }
             if (target.startsWith("/api/v2/app/version")) {
                 body = "v5.2.3";
             } else if (target.startsWith("/api/v2/app/webapiVersion")) {
@@ -155,6 +162,7 @@ private slots:
     void altSpeedWithoutAServerKeepsTheState();
     void pickAltSpeedGoesThroughThePresets();
     void pickAltSpeedForSetsTheBurstsLength();
+    void aSpeedPickTheServerRefusedIsSaid();
     void theLimitsSheetHasTheTurtleWhileABurstRuns();
     void openAddSheetRaisesTheWindowAndQueuesTheSources();
     void showTorrentGoesWhereANoticeGoes();
@@ -475,6 +483,42 @@ void TestStatusService::pickAltSpeedForSetsTheBurstsLength()
     demo.startDemo(4);
     StatusService demoService(&demo);
     QVERIFY(!demoService.pickAltSpeedFor(QStringLiteral("burst"), 30));
+}
+
+// #395: a pick the server refuses changes nothing, and says why instead of what it picked.
+void TestStatusService::aSpeedPickTheServerRefusedIsSaid()
+{
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+    AltServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    server.refuseModes = true;
+    qputenv("OMASEED_SERVER_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    struct Unset
+    {
+        ~Unset() { qunsetenv("OMASEED_SERVER_URL"); }
+    } unset;
+
+    App app;
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    StatusService service(&app);
+    QTRY_VERIFY_WITH_TIMEOUT(app.hasServer() && app.altPresets()->isLoaded(), 5000);
+
+    QSignalSpy landed(app.altPresets(), &omaseed::core::AltPresets::picked);
+    QSignalSpy failed(&app, &App::actionFailed);
+    for (const QString &kind : {QStringLiteral("turtle"), QStringLiteral("burst")}) {
+        failed.clear();
+        QVERIFY(service.pickAltSpeed(kind));
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 5000);
+        qInfo().noquote() << failed.first().at(1).toString();
+        QVERIFY(!failed.first().at(1).toString().isEmpty());
+        QVERIFY(landed.isEmpty());
+        QVERIFY(!server.altOn);
+    }
 }
 
 // #395, C32 D8 a: while a burst runs the server's alternative set holds burst's limits, so the

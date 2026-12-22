@@ -338,46 +338,69 @@ bool AltPresets::scheduleOn() const
     return schedule.known() && schedule.enabled() && schedule.onAt(now());
 }
 
-void AltPresets::write(qint64 dl, qint64 up, bool on, std::function<void(bool)> done)
+void AltPresets::setMode(bool on, std::function<void(const ApiError &)> done)
+{
+    m_client->setAltSpeed(on)->then(this, [this, on, done](const Result<Done> &result) {
+        // A server without setSpeedLimitsMode (404) is flipped when it is not where it should be.
+        // Never after another error: one that didn't answer in time, or whose answer an edit of
+        // the server cut off, may have done it (#395).
+        if (result.error().kind() != ApiError::Kind::NotFound || !m_client) {
+            done(result.error());
+            return;
+        }
+        if (!m_state || m_state->useAltSpeedLimits() == on) {
+            done(ApiError());
+            return;
+        }
+        m_client->toggleAltSpeed()->then(
+            this, [done](const Result<Done> &flipped) { done(flipped.error()); });
+    });
+}
+
+void AltPresets::write(qint64 dl, qint64 up, bool on, std::function<void(const ApiError &)> done)
 {
     if (!m_client) {
         if (done)
-            done(false);
+            done(ApiError(ApiError::Kind::Cancelled, QStringLiteral("no server")));
         return;
     }
     // Both go out at once: whichever lands first, the server ends on the same set and mode.
     struct Pair
     {
         int left = 2;
-        bool ok = true;
+        ApiError error; ///< the first one's
     };
     auto pair = std::make_shared<Pair>();
     m_writes += 2;
-    const auto landed = [this, pair, done](bool ok) {
+    const auto landed = [this, pair, done](const QString &what, const ApiError &error) {
         --m_writes;
-        pair->ok = pair->ok && ok;
+        if (error.isError()) {
+            qWarning().noquote() << QStringLiteral("alternative limits: %1 not written: %2")
+                                        .arg(what, error.toString());
+            if (!pair->error.isError())
+                pair->error = error;
+        }
         if (--pair->left > 0)
             return;
         if (m_preferences)
             m_preferences->reload();
         if (done)
-            done(pair->ok);
+            done(pair->error);
     };
     GlobalLimits limits;
     limits.altDownload = dl;
     limits.altUpload = up;
     m_client->setGlobalLimits(limits)->then(this, [landed](const Result<Done> &result) {
-        if (result.isError())
-            qWarning().noquote() << QStringLiteral("alternative limits not written: %1")
-                                        .arg(result.error().toString());
-        landed(result.isValid());
+        landed(QStringLiteral("set"), result.error());
     });
-    m_client->setAltSpeed(on)->then(this, [this, on, landed](const Result<Done> &result) {
-        // A server without setSpeedLimitsMode: flip it when it is not where it should be.
-        if (result.isError() && m_client && m_state && m_state->useAltSpeedLimits() != on)
-            m_client->toggleAltSpeed();
-        landed(true);
-    });
+    setMode(on, [landed](const ApiError &error) { landed(QStringLiteral("mode"), error); });
+}
+
+void AltPresets::fail(const QString &kind, const ApiError &error)
+{
+    // Dropped here, as a switch or an edit of the server does: nobody is waiting for it there.
+    if (error.kind() != ApiError::Kind::Cancelled)
+        Q_EMIT pickFailed(kind, error);
 }
 
 bool AltPresets::pick(const QString &kind)
@@ -401,19 +424,19 @@ bool AltPresets::pick(const QString &kind)
     const qint64 up = !on ? 0 : known ? turtleUp() : -1;
     const QString picking = kind;
     const QString server = m_server;
-    const auto landed = [this, picking, server, dl, up]() {
-        if (server == m_server)
+    const auto landed = [this, picking, server, dl, up](const ApiError &error) {
+        if (server != m_server)
+            return;
+        if (error.isError())
+            fail(picking, error);
+        else
             Q_EMIT picked(picking, dl, up, 0);
     };
     if (burstOn()) {
         finishBurst(on, landed);
         return true;
     }
-    m_client->setAltSpeed(on)->then(this, [this, on, landed](const Result<Done> &result) {
-        if (result.isError() && m_client && m_state && m_state->useAltSpeedLimits() != on)
-            m_client->toggleAltSpeed();
-        landed();
-    });
+    setMode(on, landed);
     return true;
 }
 
@@ -440,8 +463,7 @@ bool AltPresets::startBurst(int minutes)
             if (picks != m_picks)
                 return; // another pick, or another server, meanwhile
             if (result.isError()) {
-                qWarning().noquote() << QStringLiteral("burst not started, turtle not read: %1")
-                                            .arg(result.error().toString());
+                fail(QStringLiteral("burst"), result.error());
                 return;
             }
             const GlobalLimits &set = result.value();
@@ -470,8 +492,12 @@ void AltPresets::beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp)
     const qint64 dl = burstDl();
     const qint64 up = burstUp();
     const QString server = m_server;
-    write(dl, up, true, [this, server, dl, up, minutes](bool ok) {
-        if (ok && server == m_server)
+    write(dl, up, true, [this, server, dl, up, minutes](const ApiError &error) {
+        if (server != m_server)
+            return;
+        if (error.isError())
+            fail(QStringLiteral("burst"), error);
+        else
             Q_EMIT picked(QStringLiteral("burst"), dl, up, minutes);
     });
 }
@@ -537,7 +563,7 @@ void AltPresets::endIfDue()
         endBurst();
 }
 
-void AltPresets::finishBurst(bool mode, std::function<void()> landed)
+void AltPresets::finishBurst(bool mode, std::function<void(const ApiError &)> done)
 {
     const QJsonObject run = running();
     if (run.isEmpty())
@@ -548,11 +574,13 @@ void AltPresets::finishBurst(bool mode, std::function<void()> landed)
     write(run.value(QStringLiteral("turtleDl")).toInteger(),
           run.value(QStringLiteral("turtleUp")).toInteger(),
           mode,
-          [this, server, run, mode, picks, landed](bool ok) {
+          [this, server, run, mode, picks, done](const ApiError &error) {
               // Kept on a failure: sent again while it is due, and by the next start or visit.
-              if (!ok) {
+              if (error.isError()) {
                   if (server == m_server)
                       armTimer();
+                  if (done)
+                      done(error);
                   return;
               }
               QJsonObject e = m_store.value(server).toObject();
@@ -561,15 +589,15 @@ void AltPresets::finishBurst(bool mode, std::function<void()> landed)
                   // A new burst meanwhile, or the same one with another turtle typed: that is
                   // the one to write back.
                   if (picks == m_picks && server == m_server && !left.isEmpty())
-                      finishBurst(mode, landed);
+                      finishBurst(mode, done);
                   return;
               }
               e.remove(kRunning);
               m_store.insert(server, e);
               Q_EMIT storeChanged();
               Q_EMIT changed();
-              if (landed)
-                  landed();
+              if (done)
+                  done(ApiError());
           });
 }
 

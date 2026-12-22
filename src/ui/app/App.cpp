@@ -168,6 +168,14 @@ App::App(QObject *parent)
                 const AltPickWords::Notice words = AltPickWords::notice(kind, dl, up, minutes);
                 m_notifier->notifyAltSpeed(m_server.id, words.summary, words.body);
             });
+    connect(m_altPresets,
+            &AltPresets::pickFailed,
+            this,
+            [this](const QString &kind, const ApiError &error) {
+                if (m_altNoticeFor == kind)
+                    m_altNoticeFor.clear();
+                reportActionResult(kind, Result<Done>(error));
+            });
     if (QCoreApplication::instance() != nullptr)
         connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
             m_altPresets->endBurstAndWait(2000);
