@@ -213,11 +213,14 @@ expect_tree() {
     fail "$what (after ${limit}s no $text in the window's tree)"
 }
 
-# expect_tree_re "WHAT" ERE [SECONDS]: as expect_tree, for a pattern (grep -E).
+# expect_tree_re "WHAT" ERE [SECONDS [FIND]]: as expect_tree, for a pattern (grep -E).
 expect_tree_re() {
     local what="$1" pattern="$2" limit="${3:-10}"
+    local find=()
+    # A long library's tree is cut before a dialog's rows: with $4, only what holds it is read.
+    [ -z "${4:-}" ] || find=(--find "$4")
     for _ in $(seq 1 "$limit"); do
-        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E -- "$pattern" >/dev/null && { pass "$what"; return 0; }
+        omabox tree -b "$BOX" --window omaseed "${find[@]}" 2>/dev/null | grep -E -- "$pattern" >/dev/null && { pass "$what"; return 0; }
         sleep 1
     done
     fail "$what (after ${limit}s no /$pattern/ in the tree)"
@@ -736,8 +739,8 @@ press "show what stayed"
 expect_text "what stayed opens" "Loose files of extras" 10
 # Each row is one line in the tree: path, size, what happened and why (#201 F24).
 expect_tree_re "the record's row: notes/readme.txt stayed, changed after the move" \
-    'extras/notes/readme\.txt, [^:]+: stays: changed at [^"]*after the move'
-expect_tree_re "the record's row: manual.pdf was carried back" 'extras/manual\.pdf, [^:]+: carried'
+    'extras/notes/readme\.txt, [^:]+: stays: changed at [^"]*after the move' 10 readme.txt
+expect_tree_re "the record's row: manual.pdf was carried back" 'extras/manual\.pdf, [^:]+: carried' 10 manual.pdf
 shot "What stayed: notes/readme.txt, changed after the move." stayed
 keys Escape
 press close
