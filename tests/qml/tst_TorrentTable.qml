@@ -361,7 +361,8 @@ TestCase {
             if (expected) {
                 ++seen;
                 compare(testCase.cellProbe.text, "private");
-                compare(testCase.cellProbe.color, Theme.magenta);
+                // It fades to its colour: read a frame early, it was one step off (#355).
+                tryCompare(testCase.cellProbe, "color", Theme.magenta);
             }
         }
         verify(seen > 0, "no private row drawn");
