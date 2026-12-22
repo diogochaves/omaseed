@@ -82,6 +82,23 @@ private Q_SLOTS:
     }
 
     // O3: counts, never a list; the line names the first that failed.
+    void aMoveOfNothingWithACauseFailed()
+    {
+        // #403: a queued move dropped, or one whose torrents are gone, is about no torrent; its
+        // cause says it failed. It read "0 moved to", with a tick.
+        ActionOutcome outcome;
+        outcome.action = QStringLiteral("move");
+        outcome.name = QStringLiteral("games");
+        outcome.failedName = QStringLiteral("games");
+        outcome.cause = QStringLiteral("nothing in it can move any more");
+        QCOMPARE(outcome.kind(), ActionOutcome::Kind::Failed);
+        const QVariantMap words = outcome.words();
+        QCOMPARE(words.value(QStringLiteral("headline")).toString(),
+                 QStringLiteral("games didn't move"));
+        QCOMPARE(words.value(QStringLiteral("mark")).toString(), QStringLiteral("✕"));
+        QCOMPARE(words.value(QStringLiteral("line")).toString(), outcome.cause);
+    }
+
     void severalAsCounts()
     {
         const QVariantMap w =

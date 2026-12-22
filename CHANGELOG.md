@@ -206,6 +206,8 @@ before it will tag a release.
 - **Moves from and to the server's default folder read the room right.** Within one drive such a move is a
   rename, but it was blocked with "Not enough room" when it was bigger than the free space. A selection
   moved into that folder from another drive wasn't checked for room at all. (#388)
+- **A move that waited and was then dropped says it failed.** The strip read "0 moved to" with a tick;
+  it now says "games didn't move" and why. (#403)
 
 ## v0.30.1 — 2026-12-22
 

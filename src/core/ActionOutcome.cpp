@@ -152,8 +152,9 @@ QString ActionOutcome::byAnAgent()
 
 ActionOutcome::Kind ActionOutcome::kind() const
 {
+    // #403: about no torrent, with a cause: a move that never started (planWords() counts it so).
     if (failedHashes.isEmpty())
-        return Kind::Done;
+        return hashes.isEmpty() && !cause.isEmpty() ? Kind::Failed : Kind::Done;
     for (const QString &hash : hashes) {
         if (!failedHashes.contains(hash))
             return Kind::Mixed;
@@ -183,7 +184,7 @@ QVariantMap ActionOutcome::words() const
         line.clear();
         break;
     case Kind::Failed: {
-        const QString who = failedHashes.size() == 1 && !failedName.isEmpty()
+        const QString who = failedHashes.size() <= 1 && !failedName.isEmpty()
                                 ? failedName
                                 : subject(failedHashes.size());
         headline = who + QLatin1Char(' ') + words.failed;
