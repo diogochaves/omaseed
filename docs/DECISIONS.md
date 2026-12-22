@@ -4047,7 +4047,8 @@ none).
   in the time since the last poll. A small one never seen running (256 MB at most, or a bigger
   one twice in a row) ended between two polls. Nor does one reading tell a pace: a small one seen
   once, early, and over by the next poll is asked again, and ended if it does the same, unless one
-  before it was read twice and cut with far to go: that pace is its own. One that
+  before it was read twice and cut with far to go: that pace is its own. After such a one, one never
+  seen running counts only if that pace reads the whole of it between two polls. One that
   left early is asked again three times;
   with no telling after that it goes back as "couldn't be checked" and the source stays.
   Assumed 2026-12-22 (#378): the move isn't over, and the next one waits, until a short copy is

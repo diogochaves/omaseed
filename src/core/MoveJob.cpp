@@ -955,6 +955,8 @@ void MoveJob::noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &a
         entry.checkPace =
             std::max(entry.checkPace, (read - (first ? 0 : entry.checkRead)) / double(ms));
     entry.checkPaced = !first;
+    if (entry.checkPaced)
+        entry.checkOwnPace = std::max(entry.checkOwnPace, entry.checkPace);
     entry.checkSeen = true;
     entry.checkRead = read;
     entry.checkReadAt = at;
@@ -963,9 +965,14 @@ void MoveJob::noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &a
 bool MoveJob::checkEnded(const Entry &entry, const Torrent &torrent, const QDateTime &at)
 {
     const double bytes = double(torrent.size);
-    if (!entry.checkSeen)
-        return bytes <= kFastestCheckPerMs * double(std::max(entry.checkGapMs, kCheckGapFloorMs)) &&
+    if (!entry.checkSeen) {
+        // It ran within one gap between polls. Once one was seen at its pace, that pace says
+        // whether the whole of it fits there.
+        const auto ms = double(std::max(entry.checkGapMs, kCheckGapFloorMs));
+        return bytes <= kFastestCheckPerMs * ms &&
+               (entry.checkOwnPace <= 0 || entry.checkOwnPace * ms >= 1.0) &&
                (bytes <= double(kQuickCheckBytes) || entry.checkUnseen);
+    }
     const double left = 1.0 - entry.checkRead;
     if (left <= 0)
         return true;
@@ -976,7 +983,7 @@ bool MoveJob::checkEnded(const Entry &entry, const Torrent &torrent, const QDate
     // time it is asked. Not after one whose pace said it had far to go.
     return left <= entry.checkPace * ms * kCheckSlack ||
            (bytes <= double(kQuickCheckBytes) && !entry.checkPaced && entry.checkCutOnce &&
-            !entry.checkCutPaced);
+            entry.checkOwnPace <= 0);
 }
 
 bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at)
@@ -1068,7 +1075,6 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             !checkEnded(entry, torrent, at)) {
             entry.checkUnseen = !entry.checkSeen;
             entry.checkCutOnce = entry.checkSeen && !entry.checkPaced;
-            entry.checkCutPaced = entry.checkCutPaced || (entry.checkSeen && entry.checkPaced);
             if (++entry.checksCut <= kCheckRepeats)
                 askRecheck(entry);
             else

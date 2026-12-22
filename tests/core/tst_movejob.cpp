@@ -1819,6 +1819,55 @@ private slots:
         QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
     }
 
+    void aCheckCutAtItsPaceIsNotBelievedUnseen_data()
+    {
+        QTest::addColumn<bool>("lost");
+        QTest::newRow("stopped") << false;
+        QTest::newRow("server lost") << true;
+    }
+
+    void aCheckCutAtItsPaceIsNotBelievedUnseen()
+    {
+        // #379: 2 % a second, then cut. A later one never seen running, however small, can't have
+        // read it all between two polls at that pace. Asked again a few times, never for ever.
+        QFETCH(const bool, lost);
+        m_library.add(1, 200 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        checkingPoll(1, 0.02);
+        checkingPoll(1, 0.04);
+        stoppedPoll(1, lost);
+        int asked = 0;
+        for (; m_job->entry(hashOf(1))->step == MoveJob::Step::Checking && asked < 10; ++asked) {
+            m_job->onRecheckResult({hashOf(1)}, ApiError());
+            for (int i = 0; i < 4; ++i)
+                stoppedPoll(1);
+            QVERIFY(m_checked.isEmpty());
+        }
+        QCOMPARE(asked, lost ? 4 : 3);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+        QVERIFY(m_job->entry(hashOf(1))->reason.contains(QStringLiteral("couldn't be checked")));
+    }
+
+    void aCheckUnseenPassesWhenItsPaceReadsItAll()
+    {
+        // The other side: at 20 % a second a whole one fits in the ten seconds between two polls.
+        m_library.add(1, 200 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        checkingPoll(1, 0.2);
+        checkingPoll(1, 0.3);
+        stoppedPoll(1);
+        QVERIFY(m_checked.isEmpty());
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        wait(9);
+        for (int i = 0; i < 4; ++i)
+            stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+    }
+
     void removedOrPointedElsewhereDeletesNothing()
     {
         // FT5: removed, or found pointed elsewhere: no delete, said.
