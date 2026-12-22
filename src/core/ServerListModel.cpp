@@ -437,6 +437,12 @@ bool ServerListModel::update(const QVariantMap &fields, const QString &secretIn)
         server.name = server.url.host();
     server.addedAt = existing->addedAt;
     server.isDefault = existing->isDefault;
+    // The sheet's pair is the first mapping; the rest are only in servers.json, and stay (#394).
+    if (!fields.contains(QStringLiteral("pathMapRemote")) &&
+        !fields.contains(QStringLiteral("pathMapLocal")))
+        server.pathMap = existing->pathMap;
+    else
+        server.pathMap += existing->pathMap.mid(1);
     if (!fields.contains(QStringLiteral("certificateSha256")))
         server.certificateSha256 = existing->certificateSha256;
     // The engine a test recognised comes in `engine`; left out, the stored one stays. Its

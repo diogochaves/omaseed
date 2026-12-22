@@ -59,6 +59,7 @@ private Q_SLOTS:
     void credentialsInTheUrlNeverReachTheFile();  // INT-11
     void changingTheAuthModeDropsTheOldSecret();  // INT-12
     void trustedCertificateIsKeptUntilReplaced(); // #2
+    void anEditKeepsTheOtherPathMappings();       // #394
     void lastSeenPerServer();                     // docs/33 D5
     void currentServerState();                    // docs/33 D5, D8, D9
     void whenText();
@@ -445,6 +446,44 @@ void TestServerListModel::trustedCertificateIsKeptUntilReplaced()
         QVERIFY(model.update(forget));
         QVERIFY(roleOf(model, 0, ServerListModel::CertificateRole).toString().isEmpty());
     }
+}
+
+void TestServerListModel::anEditKeepsTheOtherPathMappings()
+{
+    // The sheet shows and edits the first; servers.json may hold more.
+    using omaseed::core::PathMapping;
+    const PathMapping downloads{QStringLiteral("/downloads"), QStringLiteral("/home/me/dl")};
+    const PathMapping far{QStringLiteral("/far"), QStringLiteral("/mnt/far")};
+    ServerStore store;
+    ServerListModel model(&store);
+    const QString id = model.add(homeFields());
+    omaseed::core::Server server = *store.byId(id);
+    server.pathMap = {downloads, far};
+    QVERIFY(store.update(server));
+    const auto maps = [&]() { return store.byId(id)->pathMap; };
+
+    // The whole row handed back: a rename, or "trust this certificate".
+    QVariantMap fields = model.serverMap(id);
+    fields[QStringLiteral("name")] = QStringLiteral("nas");
+    QVERIFY(model.update(fields));
+    QCOMPARE(maps(), QList<PathMapping>({downloads, far}));
+
+    // An edit that doesn't mention it.
+    fields.remove(QStringLiteral("pathMapRemote"));
+    fields.remove(QStringLiteral("pathMapLocal"));
+    QVERIFY(model.update(fields));
+    QCOMPARE(maps(), QList<PathMapping>({downloads, far}));
+
+    // The first one edited, then cleared.
+    fields[QStringLiteral("pathMapRemote")] = QStringLiteral("/downloads");
+    fields[QStringLiteral("pathMapLocal")] = QStringLiteral("/mnt/dl");
+    QVERIFY(model.update(fields));
+    QCOMPARE(maps(),
+             QList<PathMapping>({{QStringLiteral("/downloads"), QStringLiteral("/mnt/dl")}, far}));
+    fields[QStringLiteral("pathMapRemote")] = QString();
+    fields[QStringLiteral("pathMapLocal")] = QString();
+    QVERIFY(model.update(fields));
+    QCOMPARE(maps(), QList<PathMapping>({far}));
 }
 
 void TestServerListModel::changingTheAuthModeDropsTheOldSecret()

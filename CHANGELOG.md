@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Editing a server keeps all its path mappings.** With more than one in `servers.json`, a rename, a new
+  password or "trust this certificate" kept only the first. (#394)
 - **A path map restored from a backup works at once.** For the server in use, open folder, free space and
   moves went on with the old one until omaseed restarted. (#394)
 - **A restore is in force at once, and never changes what agents may do.** A backup's agents' levels came
