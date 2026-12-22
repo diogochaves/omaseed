@@ -187,6 +187,12 @@ TorrentsImportPlan::Journal TorrentsImportPlan::Journal::load(const QString &pat
         if (TorrentsBackup::isTorrentId(it.key()) && it.value().isObject())
             journal.links.insert(it.key(), it.value().toObject());
     }
+    const QJsonObject sending = o.value(QStringLiteral("sending")).toObject();
+    for (auto it = sending.constBegin(); it != sending.constEnd(); ++it) {
+        const QDateTime at = QDateTime::fromString(it.value().toString(), Qt::ISODateWithMs);
+        if (TorrentsBackup::isTorrentId(it.key()) && at.isValid())
+            journal.sending.insert(it.key(), at);
+    }
     // DECISIONS C64: held off by an import; an unreadable time still holds it.
     const QJsonObject partial = o.value(QStringLiteral("partialNames")).toObject();
     if (partial.value(QStringLiteral("was")).toBool()) {
@@ -202,7 +208,7 @@ bool TorrentsImportPlan::Journal::save(const QString &path) const
 {
     if (path.isEmpty())
         return true;
-    if (stages.isEmpty() && links.isEmpty() && !partialNamesOff.isValid())
+    if (stages.isEmpty() && links.isEmpty() && sending.isEmpty() && !partialNamesOff.isValid())
         return !QFile::exists(path) || QFile::remove(path);
     QJsonObject torrents;
     for (auto it = stages.constBegin(); it != stages.constEnd(); ++it)
@@ -218,6 +224,12 @@ bool TorrentsImportPlan::Journal::save(const QString &path) const
         for (auto it = links.constBegin(); it != links.constEnd(); ++it)
             waiting.insert(it.key(), it.value());
         journal.insert(QStringLiteral("links"), waiting);
+    }
+    if (!sending.isEmpty()) {
+        QJsonObject sent;
+        for (auto it = sending.constBegin(); it != sending.constEnd(); ++it)
+            sent.insert(it.key(), it.value().toUTC().toString(Qt::ISODateWithMs));
+        journal.insert(QStringLiteral("sending"), sent);
     }
     if (partialNamesOff.isValid())
         journal.insert(QStringLiteral("partialNames"),
@@ -245,7 +257,7 @@ TorrentsImportPlan::Plan TorrentsImportPlan::plan(const TorrentsBackup::Contents
         const bool present = std::any_of(
             ids.cbegin(), ids.cend(), [&here](const QString &id) { return here.ids.contains(id); });
         if (present) {
-            if (resumes && journal.stages.contains(r.id)) {
+            if (resumes && (journal.stages.contains(r.id) || journal.sending.contains(r.id))) {
                 p.finish.append(i);
             } else {
                 p.skipped.append(i);
@@ -273,6 +285,21 @@ TorrentsImportPlan::Plan TorrentsImportPlan::plan(const TorrentsBackup::Contents
     p.categories = categories;
     p.tags = tags;
     return p;
+}
+
+bool TorrentsImportPlan::isSentAdd(const QDateTime &sent,
+                                   const QString &folder,
+                                   qint64 addedOn,
+                                   const QString &savePath)
+{
+    // Whole seconds, and Transmission's clock ticks once in one: 2 s early is the same moment. A
+    // busy server takes an add late. Clocks further apart than this read as the person's torrent,
+    // which is then left alone.
+    constexpr qint64 kEarly = 2;
+    constexpr qint64 kLate = 120;
+    const qint64 at = sent.toSecsSinceEpoch();
+    return sent.isValid() && addedOn >= at - kEarly && addedOn <= at + kLate &&
+           (folder.isEmpty() || QDir::cleanPath(savePath) == QDir::cleanPath(folder));
 }
 
 int TorrentsImportPlan::uncovered(const TorrentsBackup::Contents &contents,

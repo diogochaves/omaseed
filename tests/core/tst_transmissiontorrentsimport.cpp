@@ -26,12 +26,14 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
 
 #include <optional>
+#include <utility>
 
 using namespace fakehttp;
 using namespace faketransmission;
@@ -215,6 +217,7 @@ struct Held
     /// Transmission 4.1's does on files older than a few seconds (#363, DECISIONS C65).
     bool verified = false;
     QJsonObject params; ///< its torrent_add
+    qint64 addedAt = 0;
 };
 
 } // namespace
@@ -246,6 +249,10 @@ private Q_SLOTS:
     void aLinkWaitsInTheJournalAndIsFinishedLater();
     void stopAndResumeThroughTheJournal();
     void aDaemonGoneKeepsTheJournal();
+    void stoppedBeforeItsAddsAreAnswered_data();
+    void stoppedBeforeItsAddsAreAnswered();
+    void aTorrentAddedByHandIsNotTheImports_data();
+    void aTorrentAddedByHandIsNotTheImports();
 
     void refusedNeverSent();
     void padsWrittenBeforeAdd();
@@ -301,6 +308,7 @@ private:
     QStringList m_order;              ///< the daemon's queue
     QHash<QString, qint64> m_leftOf;  ///< hash -> left_until_done its check finds
     QStringList m_refuse;             ///< torrent names whose add the daemon refuses
+    std::function<void()> m_added;    ///< runs as a torrent_add arrives, before its answer
     bool m_down = false;              ///< every request answers 500
     QHash<QString, QByteArray> m_raw; ///< built .torrents by record id, beside the fixtures
     QString m_padsWatch;              ///< a top folder whose .pad/ each torrent_add notes
@@ -325,6 +333,7 @@ void TestTransmissionTorrentsImport::init()
     m_order.clear();
     m_leftOf.clear();
     m_refuse.clear();
+    m_added = {};
     m_down = false;
     m_raw.clear();
     m_padsWatch.clear();
@@ -346,7 +355,8 @@ void TestTransmissionTorrentsImport::init()
     m_server->setHandler([this, daemon](const Recorded &request, int n) {
         if (m_down)
             return httpResponse(500, "Internal Server Error", "down");
-        return daemon(request, n);
+        const QByteArray said = daemon(request, n);
+        return m_down ? httpResponse(500, "Internal Server Error", "down") : said;
     });
     m_engine = std::make_unique<TransmissionEngine>();
     m_engine->setBaseUrl(m_server->url());
@@ -404,8 +414,13 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
         const QJsonObject said{{QStringLiteral("hash_string"), hash},
                                {QStringLiteral("id"), 1},
                                {QStringLiteral("name"), held.name}};
+        const auto arrived = qScopeGuard([this] {
+            if (const auto hook = std::exchange(m_added, {}))
+                hook();
+        });
         if (m_held.contains(hash))
             return {{QStringLiteral("torrent_duplicate"), said}};
+        held.addedAt = QDateTime::currentSecsSinceEpoch();
         held.downloadDir = params.value(QStringLiteral("download_dir")).toString();
         held.labels = strings(params.value(QStringLiteral("labels")));
         held.left = m_leftOf.value(hash, 0);
@@ -429,6 +444,10 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
                 for (const QString &name : std::as_const(held.files))
                     files.append(QJsonObject{{QStringLiteral("name"), name}});
                 row.insert(QStringLiteral("files"), files);
+            }
+            if (fields.contains(QStringLiteral("added_date"))) {
+                row.insert(QStringLiteral("added_date"), held.addedAt);
+                row.insert(QStringLiteral("download_dir"), held.downloadDir);
             }
             if (fields.contains(QStringLiteral("metadata_percent_complete")))
                 row.insert(QStringLiteral("metadata_percent_complete"), held.metadata ? 1 : 0);
@@ -1358,6 +1377,145 @@ void TestTransmissionTorrentsImport::aDaemonGoneKeepsTheJournal()
     QCOMPARE(resumed.finished, 1);
     QCOMPARE(resumed.added, 1);
     QCOMPARE(resumed.started, 2);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// #387: an add the daemon takes while the import stops, or whose answer never comes, is in the
+// journal before it is sent: the next run of the file finishes it, where it was counted as there
+// already, stopped for good under its old names.
+void TestTransmissionTorrentsImport::stoppedBeforeItsAddsAreAnswered_data()
+{
+    QTest::addColumn<bool>("stopped");
+    QTest::newRow("stopped") << true;
+    QTest::newRow("its answer lost") << false;
+}
+
+void TestTransmissionTorrentsImport::stoppedBeforeItsAddsAreAnswered()
+{
+    QFETCH(bool, stopped);
+    TorrentRecord first = recordOf(kSingle);
+    first.renamed = {{0, namesOf(kSingle).at(0), QStringLiteral("renamed.bin")}};
+    first.queuePosition = 1; // sent first
+    const TorrentRecord second = recordOf(kPack);
+    TorrentRecord link = linkRecord();
+    const TorrentsBackup::Contents contents =
+        write({first, second, link}, {{first.id, kSingle}, {second.id, kPack}});
+    const Import::Options o = options();
+    QByteArray onDisk; // the journal as the first add arrives
+    bool cancelled = false;
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_added = [&] {
+            QFile journal(o.journalPath);
+            if (journal.open(QIODevice::ReadOnly))
+                onDisk = journal.readAll();
+            if (stopped)
+                import.cancel();
+            else
+                m_down = true;
+        };
+        import.start(contents, Import::plan(contents, {}), o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+        cancelled = finished.at(0).at(0).value<Import::Outcome>().cancelled;
+    }
+    QCOMPARE(cancelled, stopped);
+    QVERIFY(m_held.contains(first.infohashV1));
+    // The requests already on their way arrive all the same.
+    QTRY_COMPARE(m_held.size(), stopped ? 3 : 1);
+    m_down = false;
+
+    Import::Here here;
+    for (auto it = m_held.cbegin(); it != m_held.cend(); ++it)
+        here.ids.insert(it.key());
+    const int arrived = int(m_held.size());
+    m_daemon->calls.clear();
+    const Import::Outcome resumed =
+        run(contents, Import::plan(contents, here, Import::Journal::load(o.journalPath)), o);
+    QVERIFY2(resumed.complete && resumed.errors.isEmpty(), qPrintable(resumed.errors.join(u"; ")));
+    QCOMPARE(resumed.finished, arrived);
+    QCOMPARE(resumed.added + resumed.magnets, 3 - arrived);
+    QCOMPARE(resumed.started, 2);
+    QCOMPARE(resumed.linksWaiting, 1);
+    QCOMPARE(methodsFor(first.infohashV1),
+             QStringList({"torrent_rename_path", "torrent_verify", "torrent_start"}));
+    QCOMPARE(methodsFor(second.infohashV1), QStringList({"torrent_verify", "torrent_start"}));
+    QCOMPARE(m_held.value(first.infohashV1).files, QStringList({"renamed.bin"}));
+    QVERIFY2(onDisk.contains(first.id.toLatin1()), "sent before the journal was written");
+    const Import::Journal left = Import::Journal::load(o.journalPath);
+    QVERIFY(left.stages.isEmpty());
+    QCOMPARE(left.links.keys(), QStringList({link.id}));
+}
+
+// #387: the journal's word that an add was sent doesn't make the torrent the import's. One the
+// person had, or added since, is left as it is: not renamed, checked or started.
+void TestTransmissionTorrentsImport::aTorrentAddedByHandIsNotTheImports_data()
+{
+    QTest::addColumn<bool>("before"); // there before the add, which so changes nothing
+    QTest::addColumn<int>("added");   // when it was added, in seconds from now
+    QTest::addColumn<bool>("running");
+    QTest::addColumn<QString>("folder");
+    const QString same = QStringLiteral("/data");
+    QTest::newRow("there before the add") << true << -3600 << false << same;
+    QTest::newRow("added later") << false << 3600 << false << same;
+    QTest::newRow("running") << false << 0 << true << same;
+    QTest::newRow("in another folder") << false << 0 << false << QStringLiteral("/other");
+}
+
+void TestTransmissionTorrentsImport::aTorrentAddedByHandIsNotTheImports()
+{
+    QFETCH(bool, before);
+    QFETCH(int, added);
+    QFETCH(bool, running);
+    QFETCH(QString, folder);
+    TorrentRecord single = recordOf(kSingle);
+    single.renamed = {{0, namesOf(kSingle).at(0), QStringLiteral("renamed.bin")}};
+    const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+    const Import::Options o = options();
+    Held there;
+    there.files = namesOf(kSingle);
+    there.checks = 0;
+    there.labels = {QStringLiteral("own")};
+    there.downloadDir = folder;
+    there.addedAt = QDateTime::currentSecsSinceEpoch() + added;
+    if (running)
+        there.running = true;
+    const auto byHand = [&] {
+        m_held.insert(single.infohashV1, there);
+        m_order = QStringList{single.infohashV1};
+    };
+    // An earlier run's word about it goes too: that torrent was removed since.
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.stages.insert(single.id, QStringLiteral("check"));
+    QVERIFY(journal.save(o.journalPath));
+    if (before)
+        byHand();
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_added = [&] {
+            if (!before) {
+                m_held.clear(); // it never got there
+                m_order.clear();
+            }
+            import.cancel();
+        };
+        import.start(contents, Import::plan(contents, {}), o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+    }
+    if (!before)
+        byHand();
+
+    Import::Here here;
+    here.ids = {single.infohashV1};
+    m_daemon->calls.clear();
+    const Import::Outcome again =
+        run(contents, Import::plan(contents, here, Import::Journal::load(o.journalPath)), o);
+    QVERIFY2(again.complete && again.errors.isEmpty(), qPrintable(again.errors.join(u"; ")));
+    QCOMPARE(again.finished + again.added + again.started, 0);
+    QCOMPARE(methodsFor(single.infohashV1), QStringList());
+    QCOMPARE(m_held.value(single.infohashV1).files, namesOf(kSingle));
+    QCOMPARE(m_held.value(single.infohashV1).running, running);
     QVERIFY(!QFile::exists(o.journalPath));
 }
 

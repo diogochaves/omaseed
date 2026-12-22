@@ -23,6 +23,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -130,6 +131,7 @@ struct Held
     bool checked = false; ///< a check was asked and ran
     int checks = 0;       ///< polls it still shows as checking
     bool complete = true; ///< what its check finds
+    qint64 addedAt = 0;
 };
 
 } // namespace
@@ -162,6 +164,10 @@ private Q_SLOTS:
     void aFinishedLinkNeverWantsASkippedFileAgain();
     void stopAndResumeThroughTheJournal();
     void aDaemonGoneKeepsTheJournal();
+    void stoppedBeforeItsAddsAreAnswered_data();
+    void stoppedBeforeItsAddsAreAnswered();
+    void aTorrentAddedByHandIsNotTheImports_data();
+    void aTorrentAddedByHandIsNotTheImports();
     void whatCantBeKeptIsInTheOutcome();
     // #383, #386: a record's numbers leave the padding out, Deluge's count it
     void anOlderExportsPaddingRenamesNothing();
@@ -196,7 +202,8 @@ private:
     int m_renameLag = 2;      ///< reads before a rename shows; -1 never
     int m_adding = 0;         ///< adds answered so far, for "one at a time"
     bool m_plugin = true;
-    bool m_down = false; ///< every request answers 500
+    bool m_down = false;           ///< every request answers 500
+    std::function<void()> m_added; ///< runs as an add arrives, before its answer
 };
 
 void TestDelugeTorrentsImport::init()
@@ -208,6 +215,7 @@ void TestDelugeTorrentsImport::init()
     m_labels = QStringList{QStringLiteral("old")};
     m_incomplete.clear();
     m_refuse.clear();
+    m_added = {};
     m_renameLag = 2;
     m_plugin = true;
     m_down = false;
@@ -220,7 +228,8 @@ void TestDelugeTorrentsImport::init()
     m_server->setHandler([this, daemon](const Recorded &request, int n) {
         if (m_down)
             return httpResponse(500, "Internal Server Error", "down");
-        return daemon(request, n);
+        const QByteArray said = daemon(request, n);
+        return m_down ? httpResponse(500, "Internal Server Error", "down") : said;
     });
     m_engine = std::make_unique<DelugeEngine>();
     m_engine->setBaseUrl(m_server->url());
@@ -274,11 +283,16 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
         }
         if (m_refuse.contains(held.name))
             return errorOf(4, QStringLiteral("Unable to add torrent, decoding filedump failed"));
+        const auto arrived = qScopeGuard([this] {
+            if (const auto hook = std::exchange(m_added, {}))
+                hook();
+        });
         if (m_held.contains(hash))
             return errorOf(4, QStringLiteral("Torrent already in session (%1).").arg(hash));
         held.options = params.at(file ? 2 : 1).toObject();
         held.priorities = held.options.value(QStringLiteral("file_priorities")).toArray();
         held.complete = !m_incomplete.contains(hash);
+        held.addedAt = QDateTime::currentSecsSinceEpoch();
         m_held.insert(hash, held);
         m_order.append(hash);
         return hash;
@@ -307,6 +321,11 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
                     files.append(QJsonObject{{QStringLiteral("index"), i},
                                              {QStringLiteral("path"), held.files.at(i)}});
                 row.insert(QStringLiteral("files"), files);
+            }
+            if (keys.contains(QStringLiteral("time_added"))) {
+                row.insert(QStringLiteral("time_added"), double(held.addedAt) + 0.5);
+                row.insert(QStringLiteral("save_path"),
+                           held.options.value(QStringLiteral("download_location")));
             }
             if (keys.contains(QStringLiteral("file_priorities")))
                 row.insert(QStringLiteral("file_priorities"), held.priorities);
@@ -1223,6 +1242,145 @@ void TestDelugeTorrentsImport::aDaemonGoneKeepsTheJournal()
     QCOMPARE(lost.added, 1);
     QCOMPARE(lost.errors.size(), 1);
     QCOMPARE(Import::Journal::load(o.journalPath).stages.keys(), QStringList({first.id}));
+}
+
+// #387: an add the daemon takes while the import stops, or whose answer never comes, is in the
+// journal before it is sent: the next run of the file finishes it, where it was counted as there
+// already, stopped for good under its old names.
+void TestDelugeTorrentsImport::stoppedBeforeItsAddsAreAnswered_data()
+{
+    QTest::addColumn<bool>("stopped");
+    QTest::newRow("stopped") << true;
+    QTest::newRow("its answer lost") << false;
+}
+
+void TestDelugeTorrentsImport::stoppedBeforeItsAddsAreAnswered()
+{
+    QFETCH(bool, stopped);
+    TorrentRecord first = recordOf(kSingle);
+    first.renamed = {{0, namesOf(kSingle).at(0), QStringLiteral("renamed.bin")}};
+    first.queuePosition = 1; // sent first
+    const TorrentRecord second = recordOf(kPack);
+    TorrentRecord link = linkRecord();
+    const TorrentsBackup::Contents contents =
+        write({first, second, link}, {{first.id, kSingle}, {second.id, kPack}});
+    const Import::Options o = options();
+    QByteArray onDisk; // the journal as the first add arrives
+    bool cancelled = false;
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_added = [&] {
+            QFile journal(o.journalPath);
+            if (journal.open(QIODevice::ReadOnly))
+                onDisk = journal.readAll();
+            if (stopped)
+                import.cancel();
+            else
+                m_down = true;
+        };
+        import.start(contents, Import::plan(contents, {}), o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+        cancelled = finished.at(0).at(0).value<Import::Outcome>().cancelled;
+    }
+    QCOMPARE(cancelled, stopped);
+    QVERIFY(m_held.contains(first.infohashV1));
+    // The requests already on their way arrive all the same.
+    QTRY_COMPARE(m_held.size(), stopped ? 1 : 1);
+    m_down = false;
+
+    Import::Here here;
+    for (auto it = m_held.cbegin(); it != m_held.cend(); ++it)
+        here.ids.insert(it.key());
+    const int arrived = int(m_held.size());
+    m_daemon->calls.clear();
+    const Import::Outcome resumed =
+        run(contents, Import::plan(contents, here, Import::Journal::load(o.journalPath)), o);
+    QVERIFY2(resumed.complete && resumed.errors.isEmpty(), qPrintable(resumed.errors.join(u"; ")));
+    QCOMPARE(resumed.finished, arrived);
+    QCOMPARE(resumed.added + resumed.magnets, 3 - arrived);
+    QCOMPARE(resumed.started, 2);
+    QCOMPARE(resumed.linksWaiting, 1);
+    QCOMPARE(methodsFor(first.infohashV1),
+             QStringList({"core.rename_files", "core.force_recheck", "core.resume_torrents"}));
+    QCOMPARE(methodsFor(second.infohashV1),
+             QStringList({"core.force_recheck", "core.resume_torrents"}));
+    QCOMPARE(m_held.value(first.infohashV1).files, QStringList({"renamed.bin"}));
+    QVERIFY2(onDisk.contains(first.id.toLatin1()), "sent before the journal was written");
+    const Import::Journal left = Import::Journal::load(o.journalPath);
+    QVERIFY(left.stages.isEmpty());
+    QCOMPARE(left.links.keys(), QStringList({link.id}));
+}
+
+// #387: the journal's word that an add was sent doesn't make the torrent the import's. One the
+// person had, or added since, is left as it is: not renamed, checked or started.
+void TestDelugeTorrentsImport::aTorrentAddedByHandIsNotTheImports_data()
+{
+    QTest::addColumn<bool>("before"); // there before the add, which so changes nothing
+    QTest::addColumn<int>("added");   // when it was added, in seconds from now
+    QTest::addColumn<bool>("running");
+    QTest::addColumn<QString>("folder");
+    const QString same = QStringLiteral("/data");
+    QTest::newRow("there before the add") << true << -3600 << false << same;
+    QTest::newRow("added later") << false << 3600 << false << same;
+    QTest::newRow("running") << false << 0 << true << same;
+    QTest::newRow("in another folder") << false << 0 << false << QStringLiteral("/other");
+}
+
+void TestDelugeTorrentsImport::aTorrentAddedByHandIsNotTheImports()
+{
+    QFETCH(bool, before);
+    QFETCH(int, added);
+    QFETCH(bool, running);
+    QFETCH(QString, folder);
+    TorrentRecord single = recordOf(kSingle);
+    single.renamed = {{0, namesOf(kSingle).at(0), QStringLiteral("renamed.bin")}};
+    const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+    const Import::Options o = options();
+    Held there;
+    there.files = namesOf(kSingle);
+    there.label = QStringLiteral("own");
+    there.options = {{QStringLiteral("download_location"), folder}};
+    there.addedAt = QDateTime::currentSecsSinceEpoch() + added;
+    if (running)
+        there.paused = false;
+    const auto byHand = [&] {
+        m_held.insert(single.infohashV1, there);
+        m_order = QStringList{single.infohashV1};
+    };
+    // An earlier run's word about it goes too: that torrent was removed since.
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.stages.insert(single.id, QStringLiteral("check"));
+    QVERIFY(journal.save(o.journalPath));
+    if (before)
+        byHand();
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_added = [&] {
+            if (!before) {
+                m_held.clear(); // it never got there
+                m_order.clear();
+            }
+            import.cancel();
+        };
+        import.start(contents, Import::plan(contents, {}), o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+    }
+    if (!before)
+        byHand();
+
+    Import::Here here;
+    here.ids = {single.infohashV1};
+    m_daemon->calls.clear();
+    const Import::Outcome again =
+        run(contents, Import::plan(contents, here, Import::Journal::load(o.journalPath)), o);
+    QVERIFY2(again.complete && again.errors.isEmpty(), qPrintable(again.errors.join(u"; ")));
+    QCOMPARE(again.finished + again.added + again.started, 0);
+    QCOMPARE(methodsFor(single.infohashV1), QStringList());
+    QCOMPARE(m_held.value(single.infohashV1).files, namesOf(kSingle));
+    QCOMPARE(!m_held.value(single.infohashV1).paused, running);
+    QVERIFY(!QFile::exists(o.journalPath));
 }
 
 void TestDelugeTorrentsImport::whatCantBeKeptIsInTheOutcome()

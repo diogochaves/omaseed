@@ -4537,3 +4537,11 @@ length and drops any other without a word.
   check, for the torrents found complete, before they start. One that checks short, or any torrent
   with "leave them stopped", stays managed by hand and is counted in the result as before. With no
   incomplete folder it is turned on before the check, as it was.
+- **IM2** (completes C9 §7, C70 SS6; #387). An add is written in the journal before it is sent, apart
+  from the torrents known to be in (`"sending"`: id and time), and its answer takes it out: added, it
+  goes on as before; refused or a duplicate, nothing is kept. One left there (the import stopped, its
+  server left, the answer lost, omaseed killed) is only a question: the next run of the file asks the
+  server and takes the torrent for its own when it was added at that time (2 s before to 2 minutes
+  after), is in the folder it was sent to, and is still stopped as it was sent. Otherwise it is the
+  person's: skipped, never renamed, checked or started. A server whose clock is further off than
+  that reads as the person's too, which is what happened to all of them before.

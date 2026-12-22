@@ -72,6 +72,8 @@
 // its add and its last step, so a run that fails (the daemon gone) or is stopped leaves what
 // was added, and the next run of the same file finishes those and adds the rest. A .torrent
 // the daemon refuses is not such a failure: it is named in `errors` and the run goes on.
+// Each add is in the journal before it is sent (`Journal::sending`), so one whose answer never
+// comes is finished too, when the torrent there is that add's (`isSentAdd`; #387).
 
 #include "core/LibraryCrossing.hpp"
 #include "core/TorrentsBackup.hpp"
@@ -238,6 +240,8 @@ private:
     void addBatch();
     void pumpAdds();
     void sendAdd(int index);
+    /// #387: `m_plan.finish` without the torrents an unanswered add doesn't make the import's.
+    void confirmSent();
     /// C62 XC2 b: `item`'s padding written under its top folder as the record wants it, as
     /// this machine sees it; `keepStopped` and `shortOfPads` when it can't be.
     void writePads(Item &item, const QByteArray &metainfo) const;

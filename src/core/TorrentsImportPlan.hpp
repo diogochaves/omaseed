@@ -90,6 +90,11 @@ public:
         /// "at": ISO-8601 UTC}` before the import's first add, and it outlives a run that was
         /// cut off while files were still being checked.
         QDateTime partialNamesOff = {};
+        /// Adds sent and not answered yet, by id, and when (#387): written before they are sent,
+        /// so one the server takes while the run stops, fails or crashes is not lost. Each is
+        /// taken out by its answer. What is left names torrents that may be the import's:
+        /// `isSentAdd` says.
+        QHash<QString, QDateTime> sending = {};
 
         static QString keyFor(const TorrentsManifest &manifest);
         /// `$XDG_DATA_HOME/omaseed/imports/<server id>.json`.
@@ -114,7 +119,9 @@ public:
     {
         QList<int> add;     ///< record indexes: new, with metadata
         QList<int> magnets; ///< new links without metadata
-        QList<int> finish;  ///< here, left unfinished by an earlier run of this file
+        /// Here, left unfinished by an earlier run of this file. One whose add was never answered
+        /// is among them until the run has looked at it (`isSentAdd`).
+        QList<int> finish;
         QList<int> skipped; ///< here already (D8 a)
         qint64 addBytes = 0;
         qint64 skippedBytes = 0;
@@ -138,6 +145,13 @@ public:
                      const Here &here,
                      const Journal &journal,
                      const GroupingOf &grouping = {});
+    /// Whether a torrent on the server is the add sent at `sent` to `folder`, never answered
+    /// (`Journal::sending`; DECISIONS C74 IM2): it was added then (`addedOn`, the server's epoch
+    /// seconds) and is in that folder (`savePath`). Otherwise it is the person's.
+    static bool isSentAdd(const QDateTime &sent,
+                          const QString &folder,
+                          qint64 addedOn,
+                          const QString &savePath);
     /// How many of the torrents the plan sends keep their save path because no row covers it.
     static int uncovered(const TorrentsBackup::Contents &contents,
                          const Plan &plan,

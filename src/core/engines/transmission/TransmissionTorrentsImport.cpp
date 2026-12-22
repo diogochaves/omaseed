@@ -390,6 +390,7 @@ void TransmissionTorrentsImport::start(const TorrentsBackup::Contents &contents,
     if (m_journal.key != key) {
         m_journal.key = key;
         m_journal.stages.clear();
+        m_journal.sending.clear();
     }
 
     // The exported queue order first, then the rest as the file lists them.
@@ -518,6 +519,9 @@ void TransmissionTorrentsImport::emitFinished()
     m_pollTimer.stop();
     ++m_generation; // answers still on their way are dropped
     m_busy = false;
+    for (const int i : std::as_const(m_batch)) // never sent
+        m_journal.sending.remove(m_contents.records.at(i).id);
+    m_batch.clear();
     m_file.reset();
     m_outcome.linksWaiting = int(std::count_if(
         m_journal.links.cbegin(), m_journal.links.cend(), [](const QJsonObject &entry) {
@@ -647,7 +651,9 @@ void TransmissionTorrentsImport::next()
         m_adding = true;
         addBatch();
         return;
-    case 2: {
+    case 2:
+        return confirmSent();
+    case 3: {
         // Those an earlier run added: their steps again (each starts from what the daemon
         // has now), or straight to the check.
         m_items.clear();
@@ -665,7 +671,7 @@ void TransmissionTorrentsImport::next()
             }
             if (endsShort(item.record, false, metainfo))
                 ++m_outcome.shortNamed;
-            if (stage == kStageAdded) {
+            if (stage == kStageAdded || item.link) { // a link: its entry is in `links`
                 m_items.append(item);
             } else if (m_options.check) {
                 track(item);
@@ -679,10 +685,10 @@ void TransmissionTorrentsImport::next()
         followUps(0);
         return;
     }
-    case 3:
+    case 4:
         moveQueue();
         return;
-    case 4:
+    case 5:
         if (m_options.check && !m_checking.isEmpty())
             return startCheck();
         if (m_holding && !m_settling.isEmpty()) {
@@ -711,6 +717,14 @@ void TransmissionTorrentsImport::addBatch()
     m_batch = m_order.mid(m_next, end - m_next);
     m_next = end;
     m_items.clear();
+    // #387: said before the first is sent, one write for the batch.
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    for (const int i : std::as_const(m_batch)) {
+        const QString &id = m_contents.records.at(i).id;
+        m_journal.sending.insert(id, now);
+        m_journal.stages.remove(id); // an earlier run's, of a torrent removed since
+    }
+    saveJournal();
     m_inFlight = 0;
     pumpAdds();
 }
@@ -752,12 +766,16 @@ void TransmissionTorrentsImport::sendAdd(int index)
     const QJsonObject params =
         addParams(r, item->savePath, labelsHere(m_contents.manifest, r), bytes);
     const int generation = m_generation;
+    m_journal.sending.insert(r.id, QDateTime::currentDateTimeUtc());
     m_rpc->call(QStringLiteral("torrent_add"), params)
         ->then(this, [this, generation, item, counted](const Result<QJsonObject> &answer) {
             if (!live(generation))
                 return;
             --m_inFlight;
             const TorrentRecord &rec = item->record;
+            // Refused, added or there already: said. A daemon gone may have taken it (#387).
+            if (!answer.isError() || !gone(answer.error()))
+                m_journal.sending.remove(rec.id);
             if (answer.isError()) {
                 // A .torrent or a folder the daemon refuses is one torrent's trouble.
                 if (failed(answer.error(), QStringLiteral("%1 was not added").arg(rec.name)))
@@ -830,6 +848,59 @@ void TransmissionTorrentsImport::writePads(Item &item, const QByteArray &metainf
     // stopped short of 100 % (starting it fetches the pieces from peers).
     item.keepStopped = true;
     item.shortOfPads = true;
+}
+
+void TransmissionTorrentsImport::confirmSent()
+{
+    // #387: the torrents of adds never answered: the import's own, or the person's.
+    QStringList hashes;
+    QHash<QString, int> indexOf;
+    for (const int i : std::as_const(m_plan.finish)) {
+        const TorrentRecord &r = m_contents.records.at(i);
+        if (m_journal.stages.contains(r.id))
+            continue;
+        hashes.append(r.infohashV1.isEmpty() ? r.id : r.infohashV1);
+        indexOf.insert(hashes.constLast(), i);
+    }
+    if (hashes.isEmpty())
+        return next();
+    const int generation = m_generation;
+    const QStringList fields{QStringLiteral("hash_string"),
+                             QStringLiteral("added_date"),
+                             QStringLiteral("download_dir"),
+                             QStringLiteral("status")};
+    m_rpc->call(QStringLiteral("torrent_get"), torrentGet(hashes, fields), Retry::OnTransient)
+        ->then(this, [this, indexOf, generation](const Result<QJsonObject> &x) {
+            if (!live(generation))
+                return;
+            if (x.isError())
+                return fail(x.error().toString());
+            QHash<QString, QJsonObject> rows;
+            for (const QJsonObject &row : TT::rows(x.value()))
+                rows.insert(text(row, "hash_string").toLower(), row);
+            for (auto it = indexOf.cbegin(); it != indexOf.cend(); ++it) {
+                const TorrentRecord &r = m_contents.records.at(it.value());
+                const QJsonObject row = rows.value(it.key());
+                const QDateTime sent = m_journal.sending.take(r.id);
+                // Every add is sent paused: one that runs has been taken in hand.
+                const bool idle =
+                    isChecking(row) || row.value(QLatin1String("status")).toInt(-1) == 0;
+                if (!idle || !TorrentsImportPlan::isSentAdd(
+                                 sent,
+                                 TorrentsImportPlan::mapPath(r.savePath, m_options.rows),
+                                 row.value(QLatin1String("added_date")).toInteger(),
+                                 text(row, "download_dir"))) {
+                    m_plan.finish.removeAll(it.value());
+                    continue;
+                }
+                if (r.isMagnet())
+                    m_journal.links.insert(r.id, linkEntry(itemFor(it.value()), kStageLink));
+                else
+                    m_journal.stages.insert(r.id, kStageAdded);
+            }
+            saveJournal();
+            next();
+        });
 }
 
 void TransmissionTorrentsImport::followUps(int at)
@@ -1088,7 +1159,7 @@ void TransmissionTorrentsImport::readLinks()
                     continue;
                 m_items.append(item);
             }
-            m_step = 4; // then the check
+            m_step = 5; // then the check
             followUps(0);
         });
 }
