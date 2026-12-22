@@ -155,6 +155,7 @@ private slots:
     void altSpeedWithoutAServerKeepsTheState();
     void pickAltSpeedGoesThroughThePresets();
     void pickAltSpeedForSetsTheBurstsLength();
+    void theLimitsSheetHasTheTurtleWhileABurstRuns();
     void openAddSheetRaisesTheWindowAndQueuesTheSources();
     void showTorrentGoesWhereANoticeGoes();
 
@@ -474,6 +475,47 @@ void TestStatusService::pickAltSpeedForSetsTheBurstsLength()
     demo.startDemo(4);
     StatusService demoService(&demo);
     QVERIFY(!demoService.pickAltSpeedFor(QStringLiteral("burst"), 30));
+}
+
+// #395, C32 D8 a: while a burst runs the server's alternative set holds burst's limits, so the
+// speed limits sheet is given the turtle kept aside: applying it changed nothing of the turtle.
+void TestStatusService::theLimitsSheetHasTheTurtleWhileABurstRuns()
+{
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+    AltServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("OMASEED_SERVER_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    struct Unset
+    {
+        ~Unset() { qunsetenv("OMASEED_SERVER_URL"); }
+    } unset;
+
+    App app;
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    omaseed::core::AltPresets *presets = app.altPresets();
+    QTRY_VERIFY_WITH_TIMEOUT(app.hasServer() && presets->isLoaded(), 5000);
+    QVERIFY(app.pickAltSpeed(QStringLiteral("burst"), false));
+    QTRY_COMPARE_WITH_TIMEOUT(server.sets.size(), 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(presets->current(), QStringLiteral("burst"), 5000);
+
+    QSignalSpy loaded(&app, &App::globalLimitsLoaded);
+    app.requestGlobalLimits();
+    QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 1, 5000);
+    const QList<QVariant> limits = loaded.takeFirst();
+    QCOMPARE(limits.at(2).toLongLong(), 10240);
+    QCOMPARE(limits.at(3).toLongLong(), 10240);
+
+    // Asked while the burst ran, answered once it is over: the turtle all the same.
+    app.requestGlobalLimits();
+    presets->setStore({});
+    QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 1, 5000);
+    QCOMPARE(loaded.first().at(2).toLongLong(), 10240);
+    QCOMPARE(loaded.first().at(3).toLongLong(), 10240);
 }
 
 void TestStatusService::openAddSheetRaisesTheWindowAndQueuesTheSources()

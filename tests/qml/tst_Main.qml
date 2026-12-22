@@ -39,6 +39,13 @@ TestCase {
     }
 
     SignalSpy {
+        id: limitsSpy
+
+        signalName: "globalLimitsRequested"
+        target: App
+    }
+
+    SignalSpy {
         id: quitSpy
 
         signalName: "quitRequested"
@@ -785,7 +792,16 @@ TestCase {
         tryCompare(view.globalLimitsSheet, "loaded", true);
         compare(view.globalLimitsSheet.title, "Speed limits");
         compare(view.globalLimitsSheet.subtitle, "the server's global limits");
-        view.globalLimitsSheet.close();
+        // #395: only the field that was changed is sent; -1 leaves the server's as it is.
+        limitsSpy.clear();
+        view.globalLimitsSheet.downloadField.text = "300";
+        view.globalLimitsSheet.triggerPrimary();
+        compare(limitsSpy.count, 1);
+        compare(limitsSpy.signalArguments[0][0], 300 * 1024);
+        compare(limitsSpy.signalArguments[0][1], -1);
+        compare(limitsSpy.signalArguments[0][2], -1);
+        compare(limitsSpy.signalArguments[0][3], -1);
+        compare(view.globalLimitsSheet.opened, false);
 
         view.runCommand("selectAll");
         compare(view.table.selectedHashes().length, App.filtered.count);

@@ -21,6 +21,10 @@ Sheet {
     /// head names it.
     property bool alt: false
 
+    /// The fields' texts as the server's values filled them, in the order they are sent: one
+    /// left as it was isn't sent (#395).
+    property list<string> _asLoaded: []
+
     readonly property alias downloadField: dlField
     readonly property alias altDownloadField: altDlField
 
@@ -69,10 +73,15 @@ Sheet {
         return Number.isFinite(kb) ? Math.max(0, Math.round(kb * 1024)) : -1;
     }
 
+    /// `_bytes` for a field that was changed, -1 for one still as the server's value left it.
+    function _changed(text: string, index: int): real {
+        return text === root._asLoaded[index] ? -1 : root._bytes(text);
+    }
+
     onAccepted: {
         if (root.loaded)
-            App.setGlobalLimits(root._bytes(dlField.text), root._bytes(ulField.text),
-                                root._bytes(altDlField.text), root._bytes(altUlField.text));
+            App.setGlobalLimits(root._changed(dlField.text, 0), root._changed(ulField.text, 1),
+                                root._changed(altDlField.text, 2), root._changed(altUlField.text, 3));
         root.close();
     }
 
@@ -84,6 +93,7 @@ Sheet {
             ulField.text = root._kb(up);
             altDlField.text = root._kb(altDl);
             altUlField.text = root._kb(altUp);
+            root._asLoaded = [dlField.text, ulField.text, altDlField.text, altUlField.text];
             root.loaded = true;
         }
 

@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **Changing the speed limits during a burst no longer loses the turtle.** The speed limits sheet
+  showed burst's limits as the alternative ones, and applying it kept those as the turtle, put back
+  when the burst ended. It now shows the turtle's, and sends only the limits you changed. (#395)
 - **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
   now noted before they are sent. A torrent you added yourself is still left alone.

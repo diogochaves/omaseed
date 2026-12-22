@@ -4685,16 +4685,29 @@ void App::requestGlobalLimits()
     }
     if (!m_hasServer)
         return;
-    m_client->globalLimits()->then(this, [this](const Result<GlobalLimits> &result) {
+    // C32 D8 a: while a burst runs the set holds burst's limits, and what is edited here is the
+    // turtle kept aside (setGlobalLimits). One that ends before the answer leaves the turtle it
+    // had.
+    std::optional<std::pair<qint64, qint64>> turtle;
+    if (m_altPresets->burstOn())
+        turtle = {m_altPresets->turtleDl(), m_altPresets->turtleUp()};
+    m_client->globalLimits()->then(this, [this, turtle](const Result<GlobalLimits> &result) {
         if (result.isError()) {
             Q_EMIT actionFailed(QString(), actionFailureText(result.error()));
             return;
         }
         const GlobalLimits &limits = result.value();
-        Q_EMIT globalLimitsLoaded(limits.download.value_or(0),
-                                  limits.upload.value_or(0),
-                                  limits.altDownload.value_or(0),
-                                  limits.altUpload.value_or(0));
+        qint64 altDl = limits.altDownload.value_or(0);
+        qint64 altUp = limits.altUpload.value_or(0);
+        if (m_altPresets->burstOn()) {
+            altDl = m_altPresets->turtleDl();
+            altUp = m_altPresets->turtleUp();
+        } else if (turtle) {
+            altDl = turtle->first;
+            altUp = turtle->second;
+        }
+        Q_EMIT globalLimitsLoaded(
+            limits.download.value_or(0), limits.upload.value_or(0), altDl, altUp);
     });
 }
 
