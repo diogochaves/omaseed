@@ -7609,6 +7609,13 @@ QVariantMap App::restoreBackup(const QVariantMap &choice)
 
 void App::reloadAfterRestore()
 {
+    // #394: a server kept here got the backup's path map; the one in use has a copy of it. The
+    // free space follows with settingsChanged, below.
+    if (const std::optional<Server> stored = m_servers->byId(m_server.id);
+        m_hasServer && stored && stored->pathMap != m_server.pathMap) {
+        m_server.pathMap = stored->pathMap;
+        m_spaceDrives->forget();
+    }
     m_settingsLoaded = false;
     loadSettings();
     // #288 build call 7: the restored choice, or the migration of a backup from before it.

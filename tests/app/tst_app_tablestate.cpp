@@ -41,6 +41,7 @@ private slots:
     void restoringSettingsAppliesTheLayoutsAtOnce();
     void restoringAnOlderBackupMigratesItsTable();
     void aRestoreIsInForceAtOnceAndNeverWidensTheAgentsGate(); // #394
+    void aRestoredPathMapIsInForceAtOnce();                    // #394
     void recentCommandsKeepTheLastFiveNewestFirst();
 
 private:
@@ -437,6 +438,48 @@ void TestAppTableState::aRestoreIsInForceAtOnceAndNeverWidensTheAgentsGate()
     QCOMPARE(App().agentFixes(), QStringLiteral("off")); // the next start's
     QVERIFY2(text.contains(QStringLiteral("What agents may do stays as it was here.")),
              qPrintable(text));
+}
+
+void TestAppTableState::aRestoredPathMapIsInForceAtOnce()
+{
+    using omaseed::core::OmaseedBackup;
+    using omaseed::core::Server;
+    using omaseed::core::ServerStore;
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    const QByteArray previousData = qgetenv("XDG_DATA_HOME");
+    qputenv("XDG_CONFIG_HOME", home.filePath(QStringLiteral("config")).toUtf8());
+    qputenv("XDG_DATA_HOME", home.filePath(QStringLiteral("data")).toUtf8());
+    const auto restoreData = qScopeGuard([&] {
+        if (previousData.isNull())
+            qunsetenv("XDG_DATA_HOME");
+        else
+            qputenv("XDG_DATA_HOME", previousData);
+    });
+    Server server;
+    server.id = QStringLiteral("server-one");
+    server.name = QStringLiteral("one");
+    server.url = QUrl(QStringLiteral("http://127.0.0.1:9")); // nothing listens there
+    server.pathMap = {{QStringLiteral("/data"), QStringLiteral("/mnt/media")}};
+    ServerStore store;
+    QVERIFY(store.add(server));
+    const QString path = home.filePath(QStringLiteral("maps.omaseed"));
+    QString error;
+    QVERIFY2(OmaseedBackup::createFile(
+                 OmaseedBackup::defaultSources(), path, QDateTime::currentSecsSinceEpoch(), &error),
+             qPrintable(error));
+    server.pathMap.clear();
+    QVERIFY(store.update(server));
+
+    App app;
+    app.start();
+    QCOMPARE(app.mapContentPathToLocal(QStringLiteral("/data/film")), QStringLiteral("/data/film"));
+    QVERIFY(app.readBackup(path).value(QStringLiteral("ok")).toBool());
+    const QVariantMap result = app.restoreBackup({{QStringLiteral("servers"), true}});
+    QVERIFY2(result.value(QStringLiteral("ok")).toBool(),
+             qPrintable(result.value(QStringLiteral("text")).toString()));
+    QCOMPARE(app.mapContentPathToLocal(QStringLiteral("/data/film")),
+             QStringLiteral("/mnt/media/film"));
 }
 
 QTEST_MAIN(TestAppTableState)

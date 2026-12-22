@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A path map restored from a backup works at once.** For the server in use, open folder, free space and
+  moves went on with the old one until omaseed restarted. (#394)
 - **A restore is in force at once, and never changes what agents may do.** A backup's agents' levels came
   in unsaid at the next start, while burst's limits, the displays and others were written over by the
   old ones. The levels now stay this machine's, as do the paused torrents, a running burst, and the
