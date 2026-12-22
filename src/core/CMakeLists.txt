@@ -288,6 +288,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     SpaceSums.hpp
     SkippedOutlook.cpp
     SkippedOutlook.hpp
+    KeepAside.cpp
+    KeepAside.hpp
     StateFile.cpp
     StateFile.hpp
     StatusDigest.cpp

@@ -1,5 +1,6 @@
 #include "core/MoveJob.hpp"
 
+#include "core/KeepAside.hpp"
 #include "core/Paths.hpp"
 #include "core/SharedData.hpp"
 #include "core/TorrentModel.hpp"
@@ -1997,7 +1998,15 @@ bool MoveJob::restore()
     if (!file.open(QIODevice::ReadOnly))
         return false;
     const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
-    return document.isObject() && fromJson(document.object());
+    file.close();
+    if (!document.isObject()) {
+        // The moves that waited are only in there: the next job must not write over it (#394).
+        const QString kept = keepAside(m_filePath);
+        qWarning().noquote() << QStringLiteral("moves: %1 could not be read; it is kept as %2")
+                                    .arg(m_filePath, kept.isEmpty() ? m_filePath : kept);
+        return false;
+    }
+    return fromJson(document.object());
 }
 
 } // namespace omaseed::core

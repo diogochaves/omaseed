@@ -125,7 +125,6 @@ private:
 
     static QString stateFilePath();
     static QJsonObject readState();
-    static void writeState(const QJsonObject &state);
 };
 
 } // namespace omaseed::integration

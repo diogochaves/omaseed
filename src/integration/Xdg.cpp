@@ -259,15 +259,10 @@ QJsonObject Xdg::readState()
     return core::StateFile::read();
 }
 
-void Xdg::writeState(const QJsonObject &state)
-{
-    core::StateFile::write(state);
-}
-
 bool Xdg::firstRunPromptNeeded() const
 {
     if (!QFile::exists(stateFilePath()))
-        writeState(QJsonObject{{QStringLiteral("version"), 1}});
+        core::StateFile::write(QJsonObject{{QStringLiteral("version"), 1}});
 
     const QJsonObject state = readState();
     return !state.value(QStringLiteral("magnetHandlerAsked")).toBool(false);
@@ -275,9 +270,7 @@ bool Xdg::firstRunPromptNeeded() const
 
 void Xdg::setFirstRunPromptAsked()
 {
-    QJsonObject state = readState();
-    state.insert(QStringLiteral("magnetHandlerAsked"), true);
-    writeState(state);
+    core::StateFile::writeValue(QStringLiteral("magnetHandlerAsked"), true);
 }
 
 Addable Xdg::detectClipboardMagnet() const

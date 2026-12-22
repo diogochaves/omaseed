@@ -25,6 +25,8 @@ namespace {
 const QString kManifest = QStringLiteral("manifest.json");
 const QString kState = QStringLiteral("state.json");
 const QString kServers = QStringLiteral("servers.json");
+/// What follows the name of a settings file or a server list that doesn't parse (#394).
+const QString kUnreadable = QStringLiteral(".unreadable");
 const QString kLedgerDir = QStringLiteral("ledger/");
 const QByteArray kSqliteMagic("SQLite format 3\0", 16);
 
@@ -278,6 +280,17 @@ QByteArray OmaseedBackup::create(const Sources &sources, qint64 now, QString *er
                          {QStringLiteral("machine"), sources.machine},
                          {QStringLiteral("app"), sources.appVersion}};
 
+    // One that is there and can't be read is no copy at all; one that doesn't parse goes in as
+    // it is, under a name no restore reads (DECISIONS C77 KF3).
+    for (const QString &path : {sources.statePath, sources.serversPath}) {
+        QFile file(path);
+        if (file.exists() && !file.open(QIODevice::ReadOnly)) {
+            if (error)
+                *error = QStringLiteral("cannot read %1: %2").arg(path, file.errorString());
+            return {};
+        }
+    }
+
     const std::optional<QByteArray> state = readAll(sources.statePath);
     bool stateOk = false;
     if (state)
@@ -285,6 +298,8 @@ QByteArray OmaseedBackup::create(const Sources &sources, qint64 now, QString *er
     manifest[QStringLiteral("settings")] = stateOk;
     if (stateOk)
         entries.append({kState, *state, now});
+    else if (state)
+        entries.append({kState + kUnreadable, *state, now});
 
     QJsonArray serverList;
     if (const std::optional<QByteArray> servers = readAll(sources.serversPath)) {
@@ -316,6 +331,8 @@ QByteArray OmaseedBackup::create(const Sources &sources, qint64 now, QString *er
                 }
                 serverList.append(row);
             }
+        } else {
+            entries.append({kServers + kUnreadable, *servers, now});
         }
     }
     manifest[QStringLiteral("servers")] = serverList;

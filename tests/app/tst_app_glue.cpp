@@ -29,8 +29,10 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
+
 #include <QThread>
 #include <QUrlQuery>
+#include <unistd.h>
 
 #include <memory>
 
@@ -86,6 +88,8 @@ private slots:
 
     // Review rulings Q9, Q10
     void anUnreadableServersFileIsNamedWhereItWasKept();
+    void aDamagedStateFileIsNamedWhereItWasKept(); // #394
+    void aStateFileThatCannotBeReadIsSaidOnce();   // #394
     void secretsInAPlainFileAreNamed();
 
     // DECISIONS C28 (#84)
@@ -745,6 +749,67 @@ void TestAppGlue::anUnreadableServersFileIsNamedWhereItWasKept()
     QFile file(kept);
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), corrupt);
+}
+
+void TestAppGlue::aDamagedStateFileIsNamedWhereItWasKept()
+{
+    QTemporaryDir home;
+    qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+    qunsetenv("OMASEED_SERVER_URL");
+    const QString configDir = home.path() + QStringLiteral("/omaseed");
+    QVERIFY(QDir().mkpath(configDir));
+    const QByteArray damaged = R"({"version": 1, "agents": {"fixes": "ask"},})";
+    {
+        QFile file(configDir + QStringLiteral("/state.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(damaged);
+    }
+
+    App app;
+    QSignalSpy said(&app, &App::actionFailed);
+    app.start();
+    const QStringList kept = QDir(configDir).entryList({QStringLiteral("state.json.unreadable-*")});
+    QCOMPARE(kept.size(), 1);
+    QFile file(configDir + QLatin1Char('/') + kept.constFirst());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), damaged);
+    QTRY_COMPARE(said.count(), 1);
+    QCOMPARE(said.at(0).at(1).toString(),
+             QStringLiteral("Your state.json could not be read. It was kept as %1.")
+                 .arg(configDir + QLatin1Char('/') + kept.constFirst()));
+}
+
+void TestAppGlue::aStateFileThatCannotBeReadIsSaidOnce()
+{
+    if (::geteuid() == 0)
+        QSKIP("root reads every file");
+    QTemporaryDir home;
+    qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+    qunsetenv("OMASEED_SERVER_URL");
+    const QString configDir = home.path() + QStringLiteral("/omaseed");
+    QVERIFY(QDir().mkpath(configDir));
+    const QString path = configDir + QStringLiteral("/state.json");
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"version": 1, "agents": {"fixes": "ask"}})");
+    }
+    QVERIFY(QFile::setPermissions(path, {}));
+
+    App app;
+    QSignalSpy said(&app, &App::actionFailed);
+    app.start();
+    app.setDeleteFilesDefault(true);
+    QTRY_COMPARE(said.count(), 1);
+    QTest::qWait(20);
+    QCOMPARE(said.count(), 1);
+    QCOMPARE(said.at(0).at(1).toString(),
+             QStringLiteral("Your state.json could not be read (Permission denied). It stays as it "
+                            "is, and changes to the settings are not saved."));
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains("ask"));
 }
 
 void TestAppGlue::aSwitchReadsConnectingNeverDown()

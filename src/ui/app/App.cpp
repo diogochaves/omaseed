@@ -123,6 +123,14 @@ QString hostPort(const QUrl &url)
     return url.port() > 0 ? QStringLiteral("%1:%2").arg(url.host()).arg(url.port()) : url.host();
 }
 
+/// `path` with the home folder written as `~`.
+QString tildePath(const QString &path)
+{
+    const QString home = QDir::homePath();
+    return path.startsWith(home + QLatin1Char('/')) ? QStringLiteral("~") + path.mid(home.size())
+                                                    : path;
+}
+
 } // namespace
 
 App::App(QObject *parent)
@@ -503,6 +511,22 @@ void App::start()
 {
     if (m_demoMode)
         return;
+
+    // #394: a state.json that can't be used is never replaced (DECISIONS C77); said once the
+    // window is up, and only once while it stays in place.
+    StateFile::setUnusableListener([app = QPointer<App>(this), said = false](
+                                       const QString &kept, const QString &reason) mutable {
+        if (app.isNull() || (kept.isEmpty() && said))
+            return;
+        said = said || kept.isEmpty();
+        const QString line =
+            kept.isEmpty()
+                ? tr("Your state.json could not be read (%1). It stays as it is, and changes to "
+                     "the settings are not saved.")
+                      .arg(reason)
+                : tr("Your state.json could not be read. It was kept as %1.").arg(tildePath(kept));
+        QTimer::singleShot(0, app, [app, line]() { Q_EMIT app->actionFailed(QString(), line); });
+    });
 
     // #9: a real run keeps the Files tab's per-torrent filter and hide-skipped in state.json
     // (demos and QML tests never call start(), so they never write it).
@@ -7229,14 +7253,6 @@ namespace {
 
 /// Where an omaseed backup keeps each server's qBittorrent settings (#32 D3 a).
 const QString kQbtEntryPrefix = QStringLiteral("qbittorrent/");
-
-/// `path` with the home folder written as `~`.
-QString tildePath(const QString &path)
-{
-    const QString home = QDir::homePath();
-    return path.startsWith(home + QLatin1Char('/')) ? QStringLiteral("~") + path.mid(home.size())
-                                                    : path;
-}
 
 QString daysText(int days)
 {

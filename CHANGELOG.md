@@ -9,6 +9,10 @@ before it will tag a release.
 
 ### Fixed
 
+- **A damaged settings file is kept, not replaced.** A `state.json` with a typo or bad bytes in it was
+  overwritten at the next start: settings, stories and move history gone. It is now moved to
+  `state.json.unreadable-…` and the window says so; one that can't be opened is left alone. A backup
+  carries it as it is, and a server's waiting moves are kept the same way. (#394)
 - **Changing the speed limits during a burst no longer loses the turtle.** The speed limits sheet
   showed burst's limits as the alternative ones, and applying it kept those as the turtle, put back
   when the burst ended. It now shows the turtle's, and sends only the limits you changed. (#395)

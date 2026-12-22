@@ -4606,3 +4606,16 @@ Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
 - **BU5** (C70 SS2). An edit of the server during a burst looks at the set again before anything is
   written: still burst's, the burst goes on, "until I stop it" included; anything else is another
   machine's, or someone's own, and the burst is forgotten.
+## C77 — A file omaseed can't use, and what a restore leaves alone (#394; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
+
+- **KF1.** A state.json that doesn't parse is moved to `state.json.unreadable-<timestamp>` (0600, the
+  newest five kept) by the first write that meets it, and the settings start over; the window says
+  so in Q9's words. A link is moved itself, never the file it names. servers.json and a server's move
+  job (`moves/<id>.json`) are kept the same way.
+- **KF2.** One that is there and can't be read (permissions, an I/O error) stays where it is and nothing is
+  written to it, so this run's settings aren't saved; the window says that once.
+- **KF3.** A backup carries a state.json or servers.json that doesn't parse as it is, named
+  `….unreadable`, which no restore reads; one that can't be read makes the backup fail, and so the
+  restore whose safety copy it was.

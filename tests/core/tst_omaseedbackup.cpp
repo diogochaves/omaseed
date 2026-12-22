@@ -13,6 +13,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <unistd.h>
+
 using omaseed::core::AutoBackup;
 using omaseed::core::OmaseedBackup;
 using omaseed::core::SeedLedger;
@@ -591,6 +593,53 @@ private slots:
         QCOMPARE(outcome->addedServers.size(), 2);
         QCOMPARE(readFile(m_sources.skinsDir + QStringLiteral("/warm/skin.json")),
                  QByteArray("mine"));
+    }
+
+    void aDamagedStateGoesIntoTheCopyAsItIs()
+    {
+        // #394: the copy made before a restore left a state.json that doesn't parse out, and
+        // the restore then wrote over it.
+        freshHome(QStringLiteral("damaged-from"));
+        const auto contents = OmaseedBackup::parse(backupOfALibrary(kNow - 50 * kDay));
+        QVERIFY(contents.has_value());
+
+        freshHome(QStringLiteral("damaged-to"));
+        const QByteArray damaged = R"({"version": 1, "agents": {"fixes": "ask"},})";
+        writeFile(m_sources.statePath, damaged);
+        ServerStore store;
+        QString error;
+        const auto outcome = OmaseedBackup::restore(
+            *contents, OmaseedBackup::Plan{}, store, m_sources, kNow, &error);
+        QVERIFY2(outcome.has_value(), qPrintable(error));
+        const auto copy = OmaseedBackup::parseFile(outcome->safetyCopy, &error);
+        QVERIFY2(copy.has_value(), qPrintable(error));
+        QVERIFY(!copy->hasSettings);
+        QCOMPARE(copy->extras.size(), 1);
+        QCOMPARE(copy->extras.constFirst().name, QStringLiteral("state.json.unreadable"));
+        QCOMPARE(copy->extras.constFirst().data, damaged);
+    }
+
+    void aStateThatCannotBeReadStopsTheRestore()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root reads every file");
+        freshHome(QStringLiteral("locked-from"));
+        const auto contents = OmaseedBackup::parse(backupOfALibrary(kNow - 50 * kDay));
+        QVERIFY(contents.has_value());
+
+        freshHome(QStringLiteral("locked-to"));
+        const QByteArray whole = R"({"version": 1, "agents": {"fixes": "ask"}})";
+        writeFile(m_sources.statePath, whole);
+        QVERIFY(QFile::setPermissions(m_sources.statePath, {}));
+        ServerStore store;
+        QString error;
+        QVERIFY(!OmaseedBackup::restore(
+            *contents, OmaseedBackup::Plan{}, store, m_sources, kNow, &error));
+        QVERIFY2(error.contains(QStringLiteral("Nothing was restored")), qPrintable(error));
+        QVERIFY(QFile::setPermissions(m_sources.statePath, QFile::ReadOwner | QFile::WriteOwner));
+        QFile file(m_sources.statePath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), whole);
     }
 
     void nothingChangesWhenTheSafetyCopyFails()

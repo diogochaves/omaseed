@@ -5,11 +5,14 @@
 // notification toggles, and whatever else Phase 4 adds). Every read/write goes through
 // readSection()/writeSection() so two callers touching different top-level keys never clobber
 // each other: a write reads the file fresh, replaces just its own key, and writes the whole
-// object back.
+// object back. A file that is there and can't be used is never replaced (DECISIONS C77): one that
+// doesn't parse is moved aside first, one that can't be read stays, and nothing is written.
 
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QString>
 
+#include <functional>
 #include <optional>
 
 namespace omaseed::core {
@@ -35,6 +38,13 @@ public:
     static QJsonObject readSection(const QString &key);
     /// Read-modify-write: replaces `key` in the file with `value`, keeping every other key.
     static void writeSection(const QString &key, const QJsonObject &value);
+    /// The same for a key that holds no object ("magnetHandlerAsked").
+    static void writeValue(const QString &key, const QJsonValue &value);
+
+    /// Told by a write that met a file it couldn't use: where that file is kept now, or, when
+    /// it is still in place and nothing was written, "" and why. One listener, App's.
+    using Unusable = std::function<void(const QString &keptPath, const QString &reason)>;
+    static void setUnusableListener(Unusable listener);
 };
 
 } // namespace omaseed::core

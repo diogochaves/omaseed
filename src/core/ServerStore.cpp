@@ -1,8 +1,8 @@
 #include "core/ServerStore.hpp"
 
+#include "core/KeepAside.hpp"
 #include "core/Paths.hpp"
 
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileDevice>
@@ -78,15 +78,11 @@ bool ServerStore::moveUnreadableAside() const
         m_fileUnreadable = false;
         return true;
     }
-    const QString stem = filePath() + QStringLiteral(".unreadable-") +
-                         QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
-    QString aside = stem;
-    for (int n = 1; QFile::exists(aside); ++n)
-        aside = stem + QStringLiteral("-%1").arg(n);
-    if (!QFile::rename(filePath(), aside)) {
+    const QString aside = keepAside(filePath());
+    if (aside.isEmpty()) {
         qCWarning(lcServers).noquote()
-            << QStringLiteral("%1 is unreadable and could not be moved to %2; it stays in place")
-                   .arg(filePath(), aside);
+            << QStringLiteral("%1 is unreadable and could not be moved aside; it stays in place")
+                   .arg(filePath());
         return false;
     }
     qCWarning(lcServers).noquote()

@@ -755,6 +755,27 @@ private slots:
         QCOMPARE(m_sent.size(), 1);
     }
 
+    void aDamagedJobFileIsKept()
+    {
+        // #394: the moves that waited are only there; the next job wrote over them.
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("home.json"));
+        const QByteArray damaged = R"({"state": "running", "queued": [{},})";
+        {
+            QFile out(file);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write(damaged);
+        }
+        m_job->setFilePath(file);
+        QVERIFY(!m_job->restore());
+        const QStringList kept =
+            QDir(tmp.path()).entryList({QStringLiteral("home.json.unreadable-*")});
+        QCOMPARE(kept.size(), 1);
+        QFile in(tmp.filePath(kept.constFirst()));
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QCOMPARE(in.readAll(), damaged);
+    }
+
     void savedAndTakenUpAgain()
     {
         QTemporaryDir tmp;
