@@ -4487,3 +4487,5 @@ ones that went in turn into "in the library · left out" with the next poll, so 
 sends the rest alone. The notice says the one left out by name ("NAME wasn't added"), or how many
 ("Not added: 2 of 5 torrents"), then why, or that the engine doesn't say, and "The rest are on
 SERVER." A link has no hash before its metadata, so one that went in is not left out of the list.
+On Transmission and Deluge, one already on the server isn't counted as refused; when nothing new went
+in, the refusal is the answer, as it was.

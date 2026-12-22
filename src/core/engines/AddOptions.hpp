@@ -5,6 +5,7 @@
 // (or, for the fields automatic management decides, to the category). The qBittorrent engine
 // turns these into torrents/add's form; another engine sends what it can.
 
+#include "core/ApiError.hpp"
 #include "core/engines/DetailsData.hpp"
 
 #include <QByteArray>
@@ -76,6 +77,9 @@ struct AddResult
     /// Of several sent at once, how many the server says it didn't take while it took the
     /// others; 0 when it doesn't say. Every one refused is `refused`, or an error.
     int missing = 0;
+    /// Why the first of the `missing` wasn't taken, when the engine answers one by one
+    /// (Transmission, Deluge); no error when the server doesn't say.
+    ApiError why;
 };
 
 } // namespace omaseed::core

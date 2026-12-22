@@ -597,15 +597,23 @@ ErrorWords::Text ErrorWords::forRequest(const ApiError &error, const Subject &su
     return forServer(error, plain);
 }
 
-ErrorWords::Text ErrorWords::forAddedInPart(int missing, int asked, const Subject &subject)
+ErrorWords::Text
+ErrorWords::forAddedInPart(int missing, int asked, const ApiError &why, const Subject &subject)
 {
+    Subject server = subject;
+    server.torrent.clear();
+    const Text reason = forRequest(why, server);
     Text text;
     text.kind = QStringLiteral("request");
+    text.details = reason.details;
     text.headline = missing == 1 && !subject.torrent.isEmpty()
                         ? tr("%1 wasn't added").arg(subject.torrent)
                         : tr("Not added: %1 of %2 torrents").arg(missing).arg(asked);
-    text.line = tr("%1 doesn't say why. The rest are on %2.")
-                    .arg(engineOr(subject.engine), serverName(subject));
+    text.line =
+        tr("%1. The rest are on %2.")
+            .arg(reason.headline.isEmpty() ? tr("%1 doesn't say why").arg(engineOr(subject.engine))
+                                           : reason.headline,
+                 serverName(subject));
     return text;
 }
 

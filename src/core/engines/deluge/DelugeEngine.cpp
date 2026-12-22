@@ -1499,12 +1499,20 @@ Reply<AddResult> *DelugeEngine::add(const QList<QPair<QString, QJsonArray>> &cal
                     ++duplicates;
                     continue;
                 }
-                return Result<AddResult>(answer.error());
+                // Dropped by a switch: nothing more goes on after it (C70).
+                if (answer.error().kind() == ApiError::Kind::Cancelled)
+                    return Result<AddResult>(answer.error());
+                // #387: the others stand, label and all.
+                if (++result.missing == 1)
+                    result.why = answer.error();
+                continue;
             }
             const QString id = answer.value().toString().toLower();
             if (!id.isEmpty())
                 result.addedIds.append(id);
         }
+        if (result.addedIds.isEmpty() && result.missing > 0)
+            return Result<AddResult>(result.why);
         // Every one already there: the server took the request and added nothing.
         result.refused = result.addedIds.isEmpty() && duplicates > 0;
         return Result<AddResult>(result);

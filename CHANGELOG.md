@@ -145,6 +145,10 @@ before it will tag a release.
   last one went in, and the sheet closed as if both had. The same happened to names of the same
   length outside the Latin alphabet. Whenever qBittorrent takes some of several and not the others,
   the sheet now stays and says so. (#380)
+- **One refused torrent no longer fails the ones added with it.** On Transmission and Deluge, a bad
+  `.torrent` or a dead link among several made the whole add read as failed, and those that did go in
+  got no speed limit (Transmission) or label (Deluge). They now get them, and the sheet stays open
+  with what was refused and why. (#387)
 
 ## v0.30.1 — 2026-12-22
 

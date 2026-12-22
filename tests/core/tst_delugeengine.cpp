@@ -105,6 +105,7 @@ private Q_SLOTS:
     void togglesAreReadThenSet();
     void peersAreAddedNeverBanned();
     void addSendsOptionsThenTheLabel();
+    void oneRefusedOfSeveralLeavesTheRestAdded();
     void addSaysWhenEverythingWasThereAlready();
     void addOffIsDownloadLocationAndNoMoveCompleted();
     void addOnMovesCompletedToSaveTo();
@@ -1140,6 +1141,48 @@ void TestDelugeEngine::addSendsOptionsThenTheLabel()
     QCOMPARE(wait(m_engine->addFile(QStringLiteral("x"), QByteArray("x"), options)).error().kind(),
              ApiError::Kind::Conflict);
     QVERIFY(m_web->calls.isEmpty());
+}
+
+// #387: one of three refused: the other two are in, so they get their label, and the answer
+// says how many aren't and why.
+void TestDelugeEngine::oneRefusedOfSeveralLeavesTheRestAdded()
+{
+    signIn();
+    const QString other(40, QLatin1Char('b'));
+    m_web->answer = [&](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method != QLatin1String("core.add_torrent_file"))
+            return m_daemon->answer(method, params);
+        const QString name = params.at(0).toString();
+        if (name == QLatin1String("bad"))
+            return errorOf(4, QStringLiteral("Unable to add torrent, decoding filedump failed"));
+        if (name == QLatin1String("here"))
+            return errorOf("error_add_duplicate.json");
+        return name == QLatin1String("one") ? kPack : other;
+    };
+    const auto file = [](const char *name) {
+        return AddFile{QString::fromLatin1(name), QByteArray("x")};
+    };
+    AddOptions options;
+    options.category = QStringLiteral("films");
+    m_web->calls.clear();
+    const Result<AddResult> added =
+        wait(m_engine->addMany({file("one"), file("bad"), file("two")}, {}, options));
+    QVERIFY2(added.isValid(), qPrintable(added.error().toString()));
+    QCOMPARE(added.value().addedIds, QStringList({kPack, other}));
+    QCOMPARE(added.value().missing, 1);
+    QVERIFY(added.value().why.message().contains(QStringLiteral("decoding filedump failed")));
+    QVERIFY(!added.value().refused);
+    QCOMPARE(m_web->methods().mid(3), QStringList({"label.set_torrent", "label.set_torrent"}));
+    QCOMPARE(m_web->calls.at(3).params, QJsonArray({kPack, QStringLiteral("films")}));
+    QCOMPARE(m_web->calls.at(4).params, QJsonArray({other, QStringLiteral("films")}));
+
+    // Nothing new: the refusal is the answer, whatever else was already there.
+    m_web->calls.clear();
+    const Result<AddResult> none =
+        wait(m_engine->addMany({file("here"), file("bad")}, {}, options));
+    QVERIFY(none.isError());
+    QVERIFY(none.error().message().contains(QStringLiteral("decoding filedump failed")));
+    QCOMPARE(m_web->methods().size(), 2);
 }
 
 // #271 (4), DECISIONS C47 I9: straight to Save to is download_location = Save to with

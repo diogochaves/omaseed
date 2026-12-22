@@ -297,7 +297,8 @@ void TestQbtEngine::addCountsWhatIsMissing()
                                                   {QStringLiteral("b.torrent"), bytes}},
                                                  {QStringLiteral("https://example.org/c")},
                                                  {}));
-        return result.isError() ? AddResult{true, {}, -1} : result.value();
+        [&result]() { QVERIFY2(!result.isError(), qPrintable(result.error().toString())); }();
+        return result.isError() ? AddResult() : result.value();
     };
     // All three: two in, the link on its way.
     AddResult result = add(R"({"added_torrent_ids":["aa","bb"],"failure_count":0,)"

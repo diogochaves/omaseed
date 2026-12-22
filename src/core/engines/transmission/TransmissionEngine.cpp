@@ -1176,8 +1176,15 @@ Reply<AddResult> *TransmissionEngine::add(const QList<QJsonObject> &sources,
         AddResult result;
         int duplicates = 0;
         for (const Result<QJsonObject> &answer : results) {
-            if (answer.isError())
-                return Result<AddResult>(answer.error());
+            if (answer.isError()) {
+                // Dropped by a switch: nothing more goes on after it (C70).
+                if (answer.error().kind() == ApiError::Kind::Cancelled)
+                    return Result<AddResult>(answer.error());
+                // #387: the others stand, limits and all.
+                if (++result.missing == 1)
+                    result.why = answer.error();
+                continue;
+            }
             const QJsonObject value = answer.value();
             const QJsonObject torrent = value.value(QStringLiteral("torrent_added")).toObject();
             if (!torrent.isEmpty())
@@ -1186,6 +1193,8 @@ Reply<AddResult> *TransmissionEngine::add(const QList<QJsonObject> &sources,
             else if (value.contains(QStringLiteral("torrent_duplicate")))
                 ++duplicates;
         }
+        if (result.addedIds.isEmpty() && result.missing > 0)
+            return Result<AddResult>(result.why);
         // Every one already there: the server took the request and added nothing.
         result.refused = result.addedIds.isEmpty() && duplicates > 0;
         return Result<AddResult>(result);

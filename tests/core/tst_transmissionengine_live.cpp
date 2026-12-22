@@ -141,9 +141,17 @@ void TestTransmissionEngineLive::pollsAndSeesAnAdd()
     options.stopped = true;
     options.tags = {QStringLiteral("omaseed-live")};
     options.dlLimit = 300000;
+    // #387: with one the daemon refuses beside it, which takes nothing from this one: its label
+    // and limit are checked below.
     const AddResult added =
-        ok(m_engine->addFile(QString::fromLatin1(kTorrent), fixtureBytes(kTorrent), options));
+        ok(m_engine->addMany({{QStringLiteral("bad.torrent"), QByteArrayLiteral("not a torrent")},
+                              {QString::fromLatin1(kTorrent), fixtureBytes(kTorrent)}},
+                             {},
+                             options));
     QCOMPARE(added.addedIds, QStringList({m_hash}));
+    QCOMPARE(added.missing, 1);
+    QVERIFY(added.why.isError());
+    qInfo().noquote() << "refused:" << added.why.toString();
 
     // The next poll (recently_active) has it, whole.
     const SyncDelta next = ok(m_engine->sync(m_cursor));

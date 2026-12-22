@@ -93,6 +93,7 @@ private Q_SLOTS:
     void trackersAreEditedWhole();
     void sequentialIsReadThenSet();
     void addSendsTorrentAddThenLimits();
+    void oneRefusedOfSeveralLeavesTheRestAdded();
     void addNeverSendsATempFolder();
     void whatTransmissionLacksIsNotSupported();
     void thePortIsTestedByTransmission();
@@ -983,6 +984,52 @@ void TestTransmissionEngine::addSendsTorrentAddThenLimits()
     comma.tags = {QStringLiteral("a,b")};
     QCOMPARE(wait(m_engine->addUrls({magnet}, comma)).error().kind(), ApiError::Kind::Conflict);
     QVERIFY(m_daemon->calls.isEmpty());
+}
+
+// #387: one of three refused: the other two are in, so they get their limits, and the answer
+// says how many aren't and why.
+void TestTransmissionEngine::oneRefusedOfSeveralLeavesTheRestAdded()
+{
+    const auto add = [this](const QList<AddFile> &files, const AddOptions &options) {
+        m_daemon->calls.clear();
+        return wait(m_engine->addMany(files, {}, options));
+    };
+    const auto file = [](const char *bytes) {
+        return AddFile{QStringLiteral("x.torrent"), QByteArray(bytes)};
+    };
+    m_daemon->answer = [](const QString &m, const QJsonObject &p) -> QJsonObject {
+        if (m != QLatin1String("torrent_add"))
+            return {};
+        const QByteArray bytes =
+            QByteArray::fromBase64(p.value(QStringLiteral("metainfo")).toString().toLatin1());
+        if (bytes == "bad")
+            return {
+                {QStringLiteral("__error"),
+                 QJsonObject{{QStringLiteral("code"), 7},
+                             {QStringLiteral("message"), QStringLiteral("unrecognized info")}}}};
+        if (bytes == "here")
+            return fixture("torrent_add_duplicate.json").value(QStringLiteral("result")).toObject();
+        return {{QStringLiteral("torrent_added"),
+                 QJsonObject{{QStringLiteral("hash_string"), bytes == "one" ? kPack : kSingle}}}};
+    };
+    AddOptions options;
+    options.dlLimit = 500000;
+    const Result<AddResult> added = add({file("one"), file("bad"), file("two")}, options);
+    QVERIFY2(added.isValid(), qPrintable(added.error().toString()));
+    QCOMPARE(added.value().addedIds, QStringList({kPack, kSingle}));
+    QCOMPARE(added.value().missing, 1);
+    QVERIFY(added.value().why.message().contains(QStringLiteral("unrecognized info")));
+    QVERIFY(!added.value().refused);
+    QCOMPARE(m_daemon->methods(),
+             QStringList({"torrent_add", "torrent_add", "torrent_add", "torrent_set"}));
+    QCOMPARE(m_daemon->last().params.value(QStringLiteral("ids")).toArray(),
+             QJsonArray({kPack, kSingle}));
+
+    // Nothing new: the refusal is the answer, whatever else was already there.
+    const Result<AddResult> none = add({file("here"), file("bad")}, options);
+    QVERIFY(none.isError());
+    QVERIFY(none.error().message().contains(QStringLiteral("unrecognized info")));
+    QCOMPARE(m_daemon->methods(), QStringList({"torrent_add", "torrent_add"}));
 }
 
 // TRANSMISSION › Basics (C25 K31): "test port" asks the daemon, which asks from outside.

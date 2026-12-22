@@ -522,8 +522,8 @@ void App::failAddInPart(const AddResult &added, const QVariantList &items)
     if (added.missing == 1 && unseen.size() == 1)
         subject.torrent = unseen.first();
     const ErrorWords::Text words =
-        ErrorWords::forAddedInPart(added.missing, int(items.size()), subject);
-    qWarning().noquote() << QStringLiteral("batch add: %1").arg(words.headline);
+        ErrorWords::forAddedInPart(added.missing, int(items.size()), added.why, subject);
+    qWarning().noquote() << QStringLiteral("batch add: %1").arg(words.sentence());
     m_addFailure = words.toMap();
     Q_EMIT addFailureChanged();
     Q_EMIT addFinished(false, words.sentence(), QString());

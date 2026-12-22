@@ -1,6 +1,7 @@
 // The add sheet's batch when the server takes some of it (#380, #387), against fake servers.
 
 #include "FakeHttp.hpp"
+#include "FakeTransmission.hpp"
 #include "core/SyncEngine.hpp"
 #include "ui/app/App.hpp"
 
@@ -27,6 +28,7 @@ class TestAppAddBatch : public QObject
 private slots:
     void init();
     void aBatchAddedInPartSaysSo();
+    void aRefusalAmongSeveralComesInTheEnginesWords();
 
 private:
     /// An empty config directory: App only ever finds the server a test puts in the environment.
@@ -37,7 +39,8 @@ void TestAppAddBatch::init()
 {
     QVERIFY(m_config.isValid());
     qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
-    for (const char *name : {"OMASEED_API_KEY", "OMASEED_USERNAME", "OMASEED_PASSWORD"})
+    for (const char *name :
+         {"OMASEED_SERVER_ENGINE", "OMASEED_API_KEY", "OMASEED_USERNAME", "OMASEED_PASSWORD"})
         qunsetenv(name);
 }
 
@@ -102,6 +105,50 @@ void TestAppAddBatch::aBatchAddedInPartSaysSo()
     QVERIFY(add({file, magnet(magnetHash)}));
     QCOMPARE(finished.first().at(0).toBool(), true);
     QCOMPARE(app.pendingTorrentFileCount(), 0);
+    app.engine()->stop();
+}
+
+// #387: Transmission answers one by one, so the notice has its reason too.
+void TestAppAddBatch::aRefusalAmongSeveralComesInTheEnginesWords()
+{
+    const QString good(40, QLatin1Char('a'));
+    const QString bad(40, QLatin1Char('b'));
+    const faketransmission::PollAnswers poll;
+    faketransmission::FakeTransmission daemon;
+    fakehttp::FakeServer server;
+    server.setHandler(daemon.handler());
+    daemon.answer = [&](const QString &method, const QJsonObject &params) -> QJsonObject {
+        if (method != QLatin1String("torrent_add"))
+            return poll.answer(method, params);
+        if (params.value(QStringLiteral("filename")).toString().contains(bad))
+            return {
+                {QStringLiteral("__error"),
+                 QJsonObject{{QStringLiteral("code"), 7},
+                             {QStringLiteral("message"), QStringLiteral("unrecognized info")}}}};
+        return {
+            {QStringLiteral("torrent_added"), QJsonObject{{QStringLiteral("hash_string"), good}}}};
+    };
+    qputenv("OMASEED_SERVER_URL", server.url().toString().toUtf8());
+    qputenv("OMASEED_SERVER_NAME", QByteArrayLiteral("home"));
+    qputenv("OMASEED_SERVER_ENGINE", QByteArrayLiteral("transmission"));
+    App app;
+    app.start();
+    const auto magnet = [&app](const QString &hash, const QString &name) {
+        return app.parseAddable(QStringLiteral("magnet:?xt=urn:btih:%1&dn=%2").arg(hash, name));
+    };
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(
+        {{QStringLiteral("items"),
+          QVariantList{magnet(good, QStringLiteral("One")), magnet(bad, QStringLiteral("Two"))}},
+         {QStringLiteral("dlLimitKb"), 500}});
+    QVERIFY(finished.wait(10000));
+    QCOMPARE(finished.first().at(0).toBool(), false);
+    QCOMPARE(app.addFailure().value(QStringLiteral("headline")).toString(),
+             QStringLiteral("Two wasn't added"));
+    QCOMPARE(app.addFailure().value(QStringLiteral("line")).toString(),
+             QStringLiteral("home refused: torrent_add: unrecognized info. The rest are on home."));
+    QCOMPARE(finished.first().at(1).toString(),
+             QStringLiteral("Two wasn't added: home refused: torrent_add: unrecognized info"));
     app.engine()->stop();
 }
 
