@@ -357,6 +357,39 @@ private:
         make();
         m_move->setServer(QStringLiteral("home"));
     }
+    static QString carryList()
+    {
+        return MoveJob::defaultFilePath(QStringLiteral("home"))
+            .replace(QStringLiteral(".json"), QStringLiteral(".carry.json"));
+    }
+    /// other's move to fast/other as a queued job or a move back keeps it, loose files with it.
+    static QJsonObject carryPlan(const FlatGames &at, const QString &kind)
+    {
+        const QString fast = at.disks.filePath(QStringLiteral("fast/other"));
+        QJsonObject spec{{QStringLiteral("kind"), kind},
+                         {QStringLiteral("title"), QStringLiteral("other")}};
+        if (kind == u"back") {
+            const QFileInfo big(at.other + u"/big.bin");
+            omaseed::core::CarryFile file;
+            file.relative = QStringLiteral("big.bin");
+            file.size = big.size();
+            file.modified = big.lastModified();
+            spec.insert(QStringLiteral("carryFrom"), at.other);
+            spec.insert(QStringLiteral("carryTo"), fast);
+            spec.insert(QStringLiteral("carryFiles"), omaseed::core::LooseCarry::toJson({file}));
+        }
+        return {{QStringLiteral("root"), at.other},
+                {QStringLiteral("newPath"), fast},
+                {QStringLiteral("carryLoose"), true},
+                {QStringLiteral("items"),
+                 QJsonArray{QJsonObject{{QStringLiteral("hash"), QStringLiteral("o1")},
+                                        {QStringLiteral("name"), QStringLiteral("Other")},
+                                        {QStringLiteral("from"), at.other},
+                                        {QStringLiteral("to"), fast},
+                                        {QStringLiteral("bytes"), 8},
+                                        {QStringLiteral("kind"), QStringLiteral("move")}}}},
+                {QStringLiteral("spec"), spec}};
+    }
     /// The running move of games: Arcade lands, Flat fails and stays where it is.
     void landAllButFlat()
     {
@@ -519,6 +552,7 @@ private slots:
         make();
         QFile::remove(MoveJob::defaultFilePath(QStringLiteral("home")));
         QFile::remove(MoveJob::defaultFilePath(QStringLiteral("other")));
+        QFile::remove(carryList());
     }
 
     void cleanup()
@@ -1017,6 +1051,93 @@ private slots:
         QTRY_VERIFY(m_move->stateName() != QStringLiteral("carrying"));
         QVERIFY(QFile::exists(at.games + u"/flat.bin"));
         QVERIFY(QFile::exists(at.fast + u"/manual.pdf"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    // #388: after a kill the carry waits until omaseed knows whether it sees the server's disks
+    // (its save path and free space come after the first answer), rather than end with nothing.
+    void aCarryTakenUpAfterARestartWaitsForTheDisks()
+    {
+        FlatGames at;
+        lay(at);
+        FlatGames::put(at.other + u"/notes.txt");
+        QVERIFY(m_move->job()->startJson(carryPlan(at, QStringLiteral("folder")),
+                                         QStringLiteral("home")));
+        QJsonObject json = m_move->job()->toJson();
+        json.insert(QStringLiteral("state"), QStringLiteral("Carrying"));
+        QJsonArray entries = json.value(QStringLiteral("entries")).toArray();
+        QJsonObject entry = entries.at(0).toObject();
+        entry.insert(QStringLiteral("step"), QStringLiteral("Moved"));
+        entries.replace(0, entry);
+        json.insert(QStringLiteral("entries"), entries);
+        delete m_move;
+        m_move = nullptr;
+        QFile file(MoveJob::defaultFilePath(QStringLiteral("home")));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(json).toJson());
+        file.close();
+
+        const QString fast = at.disks.filePath(QStringLiteral("fast/other"));
+        qbtfeed::partial(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("o1"),
+                         QJsonObject{{QStringLiteral("save_path"), fast},
+                                     {QStringLiteral("content_path"), fast + u"/Other"}}}},
+            {});
+        at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false);
+        make();
+        m_move->setServer(QStringLiteral("home"));
+        Q_EMIT m_engine->synced(true);
+        QTest::qWait(200);
+        QCOMPARE(m_move->stateName(), QStringLiteral("carrying"));
+        QVERIFY(QFile::exists(at.other + u"/notes.txt"));
+        at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+        Q_EMIT m_engine->synced(false);
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QVERIFY(QFile::exists(fast + u"/notes.txt"));
+        QVERIFY(!QFile::exists(at.other + u"/notes.txt"));
+
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    // #388: what a carry takes is written down before its first file, for a queued move and a
+    // move back too: a kill halfway leaves the list to go on from.
+    void aCarrysListIsKeptBeforeItsFirstFile_data()
+    {
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("a move that waited behind another") << QStringLiteral("folder");
+        QTest::newRow("a move back") << QStringLiteral("back");
+    }
+    void aCarrysListIsKeptBeforeItsFirstFile()
+    {
+        QFETCH(const QString, kind);
+        FlatGames at;
+        lay(at);
+        // The same big file (sparse) at both ends: compared for a while before the first goes.
+        const QString fast = at.disks.filePath(QStringLiteral("fast/other"));
+        for (const QString &folder : {at.other, fast}) {
+            FlatGames::put(folder + u"/big.bin");
+            QFile big(folder + u"/big.bin");
+            QVERIFY(big.open(QIODevice::ReadWrite));
+            QVERIFY(big.resize(600LL << 20));
+            big.setFileTime(QDateTime::currentDateTime().addDays(-2),
+                            QFileDevice::FileModificationTime);
+        }
+        QVERIFY(m_move->job()->startJson(carryPlan(at, kind), QStringLiteral("home")));
+        landSent();
+        Q_EMIT m_engine->synced(false);
+        const QString list = carryList();
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(list), 20000);
+        QVERIFY(QFile::exists(at.other + u"/big.bin")); // not taken yet
+        QFile file(list);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject kept = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(kept.value(QStringLiteral("files")).toArray().size(), 1);
+        QCOMPARE(kept.value(QStringLiteral("from")).toString(), at.other);
+        QTRY_COMPARE_WITH_TIMEOUT(m_move->stateName(), QStringLiteral("done"), 20000);
+        QVERIFY(!QFile::exists(at.other + u"/big.bin"));
         m_probe = nullptr;
         m_engine->setClient(nullptr);
     }
@@ -1742,12 +1863,15 @@ private slots:
     void sourceCopiesGoAlthoughTheSummaryGoes_data()
     {
         QTest::addColumn<bool>("queued");
-        QTest::newRow("a move waits behind it") << true;
-        QTest::newRow("the summary is closed") << false;
+        QTest::addColumn<bool>("restarted");
+        QTest::newRow("a move waits behind it") << true << false;
+        QTest::newRow("the summary is closed") << false << false;
+        QTest::newRow("omaseed starts again") << true << true;
     }
     void sourceCopiesGoAlthoughTheSummaryGoes()
     {
         QFETCH(const bool, queued);
+        QFETCH(const bool, restarted);
         Copies at;
         lay(at);
         if (queued)
@@ -1765,6 +1889,18 @@ private slots:
         if (!queued) {
             m_move->closeSummary();
             QVERIFY(!m_move->shown()); // gone at once for the person
+        }
+        if (restarted) {
+            // Whether it sees the disks isn't known with the first answer: not "it can't".
+            at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false);
+            make();
+            m_move->setServer(QStringLiteral("home"));
+            Q_EMIT m_engine->synced(true);
+            QTest::qWait(100);
+            QVERIFY(QFile::exists(at.src + u"/Album/f.bin"));
+            QCOMPARE(m_move->queued().size(), 1);
+            at.probe.setServer(at.home, 500LL << 30, omaseed::core::PathMap(), false);
+            Q_EMIT m_engine->synced(false);
         }
         QTRY_VERIFY(!QFile::exists(at.src + u"/Album/f.bin"));
         QTRY_VERIFY(!QFile::exists(at.src + u"/Single/f.bin"));

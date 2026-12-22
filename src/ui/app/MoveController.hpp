@@ -583,6 +583,11 @@ private:
     int m_carryTries = 0;
     bool m_carryBlind = false; ///< it runs with a list missing: takes nothing
     bool m_synced = false;     ///< this server answered since setServer()
+    /// #388: whether omaseed sees the server's disks isn't known yet: its free space and save
+    /// path come after its first answer. Given up after a while (disksNeverKnown()).
+    bool disksUnknown() const;
+    bool disksNeverKnown() const;
+    int m_blindAnswers = 0; ///< the server's answers without them, since setServer()
     core::LooseCarry::Progress m_carryProgress;
     QDateTime m_carryStartedAt;
     qint64 m_carryStartBytes = -1;

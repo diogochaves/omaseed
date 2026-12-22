@@ -191,6 +191,10 @@ before it will tag a release.
   already at the destination deletes the ones they leave, one at a time. Those still waiting their turn were
   forgotten when the green band was closed or the next move started, and nothing said so. The next
   move now waits for them, and closing the band no longer stops them. (#388)
+- **Loose files are carried to the end after a crash or a power cut.** The files no torrent owns follow
+  a folder's move. Stopped there in a move that had waited behind another, or in a move back, omaseed
+  started again with nothing left to carry and a green band, the files split between the two
+  folders. It now goes on from where it was. (#388)
 
 ## v0.30.1 — 2026-12-22
 

@@ -4568,3 +4568,8 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
   the summary hides it at once and the deletes go on, also after a restart. Each delete reads who
   owns the files again when its turn comes, and is given up when the torrent is no longer at its
   copy, complete and without an error. Lists lost with the server are read again on its next answer.
+- **ME2** (completes C15 M13, C68 FP8). What a carry takes is written down before its first file,
+  whatever started it, so a start after a kill goes on from that list and names a temporary copy left
+  alone. Whether omaseed sees the server's disks is not known with the server's first answer: a
+  carry with no list yet, and ME1's deletes, wait for its save path and free space. After 30
+  answers without them the carry is paused, with its resume, rather than ended.

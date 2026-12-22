@@ -167,6 +167,7 @@ void MoveController::setServer(const QString &serverId)
     m_filesUnread.clear();
     m_filesAt.clear();
     m_synced = false;
+    m_blindAnswers = 0;
     m_contents.clear();
     m_filesPending.clear();
     m_serverFolders.clear();
@@ -411,6 +412,8 @@ void MoveController::onJobChanged()
 void MoveController::onSynced()
 {
     m_synced = true;
+    if (m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated())
+        ++m_blindAnswers;
     if (m_carryWait == CarryWait::Sync)
         onCarryWanted();
     // #388: a source copy whose delete waited for the server, and what waits for it. Queued: the
@@ -2264,6 +2267,17 @@ void MoveController::onPausedItself(MoveJob::PauseReason reason)
                    words.value(QStringLiteral("line")).toString());
 }
 
+bool MoveController::disksUnknown() const
+{
+    return m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated() && !disksNeverKnown();
+}
+
+bool MoveController::disksNeverKnown() const
+{
+    constexpr int kAnswers = 30; // a minute or so of polls
+    return m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated() && m_blindAnswers > kAnswers;
+}
+
 void MoveController::onCarryWanted()
 {
     // M17: the torrents are done; carry the files no torrent owns, off the main thread.
@@ -2286,7 +2300,19 @@ void MoveController::onCarryWanted()
     QString to;
     QList<core::CarryFile> files;
     LooseAsk ask;
-    bool recorded = loadCarry(root, &from, &to, &files);
+    const bool kept = loadCarry(root, &from, &to, &files);
+    bool recorded = kept;
+    if (!kept && disksUnknown()) {
+        m_carryWait = CarryWait::Sync;
+        return;
+    }
+    if (!kept && disksNeverKnown()) {
+        // Not over: the files are still in two places. Its band has a resume.
+        forgetCarryLists();
+        m_carryPaused = true;
+        bump();
+        return;
+    }
     if (!recorded && m_job->kind() == QLatin1String("back")) {
         // C32 D19: a move back carries the list its spec holds, the other way; it never walks
         // a folder, so nothing the move didn't carry goes.
@@ -2330,6 +2356,7 @@ void MoveController::onCarryWanted()
                                           from,
                                           to,
                                           files,
+                                          kept,
                                           recorded,
                                           ask,
                                           blind = m_carryBlind,
@@ -2386,6 +2413,23 @@ void MoveController::onCarryWanted()
                 files << item;
             }
         }
+        const auto write = [&](const QList<core::CarryFile> &list) {
+            QSaveFile out(record);
+            QDir().mkpath(QFileInfo(record).path());
+            if (!out.open(QIODevice::WriteOnly))
+                return;
+            out.write(QJsonDocument(
+                          QJsonObject{{QStringLiteral("root"), root},
+                                      {QStringLiteral("from"), from},
+                                      {QStringLiteral("to"), to},
+                                      {QStringLiteral("files"), core::LooseCarry::toJson(list)}})
+                          .toJson(QJsonDocument::Compact));
+            out.commit();
+        };
+        // #388: before the first file goes: killed halfway, the next start goes on from this list,
+        // and names a temporary copy left alone (DECISIONS C68 FP8).
+        if (!kept)
+            write(files);
         QElapsedTimer since;
         since.start();
         const core::LooseCarry::Result result = core::LooseCarry::run(
@@ -2409,17 +2453,7 @@ void MoveController::onCarryWanted()
                 });
             });
         // The record is written here too, so a quit right after still finds it.
-        QSaveFile out(record);
-        QDir().mkpath(QFileInfo(record).path());
-        if (out.open(QIODevice::WriteOnly)) {
-            out.write(QJsonDocument(QJsonObject{{QStringLiteral("root"), root},
-                                                {QStringLiteral("from"), from},
-                                                {QStringLiteral("to"), to},
-                                                {QStringLiteral("files"),
-                                                 core::LooseCarry::toJson(result.files)}})
-                          .toJson(QJsonDocument::Compact));
-            out.commit();
-        }
+        write(result.files);
         running->store(false);
         post([self, serverId, root, from, to, result]() {
             if (!self.isNull())
@@ -2673,7 +2707,7 @@ void MoveController::deleteCopiedSources()
     // One at a time, so sharers freed together don't split their files between them: the
     // first deletes them, the next finds them gone. The next starts when one ends.
     for (const QString &hash : std::as_const(due)) {
-        if (!m_deletingSource.isEmpty())
+        if (!m_deletingSource.isEmpty() || disksUnknown())
             return;
         if (!rechecking(m_hooks.engine->torrents()->torrent(hash))) // someone's: after it
             deleteSourceOf(hash);

@@ -99,6 +99,9 @@ public:
     }
     /// Whether local readings are trusted for this server (the calibration above).
     bool seesServerDisks() const { return m_seesServerDisks; }
+    /// Whether the server has said what the calibration needs (its default save path, its free
+    /// space): before that, seesServerDisks() is only not known yet (#388).
+    bool isCalibrated() const { return !m_defaultSavePath.isEmpty() && m_serverBytesFree > 0; }
     QString defaultSavePath() const { return m_defaultSavePath; }
 
     Answer answer(const QString &savePath) const;
