@@ -237,7 +237,7 @@ void TorrentsExport::nextBatch()
         if (hasMetadata) {
             ++m_waiting;
             m_client->get(QStringLiteral("torrents/export"), query)
-                ->then(this, [this, i, live, settle](const Result<QByteArray> &r) {
+                ->then(this, [this, i, hash, live, settle](const Result<QByteArray> &r) {
                     if (!live())
                         return;
                     if (r.isError()) {
@@ -246,6 +246,11 @@ void TorrentsExport::nextBatch()
                             m_batch[i].gone = true;
                         else if (kind != ApiError::Kind::Conflict) // 409: a magnet, kept as a link
                             return fail(r.error().toString());
+                    } else if (!TorrentsBackup::isTorrentOf(r.value(), hash)) {
+                        // #389: a file that can't bring it back is no backup of it.
+                        const QString name =
+                            m_batch.at(i).info.value(QStringLiteral("name")).toString();
+                        return fail(QStringLiteral("%1's .torrent came damaged").arg(name));
                     } else {
                         // Its piece layers as libtorrent can load them again (#71).
                         m_batch[i].torrent = TorrentFile::repairPieceLayers(r.value());

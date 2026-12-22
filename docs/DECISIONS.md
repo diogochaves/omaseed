@@ -4406,3 +4406,12 @@ server writes them" and C56 RF2.
   temporary copy found without its source is put in place only with the size and the time the dry
   run noted: the copy is given that time last, once it is on disk and read back. Any other is
   left there and named, never deleted.
+
+## C69 — Adding again: nothing goes before it can come back (#389; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm. **Amends** C17 D3 and C29.
+
+- **AA1.** An exported `.torrent` counts only when it parses and its hash is the torrent's.
+  "Add it again" stops before it removes anything ("its .torrent came damaged"); a torrents export
+  fails whole ("NAME's .torrent came damaged"), as for any other answer it can't get, rather than
+  write a file that couldn't bring that torrent back.

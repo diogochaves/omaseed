@@ -650,7 +650,8 @@ ApiError QbtClient::mapError(const JobPtr &job, int status, const QString &reaso
             QStringLiteral("%1: no reply within %2 ms").arg(where).arg(m_timeout.count()));
     }
 
-    if (status != 0)
+    // A 2xx whose body then stopped short (#389) is no answer: what came is not all of it.
+    if (status != 0 && (status < 200 || status >= 300))
         return ApiError::fromHttpStatus(status, describe());
 
     if (!job->refusedCertificate.isEmpty()) {

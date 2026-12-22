@@ -277,6 +277,16 @@ bool TorrentsBackup::isTorrentId(const QString &id)
     return hex.match(id).hasMatch();
 }
 
+bool TorrentsBackup::isTorrentOf(const QByteArray &torrent, const QString &hash)
+{
+    const TorrentFile parsed = TorrentFile::parse(torrent);
+    if (!parsed.isValid())
+        return false;
+    const QString id = hash.toLower();
+    // Its v1 hash too: libtorrent 1.2 keys a hybrid by it.
+    return id == parsed.torrentId() || id == parsed.infoHashV1 || id == parsed.infoHashV2;
+}
+
 QStringList TorrentsBackup::namesUnder(const TorrentFile &parsed, const QString &layout)
 {
     QStringList names;

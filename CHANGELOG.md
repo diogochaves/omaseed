@@ -42,6 +42,10 @@ before it will tag a release.
   is now on disk before its source is removed. A carry that resumes and finds only its own
   temporary copy puts it in place when it is whole, and otherwise leaves it and says where it
   is; it used to delete it. (#388)
+- **A .torrent that arrived damaged is never trusted.** An answer from qBittorrent cut off halfway,
+  as a proxy or a VPN can do, passed for a whole one. "Add it again" then removed the torrent
+  with a broken `.torrent` in hand, and a backup stored it without a word. omaseed now asks
+  again, and both check that the file is whole and that torrent's own before they go on. (#389)
 
 ## v0.30.1 — 2026-12-22
 

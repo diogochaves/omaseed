@@ -819,6 +819,13 @@ omaseed_add_test(tst_skippedondisk
     LIBRARIES omaseed::core
 )
 
+# DECISIONS C17 D3, C29 (#389): "add it again" never leaves a torrent with nothing to bring it back.
+omaseed_add_test(tst_addagainjob
+    SOURCES tst_addagainjob.cpp
+    LIBRARIES omaseed::core Qt6::Network
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
+)
+
 omaseed_add_test(tst_freeskippedjob
     SOURCES tst_freeskippedjob.cpp
     LIBRARIES omaseed::core

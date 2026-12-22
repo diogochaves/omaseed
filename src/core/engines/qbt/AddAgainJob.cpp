@@ -109,6 +109,12 @@ void AddAgainJob::readRecord()
                                            finish(tr("couldn't export its .torrent"));
                                            return;
                                        }
+                                       // #389: nothing goes until this can bring it back.
+                                       if (!TorrentsBackup::isTorrentOf(exported.value(),
+                                                                        m_input.hash)) {
+                                           finish(tr("its .torrent came damaged"));
+                                           return;
+                                       }
                                        m_torrent = exported.value();
                                        m_record = TorrentsBackup::recordFrom(
                                            object, fileList, trackerList, m_torrent);

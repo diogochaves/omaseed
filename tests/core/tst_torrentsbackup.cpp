@@ -9,6 +9,7 @@
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
+#include "core/engines/qbt/TorrentsExport.hpp"
 #include "core/engines/qbt/TorrentsImport.hpp"
 
 #include <QBuffer>
@@ -37,6 +38,7 @@ using omaseed::core::TarWriter;
 using omaseed::core::TorrentFile;
 using omaseed::core::TorrentRecord;
 using omaseed::core::TorrentsBackup;
+using omaseed::core::TorrentsExport;
 using omaseed::core::TorrentsImport;
 using omaseed::core::TorrentsImportPlan;
 using omaseed::core::TorrentsManifest;
@@ -256,6 +258,7 @@ public:
     /// The add's fields (not its files), one hash per request.
     QList<QHash<QByteArray, QByteArray>> addFields;
     int adds = 0;
+    QByteArray exported; ///< what torrents/export answers
     std::function<QJsonObject(const QString &id, int poll)> checked;
     QStringList started;
 
@@ -304,7 +307,8 @@ private:
             return httpResponse(200, "OK", R"({"save_path":"/d"})");
         if (path.endsWith(u"/torrents/categories"))
             return httpResponse(200, "OK", "{}");
-        if (path.endsWith(u"/torrents/files"))
+        if (path.endsWith(u"/torrents/files") || path.endsWith(u"/torrents/tags") ||
+            path.endsWith(u"/torrents/trackers"))
             return httpResponse(200, "OK", "[]");
         if (path.endsWith(u"/torrents/info")) {
             const QStringList asked = QUrlQuery(url)
@@ -313,7 +317,8 @@ private:
             if (m_rechecked)
                 ++m_polls;
             QJsonArray listed;
-            for (const QString &id : asked) {
+            // Asked for no torrent (an export): every one it has.
+            for (const QString &id : asked.isEmpty() ? QStringList(added.keys()) : asked) {
                 if (!added.contains(id))
                     continue;
                 QJsonObject t = m_rechecked && checked ? checked(id, m_polls) : QJsonObject();
@@ -322,6 +327,8 @@ private:
             }
             return httpResponse(200, "OK", QJsonDocument(listed).toJson(QJsonDocument::Compact));
         }
+        if (path.endsWith(u"/torrents/export"))
+            return httpResponse(200, "OK", exported);
         if (path.endsWith(u"/torrents/recheck")) {
             m_rechecked = true;
             return httpResponse(200, "OK", "");
@@ -1207,6 +1214,41 @@ private Q_SLOTS:
         QCOMPARE(sent.size(), 2);
         QCOMPARE(sent.value(QStringLiteral("6")), QStringLiteral("1"));
         QCOMPARE(sent.value(QStringLiteral("0")), QStringLiteral("2"));
+    }
+
+    // ---- what an export must hold (#389) -----------------------------------------------
+
+    // A .torrent that came short, or another torrent's, is no way back: the export says so and
+    // writes no file, rather than leave the import to find out.
+    void aDamagedTorrentFailsTheExport()
+    {
+        const QByteArray bytes = fixture(QStringLiteral("single_file_v1.torrent"));
+        const QString id = TorrentFile::parse(bytes).torrentId();
+        QTemporaryDir dir;
+        FakeQbt server;
+        server.added.insert(id, bytes);
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        const auto run = [&](const QByteArray &exported, const QString &path) {
+            server.exported = exported;
+            TorrentsExport job(&client);
+            QSignalSpy finished(&job, &TorrentsExport::finished);
+            job.start(path, QStringLiteral("home"), server.url().toString(), QStringLiteral("0"));
+            if (finished.isEmpty())
+                finished.wait(10000);
+            return finished.value(0).value(0).value<TorrentsExport::Outcome>();
+        };
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        TorrentsExport::Outcome outcome = run(bytes.chopped(20), path);
+        QVERIFY(!outcome.ok);
+        QVERIFY2(outcome.error.contains(QStringLiteral("damaged")), qPrintable(outcome.error));
+        QVERIFY(!QFile::exists(path));
+        outcome = run(fixture(QStringLiteral("multi_file_v1_unicode.torrent")), path);
+        QVERIFY(!outcome.ok);
+        QVERIFY(!QFile::exists(path));
+        outcome = run(bytes, path);
+        QVERIFY2(outcome.ok, qPrintable(outcome.error));
+        QCOMPARE(outcome.torrents, 1);
     }
 
     // ---- the rename guard (#64, #67) ---------------------------------------------------

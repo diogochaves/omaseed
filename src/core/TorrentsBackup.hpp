@@ -140,6 +140,9 @@ public:
     static QString torrentEntry(const QString &id);
     /// 40 or 64 lower-case hex digits: the only ids an entry name is made from.
     static bool isTorrentId(const QString &id);
+    /// Whether `torrent` is the whole .torrent of `hash` (any of its ids, in any case): what a
+    /// server exported, before it is trusted as a way back (#389).
+    static bool isTorrentOf(const QByteArray &torrent, const QString &hash);
 
     /// The record for one torrent, from what the server says about it: its torrents/info
     /// object, torrents/files and torrents/trackers arrays, and its .torrent (empty for a

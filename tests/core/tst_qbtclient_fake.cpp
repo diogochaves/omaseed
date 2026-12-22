@@ -170,6 +170,7 @@ private slots:
     void silentServerTimesOut();
     void retriesGetWithBackoff();
     void doesNotRetryPost();
+    void aBodyCutShortIsNetwork();
     void logsInAndRetriesOnce();
     void sendsBearerAndCsrfHeaders();
     void mapsHttpStatus_data();
@@ -320,6 +321,31 @@ void TestQbtClientFake::doesNotRetryPost()
     QCOMPARE(result.error().kind(), ApiError::Kind::Server);
     QCOMPARE(server.requests.size(), 1); // a mutating POST is never sent twice
     QCOMPARE(server.requests.at(0).method, QByteArrayLiteral("POST"));
+}
+
+// #389: the headers came with 200, then the connection went halfway through the body. What was
+// read is not the answer: a GET asks again, and says so when it never comes whole.
+void TestQbtClientFake::aBodyCutShortIsNetwork()
+{
+    const QByteArray whole = httpResponse(200, "OK", "v5.2.4 and the rest of it");
+    const QByteArray cut = whole.chopped(12);
+    FakeServer server;
+    server.setHandler([&](const Recorded &, int index) { return index == 0 ? cut : whole; });
+    QbtClient client;
+    client.setBaseUrl(server.url());
+    client.setMaxRetries(1);
+    client.setRetryBackoff(std::chrono::milliseconds(1));
+
+    Result<QByteArray> result = await(this, client.get(QStringLiteral("torrents/export")));
+    QVERIFY2(!result.isError(), qPrintable(result.error().toString()));
+    QCOMPARE(result.value(), QByteArray("v5.2.4 and the rest of it"));
+    QCOMPARE(server.requests.size(), 2);
+
+    server.setHandler([&](const Recorded &, int) { return cut; });
+    result = await(this, client.get(QStringLiteral("torrents/export")));
+    QVERIFY(result.isError());
+    QCOMPARE(result.error().kind(), ApiError::Kind::Network);
+    QCOMPARE(server.requests.size(), 4);
 }
 
 void TestQbtClientFake::logsInAndRetriesOnce()
