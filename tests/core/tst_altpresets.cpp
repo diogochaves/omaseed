@@ -34,6 +34,8 @@ private slots:
     void aSetAnEngineRoundedIsStillBursts();
     void offsLimitsAndWhatABurstHandsBackTo();
     void anEndTheServerRefusedIsSentAgain();
+    void aBurstHalfEndedIsStartedAgain_data();
+    void aBurstHalfEndedIsStartedAgain();
     void anEndWithTheServerAwayWaitsForIt();
     void aBurstLeftWithNoEndIsEndedOnceTheServerTakesIt();
     void aTurtleTypedWhileABurstEndsIsTheOneWrittenBack();
@@ -362,6 +364,36 @@ void TestAltPresets::anEndTheServerRefusedIsSentAgain()
         QTest::qWait(150);
         QCOMPARE(at.posts.size(), sent);
     }
+}
+
+void TestAltPresets::aBurstHalfEndedIsStartedAgain_data()
+{
+    QTest::addColumn<bool>("picked");
+    QTest::newRow("its time was up") << false;
+    QTest::newRow("off was picked") << true;
+}
+
+// #395: its end wrote the turtle back and the mode was refused: more minutes picked then are a
+// burst's, not the turtle's.
+void TestAltPresets::aBurstHalfEndedIsStartedAgain()
+{
+    QFETCH(const bool, picked);
+    Stand at;
+    at.burst(1);
+    at.presets.setTick(60 * 1000); // no second try meanwhile
+    at.refused.insert("transfer/setSpeedLimitsMode", 500);
+    if (picked)
+        QVERIFY(at.presets.pick(QStringLiteral("off")));
+    else
+        at.presets.endBurst();
+    QTRY_COMPARE(at.posts.size(), 2);
+    QTRY_COMPARE(at.prefs.value(QStringLiteral("alt_dl_limit")).toLongLong(), 300 * 1024);
+    QVERIFY(at.holdsTurtle());
+    QCOMPARE(at.presets.current(), QStringLiteral("burst"));
+    at.refused.clear();
+    at.burst(60);
+    QCOMPARE(at.presets.turtleDl(), 300 * 1024);
+    QCOMPARE(at.presets.turtleUp(), 50 * 1024);
 }
 
 // #395: with the server away at the end nothing is sent into the void every tick; it is ended

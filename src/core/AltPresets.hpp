@@ -203,6 +203,7 @@ private:
     QString m_server;
     bool m_recovered = false;
     bool m_stayed = false;  ///< left by an edit: the same server, as far as is known
+    bool m_endSent = false; ///< an end of this burst went out, landed whole or not
     bool m_endOwed = false; ///< endBurst() was asked for this burst
     quint64 m_picks = 0;    ///< picks made: what a write that lands looks at for a newer one
     int m_writes = 0;

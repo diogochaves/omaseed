@@ -108,6 +108,7 @@ void AltPresets::setServer(const QString &id)
     m_recovered = false;
     m_stayed = false;
     m_endOwed = false;
+    m_endSent = false;
     ++m_picks;
     m_timer.stop();
     Q_EMIT changed();
@@ -128,6 +129,7 @@ void AltPresets::setStore(const QJsonObject &store)
     m_recovered = false;
     m_stayed = false;
     m_endOwed = false;
+    m_endSent = false;
     Q_EMIT changed();
     recover();
 }
@@ -511,6 +513,7 @@ void AltPresets::beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp)
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
     m_recovered = true; // what runs is this run's own
     m_endOwed = false;
+    m_endSent = false;
     setEntry(e);
     armTimer();
     const qint64 dl = burstDl();
@@ -532,8 +535,9 @@ bool AltPresets::pickFor(const QString &kind, int minutes)
         return pick(kind);
     if (minutes < 0 || m_server.isEmpty() || !m_client)
         return false;
-    // A burst whose limits are off on the server (turned off elsewhere) is started again.
-    if (current() != QLatin1String("burst"))
+    // A burst whose limits are off on the server (turned off elsewhere) is started again. So is
+    // one whose end was sent: the set may be the turtle's by now, though the end failed.
+    if (current() != QLatin1String("burst") || m_endSent)
         return startBurst(minutes);
     // C67 WT2 a: a running burst keeps its limits; only its end moves, counted from now.
     QJsonObject e = entry();
@@ -541,7 +545,6 @@ bool AltPresets::pickFor(const QString &kind, int minutes)
     run.insert(QStringLiteral("until"), endIn(minutes));
     e.insert(kRunning, run);
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
-    m_endOwed = false;
     ++m_picks;
     setEntry(e);
     armTimer();
@@ -592,6 +595,7 @@ void AltPresets::finishBurst(bool mode, std::function<void(const ApiError &)> do
     if (run.isEmpty())
         return;
     m_timer.stop();
+    m_endSent = true;
     const QString server = m_server;
     const quint64 picks = m_picks;
     write(run.value(QStringLiteral("turtleDl")).toInteger(),
