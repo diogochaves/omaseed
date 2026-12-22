@@ -244,6 +244,10 @@ before it will tag a release.
   moved into that folder from another drive wasn't checked for room at all. (#388)
 - **A move that waited and was then dropped says it failed.** The strip read "0 moved to" with a tick;
   it now says "games didn't move" and why. (#403)
+- **A move waiting behind another is checked for what is already there after a restart too.** It was planned
+  before omaseed knew whether it sees the server's disks, so on Transmission a file already at the
+  destination was replaced. It now waits for that; if it can't be known, a Transmission's move is
+  dropped, and said. (#388)
 - **A move waiting behind another survives a restart on a server elsewhere.** When its turn came after
   omaseed had started again, or after a switch to another server and back, it was dropped with
   "nothing in it can move any more", though all of it could: what the server had listed was gone. It now

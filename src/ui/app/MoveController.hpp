@@ -485,6 +485,7 @@ private:
     void tryPending();
     /// The queued move's plan now (MoveJob::setReplan): nothing while what it needs is read.
     std::optional<QJsonObject> replan(const QJsonObject &spec);
+    QString m_dropWhy; ///< why replan() just dropped one, when not for its torrents
     void rememberDestination(const QString &path);
     void closeQuietSummary();
     /// The job's summary goes, and the next queued move starts; both once sourcesDue() is over.

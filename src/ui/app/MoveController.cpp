@@ -359,11 +359,12 @@ void MoveController::attachJob()
     // L12: a queued move is checked again when its turn comes.
     m_job->setReplan([this](const QJsonObject &spec) { return replan(spec); });
     connect(m_job.get(), &MoveJob::queuedDropped, this, [this](const QString &title) {
-        Q_EMIT note(tr("%1 wasn't moved: nothing in it can move any more").arg(title), {}, true);
+        const QString why = m_dropWhy.isEmpty() ? tr("nothing in it can move any more") : m_dropWhy;
+        Q_EMIT note(tr("%1 wasn't moved: %2").arg(title, why), {}, true);
         Q_EMIT outcome({{QStringLiteral("action"), QStringLiteral("move")},
                         {QStringLiteral("name"), title},
                         {QStringLiteral("failedName"), title},
-                        {QStringLiteral("cause"), tr("nothing in it can move any more")}});
+                        {QStringLiteral("cause"), why}});
     });
     if (m_hooks.engine != nullptr) {
         m_feed = std::make_unique<core::MoveFeed>(m_hooks.engine, m_job.get());

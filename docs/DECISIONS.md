@@ -4586,7 +4586,10 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
   "can't tell", never a block.
 - **ME6** (completes C16 L12). A queued move whose check needs something not read yet (the server's first
   answer, file lists, its folder listings) keeps its place and no other passes it; it starts, or is
-  dropped, once that is in. Until then nothing shows but the last summary.
+  dropped, once that is in. Until then nothing shows but the last summary. Whether omaseed sees the
+  disks counts too, as in ME2; after 30 answers without it, the move goes on as one on a server whose
+  disks aren't seen, but on an engine that replaces a file at the target (Transmission) it is
+  dropped, and said: "names at the destination can't be checked on Transmission".
 ## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.

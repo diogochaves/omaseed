@@ -748,6 +748,61 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    void aQueuedMoveWaitsForTheDisksAfterARestart_data()
+    {
+        QTest::addColumn<bool>("replaces");
+        QTest::addColumn<bool>("known");
+        QTest::newRow("disks known late") << true << true;
+        QTest::newRow("never known, replaces") << true << false;
+        QTest::newRow("never known, keeps") << false << false;
+    }
+
+    // #388: whether omaseed sees the server's disks isn't known with its first answer. Planned
+    // before that, a queued move is sent over the file at its target, which Transmission replaces.
+    void aQueuedMoveWaitsForTheDisksAfterARestart()
+    {
+        QFETCH(const bool, replaces);
+        QFETCH(const bool, known);
+        FlatGames at;
+        lay(at);
+        omaseed::core::EngineFeatures features;
+        features.moveReplacesFile = replaces;
+        m_move->setFeatures(features);
+        const QString far = at.disks.filePath(QStringLiteral("far"));
+        const QString there = far + u"/Other";
+        QVERIFY(QDir().mkpath(far));
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("a1")}, at.fast, QStringLiteral("oneFolder")));
+        QVERIFY(m_move->startSelection({QStringLiteral("o1")}, far, QStringLiteral("oneFolder")));
+        QTRY_COMPARE(m_move->queued().size(), 1);
+        FlatGames::put(there); // since it was asked for
+
+        at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false);
+        make();
+        m_move->setFeatures(features);
+        m_move->setServer(QStringLiteral("home"));
+        QSignalSpy outcomes(m_move, &MoveController::outcome);
+        landSent();
+        QTest::qWait(100);
+        QCOMPARE(m_move->queued().size(), 1);
+        QVERIFY(m_move->job()->entry(QStringLiteral("o1")) == nullptr);
+        if (known)
+            at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+        for (int poll = 0; poll < (known ? 1 : 31); ++poll)
+            Q_EMIT m_engine->synced(false);
+        QTRY_VERIFY(m_move->queued().isEmpty());
+        QCOMPARE(m_move->job()->entry(QStringLiteral("o1")) != nullptr, !replaces);
+        if (replaces) {
+            QTRY_VERIFY(!outcomes.isEmpty());
+            QCOMPARE(
+                outcomes.last().at(0).toMap().value(QStringLiteral("cause")).toString(),
+                known ? QStringLiteral("nothing in it can move any more")
+                      : QStringLiteral("names at the destination can't be checked on qBittorrent"));
+        }
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
     void aServerThatCantListSaysSo()
     {
         ListingServer server;

@@ -1851,9 +1851,15 @@ std::optional<QJsonObject> MoveController::replan(const QJsonObject &spec)
 {
     // L12: checked again now; one that can't move any more is dropped. A restart or a switch lost
     // the torrents, their file lists and the server's listings: it waits for them, as a new
-    // move does (startSpec), rather than read as one that can't move (#388).
-    if (!m_synced)
+    // move does (startSpec), rather than read as one that can't move (#388). Whether it sees
+    // the disks comes after its first answer; planned blind, a name at the target goes unseen.
+    m_dropWhy.clear();
+    if (!m_synced || disksUnknown())
         return std::nullopt;
+    if (disksNeverKnown() && m_features.moveReplacesFile) {
+        m_dropWhy = tr("names at the destination can't be checked on %1").arg(engineName());
+        return QJsonObject();
+    }
     const MovePlan plan = planFor(spec);
     if (fetchFor(plan) && canAsk())
         return std::nullopt;
