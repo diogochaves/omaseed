@@ -244,6 +244,7 @@ private slots:
     void addingAgainFreesWhatIsSkippedNow();
     void aSharerThroughASymlinkKeepsItsFile();
     void aServerSwitchStopsTheFree();
+    void aHeldTickEndsWithItsServer();
     void theRowSaysItsWordsAndItsStory();
 
 private:
@@ -518,6 +519,38 @@ void TestAppSkipped::aServerSwitchStopsTheFree()
     QCOMPARE(outcome.value(QStringLiteral("error")).toString(),
              QStringLiteral("the server was switched, so nothing was deleted; it may have been "
                             "left stopped there"));
+    app.engine()->stop();
+}
+
+// #385 (DECISIONS C70): a tick of the whole torrent waits a moment (C17 D5) and the server is
+// switched meanwhile. The other server has the same torrent, big.bin skipped on purpose: it stays
+// so.
+void TestAppSkipped::aHeldTickEndsWithItsServer()
+{
+    SkippedServer server;
+    server.priorities = {0, 1};
+    SkippedServer other;
+    other.dir = m_data->path();
+    other.priorities = {0, 1};
+    QVERIFY(other.listen(QHostAddress::LocalHost));
+    App app;
+    QVERIFY(openFilesTab(app, server));
+    const QString id = app.addServer(
+        {{QStringLiteral("name"), QStringLiteral("other")},
+         {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(other.serverPort())},
+         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.toggleFilesWanted(server.hash, {0});
+    QVERIFY(app.heldSelectionMap().value(QStringLiteral("waiting")).toBool());
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(other.hash) >= 0, 5000);
+    QTest::qWait(600); // past the hold's window
+    QCOMPARE(other.prioritySends, QStringList());
+    QCOMPARE(other.priorities, (QList<int>{0, 1}));
+    QCOMPARE(server.prioritySends, QStringList());
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.constFirst().at(1).toString(),
+             QStringLiteral("The file choices of Pack weren't sent: the server was switched"));
     app.engine()->stop();
 }
 

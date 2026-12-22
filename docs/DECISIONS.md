@@ -4477,3 +4477,5 @@ Assumed while the maintainer was away, to confirm.
   file list (#193) ends with its server and is said as failed; the sheet, if still open, keeps what
   was typed, now for the server on show. The steps after an add (names, file choices, start) end
   the same way, and the torrent stays stopped where it was added.
+- **SS9.** A file selection held for its 3 s (C17 D5) is dropped when its server is left, not sent on
+  the way out: the switch would cut that request anyway. The footer says it wasn't sent.

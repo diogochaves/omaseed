@@ -134,6 +134,9 @@ before it will tag a release.
   whatever was at the new one. (#385)
 - **The speed chip's menu closes when you switch servers.** Left open, its Turtle or Burst was set on
   the other server. (#385)
+- **A big tick waiting to be sent stays with its server.** Ticking a whole torrent, or more than 1 GiB,
+  waits 3 seconds so it can be undone. Switching servers in that time sent it to the other server's
+  torrent of the same hash, whose skipped files then downloaded. It now ends, and says so. (#385)
 
 ## v0.30.1 — 2026-12-22
 

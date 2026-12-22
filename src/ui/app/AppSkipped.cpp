@@ -126,6 +126,19 @@ void App::setUpSkipped()
     });
     connect(m_details, &TorrentDetails::hashChanged, this, &App::sendHeldSelection);
     connect(qApp, &QCoreApplication::aboutToQuit, this, &App::sendHeldSelection);
+    // #385 (DECISIONS C70): nor does it go to another server.
+    connect(this, &App::serverLeft, this, [this]() {
+        if (!m_hold->waiting())
+            return;
+        QString name = torrents()->torrent(m_hold->hash()).name;
+        if (name.isEmpty())
+            name = tr("the torrent");
+        m_hold->clear();
+        m_details->files()->setHeldPriorities({});
+        Q_EMIT actionFailed(
+            QString(),
+            tr("The file choices of %1 weren't sent: the server was switched").arg(name));
+    });
     m_skipped = new SkippedOnDisk(SkippedOnDisk::readAllocated, this);
     connect(m_skipped, &SkippedOnDisk::readingChanged, this, [this]() {
         const SkippedReading &reading = m_skipped->reading();
