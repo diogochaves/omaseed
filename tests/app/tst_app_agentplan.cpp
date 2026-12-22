@@ -188,6 +188,15 @@ struct Qbt
                 }
             return httpResponse(200, "OK", "");
         }
+        if (target.startsWith("/api/v2/torrents/setLocation")) {
+            const QUrlQuery form(QString::fromUtf8(request.body));
+            for (const QString &hash :
+                 form.queryItemValue(QStringLiteral("hashes")).split(QLatin1Char('|')))
+                if (items.contains(hash))
+                    items[hash].savePath =
+                        form.queryItemValue(QStringLiteral("location"), QUrl::FullyDecoded);
+            return httpResponse(200, "OK", "");
+        }
         if (target.startsWith("/api/v2/torrents/categories"))
             return httpResponse(200, "OK", "{}");
         if (target.startsWith("/api/v2/log/") || target.startsWith("/api/v2/torrents/tags") ||
@@ -297,6 +306,10 @@ private slots:
     void bigPlanKeepsTheWindowAnswering();
     void deleteCountsOnlyWhatRan();
     void crossSeededRemoveLine();
+    void aLineThatPointsAtTheFilesRefusesTheirDelete_data();
+    void aLineThatPointsAtTheFilesRefusesTheirDelete();
+    void aLineThatPointsElsewhereRefusesNothing();
+    void aDeleteWaitsToSeeWhereALocatePointed();
 
 private:
     void start(bool viaEnv = true, int count = 2);
@@ -944,6 +957,153 @@ void TestAppAgentPlan::crossSeededRemoveLine()
     QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("false")});
     QVERIFY(m_qbt.items.contains(twin));
     QCOMPARE(QFileInfo(file).size(), 50000);
+}
+
+// #389: a line that points a torrent at files (a locate, or a move onto the copy there) and one
+// that takes them from under it (a delete, a move of the torrent they are of) don't go in one
+// plan, by text or by where the folder really is: the taking line is refused at the check.
+void TestAppAgentPlan::aLineThatPointsAtTheFilesRefusesTheirDelete_data()
+{
+    QTest::addColumn<QString>("lines"); // X and Y the torrents, D Y's folder, A a link to it
+    QTest::addColumn<bool>("missing");  // X's files are missing, else it has a copy of its own
+    QTest::addColumn<int>("refused");
+    QTest::addColumn<QString>("code");
+    const QString shares = QStringLiteral("shares-files");
+    QTest::newRow("locate, then delete")
+        << QStringLiteral(R"({"action":"locate","torrents":["X"],"to":"D"},)"
+                          R"({"action":"delete","torrents":["Y"]})")
+        << true << 1 << shares;
+    QTest::newRow("locate by a link, then delete")
+        << QStringLiteral(R"({"action":"locate","torrents":["X"],"to":"A"},)"
+                          R"({"action":"delete","torrents":["Y"]})")
+        << true << 1 << shares;
+    QTest::newRow("delete, then locate")
+        << QStringLiteral(R"({"action":"delete","torrents":["Y"]},)"
+                          R"({"action":"locate","torrents":["X"],"to":"D"})")
+        << true << 0 << shares;
+    QTest::newRow("locate, then delete the located")
+        << QStringLiteral(R"({"action":"locate","torrents":["X"],"to":"D"},)"
+                          R"({"action":"delete","torrents":["X"]})")
+        << true << 1 << shares;
+    QTest::newRow("move onto the copy, then delete")
+        << QStringLiteral(R"({"action":"move","torrents":["X"],"to":"D"},)"
+                          R"({"action":"delete","torrents":["Y"]})")
+        << false << 1 << shares;
+    QTest::newRow("locate, then move away")
+        << QStringLiteral(R"({"action":"locate","torrents":["X"],"to":"D"},)"
+                          R"({"action":"move","torrents":["Y"],"to":"E"})")
+        << true << 1 << QStringLiteral("splits-shared");
+}
+
+void TestAppAgentPlan::aLineThatPointsAtTheFilesRefusesTheirDelete()
+{
+    QFETCH(QString, lines);
+    QFETCH(bool, missing);
+    QFETCH(int, refused);
+    QFETCH(QString, code);
+    const QString twin = QString(40, QLatin1Char('d'));
+    const QString there = path(QStringLiteral("other"));
+    const QString alias = path(QStringLiteral("alias"));
+    Item item = m_qbt.items.value(kSingle);
+    item.name = QStringLiteral("Single.bin");
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = there;
+    m_qbt.items.insert(twin, item);
+    QVERIFY(writeFile(there + QStringLiteral("/Single.bin"), 50000));
+    QVERIFY(QFile::link(there, alias));
+    QVERIFY(QDir().mkpath(path(QStringLiteral("empty"))));
+    if (!missing) {
+        m_qbt.items[kSingle].state = QStringLiteral("stalledUP");
+        QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Single.bin"), 50000));
+    }
+    start(true, 3);
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    m_app->setAgentDelete(QStringLiteral("ask"));
+
+    lines.replace(QStringLiteral("\"X\""), QStringLiteral("\"%1\"").arg(kSingle.left(8)))
+        .replace(QStringLiteral("\"Y\""), QStringLiteral("\"%1\"").arg(twin.left(8)))
+        .replace(QStringLiteral("\"D\""), QStringLiteral("\"%1\"").arg(there))
+        .replace(QStringLiteral("\"A\""), QStringLiteral("\"%1\"").arg(alias))
+        .replace(QStringLiteral("\"E\""),
+                 QStringLiteral("\"%1\"").arg(path(QStringLiteral("empty"))));
+    const QJsonObject object =
+        run(*m_service, planJson(QStringLiteral(R"({"lines":[%1]})").arg(lines), true));
+    QCOMPARE(codeOf(object), code);
+    QCOMPARE(lineOf(object, refused).value(QLatin1String("would")).toString(),
+             QStringLiteral("refused"));
+    QVERIFY(lineOf(object, 1 - refused).value(QLatin1String("would")).toString() !=
+            QLatin1String("refused"));
+    const QJsonArray torrents = lineOf(object, refused).value(QLatin1String("torrents")).toArray();
+    QCOMPARE(torrents.size(), 1);
+    QCOMPARE(torrents.first().toObject().value(QLatin1String("code")).toString(), code);
+}
+
+// #389: the same lines on torrents that never meet pass, and so does a move onto the folder a
+// delete before it frees.
+void TestAppAgentPlan::aLineThatPointsElsewhereRefusesNothing()
+{
+    const QString there = path(QStringLiteral("other"));
+    const QString twin = QString(40, QLatin1Char('d'));
+    Item item = m_qbt.items.value(kSingle);
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = path(QStringLiteral("third"));
+    m_qbt.items.insert(twin, item);
+    m_qbt.items[kPack].state = QStringLiteral("stalledUP");
+    QVERIFY(writeFile(there + QStringLiteral("/Single.bin"), 50000));
+    QVERIFY(writeFile(item.savePath + QStringLiteral("/Single.bin"), 50000));
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Unicode Pack/a.txt"), 2000));
+    QVERIFY(writeFile(m_qbt.savePath + QStringLiteral("/Unicode Pack/b.txt"), 2226));
+    start(true, 3);
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QString plan =
+        QStringLiteral(R"({"lines":[{"action":"locate","torrents":["%1"],"to":"%4"},)"
+                       R"({"action":"delete","torrents":["%2"]},)"
+                       R"({"action":"move","torrents":["%3"],"to":"%5"}]})")
+            .arg(kSingle.left(8), twin.left(8), kPack.left(8), there, item.savePath);
+    const QJsonObject object = run(*m_service, planJson(plan, true));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+}
+
+// #389: a delete's guard never reads a library from before the plan's locate. Its files come to
+// where the locate points only after the check, so only the guard at its turn can tell.
+void TestAppAgentPlan::aDeleteWaitsToSeeWhereALocatePointed()
+{
+    using namespace std::chrono_literals;
+    const QString twin = QString(40, QLatin1Char('d'));
+    const QString there = path(QStringLiteral("other"));
+    const QString before = path(QStringLiteral("before"));
+    Item item = m_qbt.items.value(kSingle);
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = before;
+    m_qbt.items.insert(twin, item);
+    QVERIFY(writeFile(before + QStringLiteral("/Single.bin"), 50000));
+    QVERIFY(writeFile(there + QStringLiteral("/Single.bin"), 50000));
+    start(true, 3);
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(
+        *m_service,
+        planJson(QStringLiteral(R"({"lines":[{"action":"locate","torrents":["%1"],"to":"%2"},)"
+                                R"({"action":"delete","torrents":["%3"]}]})")
+                     .arg(kSingle.left(8), there, twin.left(8))));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    m_qbt.items[twin].savePath = there;
+    QTRY_COMPARE(m_app->engine()->torrents()->torrent(twin).savePath, there);
+    m_app->engine()->setIntervals(60s, 60s, 60s, 60s); // no poll of its own from here
+    QTest::qWait(300);
+    ask->allow({QStringLiteral("1:") + twin});
+    const QJsonObject object = finish(pending);
+    QCOMPARE(lineOf(object, 0).value(QLatin1String("done")).toArray().size(), 1);
+    QVERIFY2(m_qbt.items.contains(twin), "the files the locate pointed at were deleted");
+    QCOMPARE(m_qbt.deleteFiles, QStringList());
+    const QJsonArray failed = lineOf(object, 1).value(QLatin1String("failed")).toArray();
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().toObject().value(QLatin1String("code")).toString(),
+             QStringLiteral("shares-files"));
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentPlan)

@@ -332,6 +332,19 @@ private:
     /// C56 RF5 (#341): the move lines' landings checked across the plan, refusing the lines
     /// whose torrents meet on a file; false while it waits for file lists (planChecked again).
     bool planLanded(const std::shared_ptr<PlanRun> &run);
+    /// #389 (C68 FP10): a delete or move line that would take the files another line of the plan
+    /// points a torrent at refused, by where things are once that line has run; false while it
+    /// waits for file lists (planChecked again).
+    bool planPointed(const std::shared_ptr<PlanRun> &run);
+    /// planChecked again once the file lists or places it awaits are in; past its tries, the
+    /// plan fails with `failure`.
+    void planWait(const std::shared_ptr<PlanRun> &run, const QString &failure);
+    /// #389: line `i` once the library shows every torrent the plan located where it was
+    /// pointed, so its guard never reads one from before; else it fails.
+    void planWhenSeen(const std::shared_ptr<PlanRun> &run,
+                      int i,
+                      const std::function<void()> &go,
+                      const std::function<void()> &onward);
     /// A refused line's every torrent and why (#303), before the plan's answer.
     void planRefusals(const std::shared_ptr<PlanRun> &run);
     void planRefusalNext(const std::shared_ptr<PlanRun> &run);

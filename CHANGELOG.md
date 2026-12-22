@@ -59,6 +59,11 @@ before it will tag a release.
   symlink, a bind mount or a pool, that torrent wasn't seen, and a file it wants could be deleted
   because this one skips it. The sheet now says it is shared, and it stays, when a torrent is
   added again too. `omaseed files` no longer calls such a file not owned. (#398)
+- **An agent's plan can't delete the files it has just pointed a torrent at.** `locate` one torrent
+  to a folder, then `delete` the torrent whose files those are, passed every check and took
+  the only copy. Such a plan is now refused before anything is asked, whichever line comes first,
+  and so is a move that would take those files elsewhere; a delete, a remove or a move after
+  a locate waits until the server shows where the torrent is. (#389)
 
 ## v0.30.1 — 2026-12-22
 

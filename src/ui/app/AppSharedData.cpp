@@ -5,6 +5,7 @@
 
 #include "core/FileOwnership.hpp"
 #include "core/Format.hpp"
+#include "core/LandingFiles.hpp"
 #include "core/SharedData.hpp"
 #include "core/engines/qbt/QbtTranslate.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
@@ -44,6 +45,12 @@ QString withoutTrailingSlash(QString path)
 
 QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
 {
+    return sharedDataPlaced(hashes, {}, fresh);
+}
+
+QVariantMap
+App::sharedDataPlaced(const QStringList &hashes, const QHash<QString, QString> &placed, bool fresh)
+{
     if (fresh) {
         m_sharedFiles.clear();
         m_sharedUnread.clear();
@@ -58,11 +65,20 @@ QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
     library.reserve(model->count());
     for (int row = 0; row < model->count(); ++row) {
         const Torrent &torrent = model->torrentAt(row);
-        library.append({torrent.hash, torrent.savePath, torrent.contentPath, torrent.size});
+        SharedDataRow one{torrent.hash, torrent.savePath, torrent.contentPath, torrent.size};
+        if (const auto to = placed.constFind(torrent.hash);
+            to != placed.cend() && !torrent.contentPath.isEmpty()) {
+            LandingFiles::Landing landing;
+            landing.to = *to;
+            landing.source = one;
+            one.contentPath = LandingFiles::destinationContent(landing);
+            one.savePath = *to;
+        }
+        library.append(one);
     }
 
     QStringList unread;
-    const bool placing = readSharedPlaces(hashes, &unread);
+    const bool placing = readSharedPlaces(hashes, placed, &unread);
     // C14 E11: by text alone where this machine can't see the server's disks.
     const SharedData::PlaceOf placeOf = [this](const QString &serverPath) {
         const QString local = m_freeSpace.localPathFor(serverPath);
@@ -126,11 +142,16 @@ void App::refuseUnread(const QString &action)
                             .arg(serverName()));
 }
 
-bool App::readSharedPlaces(const QStringList &hashes, QStringList *unread)
+bool App::readSharedPlaces(const QStringList &hashes,
+                           const QHash<QString, QString> &placed,
+                           QStringList *unread)
 {
     if (m_demoMode || !m_hasServer || !m_freeSpace.seesServerDisks())
         return false;
     TorrentModel *model = m_engine->torrents();
+    const auto saveOf = [&placed](const Torrent &torrent) {
+        return placed.value(torrent.hash, torrent.savePath);
+    };
     QList<OwnershipTorrent> library;
     library.reserve(model->count());
     QSet<QString> saves;
@@ -140,13 +161,13 @@ bool App::readSharedPlaces(const QStringList &hashes, QStringList *unread)
         OwnershipTorrent one;
         one.hash = torrent.hash;
         one.name = torrent.name;
-        one.savePath = torrent.savePath;
+        one.savePath = saveOf(torrent);
         one.contentPath = torrent.contentPath;
         library.append(one);
-        if (saves.contains(torrent.savePath))
+        if (saves.contains(one.savePath))
             continue;
-        saves.insert(torrent.savePath);
-        if (const QString local = m_freeSpace.localPathFor(torrent.savePath); !local.isEmpty())
+        saves.insert(one.savePath);
+        if (const QString local = m_freeSpace.localPathFor(one.savePath); !local.isEmpty())
             folders << local;
     }
     QStringList atStake;
@@ -155,7 +176,7 @@ bool App::readSharedPlaces(const QStringList &hashes, QStringList *unread)
         QStringList own;
         for (const QString &hash : hashes)
             if (model->indexOfHash(hash) >= 0)
-                if (const QString local = m_freeSpace.localPathFor(model->torrent(hash).savePath);
+                if (const QString local = m_freeSpace.localPathFor(saveOf(model->torrent(hash)));
                     !local.isEmpty())
                     own << local;
         if (!m_sharedPlaces.acrossPool(own))
@@ -172,7 +193,7 @@ bool App::readSharedPlaces(const QStringList &hashes, QStringList *unread)
         for (const QString &hash : hashes) {
             if (model->indexOfHash(hash) < 0)
                 continue;
-            const QString save = SharedData::normalize(model->torrent(hash).savePath);
+            const QString save = SharedData::normalize(saveOf(model->torrent(hash)));
             for (const QString &name : m_sharedFiles.value(hash))
                 atStake << save + QLatin1Char('/') + name;
         }

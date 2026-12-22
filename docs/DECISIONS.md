@@ -4409,6 +4409,11 @@ server writes them" and C56 RF2.
 - **FP9** (#398). "Free the space…" (C17 D3) and adding again go by FP1 and FP2 too, with the skipped
   files that hold space at stake; the free reads the files' priorities again after it. So does
   `omaseed files`.
+- **FP10** (#389). In an agent's plan, who uses which files is also asked of the library as the other
+  lines leave it: a `delete` or `move` line that would take the files a `locate` (anywhere in the
+  plan) or an earlier `move` points a torrent at is refused at the check (`shares-files`,
+  `splits-shared`). At its turn such a line waits until the server says every torrent the plan
+  located is where it was pointed, or fails after 15 s.
 
 ## C69 — Adding again: nothing goes before it can come back (#389; assumed 2026-12-22)
 
