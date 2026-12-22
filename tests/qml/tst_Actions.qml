@@ -803,6 +803,53 @@ TestCase {
         view.sharedMoveConfirm.close();
     }
 
+    // #376: a confirm given before the lists are in waits for them, and the question shows.
+    function test_a_delete_waits_for_a_no_root_sharers_files() {
+        const sintel = hashByName("Sintel 1080p (CC-BY)");
+        const tears = hashByName("Tears of Steel 4K (CC-BY)");
+        const name = App.torrentRow(sintel).name;
+        shareWithoutRoot(sintel, tears, [name + "/movie.mkv"], [name + "/movie.mkv"]);
+        const confirm = view.deleteConfirmPanel;
+        confirm.openFor([sintel], true);
+        verify(confirm.held);
+        compare(confirm.asking, false);
+        confirm.confirm();
+        compare(confirm.opened, true, "deleted before the check answered");
+        compare(confirm.waiting, true);
+        tryCompare(confirm, "asking", true, 1000);
+        compare(confirm.opened, true);
+        compare(confirm.waiting, false);
+        compare(confirm.held, false);
+        confirm.close();
+
+        // Nothing shared: the waiting confirm goes on by itself.
+        const files = {};
+        files[tears] = ["other.mkv"];
+        App.patchDemoFiles(files);
+        confirm.openFor([sintel], true);
+        confirm.confirm();
+        compare(confirm.opened, true);
+        tryCompare(confirm, "opened", false, 1000);
+    }
+
+    // #376: a list the server didn't give leaves the question open: files on, the confirm stays.
+    function test_a_delete_with_an_unread_list_is_held() {
+        const sintel = hashByName("Sintel 1080p (CC-BY)");
+        const confirm = view.deleteConfirmPanel;
+        confirm.openFor([sintel], true);
+        confirm._shared = Object.assign({}, confirm._shared, {
+                                            "unread": [sintel]
+                                        });
+        compare(confirm.unread, true);
+        confirm.confirm();
+        compare(confirm.opened, true);
+        const toggle = confirm.body.children[0];
+        toggle.checked = false;
+        toggle.toggled();
+        compare(confirm.held, false, "without the files there is nothing to know");
+        confirm.close();
+    }
+
     function test_a_category_change_beside_a_no_root_stranger_goes_ahead() {
         const sintel = hashByName("Sintel 1080p (CC-BY)");
         const tears = hashByName("Tears of Steel 4K (CC-BY)");

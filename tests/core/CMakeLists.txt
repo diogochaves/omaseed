@@ -948,10 +948,12 @@ omaseed_add_test(tst_deletekeeps
     SOURCES tst_deletekeeps.cpp
     LIBRARIES omaseed::core
 )
-# A pool and the drive under it (#373), on an overlay in a user namespace (no root); skipped
+# A pool and the drive under it (#373), and a bind mount (#397), on an overlay in a user namespace (no root); skipped
 # where that isn't allowed.
 add_test(NAME tst_deletekeeps_pool
-    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run-pool-fs.sh" $<TARGET_FILE:tst_deletekeeps> aPoolAndItsDriveAreOneFile)
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run-pool-fs.sh" $<TARGET_FILE:tst_deletekeeps>
+        aPoolAndItsDriveAreOneFile aSharerThroughAnotherPathKeepsItsFiles
+        aSharerThroughAnotherPathKeepsTheSource)
 set_tests_properties(tst_deletekeeps_pool PROPERTIES
     SKIP_RETURN_CODE 77
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home"

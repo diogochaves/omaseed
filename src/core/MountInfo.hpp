@@ -13,6 +13,8 @@ QString unescape(const QString &field);
 /// One mountinfo line: `36 35 98:0 /root /mnt/point opts [optional…] - fstype source super`.
 struct Entry
 {
+    int id = -1;        ///< the mount's own (statx's stx_mnt_id)
+    QString root;       ///< the folder of its filesystem it shows ("/films" of a bind); unescaped
     QString majMin;     ///< "8:1"; for btrfs and network mounts an anonymous "0:NN"
     QString mountPoint; ///< unescaped
     QString fsType;     ///< "ext4", "nfs4", "fuse.sshfs"; empty if the line has no " - "

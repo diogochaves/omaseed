@@ -77,6 +77,11 @@ function turnOnAutoManagement(hashes: var): void {
 /// A turning-on whose check has its answer: asked about when it moves a sharer's files,
 /// otherwise done.
 function _settle(change: var, shared: var): void {
+    if ((shared.unread ?? []).length > 0) {
+        // #376: who else uses the files isn't known.
+        App.refuseUnread("autoManagement");
+        return;
+    }
     if ((shared.outside ?? []).length === 0) {
         App.setAutoManagement(change.hashes, true);
         return;

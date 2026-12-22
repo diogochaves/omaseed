@@ -103,33 +103,70 @@ SharedData::Relation SharedData::relate(const SharedDataRow &a, const SharedData
     // content path is a folder it merely saves into.
     if ((isUnder(cb, ca) && !aNoRoot) || (isUnder(ca, cb) && !bNoRoot))
         return Relation::Nested;
+
+    // #397: the same rules on where the paths really are.
+    if (a.contentPlace.isEmpty() || b.contentPlace.isEmpty())
+        return Relation::None;
+    if ((aNoRoot || bNoRoot) && a.savePlace == b.savePlace)
+        return Relation::NeedsFiles;
+    if (a.contentPlace == b.contentPlace)
+        return Relation::Same;
+    if ((isUnder(b.contentPlace, a.contentPlace) && !aNoRoot) ||
+        (isUnder(a.contentPlace, b.contentPlace) && !bNoRoot))
+        return Relation::Nested;
     return Relation::None;
 }
 
 bool SharedData::filesOverlap(const SharedDataRow &a,
                               const QStringList &aFiles,
                               const SharedDataRow &b,
-                              const QStringList &bFiles)
+                              const QStringList &bFiles,
+                              const PlaceOf &placeOf)
 {
     const auto absolute = [](const SharedDataRow &row, const QString &name) {
         return normalize(normalize(row.savePath) + QLatin1Char('/') + normalize(name));
     };
     QSet<QString> seen;
     seen.reserve(aFiles.size());
-    for (const QString &name : aFiles)
-        seen.insert(absolute(a, name));
+    const auto placed = [&placeOf](const QString &path) {
+        return placeOf ? placeOf(path) : QString();
+    };
+    for (const QString &name : aFiles) {
+        const QString path = absolute(a, name);
+        seen.insert(path);
+        if (const QString place = placed(path); !place.isEmpty())
+            seen.insert(place);
+    }
     for (const QString &name : bFiles) {
-        if (seen.contains(absolute(b, name)))
+        const QString path = absolute(b, name);
+        if (seen.contains(path))
+            return true;
+        if (const QString place = placed(path); !place.isEmpty() && seen.contains(place))
             return true;
     }
     return false;
 }
 
 SharedData::Result SharedData::find(const QStringList &selected,
-                                    const QList<SharedDataRow> &library,
-                                    const QHash<QString, QStringList> &files)
+                                    const QList<SharedDataRow> &rows,
+                                    const QHash<QString, QStringList> &files,
+                                    const PlaceOf &placeOf)
 {
     Result result;
+
+    QList<SharedDataRow> library = rows;
+    if (placeOf) {
+        QHash<QString, QString> places; // many torrents, few save paths
+        for (SharedDataRow &row : library) {
+            const QString save = normalize(row.savePath);
+            auto known = places.constFind(save);
+            if (known == places.constEnd())
+                known = places.insert(save, placeOf(save));
+            row.savePlace = *known;
+            row.contentPlace =
+                row.contentPath.isEmpty() ? QString() : placeOf(normalize(row.contentPath));
+        }
+    }
 
     QHash<QString, qsizetype> indexOf;
     for (qsizetype i = 0; i < library.size(); ++i)
@@ -167,7 +204,8 @@ SharedData::Result SharedData::find(const QStringList &selected,
             missing.insert(a.hash);
         if (!haveB)
             missing.insert(b.hash);
-        return haveA && haveB && filesOverlap(a, files.value(a.hash), b, files.value(b.hash));
+        return haveA && haveB &&
+               filesOverlap(a, files.value(a.hash), b, files.value(b.hash), placeOf);
     };
 
     for (const qsizetype i : std::as_const(chosen)) {

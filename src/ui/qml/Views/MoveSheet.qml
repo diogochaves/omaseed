@@ -92,6 +92,10 @@ Sheet {
                                  "outside": outside
                              });
     }
+    /// #376: who else uses the selection's files isn't known (yet, or a list the server didn't
+    /// give): the move waits for it.
+    readonly property bool unread: root.selection && (root._shared.unread ?? []).length > 0
+    readonly property bool sharedHeld: root.unread || root.selection && root._shared.pending === true
     readonly property bool selection: root.mode === "selection"
     /// Torrents outside the selection share the data: the sheet asks.
     readonly property bool asking: root.selection && (root._sharedAsked.outside ?? []).length > 0
@@ -117,6 +121,8 @@ Sheet {
     /// Starts the move as the sheet has it; enter, or a line's "replace it" (DECISIONS C28,
     /// #176), which has App.move delete the empty files in the way first.
     function _start(): void {
+        if (root.sharedHeld)
+            return;
         let started = false;
         // DECISIONS C61 FT7: the sheet shows the copies already there, so the move uses them;
         // FT4's tick off keeps their source copies.
@@ -337,7 +343,7 @@ Sheet {
         list.push({
                       "text": root.plan.moveText ?? qsTr("move"),
                       "primary": true,
-                      "disabled": root.plan.canMove !== true
+                      "disabled": root.plan.canMove !== true || root.sharedHeld
                   });
         return list;
     }
@@ -610,6 +616,17 @@ Sheet {
                 }
             }
         }
+    }
+
+    // #376: that isn't known, so the move doesn't go.
+    Label {
+        Layout.fillWidth: true
+        dim: true
+        size: "small"
+        text: qsTr("omaseed couldn't read the file lists it needs from %1 to know whether another torrent uses these files.").arg(
+                  App.serverName)
+        visible: root.unread
+        wrapMode: Text.WordWrap
     }
 
     // #28: who else uses these files, and whether they move too.

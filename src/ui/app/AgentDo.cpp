@@ -1491,13 +1491,15 @@ void AgentDo::proceedMove(const QString &json,
     QVariantList sharing;
     if (!back) {
         const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
-        bool pending = shared.value(QStringLiteral("pending")).toBool();
+        // #376: a list the server didn't give answers nothing: failed, not "shares nothing".
+        const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
+        bool pending = unread || shared.value(QStringLiteral("pending")).toBool();
         const QList<core::LandingFiles::Landing> landings = landingsOf(hashes, to, -1);
         core::LandingFiles::Result landing;
         if (!pending)
             landing = landingClashes(landings, &pending);
         if (pending) {
-            if (tries >= kSharedTries) {
+            if (unread || tries >= kSharedTries) {
                 fail(QStringLiteral("failed"),
                      core::AnnounceMask::maskText(
                          QStringLiteral("omaseed couldn't read the file lists it needs from %1 "
@@ -2778,8 +2780,10 @@ void AgentDo::proceedRemove(const QString &json,
     }
     // Board 26's guard, delete's own (App::sharedData): who else uses each torrent's files.
     const QVariantMap shared = m_app->sharedData(leaving, tries == 0);
-    if (shared.value(QStringLiteral("pending")).toBool()) {
-        if (tries >= kSharedTries) {
+    // #376: a list the server didn't give answers nothing: failed, not "shares nothing".
+    const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
+    if (unread || shared.value(QStringLiteral("pending")).toBool()) {
+        if (unread || tries >= kSharedTries) {
             reply(AgentService::failure(
                 kCommand,
                 QStringLiteral("failed"),
@@ -3349,8 +3353,10 @@ void AgentDo::proceedDelete(const QString &json,
     // C53 DF3: board 26's guard, the window's own (App::sharedData): another torrent on the
     // same files refuses, unless it is in the same delete.
     const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
-    if (shared.value(QStringLiteral("pending")).toBool()) {
-        if (tries >= kSharedTries) {
+    // #376: a list the server didn't give answers nothing: failed, not "shares nothing".
+    const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
+    if (unread || shared.value(QStringLiteral("pending")).toBool()) {
+        if (unread || tries >= kSharedTries) {
             reply(AgentService::failure(
                 kCommand,
                 QStringLiteral("failed"),
@@ -3603,11 +3609,17 @@ void AgentDo::deleteMeasured(const QString &json,
                            .arg(hashes.size() == 1 ? QStringLiteral("its folder")
                                                    : QStringLiteral("their folders"),
                                 kept);
-    if (const qsizetype left = check.unreadable().size(); left > 0)
+    QStringList leftWhy; // each reason once, with how many it leaves
+    QHash<QString, int> leftCount;
+    for (const core::DeleteKeeps::Torrent &torrent : check.torrents)
+        if (torrent.left() && ++leftCount[torrent.leftReason()] == 1)
+            leftWhy << torrent.leftReason();
+    for (const QString &why : std::as_const(leftWhy))
         foldersSaid << QStringLiteral("%1 left alone: %2")
-                           .arg(left == 1 ? QStringLiteral("1 torrent")
-                                          : QStringLiteral("%1 torrents").arg(left),
-                                core::DeleteKeeps::unreadableReason());
+                           .arg(countOf(leftCount.value(why),
+                                        QStringLiteral("torrent"),
+                                        QStringLiteral("torrents")),
+                                why);
     if (unchecked > 0)
         foldersSaid << (hashes.size() == 1
                             ? QStringLiteral("its folder isn't checked for other files: "
@@ -3756,15 +3768,17 @@ void AgentDo::deleteMeasured(const QString &json,
         QJsonArray done;
         QJsonArray failed;
         QStringList deleted;
-        // #346: a torrent whose list couldn't be read was left alone (App::deleteWithFiles).
-        const QStringList unreadable = own->check.unreadable();
+        // #346, #376: a torrent left alone (App::deleteWithFiles), and why.
+        QHash<QString, QString> left;
+        for (const core::DeleteKeeps::Torrent &torrent : own->check.torrents)
+            if (torrent.left())
+                left.insert(torrent.hash, torrent.leftReason());
         for (const QString &hash : sent) {
-            if (unreadable.contains(hash)) {
-                failed.append(QJsonObject{
-                    {QStringLiteral("hash"), hash},
-                    {QStringLiteral("name"), names.value(hash)},
-                    {QStringLiteral("code"), QStringLiteral("failed")},
-                    {QStringLiteral("message"), core::DeleteKeeps::unreadableReason()}});
+            if (left.contains(hash)) {
+                failed.append(QJsonObject{{QStringLiteral("hash"), hash},
+                                          {QStringLiteral("name"), names.value(hash)},
+                                          {QStringLiteral("code"), QStringLiteral("failed")},
+                                          {QStringLiteral("message"), left.value(hash)}});
                 continue;
             }
             if (!outcome.failedHashes.contains(hash)) {

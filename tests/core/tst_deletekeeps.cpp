@@ -3,7 +3,10 @@
 // torrent's own files (and the engine's working copies), never a file another torrent still
 // owns nor one no torrent has, then the folders that leaves empty and no other.
 #include "core/DeleteKeeps.hpp"
+#include "core/LooseFiles.hpp"
+#include "core/SharedData.hpp"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -14,8 +17,12 @@
 
 using omaseed::core::DeleteKeeps;
 using omaseed::core::FileOwnership;
+using omaseed::core::FilePlaces;
+using omaseed::core::LooseFiles;
 using omaseed::core::OwnershipFile;
 using omaseed::core::OwnershipTorrent;
+using omaseed::core::SharedData;
+using omaseed::core::SharedDataRow;
 
 namespace {
 
@@ -76,6 +83,12 @@ private slots:
     void aPoolAndItsDriveAreOneFile();
     void aHardLinkedCopyGoes();
     void aCopyGoneFromTheTargetKeepsTheSource();
+    void aSharerThroughAnotherPathKeepsItsFiles_data();
+    void aSharerThroughAnotherPathKeepsItsFiles();
+    void aSharerThroughAnotherPathKeepsTheSource_data();
+    void aSharerThroughAnotherPathKeepsTheSource();
+    void aHardLinkOfAnotherTorrentGoes();
+    void aLooseFileAnotherTorrentUsesIsKept();
 };
 
 // The film's folder holds a subtitle no torrent has: kept, named; the film, its part file and
@@ -194,7 +207,7 @@ void TestDeleteKeeps::anUnreadableListIsLeftAlone()
     const DeleteKeeps check = DeleteKeeps::check(ownership, library, {QStringLiteral("pack")}, {});
     QVERIFY(check.torrents.first().othersInRoots);
     QVERIFY(check.keeping().isEmpty());
-    QCOMPARE(check.unreadable(), QStringList{QStringLiteral("pack")});
+    QCOMPARE(check.left(), QStringList{QStringLiteral("pack")});
     QCOMPARE(DeleteKeeps::unreadableReason(),
              QStringLiteral("couldn't read its file list: nothing done"));
     const DeleteKeeps::Deleted deleted =
@@ -566,6 +579,192 @@ void TestDeleteKeeps::aCopyGoneFromTheTargetKeepsTheSource()
     QCOMPARE(deleted.files, 0);
     QCOMPARE(deleted.stayed.size(), 1);
     QVERIFY(QFile::exists(source + QStringLiteral("/Pack/a.bin")));
+}
+
+namespace {
+
+/// Two folders holding the same files under two names, by the kind of alias; false: skip.
+struct Alias
+{
+    QString one;
+    QString two;
+};
+
+void aliasRows()
+{
+    QTest::addColumn<QString>("kind");
+    for (const char *kind : {"symlink", "bind", "pool", "drive"})
+        QTest::newRow(kind) << QString::fromLatin1(kind);
+}
+
+/// "" folders when this kind needs run-pool-fs.sh's namespace and it isn't there.
+Alias aliasOf(const QString &kind, const QTemporaryDir &dir)
+{
+    if (kind == QLatin1String("symlink")) {
+        QDir().mkpath(dir.path() + QStringLiteral("/data"));
+        QFile::link(dir.path() + QStringLiteral("/data"), dir.path() + QStringLiteral("/alias"));
+        return {dir.path() + QStringLiteral("/data"), dir.path() + QStringLiteral("/alias")};
+    }
+    const QString root = qEnvironmentVariable("OMASEED_TEST_POOL_FS");
+    if (root.isEmpty())
+        return {};
+    if (kind == QLatin1String("bind"))
+        return {root + QStringLiteral("/drive"), root + QStringLiteral("/bound")};
+    if (kind == QLatin1String("pool"))
+        return {root + QStringLiteral("/drive"), root + QStringLiteral("/pool")};
+    return {root + QStringLiteral("/pool"), root + QStringLiteral("/drive")};
+}
+
+} // namespace
+
+// #397: two torrents on the same files, each saved by its own path to them. Deleting one leaves
+// the other's file, and takes the file only it has.
+void TestDeleteKeeps::aSharerThroughAnotherPathKeepsItsFiles_data()
+{
+    aliasRows();
+}
+
+void TestDeleteKeeps::aSharerThroughAnotherPathKeepsItsFiles()
+{
+    QFETCH(QString, kind);
+    QTemporaryDir dir;
+    const Alias at = aliasOf(kind, dir);
+    if (at.one.isEmpty())
+        QSKIP("needs OMASEED_TEST_POOL_FS (ctest's tst_deletekeeps_pool sets one up)");
+    const QString name =
+        QStringLiteral("/films-") + kind; // one folder a row: an overlay caches names
+    const QString films = at.one + name;
+    write(films + QStringLiteral("/Pack/a.bin"), 100);
+    write(films + QStringLiteral("/Pack/b.bin"), 100);
+    const QList<OwnershipTorrent> library{torrent(QStringLiteral("a"),
+                                                  QStringLiteral("Pack"),
+                                                  films,
+                                                  {{QStringLiteral("Pack/a.bin"), 100, 100},
+                                                   {QStringLiteral("Pack/b.bin"), 100, 100}}),
+                                          torrent(QStringLiteral("b"),
+                                                  QStringLiteral("Pack"),
+                                                  at.two + name,
+                                                  {{QStringLiteral("Pack/a.bin"), 100, 100}})};
+    // The checks before it: the window's question, the delete's own, and the loose files' walk.
+    const QStringList one{QStringLiteral("a")};
+    const FilePlaces places = FileOwnership(library, same()).readPlacesFor(one);
+    const auto placeOf = [&places](const QString &path) { return places.key(path); };
+    QList<SharedDataRow> rows;
+    for (const OwnershipTorrent &t : library)
+        rows << SharedDataRow{t.hash, t.savePath, t.contentPath, t.size};
+    QCOMPARE(SharedData::find(one, rows, {}, placeOf).outside, QStringList{QStringLiteral("b")});
+    const FileOwnership ownership(library, same(), places);
+    QCOMPARE(DeleteKeeps::check(ownership, library, one, {}).keeping(), one);
+    const LooseFiles::Result loose = LooseFiles::scan(films,
+                                                      {library.last().contentPath},
+                                                      QDateTime::currentDateTime().addDays(1),
+                                                      std::chrono::minutes(15),
+                                                      {},
+                                                      places);
+    QCOMPARE(loose.files.size(), 0);
+
+    const DeleteKeeps::Deleted deleted =
+        DeleteKeeps::deleteOwn(library, {QStringLiteral("a")}, same());
+    QVERIFY2(QFile::exists(films + QStringLiteral("/Pack/a.bin")), "the other torrent's file went");
+    QCOMPARE(deleted.files, 1);
+    QVERIFY(!QFile::exists(films + QStringLiteral("/Pack/b.bin")));
+    QDir(films).removeRecursively();
+}
+
+// #397, C61 FT6: a move's source copy another torrent uses through another path stays, named.
+void TestDeleteKeeps::aSharerThroughAnotherPathKeepsTheSource_data()
+{
+    aliasRows();
+}
+
+void TestDeleteKeeps::aSharerThroughAnotherPathKeepsTheSource()
+{
+    QFETCH(QString, kind);
+    QTemporaryDir dir;
+    const Alias at = aliasOf(kind, dir);
+    if (at.one.isEmpty())
+        QSKIP("needs OMASEED_TEST_POOL_FS (ctest's tst_deletekeeps_pool sets one up)");
+    const QString name =
+        QStringLiteral("/moved-") + kind; // one folder a row: an overlay caches names
+    const QString films = at.one + name;
+    const QString to = dir.path() + QStringLiteral("/dst");
+    write(films + QStringLiteral("/a.bin"), 100);
+    write(to + QStringLiteral("/a.bin"), 100);
+    const QList<OwnershipFile> files{{QStringLiteral("a.bin"), 100, 100}};
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("a.bin"), to, files),
+        torrent(QStringLiteral("b"), QStringLiteral("a.bin"), at.two + name, files)};
+    const DeleteKeeps::SourceDeleted deleted = DeleteKeeps::deleteSource(
+        QStringLiteral("a"), films, to, files, library, same(), {}, {at.one});
+    QVERIFY2(QFile::exists(films + QStringLiteral("/a.bin")), "the other torrent's file went");
+    QCOMPARE(deleted.files, 0);
+    QCOMPARE(deleted.sharedWith, QStringList{QStringLiteral("a.bin")});
+    QDir(films).removeRecursively();
+}
+
+// Two hard links in two folders are two files to a delete: one torrent's goes, the other's stays.
+void TestDeleteKeeps::aHardLinkOfAnotherTorrentGoes()
+{
+    QTemporaryDir dir;
+    const QString one = dir.path() + QStringLiteral("/one");
+    const QString two = dir.path() + QStringLiteral("/two");
+    write(one + QStringLiteral("/a.bin"), 100);
+    QVERIFY(QDir().mkpath(two));
+    QCOMPARE(::link(QFile::encodeName(one + QStringLiteral("/a.bin")).constData(),
+                    QFile::encodeName(two + QStringLiteral("/a.bin")).constData()),
+             0);
+    const QList<OwnershipFile> files{{QStringLiteral("a.bin"), 100, 100}};
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("a.bin"), one, files),
+        torrent(QStringLiteral("b"), QStringLiteral("a.bin"), two, files)};
+    QCOMPARE(DeleteKeeps::deleteOwn(library, {QStringLiteral("a")}, same()).files, 1);
+    QVERIFY(!QFile::exists(one + QStringLiteral("/a.bin")));
+    QVERIFY(QFile::exists(two + QStringLiteral("/a.bin")));
+}
+
+// #376: files straight in the save path are under no root; one another torrent uses keeps the
+// torrent from the engine's delete all the same, and so does a neighbour whose list is unknown.
+void TestDeleteKeeps::aLooseFileAnotherTorrentUsesIsKept()
+{
+    QTemporaryDir dir;
+    const QString save = dir.path();
+    write(save + QStringLiteral("/a.bin"), 100);
+    write(save + QStringLiteral("/b.bin"), 100);
+    OwnershipTorrent loose =
+        torrent(QStringLiteral("loose"),
+                QStringLiteral("Loose"),
+                save,
+                {{QStringLiteral("a.bin"), 100, 100}, {QStringLiteral("b.bin"), 100, 100}});
+    loose.contentPath = save;
+    const QList<OwnershipTorrent> library{loose,
+                                          torrent(QStringLiteral("cross"),
+                                                  QStringLiteral("a.bin"),
+                                                  save,
+                                                  {{QStringLiteral("a.bin"), 100, 100}})};
+    const FileOwnership ownership(library, same());
+    const DeleteKeeps check = DeleteKeeps::check(ownership, library, {QStringLiteral("loose")}, {});
+    QVERIFY(check.left().isEmpty());
+    QCOMPARE(check.keeping(), QStringList{QStringLiteral("loose")});
+    QCOMPARE(DeleteKeeps::deleteOwn(library, check.keeping(), same()).files, 1);
+    QVERIFY(QFile::exists(save + QStringLiteral("/a.bin")));
+
+    // Its list unread: it may use either, so nothing is done, and the reason says so.
+    QList<OwnershipTorrent> unread = library;
+    unread[1].filesKnown = false;
+    unread[1].files.clear();
+    unread[1].contentPath = save;
+    const FileOwnership unsure(unread, same());
+    QCOMPARE(unsure.missingFilesForDelete({QStringLiteral("loose")}),
+             QStringList{QStringLiteral("cross")});
+    const DeleteKeeps doubt = DeleteKeeps::check(unsure, unread, {QStringLiteral("loose")}, {});
+    QCOMPARE(doubt.left(), QStringList{QStringLiteral("loose")});
+    QCOMPARE(doubt.torrents.first().leftReason(), DeleteKeeps::doubtReason());
+
+    // Where omaseed can't see the disks it can't keep one file and delete the other.
+    const FileOwnership unseen(library, [](const QString &) { return QString(); });
+    const DeleteKeeps blind = DeleteKeeps::check(unseen, library, {QStringLiteral("loose")}, {});
+    QCOMPARE(blind.left(), QStringList{QStringLiteral("loose")});
+    QCOMPARE(blind.torrents.first().leftReason(), DeleteKeeps::sharedReason());
 }
 
 QTEST_GUILESS_MAIN(TestDeleteKeeps)

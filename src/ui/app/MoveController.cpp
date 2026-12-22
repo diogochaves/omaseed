@@ -162,6 +162,7 @@ void MoveController::setServer(const QString &serverId)
     detachJob();
     m_serverId = serverId;
     m_files.clear();
+    m_filesUnread.clear();
     m_contents.clear();
     m_filesPending.clear();
     m_serverFolders.clear();
@@ -2169,7 +2170,7 @@ void MoveController::onCarryWanted()
     QString from;
     QString to;
     QList<core::CarryFile> files;
-    QStringList owned;
+    LooseAsk ask;
     bool recorded = loadCarry(root, &from, &to, &files);
     if (!recorded && m_job->kind() == QLatin1String("back")) {
         // C32 D19: a move back carries the list its spec holds, the other way; it never walks
@@ -2187,7 +2188,7 @@ void MoveController::onCarryWanted()
         // there (failed, left out) own anything in it.
         from = m_hooks.probe->localPathFor(root);
         to = m_hooks.probe->localPathFor(m_job->newPath());
-        owned = ownedLocalPaths(root);
+        ask = looseAsk(from);
     }
     if (from.isEmpty() || to.isEmpty()) {
         m_job->finishCarry(0, 0);
@@ -2215,11 +2216,11 @@ void MoveController::onCarryWanted()
                                           to,
                                           files,
                                           recorded,
-                                          owned,
+                                          ask,
                                           record,
                                           at]() mutable {
         if (!recorded) {
-            const core::LooseFiles::Result walk = core::LooseFiles::scan(from, owned, at);
+            const core::LooseFiles::Result walk = walkLoose(ask, at).result;
             for (const core::LooseFile &file : walk.files) {
                 // Fail closed: an incomplete walk carries nothing.
                 if (file.verdict == core::LooseFile::Verdict::NeverCounts)
@@ -2232,7 +2233,8 @@ void MoveController::onCarryWanted()
                     item.outcome = file.verdict == core::LooseFile::Verdict::Recent
                                        ? core::CarryFile::Outcome::Recent
                                        : core::CarryFile::Outcome::Unknown;
-                    item.why = file.why;
+                    item.why =
+                        file.why.isEmpty() ? tr("a torrent's files there aren't known") : file.why;
                 }
                 files << item;
             }
@@ -2558,17 +2560,39 @@ void MoveController::deleteSourceOf(const QString &hash)
         run();
         return;
     }
-    const core::FileOwnership ownership(read->library, localFor);
-    OwnershipRead::fill(
-        read, client, this, ownership.missingFilesFor(roots), [self, hash, run](bool ok) {
+    // #397: where the folders really are first, on a worker: a torrent that reaches the source by
+    // another path needs its list read too.
+    QStringList atStake;
+    for (const core::OwnershipFile &file : std::as_const(files))
+        atStake << from + QLatin1Char('/') + file.path;
+    const QList<core::OwnershipTorrent> before = read->library;
+    core::FileOwnership::run<core::FilePlaces>(
+        core::FileOwnership(before, localFor),
+        [before, localFor, from, atStake](const core::FileOwnership &) {
+            return core::FileOwnership::readPlaces(before, localFor, {from}, atStake);
+        },
+        this,
+        [self, read, hash, roots, localFor, run](const core::FilePlaces &places) {
             if (self.isNull())
                 return;
-            if (!ok) {
-                // #346: lists never read delete nothing; the next pass (or a resume) tries again.
-                self->m_deletingSource.remove(hash);
-                return;
-            }
-            run();
+            core::EngineClient *client =
+                self->m_hooks.engine == nullptr ? nullptr : self->m_hooks.engine->client();
+            const core::FileOwnership ownership(read->library, localFor, places);
+            OwnershipRead::fill(read,
+                                client,
+                                self.data(),
+                                ownership.missingFilesFor(roots),
+                                [self, hash, run](bool ok) {
+                                    if (self.isNull())
+                                        return;
+                                    if (!ok) {
+                                        // #346: lists never read delete nothing; the next pass (or
+                                        // a resume) tries again.
+                                        self->m_deletingSource.remove(hash);
+                                        return;
+                                    }
+                                    run();
+                                });
         });
 }
 

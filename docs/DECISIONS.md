@@ -4368,3 +4368,26 @@ C4 D12 is kept (the square's outline still names the mode).
   foot are hidden by default behind a "keys" button and `?` (remembered in `folds.json` as
   `keys`), ↵ has one word ("press") so they never re-wrap with the cursor, and quit omaseed is a
   button, the last `j` `k` stop, beside "keys" in a one-row foot.
+
+## C68 — Whose file it is, by where it really is (#397, #376; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm. **Amends** board 26's "paths are compared as the
+server writes them" and C56 RF2.
+
+- **FP1.** Where this machine sees the server's disks (C14 E11), ownership compares paths as text
+  **and** by where the folders really are (`core::FilePlaces`): symlinks followed, a bind mount or a
+  btrfs subvolume by its filesystem and folder there. Either match counts, so the disk only ever
+  adds a sharer. Where the disks can't be seen, text alone, as before.
+- **FP2.** A pool (mergerfs, overlay) or a network mount shows another drive's files under a device
+  of its own: only the files at stake are looked for on its other side, by name, and only when a
+  save folder is on such a mount. Two hard links in different folders stay two files.
+- **FP3.** Folders are read, never every torrent's files: a link in place of a single file, or deeper
+  in a torrent's folder than its top, isn't followed (cross-seed's symlink mode).
+- **FP4.** A check that isn't in holds the delete's confirm, and it goes on by itself when nothing is
+  shared; a list the server didn't give blocks a delete with files, a selection's move, a category
+  change and automatic management, and says so. An agent gets `failed` (C53 DF3).
+- **FP5.** At the delete itself, a torrent whose own file another one uses is deleted by omaseed file
+  by file (RF2), those files kept; where omaseed can't see the disks, or a torrent without a
+  folder of its own beside it has no readable list, it is left alone and said.
+- **FP6.** While a list that could name them can't be read, no file in a moved folder counts as
+  loose.

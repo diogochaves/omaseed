@@ -390,7 +390,25 @@ private:
 
     QList<core::Torrent> library() const;
     QString mountRootOf(const QString &serverPath) const;
-    QStringList ownedLocalPaths(const QString &root) const;
+    /// What a walk for loose files compares with, gathered on the main thread.
+    struct LooseAsk
+    {
+        QString folder;                   ///< the folder walked, on this machine
+        QStringList owned;                ///< what the torrents own (M9)
+        QStringList folders;              ///< it and every save path, for FilePlaces
+        QHash<QString, QString> unlisted; ///< torrents without a folder of their own whose
+                                          ///< list isn't in: hash → save path here
+    };
+    LooseAsk looseAsk(const QString &folder) const;
+    struct LooseAnswer
+    {
+        core::LooseFiles::Result result; ///< not complete while `unlisted` meets the folder
+        core::FilePlaces places;
+        QStringList unlisted; ///< those that do: any file there could be theirs (#376)
+    };
+    /// The walk (LooseFiles::scan) by where the files really are (#397). On a worker.
+    static LooseAnswer walkLoose(const LooseAsk &ask, const QDateTime &now);
+    QStringList ownedLocalPaths() const;
     void fetchFiles(const QStringList &hashes);
     // C16 L13 (#102): a server whose disks this machine can't see answers for them.
     QStringList ownedServerPaths(const QString &root) const;
@@ -541,6 +559,7 @@ private:
     // EngineClient::files, by hash: the names below the save path (for torrents added without a
     // subfolder). Kept for the server it was read from.
     QHash<QString, QStringList> m_files;
+    QSet<QString> m_filesUnread; ///< #376: of those, the lists the server didn't give
     /// The same lists with sizes and progress (DECISIONS C61 FT1: a copy already there is
     /// compared file by file). Filled with m_files.
     QHash<QString, QList<core::ContentFile>> m_contents;
@@ -566,6 +585,7 @@ private:
         QDateTime at;
         bool running = false;
         core::LooseFiles::Result result;
+        core::FilePlaces places; ///< #397: where the library's folders really are
     };
     QHash<QString, LooseWalk> m_loose; ///< by root
     int m_walkSerial = 0;

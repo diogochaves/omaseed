@@ -383,7 +383,7 @@ qint64 bytesToDrive(const MovePlan &plan)
 
 // ---- the sheet (S1–S3) ----------------------------------------------------------------------
 
-QStringList MoveController::ownedLocalPaths(const QString &root) const
+QStringList MoveController::ownedLocalPaths() const
 {
     // M9: a file is a torrent's when it lies under the torrent's content path, or is one of
     // the files of a torrent added without a subfolder. Every torrent's content path counts
@@ -391,7 +391,6 @@ QStringList MoveController::ownedLocalPaths(const QString &root) const
     QStringList owned;
     if (m_hooks.probe == nullptr)
         return owned;
-    const QString normalRoot = SharedData::normalize(root);
     for (const core::Torrent &torrent : library()) {
         const QString save = SharedData::normalize(torrent.savePath);
         const QString content = SharedData::normalize(torrent.contentPath);
@@ -401,8 +400,7 @@ QStringList MoveController::ownedLocalPaths(const QString &root) const
                 owned << local;
             continue;
         }
-        if (!SharedData::isUnder(save, normalRoot) && !SharedData::isUnder(normalRoot, save))
-            continue;
+        // One saved elsewhere by its text may be here by another path (#397): scanLoose().
         for (const QString &file : m_files.value(torrent.hash)) {
             const QString local = m_hooks.probe->localPathFor(FolderTree::join(save, file));
             if (!local.isEmpty())
@@ -410,6 +408,56 @@ QStringList MoveController::ownedLocalPaths(const QString &root) const
         }
     }
     return owned;
+}
+
+MoveController::LooseAsk MoveController::looseAsk(const QString &folder) const
+{
+    LooseAsk ask;
+    ask.folder = folder;
+    ask.owned = ownedLocalPaths();
+    ask.folders << folder;
+    if (m_hooks.probe == nullptr)
+        return ask;
+    for (const core::Torrent &torrent : library()) {
+        const QString save = m_hooks.probe->localPathFor(torrent.savePath);
+        if (save.isEmpty())
+            continue;
+        ask.folders << save;
+        if (SharedData::normalize(torrent.contentPath) == SharedData::normalize(torrent.savePath) &&
+            (!m_files.contains(torrent.hash) || m_filesUnread.contains(torrent.hash)))
+            ask.unlisted.insert(torrent.hash, SharedData::normalize(save));
+    }
+    ask.folders.removeDuplicates();
+    return ask;
+}
+
+MoveController::LooseAnswer MoveController::walkLoose(const LooseAsk &ask, const QDateTime &now)
+{
+    using core::LooseFiles;
+    constexpr auto kAge = std::chrono::minutes(15);
+    LooseAnswer answer;
+    answer.places = core::FilePlaces::read(ask.folders);
+    answer.result = LooseFiles::scan(ask.folder, ask.owned, now, kAge, {}, answer.places);
+    // A pool shows a drive's files as its own: only the files tell (FilePlaces).
+    if (answer.result.loose > 0 && answer.places.acrossPool({ask.folder})) {
+        QStringList loose;
+        for (const core::LooseFile &file : std::as_const(answer.result.files))
+            if (file.verdict == core::LooseFile::Verdict::Loose)
+                loose << file.path;
+        answer.places = core::FilePlaces::read(ask.folders, loose);
+        answer.result = LooseFiles::scan(ask.folder, ask.owned, now, kAge, {}, answer.places);
+    }
+    const QString folder = SharedData::normalize(ask.folder);
+    const auto meets = [](const QString &a, const QString &b) {
+        return SharedData::isUnder(a, b) || SharedData::isUnder(b, a);
+    };
+    for (auto it = ask.unlisted.cbegin(); it != ask.unlisted.cend(); ++it)
+        if (meets(it.value(), folder) ||
+            meets(answer.places.key(it.value()), answer.places.key(folder)))
+            answer.unlisted << it.key();
+    if (!answer.unlisted.isEmpty())
+        answer.result.complete = false;
+    return answer;
 }
 
 void MoveController::fetchFiles(const QStringList &hashes)
@@ -436,9 +484,11 @@ void MoveController::fetchFiles(const QStringList &hashes)
                 }
                 // C61 FT1: an unreadable list compares nothing (no copy is used on it).
                 self->m_contents.insert(hash, contents);
-                // An unreadable list is an empty one: the walk then fails closed on it (the
-                // torrent's files read "unknown" at worst, never loose: LooseFiles).
+                // An unreadable list is an empty one, and nothing in the folder is loose then
+                // (#376, scanLoose()): any file there could be this torrent's.
                 self->m_files.insert(hash, names);
+                if (result.isError())
+                    self->m_filesUnread.insert(hash);
                 ++self->m_planRevision;
                 Q_EMIT self->planChanged();
             });
@@ -582,23 +632,34 @@ void MoveController::scanLoose(const QString &root)
     walk.root = root;
     walk.local = local;
     walk.running = true;
-    const QStringList owned = ownedLocalPaths(root);
+    const LooseAsk ask = looseAsk(local);
     const QDateTime at = now();
     const int serial = ++m_walkSerial;
     QPointer<MoveController> self(this);
-    QThreadPool::globalInstance()->start([self, root, local, owned, at, serial]() {
-        core::LooseFiles::Result result = core::LooseFiles::scan(local, owned, at);
+    QThreadPool::globalInstance()->start([self, root, ask, at, serial]() {
+        LooseAnswer answer = walkLoose(ask, at);
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
-            [self, root, result = std::move(result), at, serial]() {
+            [self, root, answer = std::move(answer), at, serial]() {
                 if (self.isNull())
                     return;
                 auto found = self->m_loose.find(root);
                 if (found == self->m_loose.end() || serial < self->m_walkSerial - 64)
                     return;
                 found->running = false;
+                found->places = answer.places;
+                QStringList need;
+                for (const QString &hash : answer.unlisted)
+                    if (!self->m_files.contains(hash))
+                        need << hash;
+                if (!need.isEmpty()) {
+                    // Walked again once they are in (planChanged asks for the plan again).
+                    found->at = QDateTime();
+                    self->fetchFiles(need);
+                    return;
+                }
                 found->at = at;
-                found->result = result;
+                found->result = answer.result;
                 ++self->m_planRevision;
                 Q_EMIT self->planChanged();
                 ++self->m_revision;
@@ -625,10 +686,16 @@ MovePlan MoveController::makePlan(const QString &root, const QString &newPath, b
         m_serverLists && m_hooks.engine != nullptr && m_hooks.engine->client() != nullptr;
     if (m_hooks.lowDiskBytes)
         input.lowDiskThreshold = m_hooks.lowDiskBytes();
-    if (carry) {
-        const auto walk = m_loose.constFind(SharedData::normalize(root));
-        if (walk != m_loose.cend() && !walk->running)
+    const auto walk = m_loose.constFind(SharedData::normalize(root));
+    if (walk != m_loose.cend() && !walk->running) {
+        if (carry)
             input.looseBytes = walk->result.looseBytes;
+        // #397: a torrent outside the folder by its text may use the files in it.
+        input.placeOf = [this, places = walk->places](const QString &serverPath) {
+            const QString local =
+                m_hooks.probe == nullptr ? QString() : m_hooks.probe->localPathFor(serverPath);
+            return local.isEmpty() ? QString() : places.key(SharedData::normalize(local));
+        };
     }
     return MovePlan::make(input);
 }

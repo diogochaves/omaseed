@@ -39,6 +39,7 @@
 #include "core/FreeSpace.hpp"
 #include "core/LocateCheck.hpp"
 #include "core/ServerFolder.hpp"
+#include "core/SharedData.hpp"
 #include "core/Torrent.hpp"
 
 #include <QHash>
@@ -197,6 +198,9 @@ public:
         /// torrents/files names (relative to the save path) of torrents added without a
         /// subfolder, by hash. Those the plan needed and didn't get are in needFiles().
         QHash<QString, QStringList> files;
+        /// #397: where a server path really is (FilePlaces), for torrents that share files by
+        /// another path; null while it isn't read: by text alone.
+        SharedData::PlaceOf placeOf;
         /// DECISIONS C61 FT1: file lists with sizes and progress, by hash: those of complete
         /// torrents with something at their target. Those the plan needed and didn't get are
         /// in needFiles() too (the same fetch fills both).

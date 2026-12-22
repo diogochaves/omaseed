@@ -39,6 +39,10 @@ Item {
     property int cursor: 0
     /// The card's width; Fig. 6's 370 unless a caller's rows need more (docs/26's 520).
     property int panelWidth: Theme.space(370)
+    /// What confirming needs isn't known yet: a confirm waits (`waiting`) with the dialog open,
+    /// and the caller confirms again, or asks, once it is (#376).
+    property bool held: false
+    readonly property bool waiting: root._waiting
     /// Called first with every key the dialog sees; answering true takes the key (docs/26's
     /// `j`/`k` between a caller's choice rows). Null: only the dialog's own keys.
     property var keyHandler: null
@@ -56,6 +60,7 @@ Item {
     signal rejected
 
     property bool _opened: false
+    property bool _waiting: false
     property Item _previousFocus: null
     /// Everything `bodyFocusables()` has ever recognised.
     property var _known: []
@@ -68,6 +73,7 @@ Item {
             return;
         root._previousFocus = root.Window.activeFocusItem;
         root.cursor = root.destructive ? 0 : 1;
+        root._waiting = false;
         root._opened = true;
         root.bodyFocusables(); // claim the rows' tab before the first key
         root.forceActiveFocus();
@@ -77,6 +83,7 @@ Item {
         if (!root._opened)
             return;
         root._opened = false;
+        root._waiting = false;
         const previous = root._previousFocus;
         root._previousFocus = null;
         if (previous)
@@ -97,6 +104,10 @@ Item {
     }
 
     function confirm(): void {
+        if (root.held) {
+            root._waiting = true;
+            return;
+        }
         root.close();
         root.accepted();
     }
@@ -132,6 +143,11 @@ Item {
             item = item.parent;
         }
         return -1;
+    }
+
+    /// Forgets a confirm that waits: what it was given for has changed.
+    function stopWaiting(): void {
+        root._waiting = false;
     }
 
     function _collect(item: var, out: var): void {

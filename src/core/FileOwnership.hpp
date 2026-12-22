@@ -24,11 +24,16 @@
 // Paths in and out are the server's, as it writes them ('/' separated, no trailing '/'): a
 // walked file is said under the server folder it was found in. Pure Qt Core.
 //
+// Paths are compared as text and, once readPlaces() ran, by where they really are (FilePlaces,
+// #397): a file another torrent reaches by another path is owned.
+//
 // A walk reads up to `cap` files from disk, so the app never runs one on its main thread (#327:
 // a large folder froze the window, as #314 and #323 did): it calls the *Async forms, or run(),
 // which work on a copy in QThreadPool's global pool and answer on the main thread. A
 // FileOwnership is plain data, safe to copy to a worker; its `localFor` must then be safe to call
 // there too (a snapshot of the probe, never a QObject or a model).
+
+#include "core/FilePlaces.hpp"
 
 #include <QCoreApplication>
 #include <QHash>
@@ -91,7 +96,21 @@ public:
         bool capped = false;  ///< true: stopped after `cap` files; more may be there
     };
 
-    FileOwnership(const QList<OwnershipTorrent> &library, LocalFor localFor);
+    FileOwnership(const QList<OwnershipTorrent> &library,
+                  LocalFor localFor,
+                  FilePlaces places = {});
+
+    /// Where the library's folders really are, with `folders` (server paths) compared besides.
+    /// `atStake`: the files (server paths) a delete or a move may take, looked for across a pool.
+    /// Reads the disk: on a worker. Empty where this machine can't see the server's disks.
+    static FilePlaces readPlaces(const QList<OwnershipTorrent> &library,
+                                 const LocalFor &localFor,
+                                 const QStringList &folders,
+                                 const QStringList &atStake);
+    /// The same for a delete of `hashes`: their files, as far as their lists are known.
+    FilePlaces readPlacesFor(const QStringList &hashes) const;
+    /// Where a server path is, to compare (FilePlaces::key); "" where this machine can't see it.
+    QString placeOf(const QString &serverPath) const;
 
     /// Whether `hash` is in the library.
     bool contains(const QString &hash) const { return m_index.contains(hash); }
@@ -113,6 +132,21 @@ public:
     /// have, in library order: those whose content path lies under one of them, holds one, or
     /// whose save path lies under one.
     QStringList missingFilesFor(const QStringList &folders) const;
+
+    /// missingFilesFor the roots of `hashes`, and the torrents whose content holds one of
+    /// their files outside a root (#376): what a delete of `hashes` needs.
+    QStringList missingFilesForDelete(const QStringList &hashes) const;
+
+    /// How the torrents outside a delete use the files of `hash` (one of it).
+    struct Use
+    {
+        bool used = false;  ///< one of its files is another torrent's too
+        bool doubt = false; ///< a torrent whose list is unknown, with no folder of its own, may
+                            ///< use them; or its own list is unknown and another is beside it
+    };
+    Use usedOutside(const QString &hash, const QSet<QString> &deleting) const;
+    /// Whether the server path `path` is `folder` or under it, by text or by place.
+    bool isAt(const QString &path, const QString &folder) const;
 
     /// What no torrent owns under `folders` (server paths), each walked once. A symlink there
     /// (to a file or a folder) is never followed and never owned.
@@ -175,14 +209,17 @@ private:
     QStringList sharing(const QString &hash, bool needed) const;
     QString localOf(const QString &serverPath) const;
     void buildOwned() const;
+    /// `files`' paths and every folder above them, by text and by place, into `holders`.
+    void addHolders(const QList<File> &files, QSet<QString> *holders) const;
 
     QList<OwnershipTorrent> m_library;
     QHash<QString, qsizetype> m_index;
     LocalFor m_localFor;
+    FilePlaces m_places;
     mutable QHash<QString, QString> m_localCache;
     mutable bool m_ownedBuilt = false;
-    mutable QSet<QString> m_owned;    ///< local paths of every known file
-    mutable QStringList m_ownedWhole; ///< local content paths of unknown lists
+    mutable QSet<QString> m_owned;    ///< local paths of every known file, and their places
+    mutable QStringList m_ownedWhole; ///< local content paths of unknown lists, and their places
 };
 
 } // namespace omaseed::core

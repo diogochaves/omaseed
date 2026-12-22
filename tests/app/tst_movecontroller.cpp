@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -142,7 +143,8 @@ class FilesServer : public QTcpServer
 {
 public:
     QHash<QString, QList<QPair<QString, qint64>>> files;
-    QStringList asked; ///< the hashes whose list was asked for
+    QSet<QString> refused; ///< the hashes whose list is an error (409: not asked again)
+    QStringList asked;     ///< the hashes whose list was asked for
 
     FilesServer()
     {
@@ -168,7 +170,11 @@ public:
                         type = "application/json";
                         body = QJsonDocument(list).toJson(QJsonDocument::Compact);
                     }
-                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: " + type +
+                    const bool refuse =
+                        refused.contains(QUrlQuery(url).queryItemValue(QStringLiteral("hash")));
+                    socket->write((refuse ? QByteArray("HTTP/1.1 409 Conflict")
+                                          : QByteArray("HTTP/1.1 200 OK")) +
+                                  "\r\nContent-Type: " + type +
                                   "\r\nContent-Length: " + QByteArray::number(body.size()) +
                                   "\r\nConnection: close\r\n\r\n" + body);
                     socket->disconnectFromHost();
@@ -689,6 +695,70 @@ private slots:
                                .replace(QStringLiteral(".json"), QStringLiteral(".carry.json"))));
         delete m_move;
         m_move = nullptr;
+    }
+
+    // #397: a file of a torrent that reaches the folder by another path (a symlink here) is not
+    // loose, so the move never carries it off; #376: nor is anything while a list that could name
+    // it can't be read.
+    void anotherPathsFilesAreNotLoose()
+    {
+        QTemporaryDir disks;
+        const QString games = disks.filePath(QStringLiteral("games"));
+        const QString alias = disks.filePath(QStringLiteral("alias"));
+        for (const char *name : {"manual.pdf", "Arcade/rom.bin", "flat.bin"}) {
+            const QString path = games + QLatin1Char('/') + QLatin1String(name);
+            QDir().mkpath(QFileInfo(path).path());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("12345678");
+            file.flush();
+            file.setFileTime(QDateTime::currentDateTime().addDays(-2),
+                             QFileDevice::FileModificationTime);
+        }
+        QVERIFY(QFile::link(games, alias));
+        FilesServer server;
+        QVERIFY(server.isListening());
+        server.files.insert(QStringLiteral("f1"), {{QStringLiteral("flat.bin"), 8}});
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        QJsonObject flat = torrent(QStringLiteral("Flat"), alias, 8);
+        flat.insert(QStringLiteral("content_path"), alias); // no folder of its own
+        qbtfeed::full(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("a1"), torrent(QStringLiteral("Arcade"), alias, 8)},
+                        {QStringLiteral("f1"), flat}});
+        omaseed::core::FreeSpaceProbe probe([](const QString &) {
+            omaseed::core::StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.bytesFree = 500LL << 30;
+            reading.bytesTotal = 1000LL << 30;
+            reading.rootPath = QStringLiteral("/");
+            return reading;
+        });
+        probe.setServer(games, 500LL << 30, omaseed::core::PathMap(), false);
+        m_probe = &probe;
+        const auto loose = [&]() {
+            make();
+            m_move->setServer(QStringLiteral("home"));
+            const auto read = [&]() {
+                return m_move->plan(games, disks.filePath(QStringLiteral("to")), true)
+                    .value(QStringLiteral("loose"))
+                    .toMap();
+            };
+            [&]() {
+                QTRY_VERIFY(read().value(QStringLiteral("state")) != QStringLiteral("reading"));
+            }();
+            return read();
+        };
+        const QVariantMap known = loose();
+        QCOMPARE(known.value(QStringLiteral("state")).toString(), QStringLiteral("done"));
+        QCOMPARE(known.value(QStringLiteral("count")).toInt(), 1); // manual.pdf
+        server.refused.insert(QStringLiteral("f1"));
+        QCOMPARE(loose().value(QStringLiteral("state")).toString(), QStringLiteral("incomplete"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
     }
 
     // DECISIONS C32 D19 (board 51): move back carries back exactly the loose files the move

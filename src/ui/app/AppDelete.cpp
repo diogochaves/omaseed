@@ -15,6 +15,7 @@
 
 #include <QPointer>
 
+#include <algorithm>
 #include <memory>
 
 namespace omaseed::app {
@@ -46,8 +47,9 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
     auto read = std::make_shared<OwnershipRead>(model);
     QPointer<App> self(this);
     QPointer<QObject> guard(context);
-    // Their own lists first: their roots come from them. Then every list a look under those
-    // roots needs (a torrent whose content could lie there).
+    // Their own lists first: their roots come from them. Then where the library's folders really
+    // are (#397, on a worker: it reads the disk), then every list a look at their files needs (a
+    // torrent whose content could lie there, or hold one of them).
     // #346: the client gone mid-read says so; nothing is deleted on lists never read.
     const auto gone = [done]() {
         DeleteKeeps failed;
@@ -62,31 +64,39 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                 gone();
                 return;
             }
-            const FileOwnership ownership(read->library, self->ownershipLocalFor());
-            QStringList roots;
-            for (const QString &hash : hashes)
-                roots << ownership.rootsOf(hash);
-            OwnershipRead::fill(
-                read,
-                self->m_client,
-                self.data(),
-                ownership.missingFilesFor(roots),
-                [self, guard, read, hashes, elsewhere, done, gone](bool ok) {
+            FileOwnership::run<FilePlaces>(
+                FileOwnership(read->library, self->ownershipLocalFor()),
+                [hashes](const FileOwnership &ownership) {
+                    return ownership.readPlacesFor(hashes);
+                },
+                guard.data(),
+                [self, guard, read, hashes, elsewhere, done, gone](const FilePlaces &places) {
                     if (self.isNull() || guard.isNull())
                         return;
-                    if (!ok) {
-                        gone();
-                        return;
-                    }
-                    const QList<OwnershipTorrent> library = read->library;
-                    // The walk reads disk: never on the main thread (#327).
-                    FileOwnership::run<DeleteKeeps>(
-                        FileOwnership(library, self->ownershipLocalFor()),
-                        [library, hashes, elsewhere](const FileOwnership &ownership) {
-                            return DeleteKeeps::check(ownership, library, hashes, elsewhere);
-                        },
-                        guard.data(),
-                        [done](const DeleteKeeps &check) { done(check); });
+                    const FileOwnership ownership(read->library, self->ownershipLocalFor(), places);
+                    OwnershipRead::fill(
+                        read,
+                        self->m_client,
+                        self.data(),
+                        ownership.missingFilesForDelete(hashes),
+                        [self, guard, read, hashes, elsewhere, places, done, gone](bool ok) {
+                            if (self.isNull() || guard.isNull())
+                                return;
+                            if (!ok) {
+                                gone();
+                                return;
+                            }
+                            const QList<OwnershipTorrent> library = read->library;
+                            // The walk reads disk: never on the main thread (#327).
+                            FileOwnership::run<DeleteKeeps>(
+                                FileOwnership(library, self->ownershipLocalFor(), places),
+                                [library, hashes, elsewhere](const FileOwnership &ownership) {
+                                    return DeleteKeeps::check(
+                                        ownership, library, hashes, elsewhere);
+                                },
+                                guard.data(),
+                                [done](const DeleteKeeps &check) { done(check); });
+                        });
                 });
         });
 }
@@ -103,10 +113,15 @@ void App::checkDeleteFolders(const QStringList &hashes)
         QString line;
         if (!check.failure.isEmpty())
             line = tr("omaseed couldn't check %1: %2.").arg(where, check.failure);
-        else if (!check.unreadable().isEmpty())
-            line = tr("Other torrents' files are in %1 and omaseed couldn't read its own file "
-                      "list: nothing done to it.")
-                       .arg(where);
+        else if (const auto left = std::find_if(check.torrents.cbegin(),
+                                                check.torrents.cend(),
+                                                [](const auto &one) { return one.left(); });
+                 left != check.torrents.cend())
+            line = left->filesKnown
+                       ? tr("%1: %2.").arg(left->name, left->leftReason())
+                       : tr("Other torrents' files are in %1 and omaseed couldn't read its own "
+                            "file list: nothing done to it.")
+                             .arg(where);
         else if (!kept.isEmpty())
             line = tr("Also in %1: %2: kept.").arg(where, kept);
         else if (check.unchecked())
@@ -125,7 +140,8 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
         QStringList present;
         QStringList keeping;
         QStringList engine;
-        QStringList unreadable;
+        QStringList left;
+        QStringList leftWhy; // each reason once
         // A torrent the list doesn't hold yet (added a moment ago, before the next sync) can't
         // have its folder checked: the engine deletes it as it always did.
         for (const QString &hash : hashes) {
@@ -137,10 +153,13 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
         for (const DeleteKeeps::Torrent &torrent : check.torrents) {
             if (model->indexOfHash(torrent.hash) < 0)
                 continue;
-            // #346: its folder holds others' files and its own list couldn't be read: neither
-            // the engine's delete nor omaseed's own may run, so it isn't removed at all.
-            if (torrent.unreadable()) {
-                unreadable << torrent.hash;
+            // #346: its folder holds others' files and its own list couldn't be read; #376: or
+            // another torrent's file could go with it. Neither the engine's delete nor omaseed's
+            // own may run, so it isn't removed at all.
+            if (torrent.left()) {
+                left << torrent.hash;
+                if (!leftWhy.contains(torrent.leftReason()))
+                    leftWhy << torrent.leftReason();
                 continue;
             }
             present << torrent.hash;
@@ -163,34 +182,34 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
             failAll(check.failure, true);
             return;
         }
-        if (!unreadable.isEmpty()) {
+        if (!left.isEmpty()) {
             QStringList names;
-            for (const QString &hash : std::as_const(unreadable))
+            for (const QString &hash : std::as_const(left))
                 names << model->torrent(hash).name;
             qWarning().noquote() << QStringLiteral("delete: %1 left: %2")
                                         .arg(names.join(QStringLiteral(", ")),
-                                             DeleteKeeps::unreadableReason());
+                                             leftWhy.join(QStringLiteral("; ")));
             if (!act)
                 Q_EMIT actionFailed(
                     QStringLiteral("deleteWithFiles"),
                     tr("Not deleted: %1: %2")
-                        .arg(names.join(QStringLiteral(", ")), DeleteKeeps::unreadableReason()));
+                        .arg(names.join(QStringLiteral(", ")), leftWhy.join(QStringLiteral("; "))));
             // Not removed: the copy kept for an agent's add back has nothing to bring back.
             if (act)
-                for (const QString &hash : std::as_const(unreadable))
+                for (const QString &hash : std::as_const(left))
                     if (const QString id = act->kept.value(hash); !id.isEmpty())
                         RemovedKeep::forget(id);
             // The agent's answer reads them from the check (AgentDo's delete).
             if (own && keeping.isEmpty())
                 own(check, {});
         }
-        if (present.isEmpty() && !unreadable.isEmpty()) {
+        if (present.isEmpty() && !left.isEmpty()) {
             if (act && act->answered) {
                 ActionOutcome outcome;
                 outcome.action = QStringLiteral("deleteWithFiles");
                 outcome.hashes = hashes;
                 outcome.failedHashes = hashes;
-                outcome.cause = DeleteKeeps::unreadableReason();
+                outcome.cause = leftWhy.join(QStringLiteral("; "));
                 act->answered(outcome);
             }
             return;

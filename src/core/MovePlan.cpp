@@ -524,7 +524,8 @@ MovePlan MovePlan::make(const Input &input)
     QStringList movingHashes;
     for (const Item &item : std::as_const(moving))
         movingHashes << item.hash;
-    const SharedData::Result shared = SharedData::find(movingHashes, rows, input.files);
+    const SharedData::Result shared =
+        SharedData::find(movingHashes, rows, input.files, input.placeOf);
     plan.m_sharedInside = shared.inside;
     for (const QString &hash : shared.needFiles)
         needFiles.insert(hash);

@@ -5,6 +5,22 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Fixed
+
+- **A delete or a move no longer takes files another torrent reaches by another path.** Two
+  torrents saved in `/data/films` and `/alias/films` weren't seen as sharing their files when one
+  folder was a symlink to the other, a bind mount of it, or a pool and the drive under it. Where
+  omaseed sees the disks it now compares where the folders really are: in the delete's question, in
+  the delete itself, in a move's delete of its source copy, and among the files no torrent owns
+  that follow a folder's move. (#397)
+- **A delete waits until it knows who else uses the files.** Confirmed before the server's file
+  lists were in, or with one it didn't give, a delete with files went ahead as if nothing were
+  shared. The confirm now waits, and says so when a list can't be read; an agent's `do delete`,
+  `do remove` and `do move` answer `failed`. A file straight in the save path that another torrent
+  uses is kept. (#376)
+
 ## v0.30.1 — 2026-12-22
 
 ### Fixed

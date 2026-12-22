@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 namespace omaseed::core {
 
 /// One library torrent as SharedData sees it: the server's own paths, never mapped to this
@@ -15,6 +17,10 @@ struct SharedDataRow
     QString savePath;
     QString contentPath;
     qint64 size = 0;
+    /// Where the two paths are on this machine (core::FilePlaces' keys), "" when that isn't
+    /// known: the paths' text alone is compared then. find() fills them from its `placeOf`.
+    QString savePlace = {};
+    QString contentPlace = {};
 };
 
 /// Which torrents use the same data on disk (docs/26 §3, #28). qBittorrent does not know two
@@ -29,8 +35,9 @@ struct SharedDataRow
 ///    that pair is only a candidate (`Relation::NeedsFiles`).
 ///
 /// Paths are compared as the server writes them: a trailing separator trimmed, `\` read as
-/// `/`, case-sensitive. Different paths never share, so hardlinked or reflinked copies (qui's
-/// and cross-seed's link mode) are never flagged: deleting one leaves the other intact.
+/// `/`, case-sensitive; where this machine sees the disks, also by where they really are
+/// (core::FilePlaces, #397: a symlink, a bind mount, a pool). Hardlinked or reflinked copies
+/// (qui's and cross-seed's link mode) are never flagged: deleting one leaves the other intact.
 class SharedData
 {
 public:
@@ -63,6 +70,10 @@ public:
         qint64 insideSize = 0;
     };
 
+    /// Where a path of the server is on this machine, to compare (FilePlaces::key); "" when it
+    /// can't be told.
+    using PlaceOf = std::function<QString(const QString &serverPath)>;
+
     /// `path` as compared: `\` to `/`, trailing `/` trimmed (but `/` stays `/`).
     static QString normalize(const QString &path);
     /// True when `path` is `parent` or lies under it at a path-component boundary.
@@ -76,14 +87,16 @@ public:
     static bool filesOverlap(const SharedDataRow &a,
                              const QStringList &aFiles,
                              const SharedDataRow &b,
-                             const QStringList &bFiles);
+                             const QStringList &bFiles,
+                             const PlaceOf &placeOf = {});
 
     /// The sharers of `selected` in `library`. `files` holds the file lists known so far
     /// (hash → torrents/files names); pairs that need one that is missing are reported in
     /// `needFiles` and count as not sharing.
     static Result find(const QStringList &selected,
                        const QList<SharedDataRow> &library,
-                       const QHash<QString, QStringList> &files = {});
+                       const QHash<QString, QStringList> &files = {},
+                       const PlaceOf &placeOf = {});
 };
 
 } // namespace omaseed::core

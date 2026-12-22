@@ -22,6 +22,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
+#include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
@@ -60,6 +62,7 @@ struct Item
     QString savePath;
     QString fixture; ///< its .torrent in tests/fixtures; "" fails its export
     QList<std::pair<QString, qint64>> files; ///< relative to the save path
+    bool flat = false;                       ///< no folder of its own: content_path is save_path
 };
 
 /// Just enough qBittorrent 5 for a remove: the list, file lists, the export Backup reads, the
@@ -70,6 +73,7 @@ struct Qbt
     QString localSavePath;
     QHash<QString, Item> items;
     QHash<QString, Item> removed; ///< what torrents/delete took, for an add to bring back
+    QSet<QString> unread;         ///< whose torrents/files is an error (409: not asked again)
     QStringList deleteFiles;      ///< each torrents/delete's deleteFiles
     QByteArray lastAdd;
 
@@ -89,7 +93,8 @@ struct Qbt
             {QStringLiteral("save_path"), item.savePath},
             {QStringLiteral("download_path"), QString()},
             {QStringLiteral("has_metadata"), true},
-            {QStringLiteral("content_path"), item.savePath + QLatin1Char('/') + item.name},
+            {QStringLiteral("content_path"),
+             item.flat ? item.savePath : item.savePath + QLatin1Char('/') + item.name},
             {QStringLiteral("added_on"), 1700000000}};
     }
 
@@ -130,6 +135,8 @@ struct Qbt
             return httpResponse(200, "OK", QJsonDocument(out).toJson(QJsonDocument::Compact));
         }
         if (target.startsWith("/api/v2/torrents/files")) {
+            if (unread.contains(query.queryItemValue(QStringLiteral("hash"))))
+                return httpResponse(409, "Conflict", "busy");
             const Item item = items.value(query.queryItemValue(QStringLiteral("hash")));
             QJsonArray files;
             int index = 0;
@@ -247,6 +254,8 @@ private slots:
     void freedBesideTheSize();
     void otherFilesInTheFolderAreKept();
     void anUnseenFolderIsSaid();
+    void aListThatCantBeReadIsFailed();
+    void aSharerByAnotherPathIsFound();
 
 private:
     void start(const omaseed::core::StorageReader &reader = nullptr);
@@ -375,6 +384,70 @@ void TestAppAgentDelete::sharedFilesAreRefused()
     QCOMPARE(with.first().toObject().value(QLatin1String("hash")).toString(), kTwin);
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// #376 (agents#3): kTwin has no folder of its own beside kSingle and may use its file; its list
+// can't be read, so nothing is asked and nothing is deleted, the window's word for it included.
+void TestAppAgentDelete::aListThatCantBeReadIsFailed()
+{
+    Item flat;
+    flat.name = QStringLiteral("Flat");
+    flat.state = QStringLiteral("stoppedUP");
+    flat.savePath = m_qbt.savePath;
+    flat.flat = true;
+    flat.files = {{QStringLiteral("Single.bin"), 50000}};
+    m_qbt.items.insert(kTwin, flat);
+    m_qbt.unread.insert(kTwin);
+    write(path(QStringLiteral("lib/Single.bin")), 50000);
+    start();
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const auto pending = begin(*m_service, deleteJson({kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(pending->replies > 0 || m_app->agentAsk()->isOpen(), 8000);
+    QVERIFY2(!m_app->agentAsk()->isOpen(), "asked without knowing who uses the file");
+    const QJsonObject object = finish(pending);
+    QCOMPARE(codeOf(object), QStringLiteral("failed"));
+    QVERIFY2(messageOf(object).startsWith(
+                 QStringLiteral("omaseed couldn't read the file lists it needs")),
+             qPrintable(messageOf(object)));
+    QCOMPARE(m_app->sharedData({kSingle}).value(QStringLiteral("unread")).toStringList(),
+             QStringList{kTwin});
+
+    // The delete itself stops on it too, whatever asked for it.
+    QSignalSpy failed(m_app.get(), &App::actionFailed);
+    m_app->remove({kSingle}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 5000);
+    QCOMPARE(failed.first().at(1).toString(),
+             QStringLiteral("Not deleted: Single.bin: couldn't read the file list of a torrent "
+                            "beside it: nothing done"));
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+    QVERIFY(QFile::exists(path(QStringLiteral("lib/Single.bin"))));
+}
+
+// #397: kTwin has kSingle's file through a symlink to its folder. The window's question and an
+// agent's refusal both name it; known only once the disk was read (`pending` until then).
+void TestAppAgentDelete::aSharerByAnotherPathIsFound()
+{
+    Item twin = m_qbt.items.value(kSingle);
+    twin.savePath = path(QStringLiteral("alias"));
+    m_qbt.items.insert(kTwin, twin);
+    QVERIFY(QFile::link(m_qbt.savePath, twin.savePath));
+    write(path(QStringLiteral("lib/Single.bin")), 50000);
+    start();
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
+    m_app->sharedData({kSingle}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        m_app->sharedData({kSingle}).value(QStringLiteral("outside")).toStringList(),
+        QStringList{kTwin},
+        5000);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, deleteJson({kSingle}));
+    QCOMPARE(codeOf(object), QStringLiteral("shares-files"));
+
+    // Sent anyway (an answer given before the check): the file stays for the other torrent.
+    m_app->remove({kSingle}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(m_qbt.deleteFiles, QStringList{QStringLiteral("false")}, 5000);
+    QTest::qWait(200);
+    QVERIFY(QFile::exists(path(QStringLiteral("lib/Single.bin"))));
 }
 
 // C53 DF2, DF4: both sharers in one delete; it asks (a hand-edited allow reads as ask), says the

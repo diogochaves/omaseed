@@ -9,7 +9,10 @@
 // paths, never a file another torrent still owns, then `rmdir`s the folders that leaves empty
 // (C15 M17, EmptyFolders). Every other torrent goes to the engine's delete as before, and so
 // does one whose folder this machine can't check (`unchecked`: unseen, a walk stopped at its
-// cap, or its files in the incomplete folder). Pure Qt Core; check() and deleteOwn() read the
+// cap, or its files in the incomplete folder). A file of its own that another torrent uses (#376,
+// #397: straight in the save path too, or by another path to it) also keeps a torrent from the
+// engine's delete; where omaseed can't delete the files itself, or a list it needs couldn't be
+// read, the torrent is left alone and said (`left`). Pure Qt Core; check() and deleteOwn() read the
 // disk, so the app runs them on a worker (FileOwnership::run).
 
 #include "core/FileOwnership.hpp"
@@ -34,6 +37,8 @@ struct DeleteKeeps
         bool capped = false;             ///< the walk stopped at its cap
         bool elsewhere = false;     ///< incomplete, its files in the incomplete folder (not walked)
         bool othersInRoots = false; ///< a torrent outside the delete has files under its roots
+        bool sharesFiles = false;   ///< a torrent outside the delete uses a file of its own
+        bool doubt = false;         ///< an unread list that could say so (FileOwnership::Use)
         bool filesKnown = true;     ///< the server gave its file list
         /// Its folder wasn't checked: what else is in it isn't known.
         bool unchecked() const { return !seen || capped || elsewhere; }
@@ -43,10 +48,21 @@ struct DeleteKeeps
             return seen && !elsewhere && (!kept.isEmpty() || othersInRoots);
         }
         /// omaseed deletes its files itself (the engine removes the torrent only).
-        bool keeping() const { return filesKnown && holdsOthers(); }
+        bool keeping() const
+        {
+            return filesKnown && !left() && (holdsOthers() || (sharesFiles && !elsewhere));
+        }
         /// It would be kept from the engine's delete but its own files aren't known, so omaseed
         /// can't delete them itself: it isn't removed at all (#346).
-        bool unreadable() const { return !filesKnown && holdsOthers(); }
+        bool unreadable() const { return doubt || (!filesKnown && holdsOthers()); }
+        /// It isn't removed at all: unreadable, or another torrent uses its files and this
+        /// machine can't see them to keep those and delete the rest (#376).
+        bool left() const { return unreadable() || (sharesFiles && !seen); }
+        /// Why it was left, for a sentence: unreadableReason(), doubtReason() or sharedReason().
+        QString leftReason() const
+        {
+            return !unreadable() ? sharedReason() : filesKnown ? doubtReason() : unreadableReason();
+        }
     };
     QList<Torrent> torrents; ///< in the delete's order
     /// Not "": the check couldn't be made (the server went away while lists were read), and
@@ -59,18 +75,22 @@ struct DeleteKeeps
     bool unchecked() const;
     /// The torrents omaseed deletes the files of itself, in the delete's order.
     QStringList keeping() const;
-    /// The torrents left alone because their file lists couldn't be read (Torrent::unreadable).
-    QStringList unreadable() const;
+    /// The torrents left alone (Torrent::left).
+    QStringList left() const;
     /// Why an unreadable torrent was left: "couldn't read its file list: nothing done".
     static QString unreadableReason();
+    /// "couldn't read the file list of a torrent beside it: nothing done".
+    static QString doubtReason();
+    /// "another torrent uses its files: nothing done".
+    static QString sharedReason();
     /// checkDelete's failure when the client goes away mid-read.
     static QString serverGoneReason();
     /// Every kept file, each once.
     QList<FileOwnership::File> kept() const;
 
-    /// The check of `hashes` against `ownership` (built from `library`, every list a walk of
-    /// their roots needs already read). `elsewhere`: the ones whose files are in the
-    /// incomplete folder.
+    /// The check of `hashes` against `ownership` (built from `library`, every list
+    /// missingFilesForDelete names already read, and the places readPlacesFor gave). `elsewhere`:
+    /// the ones whose files are in the incomplete folder.
     static DeleteKeeps check(const FileOwnership &ownership,
                              const QList<OwnershipTorrent> &library,
                              const QStringList &hashes,
@@ -92,6 +112,7 @@ struct DeleteKeeps
     /// on disk isn't the size in its torrent's list isn't the torrent's: it stays, in `failed`.
     /// One already gone is no failure. Then the folders below each save path that leaves
     /// empty, `rmdir` only. A file that can't be deleted is in `failed` and the rest goes on.
+    /// Where the files really are is read again here (FilePlaces), as deleteSource does.
     static Deleted deleteOwn(const QList<OwnershipTorrent> &library,
                              const QStringList &hashes,
                              const FileOwnership::LocalFor &localFor);

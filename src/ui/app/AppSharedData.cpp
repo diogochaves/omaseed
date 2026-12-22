@@ -3,6 +3,7 @@
 // Kept out of App.cpp so it reads as one piece; the declarations sit at the end of App.hpp.
 #include "ui/app/App.hpp"
 
+#include "core/FileOwnership.hpp"
 #include "core/Format.hpp"
 #include "core/SharedData.hpp"
 #include "core/engines/qbt/QbtTranslate.hpp"
@@ -43,8 +44,14 @@ QString withoutTrailingSlash(QString path)
 
 QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
 {
-    if (fresh)
+    if (fresh) {
         m_sharedFiles.clear();
+        m_sharedUnread.clear();
+        m_sharedPlaces = {};
+        m_sharedPlacesFor.clear();
+        m_sharedPlacesBusy = false;
+        ++m_sharedPlacesRead; // one still running answers nothing
+    }
 
     TorrentModel *model = m_engine->torrents();
     QList<SharedDataRow> library;
@@ -54,10 +61,24 @@ QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
         library.append({torrent.hash, torrent.savePath, torrent.contentPath, torrent.size});
     }
 
-    const SharedData::Result found = SharedData::find(hashes, library, m_sharedFiles);
+    QStringList unread;
+    const bool placing = readSharedPlaces(hashes, &unread);
+    // C14 E11: by text alone where this machine can't see the server's disks.
+    const SharedData::PlaceOf placeOf = [this](const QString &serverPath) {
+        const QString local = m_freeSpace.localPathFor(serverPath);
+        return local.isEmpty() ? QString() : m_sharedPlaces.key(SharedData::normalize(local));
+    };
+    const SharedData::Result found = SharedData::find(
+        hashes,
+        library,
+        m_sharedFiles,
+        m_demoMode || !m_freeSpace.seesServerDisks() ? SharedData::PlaceOf() : placeOf);
 
     // The no-root case: fetch what is missing, once, and say when it is in.
-    const bool pending = fetchSharedFiles(found.needFiles);
+    const bool pending = fetchSharedFiles(found.needFiles) || placing;
+    for (const QString &hash : found.needFiles)
+        if (m_sharedUnread.contains(hash) && !unread.contains(hash))
+            unread << hash;
     const auto sharerMap = [&](const QString &hash) {
         const Torrent &torrent = model->torrent(hash);
         return QVariantMap{
@@ -93,14 +114,98 @@ QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
         {QStringLiteral("diskSize"), found.diskSize},
         {QStringLiteral("diskSizeWithOutside"), found.diskSizeWithOutside},
         {QStringLiteral("pending"), pending},
+        {QStringLiteral("unread"), unread},
     };
+}
+
+void App::refuseUnread(const QString &action)
+{
+    Q_EMIT actionFailed(action,
+                        tr("Not changed: omaseed couldn't read the file lists it needs from %1 to "
+                           "know whether another torrent uses these files.")
+                            .arg(serverName()));
+}
+
+bool App::readSharedPlaces(const QStringList &hashes, QStringList *unread)
+{
+    if (m_demoMode || !m_hasServer || !m_freeSpace.seesServerDisks())
+        return false;
+    TorrentModel *model = m_engine->torrents();
+    QList<OwnershipTorrent> library;
+    library.reserve(model->count());
+    QSet<QString> saves;
+    QStringList folders;
+    for (int row = 0; row < model->count(); ++row) {
+        const Torrent &torrent = model->torrentAt(row);
+        OwnershipTorrent one;
+        one.hash = torrent.hash;
+        one.name = torrent.name;
+        one.savePath = torrent.savePath;
+        one.contentPath = torrent.contentPath;
+        library.append(one);
+        if (saves.contains(torrent.savePath))
+            continue;
+        saves.insert(torrent.savePath);
+        if (const QString local = m_freeSpace.localPathFor(torrent.savePath); !local.isEmpty())
+            folders << local;
+    }
+    QStringList atStake;
+    bool lookAcross = false;
+    if (m_sharedPlaces.knows(folders)) {
+        QStringList own;
+        for (const QString &hash : hashes)
+            if (model->indexOfHash(hash) >= 0)
+                if (const QString local = m_freeSpace.localPathFor(model->torrent(hash).savePath);
+                    !local.isEmpty())
+                    own << local;
+        if (!m_sharedPlaces.acrossPool(own))
+            return false;
+        // A pool shows a drive's files as its own: only the files themselves tell (FilePlaces).
+        if (fetchSharedFiles(hashes))
+            return true;
+        for (const QString &hash : hashes)
+            if (m_sharedUnread.contains(hash))
+                *unread << hash;
+        lookAcross = !m_sharedPlacesFor.contains(QSet<QString>(hashes.cbegin(), hashes.cend()));
+        if (!lookAcross)
+            return false;
+        for (const QString &hash : hashes) {
+            if (model->indexOfHash(hash) < 0)
+                continue;
+            const QString save = SharedData::normalize(model->torrent(hash).savePath);
+            for (const QString &name : m_sharedFiles.value(hash))
+                atStake << save + QLatin1Char('/') + name;
+        }
+    }
+    if (m_sharedPlacesBusy)
+        return true;
+    m_sharedPlacesBusy = true;
+    const quint64 turn = ++m_sharedPlacesRead;
+    const FileOwnership::LocalFor localFor = ownershipLocalFor();
+    FileOwnership::run<FilePlaces>(
+        FileOwnership(library, localFor),
+        [library, localFor, atStake](const FileOwnership &) {
+            return FileOwnership::readPlaces(library, localFor, {}, atStake);
+        },
+        this,
+        [this, turn, lookAcross, hashes](const FilePlaces &places) {
+            if (turn != m_sharedPlacesRead)
+                return;
+            m_sharedPlacesBusy = false;
+            m_sharedPlaces = places;
+            m_sharedPlacesFor.clear();
+            if (lookAcross)
+                m_sharedPlacesFor = QSet<QString>(hashes.cbegin(), hashes.cend());
+            Q_EMIT sharedFilesLoaded();
+        });
+    return true;
 }
 
 bool App::fetchSharedFiles(const QStringList &hashes)
 {
     bool pending = false;
     for (const QString &hash : hashes) {
-        if (m_sharedFiles.contains(hash))
+        if (m_sharedFiles.contains(hash) || m_sharedUnread.contains(hash))
             continue;
         if (m_demoMode) {
             // Demo rows have no server to ask. A list a test gave (`patchDemoFiles`) comes in
@@ -125,13 +230,20 @@ bool App::fetchSharedFiles(const QStringList &hashes)
         m_sharedFilesInFlight.insert(hash);
         m_client->files(hash)->then(this, [this, hash](const Result<QList<ContentFile>> &result) {
             m_sharedFilesInFlight.remove(hash);
+            // Gone meanwhile: it shares nothing, and asking again would only be refused again.
+            // Any other error says nothing about its files (#376): it stays unread, and
+            // whoever asked says so instead of going ahead.
+            if (result.isError() && result.error().kind() != ApiError::Kind::NotFound &&
+                m_engine->torrents()->indexOfHash(hash) >= 0) {
+                m_sharedUnread.insert(hash);
+                Q_EMIT sharedFilesLoaded();
+                return;
+            }
             QStringList names;
             if (!result.isError()) {
                 for (const ContentFile &file : result.value())
                     names.append(file.path);
             }
-            // A refusal (the torrent went away meanwhile) is cached as "no files": it
-            // shares nothing, and asking again would only be refused again.
             m_sharedFiles.insert(hash, names);
             Q_EMIT sharedFilesLoaded();
         });
@@ -148,6 +260,8 @@ QHash<QString, QStringList> App::fileListsOf(const QStringList &hashes, bool *pe
     for (const QString &hash : hashes) {
         if (const auto found = m_sharedFiles.constFind(hash); found != m_sharedFiles.constEnd())
             out.insert(hash, found.value());
+        else if (m_sharedUnread.contains(hash) && pending != nullptr)
+            *pending = true; // #376: never "no files"; the caller gives up and says so
         else if (!m_sharedFilesInFlight.contains(hash) && (m_demoMode || !m_hasServer))
             out.insert(hash, {}); // nothing to ask: no files known, so it meets nothing
     }

@@ -159,7 +159,10 @@ Palette {
     /// A change whose shared-data check has its answer: applied, or, when it would move files
     /// from under torrents outside it, handed on through `sharedMoveFound`.
     function _settle(change: var, shared: var): void {
-        if ((shared.outside ?? []).length > 0)
+        // #376: a list the server didn't give: who else uses the files isn't known.
+        if ((shared.unread ?? []).length > 0)
+            App.refuseUnread("setCategory");
+        else if ((shared.outside ?? []).length > 0)
             root.sharedMoveFound(change.hashes, change.name, change.create, change.moved);
         else
             root._apply(change);

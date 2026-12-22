@@ -53,11 +53,11 @@ QStringList DeleteKeeps::keeping() const
     return out;
 }
 
-QStringList DeleteKeeps::unreadable() const
+QStringList DeleteKeeps::left() const
 {
     QStringList out;
     for (const Torrent &torrent : torrents)
-        if (torrent.unreadable())
+        if (torrent.left())
             out << torrent.hash;
     return out;
 }
@@ -65,6 +65,16 @@ QStringList DeleteKeeps::unreadable() const
 QString DeleteKeeps::unreadableReason()
 {
     return QStringLiteral("couldn't read its file list: nothing done");
+}
+
+QString DeleteKeeps::doubtReason()
+{
+    return QStringLiteral("couldn't read the file list of a torrent beside it: nothing done");
+}
+
+QString DeleteKeeps::sharedReason()
+{
+    return QStringLiteral("another torrent uses its files: nothing done");
 }
 
 QString DeleteKeeps::serverGoneReason()
@@ -111,11 +121,18 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
         // A torrent outside the delete with files under these roots: the engine's delete of
         // the folder would take them too, so omaseed deletes this one's files itself.
         const QStringList roots = ownership.rootsOf(hash);
-        const auto underRoots = [&roots](const QString &path) {
-            return std::any_of(roots.cbegin(), roots.cend(), [&path](const QString &root) {
-                return SharedData::isUnder(path, root);
+        const auto underRoots = [&roots, &ownership](const QString &path) {
+            return std::any_of(roots.cbegin(), roots.cend(), [&](const QString &root) {
+                return ownership.isAt(path, root);
             });
         };
+        // #376, #397: a file of its own that one of them uses, wherever it is; the files of one
+        // still downloading elsewhere aren't there.
+        if (!torrent.elsewhere) {
+            const FileOwnership::Use use = ownership.usedOutside(hash, deleting);
+            torrent.sharesFiles = use.used;
+            torrent.doubt = use.doubt;
+        }
         for (const OwnershipTorrent &other : library) {
             if (deleting.contains(other.hash) || torrent.othersInRoots)
                 continue;
@@ -123,8 +140,8 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
                 const QString content = ownership.contentPath(other.hash);
                 torrent.othersInRoots =
                     underRoots(content) ||
-                    std::any_of(roots.cbegin(), roots.cend(), [&content](const QString &root) {
-                        return SharedData::isUnder(root, content);
+                    std::any_of(roots.cbegin(), roots.cend(), [&](const QString &root) {
+                        return ownership.isAt(root, content);
                     });
                 continue;
             }
@@ -151,7 +168,10 @@ DeleteKeeps::Deleted DeleteKeeps::deleteOwn(const QList<OwnershipTorrent> &libra
     for (const OwnershipTorrent &torrent : library)
         if (!deleting.contains(torrent.hash))
             rest << torrent;
-    const FileOwnership others(rest, localFor);
+    // Compared by where the files are too, read from the disk now: a file one of them reaches
+    // by another path stays (#397).
+    const FilePlaces places = FileOwnership(library, localFor).readPlacesFor(hashes);
+    const FileOwnership others(rest, localFor, places);
 
     // `size`: the size its torrent's list gives, checked against the file's own before it
     // goes (-1: none to check, qBittorrent's `.parts`).
@@ -266,32 +286,39 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
 
     // C61 FT3: who owns what, read again now: the library as it is after the re-point. A torrent
     // still at the source (an outside sharer, or this one pointed back) owns its paths there.
-    const FileOwnership ownership(library, localFor);
+    // By where the files are too (#397): one of them may reach the source by another path.
+    QStringList atStake;
+    for (const OwnershipFile &file : files)
+        atStake << QDir::cleanPath(serverSave + QLatin1Char('/') + relativeOf(file.path));
+    const FilePlaces places =
+        FileOwnership::readPlaces(library, localFor, {serverSave, targetSave}, atStake);
+    const FileOwnership ownership(library, localFor, places);
+    QList<OwnershipTorrent> rest;
+    for (const OwnershipTorrent &other : library)
+        if (other.hash != hash)
+            rest << other;
+    const FileOwnership others(rest, localFor, places);
+    // The torrent itself, by its text only: its file at the target being this very one is
+    // SecondCopy's to find and say.
+    const FileOwnership byText(library, localFor);
     // Who, by name, for FT6's "its copy in FROM stays: NAME seeds it".
-    const auto ownersOf = [&](const QString &local) {
+    const auto ownersOf = [&](const QString &server) {
         QStringList names;
         for (const OwnershipTorrent &other : library) {
             if (other.hash == hash)
                 continue;
-            const QString otherSave =
-                SharedData::normalize(localFor(SharedData::normalize(other.savePath)));
-            if (otherSave.isEmpty())
-                continue;
-            if (!other.filesKnown) {
-                const QString content =
-                    other.contentPath.isEmpty()
-                        ? otherSave + QLatin1Char('/') + other.name
-                        : SharedData::normalize(localFor(SharedData::normalize(other.contentPath)));
-                if (!content.isEmpty() && (local == content || SharedData::isUnder(local, content)))
-                    names << other.name;
-                continue;
-            }
-            for (const OwnershipFile &file : other.files)
-                if (QDir::cleanPath(otherSave + QLatin1Char('/') + relativeOf(file.path)) ==
-                    local) {
-                    names << other.name;
-                    break;
-                }
+            const QList<FileOwnership::File> theirs = ownership.filesOf(other.hash);
+            const bool owns =
+                other.filesKnown
+                    ? std::any_of(theirs.cbegin(),
+                                  theirs.cend(),
+                                  [&](const FileOwnership::File &file) {
+                                      return file.path == server || ownership.placeOf(file.path) ==
+                                                                        ownership.placeOf(server);
+                                  })
+                    : ownership.isAt(server, ownership.contentPath(other.hash));
+            if (owns)
+                names << other.name;
         }
         return names;
     };
@@ -316,8 +343,8 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
             if (!roots.contains(root))
                 roots << root;
         }
-        if (ownership.owns(local)) {
-            for (const QString &name : ownersOf(local))
+        if (byText.owns(local) || others.owns(local)) {
+            for (const QString &name : ownersOf(server))
                 if (!out.sharedWith.contains(name))
                     out.sharedWith << name;
             continue; // C61 FT6: a torrent still uses it; it stays

@@ -34,6 +34,8 @@ QList<Entry> read(const QString &path)
         if (fields.size() <= 4)
             continue;
         Entry entry;
+        entry.id = fields.at(0).toInt();
+        entry.root = unescape(fields.at(3));
         entry.majMin = fields.at(2);
         entry.mountPoint = unescape(fields.at(4));
         const qsizetype dash = fields.indexOf(QStringLiteral("-"), 5);

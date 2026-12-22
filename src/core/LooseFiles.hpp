@@ -19,12 +19,13 @@
 // - loose: everything else. The preflight's list is the dry run: these are what would move.
 //
 // Matching is on the content path, never only the save path (qui fixed that false positive in
-// April 2026). Paths are compared as written, case-sensitive.
+// April 2026). Paths are compared as written, case-sensitive, and by where they really are.
 //
 // For a server whose disks this machine can't see, onServer() names what qBittorrent lists of
 // the folder that no torrent owns (DECISIONS C16 L13, #102): names only, so nothing is recent,
 // unknown or carried; they stay where they are.
 
+#include "core/FilePlaces.hpp"
 #include "core/ServerFolder.hpp"
 
 #include <QDateTime>
@@ -83,12 +84,14 @@ public:
     /// Walks `folder`. `owned` are local paths: a torrent's content path (a folder covers
     /// everything below it, a file only itself) and the files of torrents added without a
     /// subfolder. `now` and `minAge` decide what is recent. `stop`, called now and then, ends
-    /// the walk early when it returns true.
+    /// the walk early when it returns true. With `places` (#397), a file owned by another path to
+    /// it (a symlink, a bind mount, a pool) is owned.
     static Result scan(const QString &folder,
                        const QStringList &owned,
                        const QDateTime &now,
                        std::chrono::seconds minAge = std::chrono::minutes(15),
-                       const std::function<bool()> &stop = {});
+                       const std::function<bool()> &stop = {},
+                       const FilePlaces &places = {});
 
     struct OnServer
     {

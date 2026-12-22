@@ -21,6 +21,10 @@ import Omaseed.Kit
 // torrents. The button says what will happen. When every sharer is in the selection a dim
 // line says they share one copy, and the size counts it once. The files question comes before
 // #24 T6's last-seed line.
+//
+// #376: with the files toggle on, a confirm waits (`held`) until it is known who else uses the
+// files, as a category change does (CategoryPalette): then the delete goes, or the question
+// shows. A list the server didn't give keeps it held, and the dialog says so.
 ConfirmDialog {
     id: root
 
@@ -42,6 +46,8 @@ ConfirmDialog {
 
     /// The files question is asked: files on, and torrents outside the selection share them.
     readonly property bool asking: alsoDelete.checked && (root._shared.outside ?? []).length > 0
+    /// #376: the server didn't give a file list the question needs, so it has no answer.
+    readonly property bool unread: alsoDelete.checked && (root._shared.unread ?? []).length > 0
     /// The pick: 0 keeps the shared files, 1 deletes them with the torrents that share them.
     readonly property alias choice: sharedChoice.choice
     /// What "delete those too" adds to the delete.
@@ -62,6 +68,7 @@ ConfirmDialog {
         return root.hashes.length === 1 ? qsTr("delete, keep files") : qsTr("delete %1").arg(root.hashes.length);
     }
     destructive: true
+    held: alsoDelete.checked && root._shared.pending === true || root.unread
     keyHandler: event => {
         if (!root.asking || sharedChoice.activeFocus)
             return false;
@@ -152,7 +159,10 @@ ConfirmDialog {
         Layout.fillWidth: true
         text: qsTr("also delete files from disk")
 
-        onToggled: root._flipped = true
+        onToggled: {
+            root._flipped = true;
+            root.stopWaiting();
+        }
     }
 
     // #28: who else uses these files, and what to do about it.
@@ -200,6 +210,17 @@ ConfirmDialog {
         wrapMode: Text.WordWrap
     }
 
+    // #376: a confirm that waits, or can't be.
+    Label {
+        Layout.fillWidth: true
+        dim: true
+        size: "small"
+        text: root.unread ? qsTr("omaseed couldn't read the file lists it needs from %1 to know whether another torrent uses these files.").arg(
+                                App.serverName) : qsTr("Checking whether another torrent uses these files…")
+        visible: root.unread || root.waiting
+        wrapMode: Text.WordWrap
+    }
+
     // C56 RF2: what else is in their folders stays.
     Label {
         Layout.fillWidth: true
@@ -217,8 +238,16 @@ ConfirmDialog {
         }
 
         function onSharedFilesLoaded(): void {
-            if (root.opened)
-                root._shared = App.sharedData(root.hashes);
+            if (!root.opened)
+                return;
+            root._shared = App.sharedData(root.hashes);
+            if (!root.waiting || root.held)
+                return;
+            // Known now: nothing to ask, so the delete goes; else the question is the answer.
+            if (root.asking)
+                root.stopWaiting();
+            else
+                root.confirm();
         }
 
         target: App

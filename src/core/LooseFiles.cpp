@@ -32,6 +32,7 @@ struct Walk
     QDateTime now;
     std::chrono::seconds minAge;
     const std::function<bool()> *stop = nullptr;
+    const FilePlaces *places = nullptr;
     LooseFiles::Result result;
     int sinceAsked = 0;
 
@@ -90,7 +91,7 @@ struct Walk
             if (stopped())
                 return;
             const QString at = clean(info.absoluteFilePath());
-            if (owned.contains(at))
+            if (owned.contains(at) || owned.contains(places->key(at)))
                 continue;
             if (info.isSymLink()) {
                 add(info, LooseFile::Verdict::Unknown, tr("a link"));
@@ -161,23 +162,28 @@ LooseFiles::Result LooseFiles::scan(const QString &folder,
                                     const QStringList &owned,
                                     const QDateTime &now,
                                     std::chrono::seconds minAge,
-                                    const std::function<bool()> &stop)
+                                    const std::function<bool()> &stop,
+                                    const FilePlaces &places)
 {
     Walk walk;
     walk.root = clean(folder);
     walk.now = now;
     walk.minAge = minAge;
     walk.stop = &stop;
-    for (const QString &path : owned)
+    walk.places = &places;
+    for (const QString &path : owned) {
         walk.owned.insert(clean(path));
+        walk.owned.insert(places.key(clean(path)));
+    }
 
     // A folder inside a torrent's content is all the torrent's.
-    for (QString up = walk.root; !up.isEmpty(); up = QFileInfo(up).path()) {
-        if (walk.owned.contains(up))
-            return walk.result;
-        if (up == QLatin1String("/") || up == QLatin1String("."))
-            break;
+    for (QString up : {walk.root, places.key(walk.root)}) {
+        for (; !up.isEmpty(); up.truncate(std::max<qsizetype>(0, up.lastIndexOf(QLatin1Char('/')))))
+            if (walk.owned.contains(up))
+                return walk.result;
     }
+    if (walk.owned.contains(QStringLiteral("/")))
+        return walk.result;
 
     const QFileInfo root(walk.root);
     if (!root.isDir() || !root.isReadable() || !root.isExecutable()) {

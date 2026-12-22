@@ -2454,12 +2454,17 @@ private:
 public:
     /// `hashes` against the library: `{sharing: [{hash, name, sharers: [{hash, name, tracker,
     /// stateText, ratioText, missingFiles}]}], outside: [hash], insideCount, insideSize,
-    /// diskSize, diskSizeWithOutside, pending}`. `sharing` lists the selected torrents with
-    /// sharers outside `hashes`; `inside*` the ones that share among themselves. The file
-    /// lists a no-root torrent needs are fetched in the background (`pending` until then) and
-    /// `sharedFilesLoaded` says when a new call would answer differently. `fresh` forgets the
-    /// file lists fetched before.
+    /// diskSize, diskSizeWithOutside, pending, unread: [hash]}`. `sharing` lists the selected
+    /// torrents with sharers outside `hashes`; `inside*` the ones that share among themselves. The
+    /// file lists a no-root torrent needs are fetched in the background, and where the library's
+    /// folders really are is read on a worker (#397, core::FilePlaces; `pending` until both are
+    /// in), and `sharedFilesLoaded` says when a new call would answer differently. `unread`: the
+    /// torrents whose lists were needed and the server didn't give (#376): then the answer isn't
+    /// known, and nothing may be deleted or moved on it. `fresh` forgets what was read before.
     Q_INVOKABLE QVariantMap sharedData(const QStringList &hashes, bool fresh = false);
+    /// #376: `actionFailed` for a change that would move files and that sharedData couldn't
+    /// settle (`unread`): nothing was sent.
+    Q_INVOKABLE void refuseUnread(const QString &action);
     /// The file list (torrents/files names) a `sharedData` call read for `hash`, "" when it
     /// read none: a no-root sharer's, for C56 RF4's per-file look.
     QStringList sharedFilesOf(const QString &hash) const { return m_sharedFiles.value(hash); }
@@ -2498,7 +2503,16 @@ Q_SIGNALS:
     void sharedFilesLoaded();
 
 private:
+    /// Reads where the library's folders are (#397) when they aren't known, or when the files of
+    /// `hashes` must be looked for across a pool; true while that is awaited. Their own lists
+    /// that couldn't be read go in `unread`.
+    bool readSharedPlaces(const QStringList &hashes, QStringList *unread);
+    core::FilePlaces m_sharedPlaces;
+    QSet<QString> m_sharedPlacesFor; ///< the torrents whose files were looked for across a pool
+    bool m_sharedPlacesBusy = false;
+    quint64 m_sharedPlacesRead = 0; ///< which read is the latest
     QHash<QString, QStringList> m_sharedFiles;
+    QSet<QString> m_sharedUnread; ///< lists the server didn't give (#376), until `fresh`
     QSet<QString> m_sharedFilesInFlight;
     QHash<QString, QStringList> m_demoSharedFiles;
     /// Fetches the file lists of `hashes` not yet in m_sharedFiles; true while any is awaited.

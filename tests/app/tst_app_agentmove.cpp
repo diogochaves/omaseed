@@ -455,8 +455,10 @@ void TestAppAgentMove::askedAllowedStartsAJobByAnAgent()
     QCOMPARE(object.value(QLatin1String("outcome")).toString(),
              QStringLiteral("Moving 1 torrent to %1: omaseed moves follows it").arg(music));
     QTRY_COMPARE_WITH_TIMEOUT(sent("/api/v2/torrents/setLocation"), 1, 5000);
-    QCOMPARE(m_app->move()->job()->spec().value(QStringLiteral("by")).toString(),
-             QStringLiteral("agent"));
+    // The stand-in may have landed it by now: its record then says who, below.
+    if (m_app->move()->history().isEmpty())
+        QCOMPARE(m_app->move()->job()->spec().value(QStringLiteral("by")).toString(),
+                 QStringLiteral("agent"));
 
     // It lands: the record keeps who started it, the story says so, and the strip.
     QTRY_VERIFY_WITH_TIMEOUT(!m_app->move()->history().isEmpty(), 8000);
