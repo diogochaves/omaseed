@@ -46,6 +46,7 @@ private slots:
     void aServerWithoutTheModeCallIsFlipped();
     void aBurstEndsAtItsTimeAfterASuspend();
     void aBurstsEndIsOneMomentInAnyZone();
+    void anEditedServersSetIsLookedAtAgain();
 };
 
 namespace {
@@ -628,6 +629,47 @@ void TestAltPresets::aBurstsEndIsOneMomentInAnyZone()
     old.setStore(store);
     old.setServer(QStringLiteral("public"));
     QCOMPARE(old.burstUntil(), QDateTime(QDate(2026, 12, 8), QTime(14, 0)));
+}
+
+// #395, C70 SS2: an edit of the server may point it at another machine: a burst running there is
+// looked at again, and goes on only where the set is still burst's.
+void TestAltPresets::anEditedServersSetIsLookedAtAgain()
+{
+    const auto edited = [](Stand &at) {
+        at.presets.leaveServer(); // as App tells of it: the same server's id, its list read again
+        at.prefs.reset();
+        at.state.setConnected(false);
+        at.presets.setServer(QStringLiteral("public"));
+        at.state.setConnected(true);
+        at.prefs.reload();
+        [&at]() { QTRY_VERIFY(at.prefs.isLoaded()); }();
+    };
+    for (const int minutes : {60, 0}) {
+        // The same machine (its login or its name): the burst goes on, to its end.
+        Stand at;
+        at.burst(minutes);
+        edited(at);
+        QTest::qWait(150);
+        QVERIFY(at.presets.burstOn());
+        QVERIFY(at.posts.isEmpty());
+        if (minutes > 0) {
+            at.now = at.now.addSecs(61 * 60);
+            QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+            QVERIFY(at.holdsTurtle());
+        }
+
+        // Another machine: its own set, never written over.
+        Stand moved;
+        moved.burst(minutes);
+        moved.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+        moved.set.insert(QStringLiteral("alt_up_limit"), 90 * 1024);
+        edited(moved);
+        QTRY_VERIFY(!moved.presets.burstOn());
+        moved.now = moved.now.addSecs(61 * 60);
+        QTest::qWait(150);
+        QVERIFY(moved.posts.isEmpty());
+        QCOMPARE(moved.dl(), 900 * 1024);
+    }
 }
 
 QTEST_MAIN(TestAltPresets)

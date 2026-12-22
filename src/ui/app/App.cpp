@@ -151,6 +151,7 @@ App::App(QObject *parent)
     m_altPresets->setPreferences(m_prefs);
     m_altPresets->setGlobalState(m_engine->globalState());
     m_altSpeed->setPresets(m_altPresets);
+    connect(this, &App::serverLeft, m_altPresets, &AltPresets::leaveServer);
     m_altPresets->setStore(StateFile::readSection(QStringLiteral("altPresets")));
     connect(m_altPresets, &AltPresets::storeChanged, this, [this]() {
         writeStateSection(QStringLiteral("altPresets"), m_altPresets->store());

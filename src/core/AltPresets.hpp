@@ -95,6 +95,9 @@ public:
     /// The server omaseed is on ("" for none, the demo, first run). A burst left running on
     /// it is looked at once its preferences have answered.
     void setServer(const QString &id);
+    /// The server is left, or edited (C70 SS2; App::serverLeft): a pick still reading the turtle
+    /// is dropped, and a burst here is looked at again once a server of this id answers.
+    void leaveServer();
 
     /// Every server's presets and running burst, as state.json keeps them.
     QJsonObject store() const { return m_store; }
@@ -196,6 +199,7 @@ private:
     QJsonObject m_store;
     QString m_server;
     bool m_recovered = false;
+    bool m_stayed = false;  ///< left by an edit: the same server, as far as is known
     bool m_endOwed = false; ///< endBurst() was asked for this burst
     quint64 m_picks = 0;    ///< picks made: what a write that lands looks at for a newer one
     int m_writes = 0;

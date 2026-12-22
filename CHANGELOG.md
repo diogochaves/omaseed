@@ -25,6 +25,8 @@ before it will tag a release.
   ran on for as long as the computer had been asleep. (#395)
 - **A burst started on the night the clocks go back lasts its hour.** Its end was kept as a time of day,
   which comes twice that night, and the first had just passed. (#395)
+- **Pointing a server at another machine during a burst leaves that machine's limits alone.** The burst's
+  end wrote the first one's turtle there. (#395)
 - **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
   now noted before they are sent. A torrent you added yourself is still left alone.

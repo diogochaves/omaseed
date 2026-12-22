@@ -9,6 +9,7 @@
 #include <QJsonValue>
 
 #include <memory>
+#include <utility>
 
 namespace omaseed::core {
 
@@ -105,6 +106,7 @@ void AltPresets::setServer(const QString &id)
         return;
     m_server = id;
     m_recovered = false;
+    m_stayed = false;
     m_endOwed = false;
     ++m_picks;
     m_timer.stop();
@@ -112,10 +114,19 @@ void AltPresets::setServer(const QString &id)
     recover();
 }
 
+void AltPresets::leaveServer()
+{
+    m_timer.stop();
+    m_recovered = false;
+    m_stayed = true; // until setServer() has another
+    ++m_picks;
+}
+
 void AltPresets::setStore(const QJsonObject &store)
 {
     m_store = store;
     m_recovered = false;
+    m_stayed = false;
     m_endOwed = false;
     Q_EMIT changed();
     recover();
@@ -632,6 +643,7 @@ void AltPresets::recover()
     if (m_recovered || !isLoaded() || !m_state || !m_state->connected())
         return;
     m_recovered = true;
+    const bool stayed = std::exchange(m_stayed, false);
     const QJsonObject run = running();
     if (run.isEmpty())
         return;
@@ -644,7 +656,9 @@ void AltPresets::recover()
         return;
     }
     const QDateTime until = burstUntil();
-    if (until.isValid() && until > now())
+    // One "until I stop it" goes on through an edit of the server; one from an earlier run or
+    // visit is ended.
+    if (until.isValid() ? until > now() : stayed && !m_endOwed)
         armTimer();
     else
         endBurst();

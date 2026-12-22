@@ -4603,3 +4603,6 @@ Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
   off by a switch or an edit of the server is not said.
 - **BU4.** A burst ends when the wall clock says the time the chip shows, looked at every 30 s: after a
   suspend, or a clock that was set, within that of waking. An hour asleep counts as an hour.
+- **BU5** (C70 SS2). An edit of the server during a burst looks at the set again before anything is
+  written: still burst's, the burst goes on, "until I stop it" included; anything else is another
+  machine's, or someone's own, and the burst is forgotten.
