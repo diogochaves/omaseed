@@ -193,8 +193,8 @@ struct Qbt
             for (const QString &hash :
                  form.queryItemValue(QStringLiteral("hashes")).split(QLatin1Char('|')))
                 if (items.contains(hash))
-                    items[hash].savePath =
-                        form.queryItemValue(QStringLiteral("location"), QUrl::FullyDecoded);
+                    items[hash].savePath = QDir::cleanPath( // as qBittorrent keeps it
+                        form.queryItemValue(QStringLiteral("location"), QUrl::FullyDecoded));
             return httpResponse(200, "OK", "");
         }
         if (target.startsWith("/api/v2/torrents/categories"))
@@ -310,6 +310,8 @@ private slots:
     void aLineThatPointsAtTheFilesRefusesTheirDelete();
     void aLineThatPointsElsewhereRefusesNothing();
     void aDeleteWaitsToSeeWhereALocatePointed();
+    void aFolderSpelledAnotherWayIsSeen_data();
+    void aFolderSpelledAnotherWayIsSeen();
 
 private:
     void start(bool viaEnv = true, int count = 2);
@@ -977,6 +979,10 @@ void TestAppAgentPlan::aLineThatPointsAtTheFilesRefusesTheirDelete_data()
         << QStringLiteral(R"({"action":"locate","torrents":["X"],"to":"A"},)"
                           R"({"action":"delete","torrents":["Y"]})")
         << true << 1 << shares;
+    QTest::newRow("locate by another spelling, then delete")
+        << QStringLiteral(R"({"action":"locate","torrents":["X"],"to":"S"},)"
+                          R"({"action":"delete","torrents":["Y"]})")
+        << true << 1 << shares;
     QTest::newRow("delete, then locate")
         << QStringLiteral(R"({"action":"delete","torrents":["Y"]},)"
                           R"({"action":"locate","torrents":["X"],"to":"D"})")
@@ -1025,6 +1031,7 @@ void TestAppAgentPlan::aLineThatPointsAtTheFilesRefusesTheirDelete()
         .replace(QStringLiteral("\"Y\""), QStringLiteral("\"%1\"").arg(twin.left(8)))
         .replace(QStringLiteral("\"D\""), QStringLiteral("\"%1\"").arg(there))
         .replace(QStringLiteral("\"A\""), QStringLiteral("\"%1\"").arg(alias))
+        .replace(QStringLiteral("\"S\""), QStringLiteral("\"%1/../other\"").arg(there))
         .replace(QStringLiteral("\"E\""),
                  QStringLiteral("\"%1\"").arg(path(QStringLiteral("empty"))));
     const QJsonObject object =
@@ -1104,6 +1111,42 @@ void TestAppAgentPlan::aDeleteWaitsToSeeWhereALocatePointed()
     QCOMPARE(failed.size(), 1);
     QCOMPARE(failed.first().toObject().value(QLatin1String("code")).toString(),
              QStringLiteral("shares-files"));
+}
+
+void TestAppAgentPlan::aFolderSpelledAnotherWayIsSeen_data()
+{
+    QTest::addColumn<QString>("spelled"); // under the home of the test
+    QTest::newRow("two slashes") << QStringLiteral("/other");
+    QTest::newRow("up and down again") << QStringLiteral("lib/../other");
+    QTest::newRow("a slash at its end") << QStringLiteral("other/");
+}
+
+// #389: the server says the folder its own way, and the lines after the locate go on.
+void TestAppAgentPlan::aFolderSpelledAnotherWayIsSeen()
+{
+    QFETCH(QString, spelled);
+    const QString twin = QString(40, QLatin1Char('d'));
+    const QString before = path(QStringLiteral("before"));
+    Item item = m_qbt.items.value(kSingle);
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = before;
+    m_qbt.items.insert(twin, item);
+    QVERIFY(writeFile(before + QStringLiteral("/Single.bin"), 50000));
+    QVERIFY(writeFile(path(QStringLiteral("other/Single.bin")), 50000));
+    start(true, 3);
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(
+        *m_service,
+        planJson(QStringLiteral(R"({"lines":[{"action":"locate","torrents":["%1"],"to":"%2"},)"
+                                R"({"action":"delete","torrents":["%3"]}]})")
+                     .arg(kSingle.left(8), path(spelled), twin.left(8))));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    ask->allow({QStringLiteral("1:") + twin});
+    const QJsonObject object = finish(pending);
+    QCOMPARE(lineOf(object, 0).value(QLatin1String("done")).toArray().size(), 1);
+    QCOMPARE(lineOf(object, 1).value(QLatin1String("done")).toArray().size(), 1);
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentPlan)

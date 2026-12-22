@@ -33,6 +33,7 @@
 #include "ui/app/App.hpp"
 
 #include <QDateTime>
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1182,12 +1183,15 @@ void AgentDo::planWhenSeen(const std::shared_ptr<PlanRun> &run,
                            const std::function<void()> &onward)
 {
     core::SyncEngine *sync = m_app->engine();
-    const auto seen = [sync, run]() {
+    // The server says a folder its own way, without the line's "//" or "..".
+    const auto folderOf = [](const QString &path) {
+        return QDir::cleanPath(core::SharedData::normalize(path));
+    };
+    const auto seen = [sync, run, folderOf]() {
         const core::TorrentModel *model = sync->torrents();
         for (auto it = run->located.cbegin(); it != run->located.cend(); ++it)
             if (const int row = model->indexOfHash(it.key());
-                row >= 0 && core::SharedData::normalize(model->torrentAt(row).savePath) !=
-                                core::SharedData::normalize(it.value()))
+                row >= 0 && folderOf(model->torrentAt(row).savePath) != folderOf(it.value()))
                 return false;
         return true;
     };
