@@ -225,6 +225,7 @@ void MoveController::leaveServer()
     for (const QJsonObject &spec : std::exchange(m_pending, {}))
         m_left << spec.value(QStringLiteral("title")).toString();
     // Not left to setServer(): after an edit the server is the same one there (#385).
+    m_rechecksCut += rechecksLeft();
     m_rechecks.clear();
     m_recheckStarts.clear();
     m_recheckHash.clear();
@@ -237,16 +238,23 @@ void MoveController::leaveServer()
 void MoveController::sayLeft()
 {
     const QStringList left = std::exchange(m_left, {});
-    if (left.isEmpty())
+    const int rechecks = std::exchange(m_rechecksCut, 0);
+    if (left.isEmpty() && rechecks == 0)
         return;
     const QString why = tr("the server was switched");
     for (const QString &title : left)
         Q_EMIT note(tr("%1 wasn't moved: %2").arg(title, why), {}, true);
-    Q_EMIT movesLeft(
-        {{QStringLiteral("kind"), QStringLiteral("failed")},
-         {QStringLiteral("mark"), QStringLiteral("✕")},
-         {QStringLiteral("headline"), tr("%1 didn't move").arg(left.join(QStringLiteral(", ")))},
-         {QStringLiteral("line"), why}});
+    QStringList headline; // one strip for both
+    if (!left.isEmpty())
+        headline << tr("%1 didn't move").arg(left.join(QStringLiteral(", ")));
+    if (rechecks > 0) {
+        headline << tr("Rechecking after the move ended with %1 left").arg(rechecks);
+        Q_EMIT note(headline.constLast() + QStringLiteral(": ") + why, {}, true);
+    }
+    Q_EMIT movesLeft({{QStringLiteral("kind"), QStringLiteral("failed")},
+                      {QStringLiteral("mark"), QStringLiteral("✕")},
+                      {QStringLiteral("headline"), headline.join(QStringLiteral(" · "))},
+                      {QStringLiteral("line"), why}});
 }
 
 core::MoveHistory MoveController::historyOf(const QString &serverId) const

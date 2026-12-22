@@ -4473,7 +4473,8 @@ Assumed while the maintainer was away, to confirm.
   once that server is on show again.
 - **SS7.** A move accepted but still waiting for its torrents' file lists is not kept for later: it
   ends with its server, and the strip on the next one says so ("Big Film didn't move", "the server
-  was switched"). One already started stays in its own server's journal, as before.
+  was switched"). One already started stays in its own server's journal, as before. A failed move's
+  rechecks one by one end the same way, said beside it: "Rechecking after the move ended with 2 left".
 - **SS8.** SS4's add sheet follows the switch only until its add is pressed. An add waiting for its
   file list (#193) ends with its server and is said as failed; the sheet, if still open, keeps what
   was typed, now for the server on show. The steps after an add (names, file choices, start) end

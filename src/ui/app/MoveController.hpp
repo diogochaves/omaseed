@@ -142,7 +142,7 @@ public:
     void reloadHistory();
     /// #385 (DECISIONS C70): that server is about to be left, or edited. The moves waiting for its
     /// lists end here; setServer() says so (movesLeft()), once the window is on the next one.
-    /// The rechecks one by one end too.
+    /// The rechecks one by one end too, said with them.
     void leaveServer();
     QString serverId() const { return m_serverId; }
     /// The server's engine (board 47 §E, C25 K21–K23): where a failed move is learnt, how many
@@ -367,8 +367,9 @@ Q_SIGNALS:
     /// core::ActionOutcome's fields by name (`action` "move" or "moveBack", `hashes`,
     /// `failedHashes`, `name`, `failedName`, `target`, `cause`, `details`).
     void outcome(const QVariantMap &outcome);
-    /// #385: moves that ended with their server before they started, as the strip's words
-    /// (ActionOutcomes::reportWords()): no marks, the rows are another server's by now.
+    /// #385: moves that ended with their server before they started, and rechecks left, as the
+    /// strip's words (ActionOutcomes::reportWords()): no marks, the rows are another server's by
+    /// now.
     void movesLeft(const QVariantMap &words);
     void historyChanged();
 
@@ -524,6 +525,7 @@ private:
     QHash<QString, QDateTime> m_ownMoveEndedAt;
     QList<QJsonObject> m_pending; ///< starts waiting for file lists or listings, in order
     QStringList m_left;           ///< leaveServer()'s, by title, for setServer() to say
+    int m_rechecksCut = 0;        ///< and how many rechecks it ended
     void sayLeft();
     QStringList m_replace;  ///< C28 (#176): replaceNext()'s, for the next start
     QString m_nextBy;       ///< C45 V18: startNextBy()'s, for the next start

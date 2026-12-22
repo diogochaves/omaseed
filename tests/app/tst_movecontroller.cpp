@@ -3199,6 +3199,8 @@ private slots:
         QCOMPARE(m_move->rechecksLeft(), 2);
 
         QSignalSpy changed(m_move, &MoveController::rechecksChanged);
+        QSignalSpy left(m_move, &MoveController::movesLeft);
+        QSignalSpy notes(m_move, &MoveController::note);
         m_move->leaveServer();
         m_move->setServer(QStringLiteral("home")); // edited: the same server
         // There a1 is complete and not checking, as one just rechecked is.
@@ -3208,6 +3210,17 @@ private slots:
         QCOMPARE(server.calls, QStringList{QStringLiteral("recheck a1")});
         QCOMPARE(m_move->rechecksLeft(), 0);
         QCOMPARE(changed.count(), 1);
+        // C70 SS1: it says so, a1's start with it.
+        QCOMPARE(left.count(), 1);
+        const QVariantMap words = left.first().at(0).toMap();
+        QCOMPARE(words.value(QStringLiteral("headline")).toString(),
+                 QStringLiteral("Rechecking after the move ended with 2 left"));
+        QCOMPARE(words.value(QStringLiteral("line")).toString(),
+                 QStringLiteral("the server was switched"));
+        QCOMPARE(notes.count(), 1);
+        QCOMPARE(
+            notes.first().at(0).toString(),
+            QStringLiteral("Rechecking after the move ended with 2 left: the server was switched"));
         m_engine->setClient(nullptr);
     }
 
