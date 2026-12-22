@@ -2342,8 +2342,13 @@ bool MoveController::awaitDisks()
 
 void MoveController::disksAnswered()
 {
-    if (!m_disksWait || awaitDisks())
+    if (!m_disksWait)
         return;
+    if (awaitDisks()) {
+        if (m_hooks.readSavePath)
+            m_hooks.readSavePath();
+        return;
+    }
     m_disksWait = false;
     // As a queued one (replan()): never known, it isn't sent where a file would be replaced.
     if (disksNeverKnown() && m_features.moveReplacesFile) {

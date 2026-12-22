@@ -79,6 +79,7 @@ public:
     /// torrent `moving` meanwhile. qBittorrent's own set location changes it as the move lands
     /// (#248 step A).
     int landAfterPolls = 0;
+    int preferencesLost = 0; ///< the next this many reads of its preferences fail
     QHash<QString, std::pair<QString, int>> landing; ///< hash → its new path, polls left
 
 protected:
@@ -227,7 +228,12 @@ private:
         } else if (path == QLatin1String("app/webapiVersion")) {
             body = "2.15.1";
         } else if (path == QLatin1String("app/preferences")) {
-            body = json(QJsonObject{{QStringLiteral("save_path"), QStringLiteral("/srv/lib")}});
+            if (preferencesLost > 0) {
+                --preferencesLost;
+                status = "400 Bad Request";
+            } else {
+                body = json(QJsonObject{{QStringLiteral("save_path"), QStringLiteral("/srv/lib")}});
+            }
         } else if (path == QLatin1String("sync/maindata")) {
             body = maindata();
         } else if (path == QLatin1String("torrents/setCategory") ||
@@ -317,6 +323,7 @@ private slots:
     void theTagWasRemoved();
     void aLocationSetOutsideIsAPlace();
     void omaseedsOwnMoveIsNoPlace();
+    void aMoveReadsThePreferencesAgain();
     void omaseedsMoveLandingInThePollIsNoPlace();
     void aMoveLandedAMinuteAgoIsNoPlace();
     void autoManagementsMoveIsTheServersByCategory();
@@ -743,6 +750,22 @@ void TestAppEdits::omaseedsOwnMoveIsNoPlace()
     QTRY_VERIFY_WITH_TIMEOUT(app.move()->history().lastFor(server.single) != nullptr, 3000);
     QVERIFY(waitPolls(server, 2));
     QVERIFY(entriesOf(app, server.single, StoryEntry::What::Place).isEmpty());
+    app.engine()->stop();
+}
+
+// #388: a move waits for the server's save path, which its preferences bring. A read of them that
+// failed is made again for it: nothing else reads them while the server answers.
+void TestAppEdits::aMoveReadsThePreferencesAgain()
+{
+    EditServer server;
+    server.preferencesLost = 1;
+    App app;
+    QVERIFY(startOn(app, server));
+    QTRY_VERIFY(!app.serverPrefs()->loadError().isEmpty());
+    const int before = server.polls;
+    QVERIFY(app.move()->startSelection({server.single}, QStringLiteral("/srv/moved"), QString()));
+    QTRY_VERIFY(server.posts.contains(QStringLiteral("torrents/setLocation")));
+    QVERIFY2(server.polls - before < 15, qPrintable(QString::number(server.polls - before)));
     app.engine()->stop();
 }
 

@@ -110,6 +110,8 @@ public:
     {
         core::SyncEngine *engine = nullptr;
         const core::FreeSpaceProbe *probe = nullptr;
+        /// Reads the server's save path again if its read failed, for a move that waits on it.
+        std::function<void()> readSavePath;
         std::function<qint64()> lowDiskBytes;
         std::function<QString()> serverName;
         /// The server's engine by name ("Transmission"); qBittorrent when empty (C25 K11).

@@ -20,6 +20,11 @@ void App::setUpMove()
     MoveController::Hooks hooks;
     hooks.engine = m_engine;
     hooks.probe = &m_freeSpace;
+    // #388: read on connecting, and nothing else asks again while the server answers.
+    hooks.readSavePath = [this]() {
+        if (!m_prefs->isLoaded() && !m_prefs->isLoading())
+            m_prefs->reload();
+    };
     hooks.lowDiskBytes = [this]() { return qint64(lowDiskThresholdGiB()) * 1024 * 1024 * 1024; };
     hooks.serverName = [this]() { return m_hasServer ? m_server.name : QString(); };
     hooks.engineName = [this]() { return serverEngineName(); };
