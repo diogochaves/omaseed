@@ -34,10 +34,10 @@ public:
     QString name;
     qint64 totalSize = 0;
     QList<TorrentFileEntry> files;
-    /// BEP-47 pad files (`attr` holding 'p'), in the order the info lists them, each with its
-    /// path under the torrent's root as `files` has it (libtorrent's are `.pad/<size>`). Kept
-    /// apart so `files` stays qBittorrent's numbering; Transmission counts them as files
-    /// (DECISIONS C62 XC1, XC2).
+    /// BEP-47 pad files (`attr` holding 'p') and BitComet's (by name), in the order the info lists
+    /// them, each with its path under the torrent's root as `files` has it (libtorrent's are
+    /// `.pad/<size>`). Kept apart so `files` stays qBittorrent's numbering; Transmission counts
+    /// them as files (DECISIONS C62 XC1, XC2).
     QList<TorrentFileEntry> padFiles;
     /// Each of `files`' place in the list an engine that counts padding numbers. A v2-only
     /// torrent's too, though its info names no padding: libtorrent puts one after each file

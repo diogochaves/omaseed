@@ -257,6 +257,7 @@ private Q_SLOTS:
     void refusedNeverSent();
     void padsWrittenBeforeAdd();
     void padConflictKeepsStopped();
+    void bitCometPaddingIsWrittenToo(); // #386
     void unseenHybridStaysShort();
     void renamedTopFolderGetsThePads();
     // #383, #386: a record's numbers leave the padding out, Transmission's count it
@@ -1592,6 +1593,43 @@ void TestTransmissionTorrentsImport::padsWrittenBeforeAdd()
         QCOMPARE(in.readAll(), QByteArray(int(pad.size), '\0'));
     }
     QVERIFY(m_held.value(r.infohashV1).running);
+}
+
+// BitComet's padding, a name and no `attr`: qBittorrent never wrote it either, and Transmission's
+// check wants it as it does a hybrid's.
+void TestTransmissionTorrentsImport::bitCometPaddingIsWrittenToo()
+{
+    const QByteArray pad("_____padding_file_0_if you see this file");
+    const auto entry = [](const QByteArray &name, qint64 size) {
+        return bencode::Value(
+            bencode::Dict{{"length", bencode::Value(size)}, {"path", pathOf({name})}});
+    };
+    const bencode::Dict info{
+        {"files",
+         bencode::Value(bencode::List{entry("a.bin", 100), entry(pad, 16284), entry("b.bin", 50)})},
+        {"name", bencode::Value(QByteArray("bc"))},
+        {"piece length", bencode::Value(kPiece)},
+        {"pieces", bencode::Value(QByteArray(2 * 20, 'p'))}};
+    const QByteArray bytes =
+        bencode::encode(bencode::Value(bencode::Dict{{"info", bencode::Value(info)}}));
+    TorrentRecord r = recordOfBytes(bytes);
+    r.priorities = {1, 0};
+    m_raw.insert(r.id, bytes);
+    const TorrentsBackup::Contents contents = write({r}, {}, EngineKind::Qbittorrent);
+    const LibraryCrossing::Shapes shapes = TorrentShapes::read(contents);
+
+    const QString local = m_dir.filePath(QStringLiteral("seen"));
+    QVERIFY(QDir().mkpath(local + QStringLiteral("/bc")));
+    const Import::Outcome outcome =
+        run(contents, Import::plan(contents, {}, {}, shapes), seeing(local));
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.padded, QStringList({r.name}));
+    QFile in(local + QStringLiteral("/bc/") + QString::fromUtf8(pad));
+    QVERIFY(in.open(QIODevice::ReadOnly));
+    QCOMPARE(in.readAll(), QByteArray(16284, '\0'));
+    // b.bin is the one unticked: Transmission's third.
+    const QJsonObject sent = callsOf(QStringLiteral("torrent_add")).constFirst().params;
+    QCOMPARE(sent.value(QStringLiteral("files_unwanted")).toArray(), (QJsonArray{2}));
 }
 
 void TestTransmissionTorrentsImport::padConflictKeepsStopped()

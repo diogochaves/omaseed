@@ -110,8 +110,10 @@ TorrentFile TorrentFile::parse(const QByteArray &data, QString *errorMessage)
             file.size = entry.value("length").toInteger();
             // BEP-47 pad files ("attr" containing 'p') only align the next file to a piece
             // boundary. qBittorrent hides them and numbers the real files without them; they
-            // are kept apart for what Transmission makes of them (C62 XC1, XC2).
-            if (entry.value("attr").toString().contains('p')) {
+            // are kept apart for what Transmission makes of them (C62 XC1, XC2). BitComet's
+            // have only their name (#386).
+            if (entry.value("attr").toString().contains('p') ||
+                FileNumbers::isBitCometPadding(file.path)) {
                 result.padFiles.append(file);
                 result.numbers.addPadding();
                 continue;

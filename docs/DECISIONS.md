@@ -4528,6 +4528,10 @@ length and drops any other without a word.
 - **FN5** (#386). Padding takes the choice of the file before it, in an add, an import and the Files
   tab. It fills that file's last piece: left wanted beside a skipped file, it has Transmission
   download the piece and count it missing. On Deluge it changes nothing.
+- **FN6** (#386). Padding in a `.torrent` is what libtorrent takes for it, as qBittorrent then hides
+  it: `attr` with `p`, or `_____padding_file_` anywhere in the path (BitComet's, with no `attr`).
+  A `.pad/` folder without `attr` is files. BitComet's is written for a Transmission as a hybrid's
+  is (C62 XC2): qBittorrent never had it on disk.
 
 ## C74 — What an import may take for its own (#384, #387; assumed 2026-12-22)
 

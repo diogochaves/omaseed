@@ -107,6 +107,7 @@ private slots:
     void multiFileUnicodePathsJoinWithSlash();
     void magnetLinkIncludesHashNameAndTrackers();
     void padFilesAreLeftOut();
+    void bitCometPaddingIsLeftOut();        // #386
     void padFilesOfAHybridAreKeptApart();   // #257, C62 XC1
     void numbersMapTheListWithItsPadding(); // #383, #386
     void filesKeepTheirMetainfoOrder();
@@ -242,6 +243,44 @@ void TestTorrentFile::padFilesAreLeftOut()
     QCOMPARE(torrent.totalSize, qint64(25000));
     QCOMPARE(torrent.padFiles.size(), 1);
     QVERIFY(!torrent.isHybrid());
+}
+
+// #386: BitComet's padding has a name and no `attr`. libtorrent takes it for padding wherever the
+// name is in the path, so qBittorrent lists only the files; a `.pad/` folder without `attr` is the
+// person's to libtorrent (seen on 2.1.3).
+void TestTorrentFile::bitCometPaddingIsLeftOut()
+{
+    const auto entry = [](const QByteArrayList &parts, qint64 size) {
+        bencode::List path;
+        for (const QByteArray &part : parts)
+            path.append(bencode::Value(part));
+        return bencode::Value(
+            bencode::Dict{{"length", bencode::Value(size)}, {"path", bencode::Value(path)}});
+    };
+    const QByteArray padding("_____padding_file_0_if you see this file, please update");
+    const bencode::List list{entry({"a.bin"}, 100),
+                             entry({padding}, 16284),
+                             entry({"b.bin"}, 16000),
+                             entry({"x", "my" + padding, "y"}, 384),
+                             entry({".pad", "16284"}, 16284),
+                             entry({"_____PADDING_FILE_1_"}, 50)};
+    const bencode::Dict info{{"files", bencode::Value(list)},
+                             {"name", bencode::Value(QByteArray("bc"))},
+                             {"piece length", bencode::Value(qint64(16384))},
+                             {"pieces", bencode::Value(QByteArray(4 * 20, 'p'))}};
+    const TorrentFile torrent =
+        TorrentFile::parse(bencode::encode(bencode::Dict{{"info", bencode::Value(info)}}));
+    QVERIFY(torrent.isValid());
+    QStringList files;
+    for (const auto &file : torrent.files)
+        files.append(file.path);
+    QCOMPARE(files, QStringList({"a.bin", "b.bin", ".pad/16284", "_____PADDING_FILE_1_"}));
+    QCOMPARE(torrent.totalSize, qint64(100 + 16000 + 16284 + 50));
+    QCOMPARE(torrent.padFiles.size(), 2);
+    QCOMPARE(torrent.padFiles.at(0).path, QString::fromUtf8(padding));
+    QCOMPARE(torrent.numbers.toListed(1), 2);
+    QCOMPARE(torrent.numbers.toListed(2), 4);
+    QVERIFY(FileNumbers::isPadding(QStringLiteral("bc/x/my_____padding_file_0_/y")));
 }
 
 // C62 XC1, XC2: a hybrid's pad files, named after their size, kept beside the files (which

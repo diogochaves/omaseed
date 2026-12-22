@@ -32,6 +32,9 @@ public:
     /// Padding by its name: libtorrent's `.pad/<size>` (qBittorrent's creator, every hybrid on
     /// a Deluge) or BitComet's `_____padding_file_`. `size` below 0: not known.
     static bool isPadding(const QString &path, qint64 size = -1);
+    /// BitComet's padding, which its .torrent marks by name alone: libtorrent's own rule, the
+    /// name anywhere in the path. A `.pad/` without BEP-47's `attr` is a file to libtorrent.
+    static bool isBitCometPadding(const QString &path);
 
     int files() const { return int(m_at.size()); }
     int listed() const { return m_listed; }

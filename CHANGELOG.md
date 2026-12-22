@@ -21,7 +21,9 @@ before it will tag a release.
   was skipped, or none for a magnet on Deluge. New names given in the add
   failed on it for the same reason. An import's file choices went wrong the same way, and choices
   that don't fit the torrent's files are now left out and said. Unticking a file on Transmission
-  also takes its padding, or it still downloaded the file's last piece. (#386)
+  also takes its padding, or it still downloaded the file's last piece. BitComet's padding, which
+  only its name tells, is known too: on qBittorrent the choices in such a torrent went to the wrong
+  files, and an import could look for its files in the wrong folder. (#386)
 - **An export from Deluge or Transmission no longer records renames that never happened.** Those two
   count a torrent's padding (the filler some torrents, hybrids most of all, carry between their
   files) as files. The export paired that list with the real files, so a file read as renamed to
