@@ -159,9 +159,13 @@ private slots:
     void aLostAnswerIsNotTheEnd();
     void aServerSwitchStopsIt();
     void aServerSwitchWhileItIsPutBackStopsIt();
+    void aSwitchBeforeTheRemoveIsAnsweredLeavesAWayBack();
+    void aSwitchBeforeTheAddIsAnsweredLeavesAWayBack();
+    void aSwitchBeforeTheLastStepIsAnsweredIsNotBack();
     void repeatedPieceLayersGoBackWhole();
 
 private:
+    void switchTo(const QUrl &url);
     AddAgainJob::Input input() const;
     AddAgainJob::Outcome run(const AddAgainJob::Input &input);
 
@@ -355,6 +359,70 @@ void TestAddAgainJob::aServerSwitchWhileItIsPutBackStopsIt()
     const AddAgainJob::Outcome outcome = run(input());
     QVERIFY(!outcome.ok);
     QCOMPARE(outcome.hash, m_server->hash);
+    QCOMPARE(other.requests.size(), 0);
+}
+
+// As App::applyServer does it: the login goes first, and cancels what is out while the address is
+// still this server's.
+void TestAddAgainJob::switchTo(const QUrl &url)
+{
+    m_engine->clearAuth();
+    m_engine->setBaseUrl(url);
+}
+
+// #389: qBittorrent takes the remove, and only its answer is dropped by the switch.
+void TestAddAgainJob::aSwitchBeforeTheRemoveIsAnsweredLeavesAWayBack()
+{
+    StandIn other(fixture(QStringLiteral("single_file_v1.torrent")));
+    other.present = false;
+    m_server->onDelete = [&]() {
+        m_server->hold = true;
+        QTimer::singleShot(0, this, [&]() { switchTo(other.url()); });
+    };
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QVERIFY(!m_server->present);
+    QCOMPARE(RemovedKeep::list().size(), 1);
+    QCOMPARE(outcome.keptId, RemovedKeep::list().constFirst().id);
+    QCOMPARE(outcome.error, QStringLiteral("the server was switched before it was back"));
+    QCOMPARE(other.requests.size(), 0);
+    QCOMPARE(m_deleted, QStringList());
+}
+
+// The add may be in: it isn't called refused.
+void TestAddAgainJob::aSwitchBeforeTheAddIsAnsweredLeavesAWayBack()
+{
+    StandIn other(fixture(QStringLiteral("single_file_v1.torrent")));
+    m_onStep = [&](const QString &what) {
+        if (what != QLatin1String("adding"))
+            return;
+        m_server->hold = true;
+        QTimer::singleShot(0, this, [&]() { switchTo(other.url()); });
+    };
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QCOMPARE(outcome.error, QStringLiteral("the server was switched before it was back"));
+    QCOMPARE(RemovedKeep::list().size(), 1);
+    QCOMPARE(outcome.keptId, RemovedKeep::list().constFirst().id);
+    QCOMPARE(other.requests.size(), 0);
+}
+
+// Its start was still out: it isn't known to run again, so the job says it was cut short.
+void TestAddAgainJob::aSwitchBeforeTheLastStepIsAnsweredIsNotBack()
+{
+    StandIn other(fixture(QStringLiteral("single_file_v1.torrent")));
+    m_server->state = QStringLiteral("stalledUP");
+    m_onStep = [&](const QString &what) {
+        if (what != QLatin1String("starting"))
+            return;
+        m_server->hold = true;
+        QTimer::singleShot(0, this, [&]() { switchTo(other.url()); });
+    };
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QCOMPARE(outcome.error, QStringLiteral("the server was switched before it was back"));
+    QCOMPARE(outcome.hash, m_server->hash);
+    QCOMPARE(RemovedKeep::list().size(), 1);
     QCOMPARE(other.requests.size(), 0);
 }
 

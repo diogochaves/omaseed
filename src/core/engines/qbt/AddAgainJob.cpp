@@ -20,6 +20,13 @@ void log(const QString &text)
     qInfo().noquote() << QStringLiteral("free space: %1").arg(text);
 }
 
+/// Whether `error` says nothing of what was asked: lost on the way, or dropped by a switch to
+/// another server, whose clearAuth() cancels it while the address is still this one's (#389).
+bool unknown(const ApiError &error)
+{
+    return error.isTransient() || error.kind() == ApiError::Kind::Cancelled;
+}
+
 } // namespace
 
 AddAgainJob::AddAgainJob(QbtEngine *engine, QObject *parent)
@@ -172,8 +179,8 @@ void AddAgainJob::keepAndRemove()
         ->then(this, [this](const Result<QByteArray> &r) {
             if (switched())
                 return;
-            // An answer lost on the way says nothing of the remove: the list does.
-            if (r.isError() && !r.error().isTransient()) {
+            // Not known: the list says whether it is gone, or the switch ends it there.
+            if (r.isError() && !unknown(r.error())) {
                 forgetKept();
                 finish(r.error().toString());
                 return;
@@ -223,8 +230,8 @@ void AddAgainJob::add()
         ->then(this, [this](const Result<QByteArray> &r) {
             if (switched())
                 return;
-            // A lost answer: the add may be in, and the list says so.
-            if (r.isError() && !r.error().isTransient()) {
+            // Not known: the add may be in, and the list says so.
+            if (r.isError() && !unknown(r.error())) {
                 finish(tr("qBittorrent refused the add: %1").arg(r.error().toString()));
                 return;
             }
@@ -261,16 +268,22 @@ void AddAgainJob::restore()
     const QString hash = m_outcome.hash;
     // One step after another; a refusal is a warning, the rest still runs.
     auto steps = std::make_shared<QList<std::function<void(std::function<void()>)>>>();
-    auto warn = [this](const QString &what, const Result<QByteArray> &r) {
-        if (r.isError())
-            m_outcome.warnings.append(QStringLiteral("%1: %2").arg(what, r.error().toString()));
-    };
+    auto after =
+        [this](const QString &what, const Result<QByteArray> &r, const std::function<void()> &go) {
+            if (r.isError())
+                m_outcome.warnings.append(QStringLiteral("%1: %2").arg(what, r.error().toString()));
+            // Dropped by a switch: its new address is there by the next turn, for switched() to
+            // see.
+            if (r.error().kind() == ApiError::Kind::Cancelled)
+                QTimer::singleShot(0, this, go);
+            else
+                go();
+        };
     for (const TorrentRecord::Rename &rename : std::as_const(m_record.renamed)) {
-        steps->append([this, hash, rename, warn](std::function<void()> go) {
+        steps->append([this, hash, rename, after](std::function<void()> go) {
             m_client->torrentsRenameFile(hash, rename.from, rename.to)
-                ->then(this, [warn, go](const Result<QByteArray> &r) {
-                    warn(QStringLiteral("rename"), r);
-                    go();
+                ->then(this, [after, go](const Result<QByteArray> &r) {
+                    after(QStringLiteral("rename"), r, go);
                 });
         });
     }
@@ -278,18 +291,17 @@ void AddAgainJob::restore()
     for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
         const int priority = it.key();
         const QList<int> files = it.value();
-        steps->append([this, hash, priority, files, warn](std::function<void()> go) {
+        steps->append([this, hash, priority, files, after](std::function<void()> go) {
             m_client->torrentsSetFilePrio(hash, files, priority)
-                ->then(this, [warn, go](const Result<QByteArray> &r) {
-                    warn(QStringLiteral("file priorities"), r);
-                    go();
+                ->then(this, [after, go](const Result<QByteArray> &r) {
+                    after(QStringLiteral("file priorities"), r, go);
                 });
         });
     }
     const TorrentRecord &r = m_record;
     if (r.ratioLimit != -2 || r.seedingTimeLimit != -2 || r.inactiveSeedingTimeLimit != -2 ||
         (!r.shareLimitAction.isEmpty() && r.shareLimitAction != QLatin1String("Default"))) {
-        steps->append([this, hash, warn](std::function<void()> go) {
+        steps->append([this, hash, after](std::function<void()> go) {
             std::optional<QbtClient::ShareLimitAction> action;
             if (QbtTranslate::features(m_apiVersion).shareLimitAction())
                 action = QbtClient::shareLimitActionFromName(m_record.shareLimitAction);
@@ -299,18 +311,16 @@ void AddAgainJob::restore()
                                          m_record.seedingTimeLimit,
                                          m_record.inactiveSeedingTimeLimit,
                                          action)
-                ->then(this, [warn, go](const Result<QByteArray> &x) {
-                    warn(QStringLiteral("share limits"), x);
-                    go();
+                ->then(this, [after, go](const Result<QByteArray> &x) {
+                    after(QStringLiteral("share limits"), x, go);
                 });
         });
     }
     if (r.started()) {
-        steps->append([this, hash, warn](std::function<void()> go) {
+        steps->append([this, hash, after](std::function<void()> go) {
             Q_EMIT step(QStringLiteral("starting"));
-            m_client->torrentsStart({hash})->then(this, [warn, go](const Result<QByteArray> &x) {
-                warn(QStringLiteral("start"), x);
-                go();
+            m_client->torrentsStart({hash})->then(this, [after, go](const Result<QByteArray> &x) {
+                after(QStringLiteral("start"), x, go);
             });
         });
     }

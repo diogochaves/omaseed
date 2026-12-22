@@ -51,7 +51,7 @@ before it will tag a release.
   between lost it with its names, selection and tags. It is now kept on disk first, as an
   agent's remove is, for 30 days: the strip offers **add back**, and so does Settings › General ›
   Agents after a restart. Switching servers halfway stops it, where it used to carry on against the
-  other server. A v2 torrent with identical files is no longer refused when it goes back. (#389)
+  other server, and the way back stays even while the remove is still unanswered. A v2 torrent with identical files is no longer refused when it goes back. (#389)
 - **"Add it again" frees only what is skipped now.** After "Free the space…" had been opened once, a
   later "add it again" went by that first list: a file ticked and downloaded since was deleted.
   The files are now read again each time, and once more right before the remove. (#389)
