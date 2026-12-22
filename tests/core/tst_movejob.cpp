@@ -1800,6 +1800,25 @@ private slots:
         QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
     }
 
+    void aCheckCutAtItsPaceIsNotBelievedWhenSeenOnce()
+    {
+        // #379: one attempt read at two polls was cut with long to go. A later one seen once is no
+        // second time of the same: it proves nothing, however often it comes.
+        m_library.add(1, 200 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        const QList<QList<double>> attempts{{0.02, 0.04}, {0.02}, {0.02}, {0.02}};
+        for (const QList<double> &seen : attempts) {
+            m_job->onRecheckResult({hashOf(1)}, ApiError());
+            for (const double read : seen)
+                checkingPoll(1, read);
+            stoppedPoll(1);
+            QVERIFY(m_checked.isEmpty());
+        }
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+    }
+
     void removedOrPointedElsewhereDeletesNothing()
     {
         // FT5: removed, or found pointed elsewhere: no delete, said.

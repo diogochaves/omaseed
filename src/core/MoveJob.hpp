@@ -170,15 +170,17 @@ public:
         bool checkSeen = false; ///< the recheck was seen running, not only queued (not saved)
         // #379: whether the check ended or was cut, told by its pace (MoveJob::checkEnded).
         // Not saved: a resume asks the check again.
-        double checkRead = -1;    ///< how far it had read when last seen running
-        QDateTime checkReadAt;    ///< when that was
-        double checkPace = 0;     ///< the fastest seen, of the whole per ms
-        bool checkPaced = false;  ///< seen running at two polls, so that pace is its own
-        QDateTime checkQuietAt;   ///< the ask, or the last poll it wasn't running in
-        qint64 checkGapMs = 0;    ///< the longest between two polls, none seeing it run
-        bool checkUnseen = false; ///< the check before this one was never seen running
-        int checksCut = 0;        ///< checks that left early, or too early to tell
-        bool checkLost = false;   ///< the server was lost since it was asked
+        double checkRead = -1;      ///< how far it had read when last seen running
+        QDateTime checkReadAt;      ///< when that was
+        double checkPace = 0;       ///< the fastest seen, of the whole per ms
+        bool checkPaced = false;    ///< seen running at two polls, so that pace is its own
+        QDateTime checkQuietAt;     ///< the ask, or the last poll it wasn't running in
+        qint64 checkGapMs = 0;      ///< the longest between two polls, none seeing it run
+        bool checkUnseen = false;   ///< the check before this one was never seen running
+        bool checkCutOnce = false;  ///< the check before this one was cut, seen running once
+        bool checkCutPaced = false; ///< one was cut whose own pace said it had far to go
+        int checksCut = 0;          ///< checks that left early, or too early to tell
+        bool checkLost = false;     ///< the server was lost since it was asked
         /// The stuck clock (#330's B2): the reading last taken while it checks, and when it
         /// last changed. A check that reads the same for kCheckStuckSeconds never ends
         /// (Deluge's hang, research/294-locate (5)). Not saved: a resume asks it again.

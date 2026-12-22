@@ -973,9 +973,10 @@ bool MoveJob::checkEnded(const Entry &entry, const Torrent &torrent, const QDate
     if (left * bytes > kFastestCheckPerMs * ms)
         return false;
     // A first reading is mostly the wait for it to start, and may come at the same point each
-    // time it is asked.
+    // time it is asked. Not after one whose pace said it had far to go.
     return left <= entry.checkPace * ms * kCheckSlack ||
-           (bytes <= double(kQuickCheckBytes) && !entry.checkPaced && entry.checksCut > 0);
+           (bytes <= double(kQuickCheckBytes) && !entry.checkPaced && entry.checkCutOnce &&
+            !entry.checkCutPaced);
 }
 
 bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at)
@@ -1066,6 +1067,8 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
         if (phase != TorrentPhase::Errored && phase != TorrentPhase::Missing &&
             !checkEnded(entry, torrent, at)) {
             entry.checkUnseen = !entry.checkSeen;
+            entry.checkCutOnce = entry.checkSeen && !entry.checkPaced;
+            entry.checkCutPaced = entry.checkCutPaced || (entry.checkSeen && entry.checkPaced);
             if (++entry.checksCut <= kCheckRepeats)
                 askRecheck(entry);
             else
