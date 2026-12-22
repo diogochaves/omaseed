@@ -4496,3 +4496,9 @@ in, the refusal is the answer, as it was.
   it. "Add stopped" before the list is in adds it paused, so nothing downloads unasked; its list
   comes once it is started, and the sheet's line says so on Deluge. omaseed doesn't watch for the
   metadata to stop it then: part of it would download first, and all of it if omaseed quit.
+- **ST2** (K26). File choices on a magnet go with its list: Deluge keeps `file_priorities` on
+  `core.add_torrent_magnet` and shows them, but never applies them. The magnet is added as the
+  `.torrent` its looked-up info makes, its trackers in it, rather than added and corrected once
+  the metadata is in: nothing unticked starts in between, and nothing depends on omaseed being
+  there. With the list gone it is looked up again (#44's way); if that fails, the magnet is added
+  stopped (ST1), stays so, and the footer says the choices weren't set.

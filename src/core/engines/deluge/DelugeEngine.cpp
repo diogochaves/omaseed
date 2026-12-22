@@ -1,5 +1,6 @@
 #include "core/engines/deluge/DelugeEngine.hpp"
 
+#include "core/Bencode.hpp"
 #include "core/MagnetLink.hpp"
 #include "core/engines/EngineKind.hpp"
 #include "core/engines/deluge/DelugeFingerprint.hpp"
@@ -87,12 +88,27 @@ bool isDuplicate(const ApiError &error)
            error.message().contains(QLatin1String("already in session"));
 }
 
+/// The .torrent `magnet` makes with its `info` dictionary (its bytes as they came, so the hash
+/// holds) and its own trackers, all in one tier as Deluge puts a magnet's.
+QByteArray torrentOf(const QByteArray &info, const QString &magnet)
+{
+    QByteArray out = QByteArrayLiteral("d");
+    bencode::List tier;
+    for (const QString &tracker : MagnetLink::parse(magnet).trackers)
+        tier.append(tracker.toUtf8());
+    if (!tier.isEmpty())
+        out += QByteArrayLiteral("8:announce") + bencode::encode(tier.first()) +
+               QByteArrayLiteral("13:announce-list") + bencode::encode(bencode::List{tier});
+    return out + QByteArrayLiteral("4:info") + info + QByteArrayLiteral("e");
+}
+
 } // namespace
 
 /// One magnet's lookup: the call in flight, and what it brought.
 struct DelugeEngine::Prefetch
 {
     bool inFlight = false;
+    QByteArray info; ///< the info dictionary `metadata` was read from
     std::optional<TorrentMetadata> metadata;
     std::optional<ApiError> refused;
 };
@@ -843,6 +859,9 @@ Reply<FetchedMetadata> *DelugeEngine::fetchMetadata(const QString &source, const
                 }
                 bool unreadable = false;
                 lookup->metadata = DT::metadata(result.value(), source, &unreadable);
+                if (lookup->metadata)
+                    lookup->info = QByteArray::fromBase64(
+                        result.value().toArray().at(1).toString().toLatin1());
                 if (unreadable)
                     lookup->refused =
                         ApiError(ApiError::Kind::Parse,
@@ -1562,6 +1581,25 @@ Reply<AddResult> *DelugeEngine::addMany(const QList<AddFile> &files,
                       {file.fileName, QString::fromLatin1(file.bytes.toBase64())}});
     for (const QString &url : urls) {
         const bool magnet = url.trimmed().startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive);
+        // #382 (DECISIONS C72): Deluge takes a magnet's file choices, shows them and downloads
+        // every file, as it can't set them before its metadata is in. With the list they were
+        // made on, the magnet goes in as that .torrent, so no file starts that shouldn't;
+        // named by the magnet, as Deluge's own clients do, which it then keeps as its magnet.
+        if (magnet && !options.filePriorities.isEmpty()) {
+            const std::shared_ptr<Prefetch> lookup = m_prefetches.value(url);
+            if (!lookup || !lookup->metadata) {
+                // 400: App asks for the list again, or adds it stopped (#44).
+                return settled<AddResult>(ApiError::fromHttpStatus(
+                    400,
+                    QStringLiteral("core.add_torrent_file: the magnet's file list isn't here "
+                                   "any more, and its file choices go with it")));
+            }
+            calls.append(
+                {QStringLiteral("core.add_torrent_file"),
+                 {url.trimmed(),
+                  QString::fromLatin1(torrentOf(lookup->info, url.trimmed()).toBase64())}});
+            continue;
+        }
         calls.append({magnet ? QStringLiteral("core.add_torrent_magnet")
                              : QStringLiteral("core.add_torrent_url"),
                       {url.trimmed()}});

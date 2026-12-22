@@ -4,7 +4,8 @@
 // every call's method, params and option names are accepted, and each change shows up on the
 // server and in the poll. Adds one fixture torrent of its own (multi_file_v1_unicode.torrent,
 // paused, into a folder of the test's), one made here (three files of one byte, two folders with
-// one's name at the start of the other's), a magnet nobody has and one label, and removes them
+// one's name at the start of the other's), a magnet nobody has, one whose metadata
+// scripts/dev/metadata-peer.py has, and one label, and removes them
 // again; the server's other torrents are only read. QSKIPs when nothing listens on :8086 or
 // DELUGE_TEST_PASS isn't in the environment (set -a; . ~/.config/omaseed/dev.env; set +a).
 
@@ -19,8 +20,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QProcessEnvironment>
 #include <QScopeGuard>
+#include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
@@ -110,6 +113,7 @@ private Q_SLOTS:
     void aFolderRenameLeavesSiblingsOfItsPrefix();
     void aMagnetIsLookedUpWithoutAnAdd();
     void stoppedOnceItsListIsInStaysStopped();
+    void aMagnetsChoicesReachTheDaemon();
     void removeShowsInThePoll();
     void settingsReadAndWriteCoreConf();
 
@@ -427,6 +431,62 @@ void TestDelugeEngineLive::stoppedOnceItsListIsInStaysStopped()
     QCOMPARE(added.addedIds, QStringList({hash}));
     QTest::qWait(1000);
     QVERIFY(ok(m_engine->stoppedAmong({hash})).contains(hash));
+}
+
+// #382: a magnet looked up (a peer here has its metadata and none of its data), one of its three
+// files unticked, added started: the daemon doesn't want that file, from the first answer on.
+void TestDelugeEngineLive::aMagnetsChoicesReachTheDaemon()
+{
+    const QByteArray info =
+        madeInfo(QStringLiteral("omaseed live magnet"),
+                 {QStringLiteral("a.bin"), QStringLiteral("b.bin"), QStringLiteral("c.bin")},
+                 64 * 1024);
+    const QString hash = hashOf(info);
+    const auto away = qScopeGuard([&]() { await(this, m_engine->remove({hash}, true), 20000); });
+    await(this, m_engine->remove({hash}, true), 20000);
+    QFile torrent(m_dir.filePath(QStringLiteral("magnet.torrent")));
+    QVERIFY(torrent.open(QIODevice::WriteOnly));
+    torrent.write("d4:info" + info + "e");
+    torrent.close();
+    QTcpServer free; // a port nobody has
+    QVERIFY(free.listen(QHostAddress::LocalHost));
+    const QString port = QString::number(free.serverPort());
+    free.close();
+    QProcess peer;
+    peer.start(QStringLiteral("/usr/bin/python3"),
+               {QStringLiteral("-I"),
+                QStringLiteral(OMASEED_FIXTURES_DIR "/../../scripts/dev/metadata-peer.py"),
+                torrent.fileName(),
+                port});
+    const auto stop = qScopeGuard([&peer]() {
+        peer.kill();
+        peer.waitForFinished();
+    });
+    QVERIFY2(peer.waitForReadyRead(5000), peer.readAllStandardError().constData());
+    const QString magnet = QString::fromUtf8(peer.readLine()).trimmed() +
+                           QStringLiteral("&tr=http%3A%2F%2F127.0.0.1%3A9%2Fone"
+                                          "&tr=http%3A%2F%2F127.0.0.1%3A9%2Ftwo");
+    QTRY_VERIFY_WITH_TIMEOUT(ok(m_engine->fetchMetadata(magnet)).ready, 30000);
+
+    AddOptions options;
+    options.savePath = m_dir.path();
+    options.filePriorities = {FilePriority::Normal, FilePriority::Skip, FilePriority::Normal};
+    QCOMPARE(ok(m_engine->addUrls({magnet}, options)).addedIds, QStringList({hash}));
+    const auto status = [&]() {
+        return ok(m_engine->rpc()->call(QStringLiteral("core.get_torrent_status"),
+                                        {hash,
+                                         QJsonArray{QStringLiteral("num_pieces"),
+                                                    QStringLiteral("total_wanted"),
+                                                    QStringLiteral("file_priorities")}}))
+            .toObject();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(!ok(m_engine->stoppedAmong({hash})).contains(hash), 5000);
+    QCOMPARE(status().value(QStringLiteral("num_pieces")).toInt(), 12); // no wait for its list
+    // What libtorrent wants, not what Deluge kept of the options: two files of 64 KiB.
+    QTRY_COMPARE_WITH_TIMEOUT(
+        status().value(QStringLiteral("total_wanted")).toInt(), 2 * 64 * 1024, 5000);
+    QCOMPARE(ok(m_engine->files(hash)).at(1).priority, std::optional<int>(int(FilePriority::Skip)));
+    QCOMPARE(ok(m_engine->trackers(hash)).size(), 2);
 }
 
 void TestDelugeEngineLive::removeShowsInThePoll()

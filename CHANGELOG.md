@@ -155,6 +155,11 @@ before it will tag a release.
 - **"Add stopped" on Deluge no longer starts a magnet.** Pressed before the magnet's file list was
   in, the torrent went in started and downloaded everything as soon as somebody had it. It is now
   added stopped, and the sheet says that Deluge gets its list only once you start it. (#392)
+- **Files unticked in a magnet's list stay out on Deluge.** Deluge showed them as skipped and downloaded
+  them all the same. The choices now count from the start; if the list is lost before the add and
+  can't be had again, the torrent goes in stopped and omaseed says the choices weren't set. (#382)
+- **A magnet's numbered trackers (`tr.1=`, `tr.2=`) are read.** They were left out of what the add
+  sheet shows. (#382)
 
 ## v0.30.1 — 2026-12-22
 

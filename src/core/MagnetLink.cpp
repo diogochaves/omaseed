@@ -80,9 +80,10 @@ bool parseExactTopic(const QString &value, MagnetLink &out)
     return false;
 }
 
-bool isNumberedTopic(const QString &key)
+/// "xt.1", "tr.2": `name` ("xt", "tr"), a dot and a number.
+bool isNumbered(const QString &key, QLatin1String name)
 {
-    if (!key.startsWith(QStringLiteral("xt.")) || key.size() == 3)
+    if (!key.startsWith(name + QLatin1Char('.')) || key.size() == 3)
         return false;
     return std::all_of(key.begin() + 3, key.end(), [](QChar c) {
         return c >= QLatin1Char('0') && c <= QLatin1Char('9');
@@ -119,12 +120,12 @@ MagnetLink MagnetLink::parse(const QString &uri)
         const QString key = decodePercent(rawKey).toLower();
 
         // BEP 9 numbers repeated topics as xt.1, xt.2, ... (a hybrid's v1 and v2 hash).
-        if (key == QStringLiteral("xt") || isNumberedTopic(key)) {
+        if (key == QStringLiteral("xt") || isNumbered(key, QLatin1String("xt"))) {
             if (parseExactTopic(decodePercent(rawValue), result))
                 hasHash = true;
         } else if (key == QStringLiteral("dn")) {
             result.displayName = decodePercent(rawValue, true);
-        } else if (key == QStringLiteral("tr")) {
+        } else if (key == QStringLiteral("tr") || isNumbered(key, QLatin1String("tr"))) {
             result.trackers.append(decodePercent(rawValue));
         } else if (key == QStringLiteral("ws")) {
             result.webSeeds.append(decodePercent(rawValue));

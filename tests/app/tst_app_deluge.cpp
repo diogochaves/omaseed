@@ -190,6 +190,8 @@ private:
         }
         if (method == QLatin1String("core.add_torrent_magnet"))
             return result("core_add_torrent_magnet.json");
+        if (method == QLatin1String("core.add_torrent_file") && prefetch.isArray())
+            return prefetch.toArray().at(0); // the looked-up magnet's own
         if (method == QLatin1String("core.prefetch_magnet_metadata"))
             return prefetch;
         if (method == QLatin1String("label.set_torrent") || method == QLatin1String("label.add"))
@@ -242,6 +244,8 @@ private Q_SLOTS:
     void anAddEndsInSaveToWithMoveCompletedOn();
     void theWidgetsAddEndsInItsLabelsFolderWithMoveCompletedOn();
     void aMagnetsFilesComeFromThePrefetch();
+    void aMagnetsChoicesGoWithItsList();
+    void aMagnetsChoicesWithoutTheirListNeverStartIt();
     void aMoveShowsDelugesOwnPercent();
     void aMoveDelugeNeverMadeHasFailed();
     void theStoryTellsOfAMoveDelugeNeverMade();
@@ -952,6 +956,67 @@ void TestAppDeluge::aMagnetsFilesComeFromThePrefetch()
     QCOMPARE(map.value(QStringLiteral("name")).toString(), QStringLiteral("a.bin"));
     QCOMPARE(map.value(QStringLiteral("fileCount")).toInt(), 1);
     QVERIFY(!daemon.web.callsOf(QStringLiteral("core.prefetch_magnet_metadata")).isEmpty());
+    app.engine()->stop();
+}
+
+namespace {
+
+const QByteArray kTwoFiles = "d5:filesl"
+                             "d6:lengthi5e4:pathl5:a.bineed6:lengthi7e4:pathl5:b.bineee"
+                             "4:name4:pack12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxe";
+
+/// The add of a magnet of kTwoFiles with its second file unticked, as the sheet sends it.
+QVariantMap uncheckedAdd(const QString &hash)
+{
+    return {{QStringLiteral("kind"), QStringLiteral("magnet")},
+            {QStringLiteral("value"), QStringLiteral("magnet:?xt=urn:btih:%1&dn=pack").arg(hash)},
+            {QStringLiteral("infoHashV1"), hash},
+            {QStringLiteral("token"), QStringLiteral("its-list")},
+            {QStringLiteral("name"), QStringLiteral("pack")},
+            {QStringLiteral("filePriorities"), QVariantList{1, 0}}};
+}
+
+} // namespace
+
+// #382: the choices go with the list they were made on. The list was lost here (the engine signed
+// in again since): it is asked for again before anything is added.
+void TestAppDeluge::aMagnetsChoicesGoWithItsList()
+{
+    Daemon daemon;
+    const QString hash =
+        QString::fromLatin1(QCryptographicHash::hash(kTwoFiles, QCryptographicHash::Sha1).toHex());
+    daemon.prefetch = QJsonArray{hash, QString::fromLatin1(kTwoFiles.toBase64())};
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(uncheckedAdd(hash));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 6000);
+    QVERIFY(finished.first().at(0).toBool());
+    QVERIFY(!daemon.lastOf(QStringLiteral("core.add_torrent_magnet")).has_value());
+    const std::optional<Call> add = daemon.lastOf(QStringLiteral("core.add_torrent_file"));
+    QVERIFY(add.has_value());
+    QCOMPARE(add->params.at(2).toObject().value(QStringLiteral("file_priorities")).toArray(),
+             QJsonArray({4, 0}));
+    app.engine()->stop();
+}
+
+// #382: a list that doesn't come again: the magnet goes in stopped and stays so; it never downloads
+// the file that was unticked.
+void TestAppDeluge::aMagnetsChoicesWithoutTheirListNeverStartIt()
+{
+    Daemon daemon;
+    daemon.prefetch = errorOf(4, QStringLiteral("Failure: no such luck"));
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(uncheckedAdd(QString(40, QLatin1Char('a'))));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 6000);
+    const QList<Call> adds = daemon.web.callsOf(QStringLiteral("core.add_torrent_magnet"));
+    QCOMPARE(adds.size(), 1);
+    QCOMPARE(adds.first().params.at(1).toObject().value(QStringLiteral("add_paused")),
+             QJsonValue(true));
+    QTest::qWait(500);
+    QVERIFY(!daemon.lastOf(QStringLiteral("core.resume_torrents")).has_value());
     app.engine()->stop();
 }
 

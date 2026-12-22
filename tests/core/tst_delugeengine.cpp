@@ -8,6 +8,7 @@
 
 #include "FakeDeluge.hpp"
 
+#include "core/TorrentFile.hpp"
 #include "core/engines/deluge/DelugeEngine.hpp"
 #include "core/engines/deluge/DelugeRpc.hpp"
 #include "core/engines/deluge/DelugeTranslate.hpp"
@@ -123,6 +124,8 @@ private Q_SLOTS:
     void anEmptyPrefetchIsAskedAgain();
     void aRefusedMagnetEndsTheLookup();
     void linksAreNotPrefetched();
+    void aMagnetsChoicesGoWithItsList();
+    void aMagnetsChoicesNeverGoWithoutItsList();
 
 private:
     template<class T>
@@ -1489,6 +1492,66 @@ void TestDelugeEngine::linksAreNotPrefetched()
         wait(m_engine->fetchMetadata(QStringLiteral("https://example.org/x.torrent")));
     // NotFound: MetadataLookup's "unsupported", today's sheet.
     QCOMPARE(fetched.error().kind(), ApiError::Kind::NotFound);
+    QVERIFY(m_web->calls.isEmpty());
+}
+
+// #382: core.add_torrent_magnet takes file_priorities, shows them, and downloads every file: its
+// files aren't known yet. With the list in hand the magnet goes in as the .torrent it makes.
+void TestDelugeEngine::aMagnetsChoicesGoWithItsList()
+{
+    signIn();
+    const QByteArray info = "d5:filesl"
+                            "d6:lengthi5e4:pathl5:a.bineed6:lengthi7e4:pathl5:b.bineee"
+                            "4:name4:pack12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxe";
+    const QString hash =
+        QString::fromLatin1(QCryptographicHash::hash(info, QCryptographicHash::Sha1).toHex());
+    const QString magnet = QStringLiteral("magnet:?xt=urn:btih:%1&dn=pack&tr=http%3A%2F%2Ft%2Fa"
+                                          "&tr.2=http%3A%2F%2Fu%2Fb")
+                               .arg(hash);
+    m_web->answer = [this, hash, info](const QString &method, const QJsonArray &params) {
+        if (method == QLatin1String("core.prefetch_magnet_metadata"))
+            return QJsonValue(QJsonArray{hash, QString::fromLatin1(info.toBase64())});
+        if (method.startsWith(QLatin1String("core.add_torrent_")))
+            return QJsonValue(hash);
+        return m_daemon->answer(method, params);
+    };
+    fetchUntil(magnet, [](const Result<FetchedMetadata> &answer) {
+        return answer.isValid() && answer.value().ready;
+    });
+    m_web->calls.clear();
+
+    AddOptions options;
+    options.savePath = QStringLiteral("/srv/in");
+    options.filePriorities = {FilePriority::Normal, FilePriority::Skip};
+    const Result<AddResult> added = wait(m_engine->addUrls({magnet}, options));
+    QVERIFY2(added.isValid(), qPrintable(added.error().toString()));
+    QCOMPARE(added.value().addedIds, QStringList({hash}));
+    QCOMPARE(m_web->methods(), QStringList({"core.add_torrent_file"}));
+    const QJsonArray params = m_web->calls.at(0).params;
+    QCOMPARE(params.at(0).toString(), magnet); // Deluge keeps it as the torrent's magnet
+    QCOMPARE(
+        params.at(2).toObject(),
+        QJsonObject({{"download_location", "/srv/in"}, {"file_priorities", QJsonArray{4, 0}}}));
+    // The info as it came, byte for byte, and the magnet's trackers beside it.
+    const QByteArray torrent = QByteArray::fromBase64(params.at(1).toString().toLatin1());
+    QVERIFY(torrent.endsWith("4:info" + info + "e"));
+    const TorrentFile file = TorrentFile::parse(torrent);
+    QVERIFY(file.isValid());
+    QCOMPARE(file.infoHashV1, hash);
+    QCOMPARE(file.trackers(), QStringList({"http://t/a", "http://u/b"}));
+}
+
+// #382: the list went with its lookup (another sign-in): the choices can't be sent, so the magnet
+// isn't either. The 400 is what App asks for the list again on (#44).
+void TestDelugeEngine::aMagnetsChoicesNeverGoWithoutItsList()
+{
+    signIn();
+    AddOptions options;
+    options.filePriorities = {FilePriority::Normal, FilePriority::Skip};
+    const Result<AddResult> added = wait(m_engine->addUrls(
+        {QStringLiteral("magnet:?xt=urn:btih:%1").arg(QString(40, QLatin1Char('a')))}, options));
+    QVERIFY(added.isError());
+    QCOMPARE(added.error().httpStatus(), 400);
     QVERIFY(m_web->calls.isEmpty());
 }
 

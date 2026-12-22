@@ -68,9 +68,11 @@ void TestMagnetLink::collectsMultipleTrackersInOrder()
     const MagnetLink link = MagnetLink::parse(
         QStringLiteral("magnet:?xt=urn:btih:aabbccddeeff00112233445566778899aabbccdd"
                        "&tr=http%3A%2F%2Fa.example%2Fannounce"
-                       "&tr=http%3A%2F%2Fb.example%2Fannounce"));
+                       "&tr=http%3A%2F%2Fb.example%2Fannounce"
+                       "&tr.2=http%3A%2F%2Fc.example%2Fannounce")); // numbered, as xt.1 is
     QVERIFY(link.isValid());
-    QCOMPARE(link.trackers.size(), 2);
+    QCOMPARE(link.trackers.size(), 3);
+    QCOMPARE(link.trackers.at(2), QStringLiteral("http://c.example/announce"));
     QCOMPARE(link.trackers.at(0), QStringLiteral("http://a.example/announce"));
     QCOMPARE(link.trackers.at(1), QStringLiteral("http://b.example/announce"));
 }
