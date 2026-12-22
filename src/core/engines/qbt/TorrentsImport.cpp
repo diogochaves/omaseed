@@ -805,7 +805,14 @@ void TorrentsImport::followUps(int at)
         ++m_outcome.keptManual;
         break;
     case Managed::Now:
-        steps.append([this, id](std::function<void()> go) { manage({id}, go); });
+        steps.append([this, id](std::function<void()> go) {
+            manage({id}, [this, go](const ApiError &error) {
+                if (error.isError())
+                    m_outcome.errors.append(
+                        QStringLiteral("automatic management: %1").arg(error.toString()));
+                go();
+            });
+        });
         break;
     }
     if (r.isMagnet() && r.state == QLatin1String("forced") && m_options.check) {
@@ -842,17 +849,14 @@ void TorrentsImport::followUps(int at)
     });
 }
 
-void TorrentsImport::manage(const QStringList &ids, std::function<void()> then)
+void TorrentsImport::manage(const QStringList &ids, std::function<void(const ApiError &)> then)
 {
     const int generation = m_generation;
     m_client->torrentsSetAutoManagement(ids, true)->then(
         this, [this, then, generation](const Result<QByteArray> &x) {
             if (!live(generation))
                 return;
-            if (x.isError())
-                m_outcome.errors.append(
-                    QStringLiteral("automatic management: %1").arg(x.error().toString()));
-            then();
+            then(x.isError() ? x.error() : ApiError());
         });
 }
 
@@ -907,44 +911,75 @@ void TorrentsImport::poll()
     auto toManage = std::make_shared<QStringList>();
     auto seen = std::make_shared<QSet<QString>>();
     const QStringList checking = m_checking;
-    const auto settleAll = [this, generation, toStart, toForce, toManage] {
+    // What these torrents are still asked for: they leave the journal once it is all answered, so
+    // a run stopped, or a server lost, in between has the next one ask again.
+    const auto refused = std::make_shared<QSet<QString>>();
+    // An answer to `what` for `ids`; false when the run ended with it.
+    const auto answered =
+        [this, refused](const QStringList &ids, const ApiError &error, const QString &what) {
+            if (!error.isError())
+                return true;
+            const QString said = QStringLiteral("%1: %2").arg(what, error.toString());
+            if (error.leavesUnknown()) {
+                fail(said);
+                return false;
+            }
+            m_outcome.errors.append(said);
+            refused->unite(QSet<QString>(ids.cbegin(), ids.cend()));
+            return true;
+        };
+    const auto settleAll = [this, generation, toStart, toForce, toManage, refused, answered] {
         saveJournal();
         Q_EMIT progress(
             QStringLiteral("checking"), m_checkTotal - int(m_checking.size()), m_checkTotal);
+        if (!live(generation)) // stopped from a progress handler
+            return;
         QList<std::function<void(std::function<void()>)>> steps;
         for (int at = 0; at < toManage->size(); at += kChunk) {
             const QStringList chunk = toManage->mid(at, kChunk);
-            steps.append([this, chunk](std::function<void()> go) { manage(chunk, go); });
+            steps.append([this, chunk, answered](std::function<void()> go) {
+                manage(chunk, [chunk, answered, go](const ApiError &error) {
+                    if (answered(chunk, error, QStringLiteral("automatic management")))
+                        go();
+                });
+            });
         }
         for (int at = 0; at < toStart->size(); at += kChunk) {
             const QStringList chunk = toStart->mid(at, kChunk);
-            steps.append([this, chunk, generation](std::function<void()> go) {
+            steps.append([this, chunk, generation, answered](std::function<void()> go) {
                 m_client->torrentsStart(chunk)->then(
-                    this, [this, go, generation](const Result<QByteArray> &x) {
+                    this, [this, go, generation, chunk, answered](const Result<QByteArray> &x) {
                         if (!live(generation))
                             return;
-                        if (x.isError())
-                            m_outcome.errors.append(
-                                QStringLiteral("start: %1").arg(x.error().toString()));
+                        const ApiError error = x.isError() ? x.error() : ApiError();
+                        if (!answered(chunk, error, QStringLiteral("start")))
+                            return;
+                        (error.isError() ? m_outcome.leftStopped : m_outcome.started) +=
+                            int(chunk.size());
                         go();
                     });
             });
         }
         if (!toForce->isEmpty()) {
             const QStringList forced = *toForce;
-            steps.append([this, forced, generation](std::function<void()> go) {
+            steps.append([this, forced, generation, answered](std::function<void()> go) {
                 m_client->torrentsSetForceStart(forced, true)
-                    ->then(this, [this, go, generation](const Result<QByteArray> &x) {
-                        if (!live(generation))
-                            return;
-                        if (x.isError())
-                            m_outcome.errors.append(
-                                QStringLiteral("force start: %1").arg(x.error().toString()));
-                        go();
-                    });
+                    ->then(this,
+                           [this, go, generation, forced, answered](const Result<QByteArray> &x) {
+                               if (live(generation) &&
+                                   answered(forced,
+                                            x.isError() ? x.error() : ApiError(),
+                                            QStringLiteral("force start")))
+                                   go();
+                           });
             });
         }
-        runSteps(steps, [this] {
+        runSteps(steps, [this, toStart, toManage, refused] {
+            for (const QString &id : *toManage + *toStart) {
+                if (!refused->contains(id))
+                    m_journal.stages.remove(id);
+            }
+            saveJournal();
             if (m_checking.isEmpty())
                 return done();
             m_pollTimer.start(m_options.pollMs);
@@ -977,7 +1012,6 @@ void TorrentsImport::poll()
         for (const QJsonObject &t : std::as_const(settled)) {
             const QString id = t.value(QStringLiteral("hash")).toString().toLower();
             m_checking.removeAll(id);
-            m_journal.stages.remove(id);
             const Item item = m_byId.value(id);
             const bool complete = t.value(QStringLiteral("amount_left")).toInteger(1) == 0 &&
                                   t.value(QStringLiteral("progress")).toDouble() >= 0.9999;
@@ -993,9 +1027,10 @@ void TorrentsImport::poll()
                 toStart->append(id);
                 if (exported == QLatin1String("forced"))
                     toForce->append(id);
-                ++m_outcome.started;
             } else {
                 ++m_outcome.leftStopped;
+                if (!toManage->contains(id))
+                    m_journal.stages.remove(id);
             }
         }
         // A torrent deleted while it was checked: nothing to start.

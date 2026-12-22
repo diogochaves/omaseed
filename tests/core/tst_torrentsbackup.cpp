@@ -286,7 +286,9 @@ public:
     QByteArray categories = "{}";
     std::function<void()> onAdd; ///< runs once, as an add arrives, before its answer
     bool down = false;           ///< every request answers 500
-    QByteArray duplicates;       ///< what an add that adds nothing answers; "" 409
+    QString loses;               ///< the end of a path whose next request is lost, `onLost` run
+    std::function<void()> onLost;
+    QByteArray duplicates; ///< what an add that adds nothing answers; "" 409
     /// What torrents/info says of a torrent beside its hash: when it was added, where, its state.
     QHash<QString, QJsonObject> rows;
 
@@ -329,6 +331,11 @@ private:
     {
         const QUrl url(QString::fromLatin1(target));
         const QString path = url.path();
+        if (!loses.isEmpty() && path.endsWith(loses)) {
+            loses.clear();
+            onLost();
+            return httpResponse(500, "Internal Server Error", "lost");
+        }
         if (down)
             return httpResponse(500, "Internal Server Error", "down");
         if (path.endsWith(u"/app/webapiVersion"))
@@ -1380,6 +1387,82 @@ private Q_SLOTS:
                 return post.first == QLatin1String("torrents/renameFile");
             });
         QCOMPARE(sentRename, ours);
+        QVERIFY(!QFile::exists(options.journalPath));
+    }
+
+    // What comes after the check, automatic management and the start, is asked for again by the
+    // next run when the server never took it: the run stopped, or the server lost, as it was asked.
+    void whatFollowsTheCheckIsAskedAgain_data()
+    {
+        QTest::addColumn<QString>("at"); // the request that never gets there
+        QTest::addColumn<bool>("stopped");
+        for (const char *at : {"setAutoManagement", "start"}) {
+            QTest::addRow("%s, stopped", at) << QString::fromLatin1(at) << true;
+            QTest::addRow("%s, the server lost", at) << QString::fromLatin1(at) << false;
+        }
+    }
+
+    void whatFollowsTheCheckIsAskedAgain()
+    {
+        QFETCH(QString, at);
+        QFETCH(bool, stopped);
+        QTemporaryDir dir;
+        const QByteArray bytes = fixture(QStringLiteral("single_file_v1.torrent"));
+        const TorrentFile parsed = TorrentFile::parse(bytes);
+        TorrentRecord r = record(parsed.torrentId(), QStringLiteral("/d"), 100, QString());
+        r.infohashV1 = parsed.infoHashV1;
+        r.autoTmm = true;
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        QVERIFY(writeExport(path, manifest(), {r}, bytes));
+        const auto contents = TorrentsBackup::read(path);
+        QVERIFY(contents.has_value());
+
+        FakeQbt server;
+        server.preferences = R"({"save_path":"/d","temp_path_enabled":true})"; // managed after
+        server.checked = [](const QString &, int) {
+            return QJsonObject{{QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                               {QStringLiteral("progress"), 1.0},
+                               {QStringLiteral("amount_left"), 0}};
+        };
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsImport::Options options;
+        options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
+        options.pollMs = 20;
+        const auto run = [&](const TorrentsImport::Here &here) {
+            TorrentsImport import(&client);
+            QSignalSpy finished(&import, &TorrentsImport::finished);
+            server.onLost = [&] {
+                if (stopped)
+                    import.cancel();
+                else
+                    server.down = true;
+            };
+            import.start(*contents,
+                         TorrentsImport::plan(
+                             *contents, here, TorrentsImport::Journal::load(options.journalPath)),
+                         options);
+            if (finished.isEmpty() && !finished.wait(20000))
+                qFatal("the import never finished");
+            return finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+        };
+        server.loses = QStringLiteral("/torrents/") + at;
+        const TorrentsImport::Outcome first = run({});
+        QVERIFY(!first.complete);
+        QCOMPARE(first.started, 0);
+        server.down = false;
+        server.posts.clear();
+        TorrentsImport::Here here;
+        here.ids = {r.id};
+        const TorrentsImport::Outcome again = run(here);
+        QVERIFY2(again.complete && again.errors.isEmpty(), qPrintable(again.errors.join(u"; ")));
+        QCOMPARE(again.started, 1);
+        QCOMPARE(server.started, QStringList({r.id}));
+        const bool managed =
+            std::any_of(server.posts.cbegin(), server.posts.cend(), [](const auto &post) {
+                return post.first == QLatin1String("torrents/setAutoManagement");
+            });
+        QVERIFY(managed);
         QVERIFY(!QFile::exists(options.journalPath));
     }
 

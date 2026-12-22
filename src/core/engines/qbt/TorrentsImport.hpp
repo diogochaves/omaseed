@@ -71,6 +71,7 @@
 
 namespace omaseed::core {
 
+class ApiError;
 class QbtClient;
 class QbtEngine;
 
@@ -186,7 +187,8 @@ private:
     QString categoryPathHere(const QString &category) const;
     bool incompleteFolderHere(const QString &category) const;
     Managed managedHere(const Item &item) const;
-    void manage(const QStringList &ids, std::function<void()> then);
+    /// Automatic management on for `ids`; `then` gets the server's refusal, if any.
+    void manage(const QStringList &ids, std::function<void(const ApiError &)> then);
 
     QPointer<QbtClient> m_client;
     TorrentsBackup::Contents m_contents;
