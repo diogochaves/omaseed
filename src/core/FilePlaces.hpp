@@ -53,10 +53,13 @@ private:
         QString mount;     ///< its filesystem ("8:1"), "" when unknown
         bool view = false; ///< on a filesystem that shows another's files
     };
+    /// The folders of two keys are one: every path under the one is the same under the other.
+    void join(const QString &one, const QString &two);
+    /// The one key of all those join() made the same.
     QString resolved(const QString &path) const;
 
     QHash<QString, Place> m_folders; ///< local path → where it is; also mounts and links in them
-    QHash<QString, QString> m_same;  ///< key of a folder → the key it goes by (a pool's)
+    QHash<QString, QString> m_same;  ///< key of a folder → the key it goes by (join)
     QSet<QString> m_read;            ///< the folders given
 };
 

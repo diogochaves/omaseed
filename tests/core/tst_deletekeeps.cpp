@@ -87,6 +87,8 @@ private slots:
     void aSharerThroughAnotherPathKeepsItsFiles();
     void aSharerThroughAnotherPathKeepsTheSource_data();
     void aSharerThroughAnotherPathKeepsTheSource();
+    void aSharerThroughEachOfTwoPoolsKeepsItsFile_data();
+    void aSharerThroughEachOfTwoPoolsKeepsItsFile();
     void aHardLinkOfAnotherTorrentGoes();
     void aLooseFileAnotherTorrentUsesIsKept();
     void aThirdTorrentsFileStaysInAChain();
@@ -701,6 +703,63 @@ void TestDeleteKeeps::aSharerThroughAnotherPathKeepsTheSource()
     QCOMPARE(deleted.files, 0);
     QCOMPARE(deleted.sharedWith, QStringList{QStringLiteral("a.bin")});
     QDir(films).removeRecursively();
+}
+
+void TestDeleteKeeps::aSharerThroughEachOfTwoPoolsKeepsItsFile_data()
+{
+    // Under OMASEED_TEST_POOL_FS: the deleted torrent's save folder, and the two others'.
+    QTest::addColumn<QStringList>("saves");
+    const auto row = [](const char *name, const QStringList &saves) {
+        QTest::newRow(name) << saves;
+    };
+    row("a drive in two pools",
+        {QStringLiteral("drive/two"), QStringLiteral("pool/two"), QStringLiteral("other/two")});
+    row("a pool, its drive and another pool",
+        {QStringLiteral("other/by"), QStringLiteral("drive/by"), QStringLiteral("pool/by")});
+    // The drive goes by the one pool, and its folder by the other, whichever is seen first.
+    row("a pool of a folder of it",
+        {QStringLiteral("drive/inner/in"),
+         QStringLiteral("pool/inner/in"),
+         QStringLiteral("inner/in")});
+    row("a pool of the save folder itself",
+        {QStringLiteral("drive/inner"), QStringLiteral("pool/inner"), QStringLiteral("inner")});
+}
+
+// #397: a drive in two pools, and a torrent through each: both keep what they use.
+void TestDeleteKeeps::aSharerThroughEachOfTwoPoolsKeepsItsFile()
+{
+    QFETCH(QStringList, saves);
+    const QString root = qEnvironmentVariable("OMASEED_TEST_POOL_FS");
+    if (root.isEmpty())
+        QSKIP("needs OMASEED_TEST_POOL_FS (ctest's tst_deletekeeps_pool sets one up)");
+    for (QString &save : saves)
+        save.prepend(root + QLatin1Char('/'));
+    // Written on the drive itself: a second pool is read only.
+    QString drive = saves.constFirst();
+    drive.replace(root + QStringLiteral("/other"), root + QStringLiteral("/drive"));
+    const QStringList names{QStringLiteral("Pack/one.bin"),
+                            QStringLiteral("Pack/two.bin"),
+                            QStringLiteral("Pack/own.bin")};
+    QList<OwnershipFile> files;
+    for (const QString &name : names) {
+        write(drive + QLatin1Char('/') + name, 100);
+        files.append({name, 100, 100});
+    }
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("Pack"), saves.at(0), files),
+        torrent(QStringLiteral("b"), QStringLiteral("Pack"), saves.at(1), {files.at(0)}),
+        torrent(QStringLiteral("c"), QStringLiteral("Pack"), saves.at(2), {files.at(1)})};
+    const FilePlaces places = FileOwnership(library, same()).readPlacesFor({QStringLiteral("a")});
+    const FileOwnership ownership(library, same(), places);
+    QCOMPARE(DeleteKeeps::check(ownership, library, {QStringLiteral("a")}, {}).keeping(),
+             QStringList{QStringLiteral("a")});
+    DeleteKeeps::deleteOwn(library, {QStringLiteral("a")}, same());
+    QVERIFY(QFile::exists(drive + QStringLiteral("/Pack/one.bin")));
+    QVERIFY(QFile::exists(drive + QStringLiteral("/Pack/two.bin")));
+    for (const QString &save : std::as_const(saves))
+        QCOMPARE(places.key(save + QStringLiteral("/Pack/one.bin")),
+                 places.key(saves.constFirst() + QStringLiteral("/Pack/one.bin")));
+    QDir(drive + QStringLiteral("/Pack")).removeRecursively();
 }
 
 // Two hard links in two folders are two files to a delete: one torrent's goes, the other's stays.

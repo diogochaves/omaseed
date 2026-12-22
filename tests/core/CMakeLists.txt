@@ -968,7 +968,7 @@ omaseed_add_test(tst_deletekeeps
 add_test(NAME tst_deletekeeps_pool
     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run-pool-fs.sh" $<TARGET_FILE:tst_deletekeeps>
         aPoolAndItsDriveAreOneFile aSharerThroughAnotherPathKeepsItsFiles
-        aSharerThroughAnotherPathKeepsTheSource)
+        aSharerThroughAnotherPathKeepsTheSource aSharerThroughEachOfTwoPoolsKeepsItsFile)
 set_tests_properties(tst_deletekeeps_pool PROPERTIES
     SKIP_RETURN_CODE 77
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/tests/data-home"

@@ -11,7 +11,8 @@ before it will tag a release.
 
 - **A delete or a move no longer takes files another torrent reaches by another path.** Two
   torrents saved in `/data/films` and `/alias/films` weren't seen as sharing their files when one
-  folder was a symlink to the other, a bind mount of it, or a pool and the drive under it. Where
+  folder was a symlink to the other, a bind mount of it, or a pool and the drive under it (one
+  drive in several pools too). Where
   omaseed sees the disks it now compares where the folders really are: in the delete's question, in
   the delete itself, in a move's delete of its source copy, and among the files no torrent owns
   that follow a folder's move. (#397)

@@ -161,8 +161,8 @@ FilePlaces FilePlaces::read(const QStringList &folders, const QStringList &atSta
             const auto known = byInode.constFind(inode);
             if (known == byInode.constEnd())
                 byInode.insert(inode, at.key);
-            else if (*known != at.key)
-                out.m_same.insert(at.key, *known);
+            else
+                out.join(at.key, *known);
         }
         for (const QString &link : folderLinksIn(path))
             if (!out.m_folders.contains(link))
@@ -227,13 +227,38 @@ FilePlaces FilePlaces::read(const QStringList &folders, const QStringList &atSta
                     one.truncate(one.lastIndexOf(QLatin1Char('/')));
                     two.truncate(two.lastIndexOf(QLatin1Char('/')));
                 }
-                // The drive goes by the pool's name: a pool has several drives.
-                const bool poolIsTheirs = showsOthers(*found.mount) && (!mineShows || two < one);
-                out.m_same.insert(poolIsTheirs ? one : two, poolIsTheirs ? two : one);
+                out.join(one, two);
             }
         }
     }
     return out;
+}
+
+void FilePlaces::join(const QString &one, const QString &two)
+{
+    // A drive in two pools joins them too, so what is joined is what each goes by already.
+    QList<QPair<QString, QString>> pairs{{one, two}};
+    while (!pairs.isEmpty()) {
+        const auto [first, second] = pairs.takeLast();
+        QString from = resolved(first);
+        QString to = resolved(second);
+        if (from == to)
+            continue;
+        // Always to the shorter, or the first of two as long, whatever is below them: each step
+        // of resolved() then goes down, and it can't go round.
+        if (from.size() < to.size() || (from.size() == to.size() && from < to))
+            std::swap(from, to);
+        // A folder under it went by a name of its own: the same folder under `to` goes by it.
+        for (auto it = m_same.begin(); it != m_same.end();) {
+            if (SharedData::isUnder(it.key(), from)) {
+                pairs.append({it.key(), it.value()});
+                it = m_same.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        m_same.insert(from, to);
+    }
 }
 
 QString FilePlaces::resolved(const QString &path) const
@@ -241,19 +266,14 @@ QString FilePlaces::resolved(const QString &path) const
     if (m_same.isEmpty())
         return path;
     QString key = path;
-    // A few times: a drive in a pool a second mount shows again. Bounded, never a loop.
-    for (int turn = 0; turn < 4; ++turn) {
-        bool changed = false;
-        for (QString at = key; !at.isEmpty(); at = parentOf(at)) {
-            const auto same = m_same.constFind(at);
-            if (same == m_same.constEnd())
-                continue;
-            key = with(*same, restOf(key, at));
-            changed = true;
-            break;
+    for (QString at = key; !at.isEmpty();) {
+        const auto same = m_same.constFind(at);
+        if (same == m_same.constEnd()) {
+            at = parentOf(at);
+            continue;
         }
-        if (!changed)
-            break;
+        key = with(*same, restOf(key, at)); // shorter, or earlier: join()
+        at = key;
     }
     return key;
 }
