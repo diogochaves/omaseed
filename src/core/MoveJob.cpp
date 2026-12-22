@@ -627,7 +627,8 @@ void MoveJob::end()
         return;
     // Stuck: what is with the server may never land; the job ends now, and a late landing
     // still counts on the next polls.
-    if (withServer() == 0 || m_pauseReason == PauseReason::Stuck) {
+    // A short copy on its way back is seen home first (#378): Ending until then.
+    if ((withServer() == 0 || m_pauseReason == PauseReason::Stuck) && copiesGoingBack() == 0) {
         m_endedAt = now();
         setState(State::Ended);
         touch();
@@ -845,6 +846,8 @@ void MoveJob::goShort(Entry &entry, const Torrent &torrent, ShortWhy why)
             tr("its copy in %1 couldn't be checked: %2").arg(entry.to, torrent.errorMessage);
     entry.backStage = 1;
     entry.sentAt = now();
+    entry.quietPolls = 0;
+    entry.sends = 1; // the re-points home, from here on
     const QString hash = entry.hash;
     const QString from = entry.from;
     Q_EMIT copyShort(hash);
@@ -1025,7 +1028,26 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
                 entry.backStage = 0; // someone else took it elsewhere
                 return true;
             }
-            return false;
+            // qBittorrent moves one at a time: queued behind another it reads moving.
+            if (phase == TorrentPhase::Moving || (m_movingHint && m_movingHint(hash)))
+                return false;
+            // Taken and not there yet: lost? As the re-point there (Pointing).
+            if (entry.sentAt.secsTo(at) < kLostAfterSeconds || ++entry.quietPolls < kLostPolls)
+                return false;
+            if (entry.sends >= kMaxSends) {
+                entry.backStage = 0; // it stays at the target, short; its block says why
+                entry.line =
+                    tr("%1 didn't point it at %2")
+                        .arg(m_engineName.isEmpty() ? QStringLiteral("qBittorrent") : m_engineName,
+                             entry.from);
+                return true;
+            }
+            entry.quietPolls = 0;
+            entry.sentAt = at;
+            ++entry.sends;
+            const QString from = entry.from;
+            Q_EMIT pointAtRequested({hash}, from);
+            return true;
         }
         if (entry.backStage == 2) {
             if (save != entry.from) {
@@ -1045,13 +1067,7 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             } else if (!entry.checkSeen &&
                        (entry.checkAnswer == 0 || ++entry.checkPolls < kCheckQuietPolls))
                 return false;
-            entry.backStage = 0;
-            if (entry.wasRunning)
-                Q_EMIT startRequested({hash});
-            // #349 (assumed): back where it had automatic management, which the re-point
-            // turned off: on again (it stays where it is).
-            if (entry.autoTmm)
-                Q_EMIT autoManagementRequested({hash}, true);
+            finishBack(entry);
             return true;
         }
         return false;
@@ -1067,6 +1083,19 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
     default:
         return false;
     }
+}
+
+void MoveJob::finishBack(Entry &entry)
+{
+    entry.backStage = 0;
+    const QString hash = entry.hash;
+    const bool autoTmm = entry.autoTmm;
+    if (entry.wasRunning)
+        Q_EMIT startRequested({hash});
+    // #349 (assumed): back where it had automatic management, which the re-point turned off:
+    // on again (it stays where it is).
+    if (autoTmm)
+        Q_EMIT autoManagementRequested({hash}, true);
 }
 
 void MoveJob::restoreCopies()
@@ -1160,6 +1189,8 @@ void MoveJob::onRecheckResult(const QStringList &hashes, const ApiError &error)
             if (atTarget) {
                 entry->step = Step::Removed;
                 entry->reason = tr("removed from the server; nothing deleted");
+            } else {
+                entry->backStage = 0;
             }
             continue;
         }
@@ -1169,7 +1200,14 @@ void MoveJob::onRecheckResult(const QStringList &hashes, const ApiError &error)
             entry->checkAnswer = -1;
             continue;
         }
-        if (atTarget && !m_torrents.isNull() && m_torrents->indexOfHash(hash) >= 0) {
+        if (back) {
+            // Refused at home: left there as it is, said, and started again (#378).
+            entry->line =
+                tr("its copy in %1 couldn't be checked: %2").arg(entry->from, error.message());
+            finishBack(*entry);
+            continue;
+        }
+        if (!m_torrents.isNull() && m_torrents->indexOfHash(hash) >= 0) {
             // DECISIONS C61 FT5: refused, so no reading to gate on: it goes back.
             goShort(*entry, m_torrents->torrent(hash));
             entry->reason =
@@ -1339,6 +1377,10 @@ void MoveJob::onSynced(bool fullUpdate)
                 entry.step = Step::Removed;
                 dirty = true;
             }
+            if (entry.step == Step::Short && entry.backStage != 0) {
+                entry.backStage = 0; // nothing left to see home
+                dirty = true;
+            }
             continue;
         }
         const Torrent &torrent = m_torrents->torrent(entry.hash);
@@ -1474,11 +1516,13 @@ void MoveJob::settle()
     const int with = withServer();
     if (m_state == State::Pausing && with == 0) {
         setState(State::Paused);
-    } else if (m_state == State::Ending && with == 0) {
+    } else if (m_state == State::Ending && (with == 0 || m_pauseReason == PauseReason::Stuck) &&
+               copiesGoingBack() == 0) {
         m_endedAt = now();
         setState(State::Ended);
         Q_EMIT finished();
-    } else if (m_state == State::Running && with == 0 && waiting() == 0 && copiesBusy() == 0) {
+    } else if (m_state == State::Running && with == 0 && waiting() == 0 && copiesBusy() == 0 &&
+               copiesGoingBack() == 0) {
         finishTorrents();
     }
 }
@@ -1511,6 +1555,13 @@ int MoveJob::count(Step step) const
 {
     return int(std::count_if(m_entries.cbegin(), m_entries.cend(), [step](const Entry &entry) {
         return entry.step == step;
+    }));
+}
+
+int MoveJob::copiesGoingBack() const
+{
+    return int(std::count_if(m_entries.cbegin(), m_entries.cend(), [](const Entry &entry) {
+        return entry.step == Step::Short && entry.backStage != 0;
     }));
 }
 

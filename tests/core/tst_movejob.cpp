@@ -17,7 +17,6 @@ using omaseed::core::Torrent;
 using omaseed::core::TorrentField;
 using omaseed::core::TorrentModel;
 using omaseed::core::TorrentPatch;
-using omaseed::core::TorrentPatch;
 
 namespace {
 
@@ -249,6 +248,22 @@ class TestMoveJob : public QObject
         m_library.state(i, QStringLiteral("stoppedUP"));
         m_library.rows[hashOf(i)].progress = 1.0;
         poll(full);
+    }
+
+    /// A job whose one copy, t1, checked 90 %: it is being pointed back.
+    void shortCopy()
+    {
+        m_library.add(1, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        checkingPoll(1, 0.9);
+        wait(1);
+        m_library.state(1, QStringLiteral("stoppedDL"));
+        m_library.rows[hashOf(1)].progress = 0.9;
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+        QCOMPARE(m_job->entry(hashOf(1))->backStage, 1);
     }
 
 private slots:
@@ -1105,7 +1120,7 @@ private slots:
         QCOMPARE(shorts.count(), 1);
         QCOMPARE(m_pointed.last(), qMakePair(QStringList({hashOf(1)}), kRoot));
         QVERIFY(m_checked.isEmpty());
-        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        QCOMPARE(m_job->state(), MoveJob::State::Running); // not over before it is home (#378)
 
         // Back at its folder: rechecked there, then started again.
         m_library.land(1, kRoot);
@@ -1120,10 +1135,79 @@ private slots:
         QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
         QCOMPARE(m_autoOn, QStringList({hashOf(1)}));
         QCOMPARE(m_job->entry(hashOf(1))->backStage, 0);
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
         const MoveJob::Summary summary = m_job->summary();
         QCOMPARE(summary.copiesShort, 1);
         QCOMPARE(summary.copiesChecked, 0);
         QVERIFY(m_job->movedFrom().isEmpty());
+    }
+
+    void aShortCopysWayBackHoldsTheJob()
+    {
+        // #378: the job is not over, its summary doesn't close and the next move waits while a
+        // short copy is on its way home: the job stopped it and is all that starts it again.
+        QSignalSpy finished(m_job, &MoveJob::finished);
+        shortCopy();
+        m_library.add(2, kMiB);
+        QVERIFY(!m_job->start(selection({hashOf(2)}, QStringLiteral("/srv/x")),
+                              QStringLiteral("home"),
+                              false,
+                              0,
+                              spec(QStringLiteral("t2"))));
+        QCOMPARE(finished.count(), 0);
+        m_job->closeSummary();
+        QVERIFY(m_job->entry(hashOf(1)) != nullptr);
+        QVERIFY(m_sent.isEmpty());
+
+        // Ended by the person: the same, then it is over.
+        m_job->end();
+        QCOMPARE(m_job->state(), MoveJob::State::Ending);
+        m_library.land(1, kRoot);
+        stoppedPoll(1);
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.6);
+        QCOMPARE(m_job->state(), MoveJob::State::Ending);
+        stoppedPoll(1);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+        QCOMPARE(m_job->state(), MoveJob::State::Ended);
+        QCOMPARE(finished.count(), 1);
+    }
+
+    void aWayBackThatFailsDoesNotHoldTheJobForGood()
+    {
+        // #378: every way it can stop ends the wait. Removed on the way:
+        shortCopy();
+        m_library.rows.remove(hashOf(1));
+        m_library.add(9, kMiB); // the list is not empty
+        poll();
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+
+        // Its recheck at home refused: said, and started again.
+        cleanup();
+        init();
+        shortCopy();
+        m_library.land(1, kRoot);
+        stoppedPoll(1);
+        m_job->onRecheckResult({hashOf(1)},
+                               ApiError(ApiError::Kind::Conflict, QStringLiteral("refused")));
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        QCOMPARE(m_job->entry(hashOf(1))->line,
+                 QStringLiteral("its copy in %1 couldn't be checked: refused").arg(kRoot));
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+
+        // The re-point taken and never seen: sent again, then given up, said.
+        cleanup();
+        init();
+        shortCopy();
+        const int pointed = m_pointed.size();
+        for (int i = 0; i < 12 && m_job->state() == MoveJob::State::Running; ++i) {
+            wait(11);
+            poll();
+        }
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        QCOMPARE(m_pointed.size(), pointed + 2);
+        QCOMPARE(m_job->entry(hashOf(1))->line,
+                 QStringLiteral("qBittorrent didn't point it at %1").arg(kRoot));
     }
 
     void aCopyInErrorThereGoesBack()

@@ -25,6 +25,10 @@ before it will tag a release.
   server restarting, that check still read 100 %. omaseed now starts it again, and if it never
   gets to its end it points the torrent back and keeps both copies. On Transmission, a check
   longer than half an hour is no longer taken for one that never ends. (#379)
+- **A torrent whose copy checked short is no longer left stopped.** The move counted as over while
+  the torrent was still being pointed back at its old folder, so the next move, or closing the
+  summary, forgot it: never rechecked there, never started again. The move now ends once it is
+  home. (#378)
 
 ## v0.30.1 — 2026-12-22
 

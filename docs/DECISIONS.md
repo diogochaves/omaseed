@@ -4047,6 +4047,8 @@ none).
   in the time since the last poll. A small one never seen running (256 MB at most, or a bigger
   one twice in a row) ended between two polls. One that left early is asked again three times;
   with no telling after that it goes back as "couldn't be checked" and the source stays.
+  Assumed 2026-12-22 (#378): the move isn't over, and the next one waits, until a short copy is
+  home, rechecked and started; "end the move" waits for it too.
 - **FT6 a.** The source copy stays while any torrent outside the move uses it (board 26's rule):
   the line says "its copy in FROM stays: NAME seeds it" (C56 RF4's words). Sharers in the same
   move each find the copy by FT1, and the source goes only when all have passed. No

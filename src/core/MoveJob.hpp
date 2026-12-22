@@ -393,6 +393,9 @@ public:
     int waiting() const { return count(Step::Waiting); }
     /// DECISIONS C61: copies being pointed or checked at their target.
     int copiesBusy() const { return count(Step::Pointing) + count(Step::Checking); }
+    /// FT5 (#378): short copies still on their way back (pointed at `from`, rechecked there).
+    /// The job isn't over before they are: it stopped them, and is all that starts them again.
+    int copiesGoingBack() const;
     int count(Step step) const;
     qint64 bytesTotal() const;
     qint64 bytesMoved() const;
@@ -482,6 +485,8 @@ private:
     void goShort(Entry &entry, const Torrent &torrent, ShortWhy why = ShortWhy::Read);
     /// The stuck clock: true once `entry`'s check has read the same for kCheckStuckSeconds.
     static bool checkStuck(Entry &entry, const Torrent &torrent, const QDateTime &at);
+    /// FT5: the way back is over: started again if it ran, automatic management back on.
+    void finishBack(Entry &entry);
     /// #379: one poll of a check: how far it has read, or that it only waits.
     static void noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &at);
     /// #379: no longer checking: whether it read to its end, as far as the polls can tell.

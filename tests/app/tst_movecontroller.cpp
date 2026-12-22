@@ -1167,6 +1167,19 @@ private slots:
             QTRY_COMPARE(m_move->job()->entry(hash)->step, MoveJob::Step::Checked);
         };
 
+        // FT5, #378: a short one is pointed back and checked at home; the job waits for that.
+        const auto goHome = [&](const QString &hash, const QString &name) {
+            QCOMPARE(m_move->job()->entry(hash)->backStage, 1);
+            row(hash,
+                {{QStringLiteral("save_path"), src},
+                 {QStringLiteral("content_path"), src + u'/' + name}});
+            row(hash, {{QStringLiteral("state"), QStringLiteral("checkingUP")}});
+            row(hash,
+                {{QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                 {QStringLiteral("progress"), 1.0}});
+            QCOMPARE(m_move->job()->entry(hash)->backStage, 0);
+        };
+
         // FT4: the tick off: pointed and checked, the source copy stays.
         QVERIFY(startJob(
             {item(QStringLiteral("k1"), QStringLiteral("Single"), {QStringLiteral("s.flac")})},
@@ -1322,6 +1335,8 @@ private slots:
             {{QStringLiteral("state"), QStringLiteral("stoppedDL")},
              {QStringLiteral("progress"), 0.5}});
         QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Short);
+        QCOMPARE(m_move->stateName(), QStringLiteral("running"));
+        goHome(QStringLiteral("k1"), QStringLiteral("Single"));
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
         QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
                  QStringLiteral("copies didn't move"));
@@ -1384,6 +1399,7 @@ private slots:
              {QStringLiteral("progress"), 0.5}});
         QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Short);
         pass(QStringLiteral("c1"), QStringLiteral("Album"));
+        goHome(QStringLiteral("k1"), QStringLiteral("Single"));
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
         QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
                  QStringLiteral("Album moved to %1").arg(dst));
