@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **More than 64 `.torrent` files can be added at once.** Pressing add on a larger batch only said "NAME was
+  not read; pick it again", whatever was picked again. A few hundred also no longer hold the window
+  while they are compared with a large library. (#390)
 - **The files you ticked stay with their torrent.** With a torrent open in the main window's add sheet, a
   link or `.torrent` opened from a browser took the place of its files: the choices and new names made
   there were lost, or went to the other torrent. Each sheet now has its own. (#390)

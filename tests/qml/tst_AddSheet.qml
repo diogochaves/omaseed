@@ -803,6 +803,36 @@ TestCase {
         compare(sheet.sourceText, "from drop");
     }
 
+    // #390: a batch of more .torrent files than App keeps of the ones nobody holds any more: every
+    // one is there when `add` is pressed, and none is kept once the sheet has gone.
+    function test_a_batch_of_many_files_is_added_whole() {
+        const count = 80;
+        const paths = [];
+        for (let i = 0; i < count; ++i) {
+            const name = "many-" + String(i).padStart(4, "0");
+            // One piece of one file, its hash made up.
+            verify(TestFiles.write("many/" + name + ".torrent", // qmllint disable unqualified
+                                   "d4:infod6:lengthi1e4:name9:" + name
+                                   + "12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"));
+            paths.push(TestFiles.folder() + "/many/" + name + ".torrent"); // qmllint disable unqualified
+        }
+        const [sheet, added] = [createTemporaryObject(addSheetComponent, testCase),
+                                createTemporaryObject(addSpy, testCase)];
+        added.target = sheet;
+        const finished = createTemporaryObject(addFinishedSpy, testCase);
+        sheet.openList(paths, "drop");
+        tryVerify(() => sheet.batchRows.every(row => row.state !== "reading"), 60000);
+        compare(sheet.batchCount, count);
+
+        sheet.submit(false);
+        compare(added.count, 1);
+        App.addTorrent(added.signalArguments[0][0]);
+        compare(finished.count, 1);
+        compare(finished.signalArguments[0][1], "");
+        compare(finished.signalArguments[0][0], true);
+        compare(sheet.opened, false);
+    }
+
     // ---- #390: whose answer it is ------------------------------------------------------------
 
     /// A sheet on `magnet` whose add was pressed and not answered yet: `[sheet, its adds]`.

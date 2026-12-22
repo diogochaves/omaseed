@@ -1262,6 +1262,10 @@ public:
     /// URL, a stale parse).
     Q_INVOKABLE void loadAddFiles(const QString &token,
                                   omaseed::core::AddFilesModel *files = nullptr);
+    /// #390: the parses the open sheet of `files` still shows, a batch's every row; they are kept
+    /// for its add, however many. An empty list once it closes.
+    Q_INVOKABLE void holdTorrentFiles(omaseed::core::AddFilesModel *files,
+                                      const QStringList &tokens);
     /// #67: where the add sheet would put the files of the `.torrent` behind `where.token`
     /// (`savePath`, `autoTMM`, `category`, `contentLayout`, as the add request has them), so
     /// `files` refuses a rename onto something already on disk there. Sees nothing unless
@@ -1498,8 +1502,12 @@ private:
                                       const QString &error);
 
     /// Keeps a parsed file for addTorrent, dropping the oldest past a fixed number, so files
-    /// parsed and then abandoned do not pile up for the life of the process.
+    /// parsed and then abandoned do not pile up for the life of the process. One a sheet holds
+    /// (holdTorrentFiles) stays, and isn't counted.
     void rememberTorrentFile(const QString &token, const PendingTorrentFile &file);
+    void trimTorrentFiles();
+    /// The tokens each sheet holds, by its files.
+    QHash<const omaseed::core::AddFilesModel *, QSet<QString>> m_heldTorrentFiles;
     void forgetTorrentFile(const QString &token);
     /// `addFinished` for `request`, with its `ask`.
     void

@@ -325,6 +325,16 @@ Sheet {
     /// `App.windowAddFiles`, as both can be open, each on its torrent.
     property AddFilesModel addFiles: App.addFiles
 
+    /// #390: the parses App keeps for this sheet while it is open: the source's, or every row's.
+    readonly property var _heldTokens: {
+        if (!sheet.opened)
+            return [];
+        const maps = sheet.batch.length > 0 ? sheet.batch.map(entry => entry.map) : [sheet.addable];
+        return maps.map(map => map ? map.token || "" : "").filter(token => token.length > 0);
+    }
+
+    on_HeldTokensChanged: App.holdTorrentFiles(sheet.addFiles, sheet._heldTokens)
+
     /// C47 I2: the logical width the sheet can grow into. The main window's sheet has its own
     /// room; the add window sets the screen's work area (`AddWindow.screenWidth`).
     property real roomWidth: sheet.width - 2 * Theme.sheetMargin

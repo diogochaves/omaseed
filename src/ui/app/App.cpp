@@ -2560,7 +2560,7 @@ namespace {
 /// reading a huge file someone named `.torrent` into memory.
 constexpr qint64 kMaxTorrentFileBytes = 100 * 1024 * 1024;
 
-/// How many parsed .torrent files are kept for a later add.
+/// How many parsed .torrent files are kept once no sheet holds them.
 constexpr int kMaxPendingTorrentFiles = 64;
 
 std::atomic<QThread *> s_lastTorrentParseThread{nullptr};
@@ -2569,13 +2569,37 @@ std::atomic<QThread *> s_lastTorrentParseThread{nullptr};
 
 void App::rememberTorrentFile(const QString &token, const PendingTorrentFile &file)
 {
-    // Every parse (typed, dropped, picked, then abandoned) used to stay for the life of the
-    // process. Keep the most recent ones only: more than a sheet's queue ever holds.
     m_pendingTorrentFiles.insert(token, file);
     m_pendingTorrentOrder.removeAll(token);
     m_pendingTorrentOrder.append(token);
-    while (m_pendingTorrentOrder.size() > kMaxPendingTorrentFiles)
-        m_pendingTorrentFiles.remove(m_pendingTorrentOrder.takeFirst());
+    trimTorrentFiles();
+}
+
+void App::holdTorrentFiles(AddFilesModel *files, const QStringList &tokens)
+{
+    const qsizetype held = m_heldTorrentFiles.value(files).size();
+    m_heldTorrentFiles.insert(files, QSet<QString>(tokens.cbegin(), tokens.cend()));
+    if (tokens.size() < held)
+        trimTorrentFiles();
+}
+
+void App::trimTorrentFiles()
+{
+    // Every parse (typed, dropped, picked, then abandoned) used to stay for the life of the
+    // process. Only the most recent ones do, and what an open sheet holds: a batch of several
+    // hundred lost its first ones (#390).
+    qsizetype loose = 0;
+    for (qsizetype i = m_pendingTorrentOrder.size() - 1; i >= 0; --i) {
+        const QString token = m_pendingTorrentOrder.at(i);
+        const bool held =
+            std::any_of(m_heldTorrentFiles.cbegin(),
+                        m_heldTorrentFiles.cend(),
+                        [&token](const QSet<QString> &of) { return of.contains(token); });
+        if (!held && ++loose > kMaxPendingTorrentFiles) {
+            m_pendingTorrentFiles.remove(token);
+            m_pendingTorrentOrder.removeAt(i);
+        }
+    }
 }
 
 void App::forgetTorrentFile(const QString &token)
@@ -2702,14 +2726,16 @@ QVariantMap App::findDuplicate(const QString &hashV1, const QString &hashV2) con
     const QString id = TorrentFile::torrentIdFor(v1, v2);
     if (model->indexOfHash(id) >= 0)
         return torrentRow(id);
+    // Read from the rows themselves: a batch asks this for every torrent it holds each time one
+    // of them is read, and a role at a time held the window for seconds (#390).
+    const auto is = [](const QString &a, const QString &b) {
+        return !b.isEmpty() && a.size() == b.size() && a.compare(b, Qt::CaseInsensitive) == 0;
+    };
     for (int row = 0; row < model->count(); ++row) {
-        const QModelIndex index = model->index(row);
-        const QString rowV1 = lower(model->data(index, TorrentModel::InfohashV1Role).toString());
-        const QString rowV2 = lower(model->data(index, TorrentModel::InfohashV2Role).toString());
-        if ((!v1.isEmpty() && (rowV1 == v1 || rowV2 == v1)) ||
-            (!v2.isEmpty() && (rowV1 == v2 || rowV2 == v2))) {
-            return torrentRow(model->data(index, TorrentModel::HashRole).toString());
-        }
+        const Torrent &torrent = model->torrentAt(row);
+        if (is(torrent.infohashV1, v1) || is(torrent.infohashV2, v1) ||
+            is(torrent.infohashV1, v2) || is(torrent.infohashV2, v2))
+            return torrentRow(torrent.hash);
     }
     return QVariantMap();
 }
