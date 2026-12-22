@@ -1,15 +1,21 @@
 // AltPresets (DECISIONS C32 D8 a) without a server: the presets per server, Settings' keys
 // (the turtle at rest is the server's set, a saved copy while a burst runs), the burst's
-// length, and a start that finds a burst whose set someone else changed. The writes are
-// tst_altpresets_live's, against the playground.
+// length, and a start that finds a burst whose set someone else changed. What a burst does
+// with a server that refuses, is away or is edited goes against a stand-in (#395); the other
+// writes are tst_altpresets_live's, against the playground.
+
+#include "FakeHttp.hpp"
 
 #include "core/AltPresets.hpp"
 #include "core/GlobalState.hpp"
+#include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
 
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
+#include <QUrlQuery>
 
 using namespace omaseed::core;
 
@@ -24,6 +30,10 @@ private slots:
     void aSetSomeoneElseWroteIsForgotten();
     void aSetAnEngineRoundedIsStillBursts();
     void offsLimitsAndWhatABurstHandsBackTo();
+    void anEndTheServerRefusedIsSentAgain();
+    void anEndWithTheServerAwayWaitsForIt();
+    void aBurstLeftWithNoEndIsEndedOnceTheServerTakesIt();
+    void aTurtleTypedWhileABurstEndsIsTheOneWrittenBack();
 };
 
 namespace {
@@ -46,6 +56,86 @@ QJsonObject runningStore(qint64 dl, qint64 up)
                                       {QStringLiteral("up"), up},
                                       {QStringLiteral("until"), QString()}}}}}};
 }
+
+/// A qBittorrent's alternative set and mode, and the presets on it as App has them. A path in
+/// `refused` answers with that status instead.
+struct Stand
+{
+    fakehttp::FakeServer server;
+    QJsonObject set = QJsonObject::fromVariantMap(serverValues(300 * 1024, 50 * 1024));
+    bool on = false;
+    QHash<QByteArray, int> refused;
+    QStringList posts;
+
+    QbtEngine engine;
+    ServerPreferences prefs{&engine};
+    GlobalState state;
+    AltPresets presets;
+    QDateTime now = QDateTime(QDate(2026, 12, 8), QTime(13, 0));
+
+    explicit Stand(const QJsonObject &store = {})
+    {
+        server.setHandler([this](const fakehttp::Recorded &request, int) {
+            const QByteArray path = request.target.mid(int(sizeof("/api/v2/")) - 1);
+            const QUrlQuery form(QString::fromUtf8(request.body));
+            if (request.method == "POST")
+                posts << QString::fromLatin1(path);
+            if (const int status = refused.value(path); status != 0)
+                return fakehttp::httpResponse(status, "No", "no");
+            if (path == "app/preferences")
+                return fakehttp::httpResponse(
+                    200, "OK", QJsonDocument(set).toJson(QJsonDocument::Compact));
+            if (path == "app/setPreferences") {
+                const QJsonObject changes =
+                    QJsonDocument::fromJson(
+                        form.queryItemValue(QStringLiteral("json"), QUrl::FullyDecoded).toUtf8())
+                        .object();
+                for (auto it = changes.constBegin(); it != changes.constEnd(); ++it)
+                    set.insert(it.key(), it.value());
+            } else if (path == "transfer/setSpeedLimitsMode") {
+                on = form.queryItemValue(QStringLiteral("mode")) == QLatin1String("1");
+            } else if (path == "transfer/toggleSpeedLimitsMode") {
+                on = !on;
+            }
+            return fakehttp::httpResponse(200, "OK", "");
+        });
+        engine.setMaxRetries(0);
+        engine.setBaseUrl(server.url());
+        presets.setClock([this]() { return now; });
+        presets.setTick(50);
+        presets.setClient(&engine);
+        presets.setPreferences(&prefs);
+        presets.setGlobalState(&state);
+        presets.setStore(store);
+        presets.setServer(QStringLiteral("public"));
+        state.setConnected(true);
+        prefs.reload();
+        [this]() { QTRY_VERIFY(prefs.isLoaded()); }();
+    }
+
+    qint64 dl() const { return set.value(QStringLiteral("alt_dl_limit")).toInteger(); }
+    qint64 up() const { return set.value(QStringLiteral("alt_up_limit")).toInteger(); }
+    bool holdsBurst() const { return on && dl() == 0 && up() == AltPresets::kDefaultBurstUp; }
+    bool holdsTurtle() const { return dl() == 300 * 1024 && up() == 50 * 1024; }
+    /// The server's word on the mode, as the sync has it.
+    void synced()
+    {
+        ServerStatePatch patch;
+        patch.altSpeedLimits = on;
+        state.applyServerState(patch);
+    }
+
+    void burst(int minutes)
+    {
+        QSignalSpy landed(&presets, &AltPresets::picked);
+        QVERIFY(presets.pickFor(QStringLiteral("burst"), minutes));
+        QTRY_COMPARE(landed.count(), 1);
+        QVERIFY(holdsBurst());
+        QTRY_VERIFY(!prefs.isLoading());
+        synced();
+        posts.clear();
+    }
+};
 
 } // namespace
 
@@ -228,6 +318,99 @@ void TestAltPresets::offsLimitsAndWhatABurstHandsBackTo()
     presets.setStore(store);
     QVERIFY(presets.burstOn());
     QCOMPARE(presets.burstThen(), QStringLiteral("turtle"));
+}
+
+// #395: the server refuses the write back at the burst's end, then takes it: the burst is ended
+// then, not left on until the next start.
+void TestAltPresets::anEndTheServerRefusedIsSentAgain()
+{
+    // Both halves, and the limits alone.
+    const QList<QByteArrayList> halves{
+        {"app/setPreferences", "transfer/setSpeedLimitsMode"},
+        {"app/setPreferences"},
+    };
+    for (const QByteArrayList &half : halves) {
+        Stand at;
+        at.burst(1);
+        for (const QByteArray &path : half)
+            at.refused.insert(path, 500);
+        at.now = at.now.addSecs(61);
+        at.presets.endBurst(); // its timer, a minute on
+        QTRY_VERIFY(at.posts.size() >= 2);
+        QTest::qWait(20);
+        QVERIFY(at.presets.burstOn());
+        at.refused.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+        QVERIFY(at.holdsTurtle());
+        QVERIFY(!at.on);
+        // Once it has landed nothing more is sent.
+        const qsizetype sent = at.posts.size();
+        QTest::qWait(150);
+        QCOMPARE(at.posts.size(), sent);
+    }
+}
+
+// #395: with the server away at the end nothing is sent into the void every tick; it is ended
+// as soon as the server answers again.
+void TestAltPresets::anEndWithTheServerAwayWaitsForIt()
+{
+    Stand at;
+    at.burst(1);
+    at.refused.insert("app/setPreferences", 503);
+    at.refused.insert("transfer/setSpeedLimitsMode", 503);
+    at.now = at.now.addSecs(61);
+    at.presets.endBurst();
+    at.state.setConnected(false);
+    QTest::qWait(100);
+    const qsizetype sent = at.posts.size();
+    QVERIFY(sent >= 2);
+    QTest::qWait(300);
+    QCOMPARE(at.posts.size(), sent);
+    QVERIFY(at.presets.burstOn());
+
+    at.presets.setTick(60 * 1000); // the answer itself ends it, not the next tick
+    QTest::qWait(100);
+    at.refused.clear();
+    at.state.setConnected(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QVERIFY(at.holdsTurtle());
+    QVERIFY(!at.on);
+}
+
+// A burst with no end that a crash left is ended at the next start (C32 D8 a), and a refusal
+// then is not the last try either.
+void TestAltPresets::aBurstLeftWithNoEndIsEndedOnceTheServerTakesIt()
+{
+    Stand at;
+    at.burst(0);
+    const QJsonObject left = at.presets.store();
+    at.refused.insert("app/setPreferences", 500);
+    at.presets.setStore(left); // as a start reads it
+    QTRY_VERIFY(!at.posts.isEmpty());
+    QTest::qWait(20);
+    QVERIFY(at.presets.burstOn());
+    at.refused.clear();
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QVERIFY(at.holdsTurtle());
+}
+
+// #395: limits typed while the turtle is on its way back are the turtle: they reach the server,
+// and the burst is over.
+void TestAltPresets::aTurtleTypedWhileABurstEndsIsTheOneWrittenBack()
+{
+    Stand at;
+    at.burst(0);
+    QSignalSpy landed(&at.presets, &AltPresets::picked);
+    at.server.hold = true;
+    QVERIFY(at.presets.pick(QStringLiteral("off")));
+    QTRY_COMPARE(at.server.heldCount(), 2);
+    at.presets.apply({{QStringLiteral("alt_dl_limit"), 700 * 1024}});
+    at.server.release();
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QCOMPARE(at.dl(), 700 * 1024);
+    QCOMPARE(at.up(), 50 * 1024);
+    QVERIFY(!at.on);
+    QCOMPARE(landed.count(), 1);
 }
 
 QTEST_MAIN(TestAltPresets)

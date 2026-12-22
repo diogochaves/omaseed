@@ -4586,3 +4586,10 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
 - **ME6** (completes C16 L12). A queued move whose check needs something not read yet (the server's first
   answer, file lists, its folder listings) keeps its place and no other passes it; it starts, or is
   dropped, once that is in. Until then nothing shows but the last summary.
+## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
+
+- **BU1.** An end the server didn't take is owed: it is sent again as soon as the server answers again,
+  and every 30 s while it answers, until the turtle is back. The chip keeps saying burst meanwhile,
+  as that is what the server has. A turtle typed while the end is on its way is the one written back.

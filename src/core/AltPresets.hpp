@@ -13,6 +13,8 @@
 // running when omaseed starts (it crashed, or quit before the write landed) is ended at its
 // time: at once if that has passed or it had none, else when it comes. A set someone else
 // changed meanwhile (the limits are no longer burst's) is left as it is and forgotten.
+// An end the server didn't take is owed: it is sent again until it lands, every kTickMs while
+// the server answers and as soon as it does again (#395).
 //
 // Per server: the presets, the burst's length and the last pick live in `store()` under the
 // server's id; App keeps it in state.json. While a burst runs on a server omaseed has left,
@@ -75,6 +77,7 @@ class AltPresets : public QObject
 public:
     static constexpr qint64 kDefaultBurstUp = 2 * 1024 * 1024;
     static constexpr int kDefaultBurstMinutes = 60;
+    static constexpr int kTickMs = 30 * 1000;
 
     explicit AltPresets(QObject *parent = nullptr);
 
@@ -83,6 +86,8 @@ public:
     void setGlobalState(GlobalState *state);
     /// The time it works with; the system clock until set (tests).
     void setClock(std::function<QDateTime()> clock);
+    /// How often a burst whose end didn't land is ended again; kTickMs until set (tests).
+    void setTick(int ms) { m_tickMs = ms; }
     /// The server omaseed is on ("" for none, the demo, first run). A burst left running on
     /// it is looked at once its preferences have answered.
     void setServer(const QString &id);
@@ -160,6 +165,10 @@ private:
     bool scheduleOn() const;
     /// A burst left running on this server, once its preferences answered.
     void recover();
+    /// Its time has come, or an end asked for has not landed yet.
+    bool endDue() const;
+    /// Ends the burst if it is due and the server is there to take it; else at the next tick.
+    void endIfDue();
     void armTimer();
 
     QPointer<EngineClient> m_client;
@@ -170,7 +179,10 @@ private:
     QJsonObject m_store;
     QString m_server;
     bool m_recovered = false;
+    bool m_endOwed = false; ///< endBurst() was asked for this burst
+    quint64 m_picks = 0;    ///< picks made: what a write that lands looks at for a newer one
     int m_writes = 0;
+    int m_tickMs = kTickMs;
 };
 
 } // namespace omaseed::core

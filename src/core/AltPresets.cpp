@@ -47,13 +47,10 @@ AltPresets::AltPresets(QObject *parent)
 {
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, [this]() {
-        if (!burstOn())
-            return;
-        const QDateTime until = burstUntil();
-        if (until.isValid() && until > now())
-            armTimer(); // a long burst: the timer waits a day at most
+        if (endDue())
+            endIfDue();
         else
-            endBurst();
+            armTimer(); // a long burst: the timer waits a day at most
     });
 }
 
@@ -90,8 +87,10 @@ void AltPresets::setGlobalState(GlobalState *state)
     if (m_state)
         disconnect(m_state, nullptr, this, nullptr);
     m_state = state;
-    if (m_state)
+    if (m_state) {
         connect(m_state, &GlobalState::useAltSpeedLimitsChanged, this, &AltPresets::changed);
+        connect(m_state, &GlobalState::connectedChanged, this, &AltPresets::endIfDue);
+    }
     Q_EMIT changed();
 }
 
@@ -106,6 +105,7 @@ void AltPresets::setServer(const QString &id)
         return;
     m_server = id;
     m_recovered = false;
+    m_endOwed = false;
     m_timer.stop();
     Q_EMIT changed();
     recover();
@@ -115,6 +115,7 @@ void AltPresets::setStore(const QJsonObject &store)
 {
     m_store = store;
     m_recovered = false;
+    m_endOwed = false;
     Q_EMIT changed();
     recover();
 }
@@ -387,6 +388,7 @@ bool AltPresets::pick(const QString &kind)
     const bool on = kind == QLatin1String("turtle");
     if (!on && kind != QLatin1String("off"))
         return false;
+    ++m_picks;
     if (on) {
         QJsonObject e = entry();
         e.insert(QStringLiteral("lastPick"), QStringLiteral("turtle"));
@@ -432,6 +434,8 @@ bool AltPresets::startBurst(int minutes)
     e.insert(kRunning, run);
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
     m_recovered = true; // what runs is this run's own
+    m_endOwed = false;
+    ++m_picks;
     setEntry(e);
     armTimer();
     const qint64 dl = burstDl();
@@ -460,6 +464,8 @@ bool AltPresets::pickFor(const QString &kind, int minutes)
                minutes > 0 ? now().addSecs(qint64(minutes) * 60).toString(Qt::ISODate) : QString());
     e.insert(kRunning, run);
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
+    m_endOwed = false;
+    ++m_picks;
     setEntry(e);
     armTimer();
     // Nothing to send: the set already holds burst's limits, so it has landed.
@@ -478,8 +484,29 @@ bool AltPresets::toggle()
 
 void AltPresets::endBurst()
 {
-    if (burstOn())
-        finishBurst(scheduleOn());
+    if (!burstOn())
+        return;
+    m_endOwed = true;
+    finishBurst(scheduleOn());
+}
+
+bool AltPresets::endDue() const
+{
+    if (!burstOn())
+        return false;
+    const QDateTime until = burstUntil();
+    return m_endOwed || (until.isValid() && until <= now());
+}
+
+void AltPresets::endIfDue()
+{
+    if (!m_recovered || !endDue())
+        return;
+    // A write still on its way may be the end itself; a server that is away takes none.
+    if (m_writes > 0 || (m_state && !m_state->connected()))
+        m_timer.start(m_tickMs);
+    else
+        endBurst();
 }
 
 void AltPresets::finishBurst(bool mode, std::function<void()> landed)
@@ -489,16 +516,26 @@ void AltPresets::finishBurst(bool mode, std::function<void()> landed)
         return;
     m_timer.stop();
     const QString server = m_server;
+    const quint64 picks = m_picks;
     write(run.value(QStringLiteral("turtleDl")).toInteger(),
           run.value(QStringLiteral("turtleUp")).toInteger(),
           mode,
-          [this, server, run, landed](bool ok) {
-              // Kept on a failure: the next start (or the next visit) writes it back again.
-              if (!ok)
+          [this, server, run, mode, picks, landed](bool ok) {
+              // Kept on a failure: sent again while it is due, and by the next start or visit.
+              if (!ok) {
+                  if (server == m_server)
+                      armTimer();
                   return;
+              }
               QJsonObject e = m_store.value(server).toObject();
-              if (e.value(kRunning).toObject() != run)
-                  return; // a new burst meanwhile
+              const QJsonObject left = e.value(kRunning).toObject();
+              if (left != run) {
+                  // A new burst meanwhile, or the same one with another turtle typed: that is
+                  // the one to write back.
+                  if (picks == m_picks && server == m_server && !left.isEmpty())
+                      finishBurst(mode, landed);
+                  return;
+              }
               e.remove(kRunning);
               m_store.insert(server, e);
               Q_EMIT storeChanged();
@@ -552,6 +589,10 @@ void AltPresets::recover()
 
 void AltPresets::armTimer()
 {
+    if (endDue()) {
+        m_timer.start(m_tickMs);
+        return;
+    }
     const QDateTime until = burstUntil();
     if (!until.isValid()) {
         m_timer.stop();

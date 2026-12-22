@@ -12,6 +12,9 @@ before it will tag a release.
 - **Changing the speed limits during a burst no longer loses the turtle.** The speed limits sheet
   showed burst's limits as the alternative ones, and applying it kept those as the turtle, put back
   when the burst ended. It now shows the turtle's, and sends only the limits you changed. (#395)
+- **A burst whose end finds the server away is ended once it is back.** The write that puts the turtle
+  back was tried once: with the server restarting or out of reach at that moment, burst's limits
+  stayed on until omaseed quit. (#395)
 - **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
   now noted before they are sent. A torrent you added yourself is still left alone.

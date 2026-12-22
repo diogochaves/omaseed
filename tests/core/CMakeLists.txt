@@ -480,7 +480,7 @@ omaseed_add_test(tst_altpickwords
 # DECISIONS C32 D8 a: turtle and burst, two presets for the one alternative set.
 omaseed_add_test(tst_altpresets
     SOURCES tst_altpresets.cpp
-    LIBRARIES omaseed::core
+    LIBRARIES omaseed::core Qt6::Network
 )
 
 omaseed_add_test(tst_pausehold
