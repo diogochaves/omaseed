@@ -4601,3 +4601,5 @@ Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
   `setSpeedLimitsMode` (404): one that didn't answer in time still does it later (measured on a
   stopped and resumed qBittorrent 5.3.1, where the set and the flip after it ended on off). A pick cut
   off by a switch or an edit of the server is not said.
+- **BU4.** A burst ends when the wall clock says the time the chip shows, looked at every 30 s: after a
+  suspend, or a clock that was set, within that of waking. An hour asleep counts as an hour.

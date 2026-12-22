@@ -41,6 +41,7 @@ private slots:
     void aModeTakenWithoutAnAnswerIsNotFlippedBack();
     void anEditOfTheServerFlipsNothingBack();
     void aServerWithoutTheModeCallIsFlipped();
+    void aBurstEndsAtItsTimeAfterASuspend();
 };
 
 namespace {
@@ -545,6 +546,21 @@ void TestAltPresets::aServerWithoutTheModeCallIsFlipped()
     QTest::qWait(100);
     QCOMPARE(landed.count(), 1);
     QVERIFY(at.on);
+}
+
+// #395: Qt's timers stand still while the computer sleeps and the clock on the wall doesn't: the
+// end is looked at every tick, so a burst whose time passed in a suspend ends soon after it.
+void TestAltPresets::aBurstEndsAtItsTimeAfterASuspend()
+{
+    Stand at;
+    at.burst(60);
+    at.now = at.now.addSecs(59 * 60);
+    QTest::qWait(150);
+    QVERIFY(at.presets.burstOn());
+    at.now = at.now.addSecs(4 * 3600); // asleep: no timer ran
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QVERIFY(at.holdsTurtle());
+    QVERIFY(!at.on);
 }
 
 QTEST_MAIN(TestAltPresets)

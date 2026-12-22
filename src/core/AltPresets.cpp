@@ -50,7 +50,7 @@ AltPresets::AltPresets(QObject *parent)
         if (endDue())
             endIfDue();
         else
-            armTimer(); // a long burst: the timer waits a day at most
+            armTimer(); // the timer waits a tick at most
     });
 }
 
@@ -655,7 +655,9 @@ void AltPresets::armTimer()
         m_timer.stop();
         return;
     }
-    const qint64 ms = qBound<qint64>(0, now().msecsTo(until), 24LL * 3600 * 1000);
+    // A tick at most: Qt's timers stand still in a suspend and don't follow a clock that is set,
+    // and `until` is a time on the wall, as the chip shows it.
+    const qint64 ms = qBound<qint64>(0, now().msecsTo(until), qint64(m_tickMs));
     m_timer.start(int(ms));
 }
 

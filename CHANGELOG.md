@@ -21,6 +21,8 @@ before it will tag a release.
 - **A speed pick that fails says so, and one that was only slow isn't undone.** Turtle or normal picked
   from the tray, the bar or the menu was announced even when the server had refused it. And when the
   server took it without answering in time, omaseed then flipped it back. (#395)
+- **A burst ends at the time shown after the computer slept.** Its hour stood still during a suspend, so it
+  ran on for as long as the computer had been asleep. (#395)
 - **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
   now noted before they are sent. A torrent you added yourself is still left alone.

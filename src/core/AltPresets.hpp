@@ -89,7 +89,8 @@ public:
     void setGlobalState(GlobalState *state);
     /// The time it works with; the system clock until set (tests).
     void setClock(std::function<QDateTime()> clock);
-    /// How often a burst whose end didn't land is ended again; kTickMs until set (tests).
+    /// How often a burst's end is looked at, and one that didn't land sent again; kTickMs until
+    /// set (tests).
     void setTick(int ms) { m_tickMs = ms; }
     /// The server omaseed is on ("" for none, the demo, first run). A burst left running on
     /// it is looked at once its preferences have answered.
