@@ -259,11 +259,12 @@ private slots:
     void anUnseenFolderIsSaid();
     void aListThatCantBeReadIsFailed();
     void aSharerByAnotherPathIsFound();
+    void manyTorrentsBesideANetworkMountAreChecked();
     void aServerSwitchDuringTheCheckDeletesNothing_data();
     void aServerSwitchDuringTheCheckDeletesNothing();
 
 private:
-    void start(const omaseed::core::StorageReader &reader = nullptr);
+    void start(const omaseed::core::StorageReader &reader = nullptr, int count = 3);
     void write(const QString &path, qint64 size);
     int sent(const QByteArray &path) const;
     QString path(const QString &rel) const { return m_home->path() + QLatin1Char('/') + rel; }
@@ -331,7 +332,7 @@ void TestAppAgentDelete::write(const QString &path, qint64 size)
     file.write(QByteArray(size, 'x'));
 }
 
-void TestAppAgentDelete::start(const omaseed::core::StorageReader &reader)
+void TestAppAgentDelete::start(const omaseed::core::StorageReader &reader, int count)
 {
     using namespace std::chrono_literals;
     qputenv("OMASEED_SERVER_URL", m_server->url().toString().toUtf8());
@@ -344,7 +345,7 @@ void TestAppAgentDelete::start(const omaseed::core::StorageReader &reader)
     m_service->agentDo()->setProcRoot(m_proc->path());
     m_app->start();
     QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
-                                 m_app->engine()->torrents()->count() == 3,
+                                 m_app->engine()->torrents()->count() == count,
                              5000);
 }
 
@@ -683,6 +684,33 @@ void TestAppAgentDelete::anUnseenFolderIsSaid()
     QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
     QCOMPARE(object.value(QLatin1String("foldersUnchecked")).toBool(), true);
     QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("true")});
+}
+
+// #397: with a pool or a network mount among the save folders each torrent's own list is read, one
+// answer after another. All of them count as going on, however many there are.
+void TestAppAgentDelete::manyTorrentsBesideANetworkMountAreChecked()
+{
+    m_qbt.items.remove(kTwin);
+    // A mount with no drive of its own, as those have none.
+    m_qbt.items[kPack].savePath = QStringLiteral("/proc/sys");
+    QStringList hashes;
+    for (int i = 0; i < 60; ++i) {
+        const QString name = QStringLiteral("Many %1.bin").arg(i);
+        Item item;
+        item.name = name;
+        item.state = QStringLiteral("stoppedUP");
+        item.savePath = m_qbt.savePath;
+        item.files = {{name, 10}};
+        hashes << QStringLiteral("%1").arg(i + 1, 8, 16, QLatin1Char('0')) +
+                      QString(32, QLatin1Char('e'));
+        m_qbt.items.insert(hashes.constLast(), item);
+        write(m_qbt.savePath + QLatin1Char('/') + name, 10);
+    }
+    start(nullptr, 62);
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QJsonObject object = run(*m_service, deleteJson(hashes, true));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
 }
 
 void TestAppAgentDelete::aServerSwitchDuringTheCheckDeletesNothing_data()

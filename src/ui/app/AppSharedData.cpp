@@ -240,6 +240,7 @@ bool App::fetchSharedFiles(const QStringList &hashes)
             m_sharedFilesInFlight.insert(hash);
             QTimer::singleShot(0, this, [this, hash] {
                 m_sharedFilesInFlight.remove(hash);
+                ++m_sharedListsIn;
                 m_sharedFiles.insert(hash, m_demoSharedFiles.value(hash));
                 Q_EMIT sharedFilesLoaded();
             });
@@ -251,6 +252,7 @@ bool App::fetchSharedFiles(const QStringList &hashes)
         m_sharedFilesInFlight.insert(hash);
         m_client->files(hash)->then(this, [this, hash](const Result<QList<ContentFile>> &result) {
             m_sharedFilesInFlight.remove(hash);
+            ++m_sharedListsIn;
             // Gone meanwhile: it shares nothing, and asking again would only be refused again.
             // Any other error says nothing about its files (#376): it stays unread, and
             // whoever asked says so instead of going ahead.

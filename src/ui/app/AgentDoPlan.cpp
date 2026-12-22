@@ -382,8 +382,8 @@ void refuseSameFile(const QJsonArray &refused, QList<QJsonObject> *checks)
     }
 }
 
-/// How many times a plan waits for the file lists a check across its lines needs (as a move
-/// waits for its sharers', kSharedTries).
+/// How many times in a row a plan waits for the file lists a check across its lines needs with
+/// none coming in (as a move waits for its sharers', kSharedTries).
 constexpr int kPlanWaits = 40;
 
 /// #389: how long a line waits to see where the plan's locates pointed (a hidden window polls
@@ -432,19 +432,11 @@ void AgentDo::planWait(const std::shared_ptr<PlanRun> &run, const QString &failu
             kCommand, QStringLiteral("failed"), core::AnnounceMask::maskText(failure)));
         return;
     }
-    QPointer<AgentDo> self(this);
-    auto connection = std::make_shared<QMetaObject::Connection>();
-    auto retried = std::make_shared<bool>(false);
-    const auto retry = [self, run, connection, retried]() {
-        if (*retried)
-            return;
-        *retried = true;
-        QObject::disconnect(*connection);
-        if (!self.isNull())
-            self->planChecked(run);
-    };
-    *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
-    QTimer::singleShot(500, this, retry);
+    awaitSharedLists([this, run](bool came) {
+        if (came)
+            run->waits = 1; // never 0: that reads them all again (planPointed)
+        planChecked(run);
+    });
 }
 
 bool AgentDo::planPointed(const std::shared_ptr<PlanRun> &run)

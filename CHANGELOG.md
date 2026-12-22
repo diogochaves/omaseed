@@ -56,6 +56,10 @@ before it will tag a release.
 - **"Add it again" frees only what is skipped now.** After "Free the space…" had been opened once, a
   later "add it again" went by that first list: a file ticked and downloaded since was deleted.
   The files are now read again each time, and once more right before the remove. (#389)
+- **An agent can delete, remove or move more than about 40 torrents beside a pool or a network
+  mount.** With one among the save folders every torrent's file list is read first, and each answer
+  counted as a try out of 40, so a longer list always ended in `failed`. The wait now goes on while
+  lists come in, and ends about 20 s after the last one. (#397)
 - **A delete can't land on the server you switched to.** With files, it first checks the torrents'
   folders. Switching servers in that moment sent the delete to the other server, unchecked, where
   the same torrent and its files went. It now stops, and nothing is deleted. (#389)

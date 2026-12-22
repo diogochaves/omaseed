@@ -136,6 +136,9 @@ public:
     /// files' check fetches them; `*pending` while one is awaited (sharedFilesLoaded).
     core::LandingFiles::Result landingClashes(const QList<core::LandingFiles::Landing> &landings,
                                               bool *pending) const;
+    /// Calls `again` once, when the file lists the shared-files check asked for are in, or half a
+    /// second from now; `came`: some came since, so the wait goes on however many there are.
+    void awaitSharedLists(const std::function<void(bool came)> &again);
 
 private:
     /// The checks and the act; `asked` once the person allowed it in the window.

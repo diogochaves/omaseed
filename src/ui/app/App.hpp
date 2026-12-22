@@ -2473,6 +2473,10 @@ public:
     /// The file list (torrents/files names) a `sharedData` call read for `hash`, "" when it
     /// read none: a no-root sharer's, for C56 RF4's per-file look.
     QStringList sharedFilesOf(const QString &hash) const { return m_sharedFiles.value(hash); }
+    /// Whether a file list asked for is still to come, and how many were answered so far, a refusal
+    /// included: a caller that waits for many sees them coming in.
+    bool awaitsSharedLists() const { return !m_sharedFilesInFlight.isEmpty(); }
+    quint64 sharedListsIn() const { return m_sharedListsIn; }
     /// C56 RF5 (#341): the file lists (hash → torrents/files names) of `hashes` known so far,
     /// the same cache sharedData fills; the missing ones are fetched in the background and
     /// `*pending` is set until `sharedFilesLoaded` brings them.
@@ -2521,6 +2525,7 @@ private:
     QHash<QString, QStringList> m_sharedFiles;
     QSet<QString> m_sharedUnread; ///< lists the server didn't give (#376), until `fresh`
     QSet<QString> m_sharedFilesInFlight;
+    quint64 m_sharedListsIn = 0;
     QHash<QString, QStringList> m_demoSharedFiles;
     /// Fetches the file lists of `hashes` not yet in m_sharedFiles; true while any is awaited.
     bool fetchSharedFiles(const QStringList &hashes);

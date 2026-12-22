@@ -219,8 +219,8 @@ core::AgentOrigin originOf(const core::ProcParent::Caller &caller, bool asked)
 /// How long an agent's move waits for its plan's file lists, listings and room (#293).
 constexpr int kPlanWaitMs = 20000;
 
-/// C53 DF3, #320: how many times `do delete` and `do move` wait (half a second, or until the
-/// lists come) for the file lists the shared-data check needs: about 20 s.
+/// C53 DF3, #320: how many times in a row `do delete`, `do remove` and `do move` wait half a
+/// second for the file lists the shared-data check needs with none coming in: about 20 s.
 constexpr int kSharedTries = 40;
 
 /// A plan's probe of a line Settings allows now (its line turned to allow since the plan's
@@ -1321,6 +1321,25 @@ AgentDo::landingsOf(const QStringList &hashes, const QString &to, int line) cons
     return out;
 }
 
+void AgentDo::awaitSharedLists(const std::function<void(bool)> &again)
+{
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    auto over = std::make_shared<bool>(false);
+    const auto end = [app = m_app, connection, over, again, had = m_app->sharedListsIn()]() {
+        if (*over)
+            return;
+        *over = true;
+        QObject::disconnect(*connection);
+        again(app->sharedListsIn() > had);
+    };
+    // Not at each list: the whole selection is looked at again each time.
+    *connection = connect(m_app, &App::sharedFilesLoaded, this, [app = m_app, end]() {
+        if (!app->awaitsSharedLists())
+            end();
+    });
+    QTimer::singleShot(500, this, end);
+}
+
 core::LandingFiles::Result
 AgentDo::landingClashes(const QList<core::LandingFiles::Landing> &landings, bool *pending) const
 {
@@ -1508,13 +1527,10 @@ void AgentDo::proceedMove(const QString &json,
                              .arg(serverName)));
                 return;
             }
-            QPointer<AgentDo> self(this);
-            auto connection = std::make_shared<QMetaObject::Connection>();
-            auto retried = std::make_shared<bool>(false);
-            const auto retry = [self,
-                                connection,
-                                retried,
-                                json,
+            awaitSharedLists(
+                [this, json, caller, reply, asked, dryRun, action, hashes, to, moveQuery, tries](
+                    bool came) {
+                    proceedMove(json,
                                 caller,
                                 reply,
                                 asked,
@@ -1523,25 +1539,8 @@ void AgentDo::proceedMove(const QString &json,
                                 hashes,
                                 to,
                                 moveQuery,
-                                tries]() {
-                if (*retried)
-                    return;
-                *retried = true;
-                QObject::disconnect(*connection);
-                if (!self.isNull())
-                    self->proceedMove(json,
-                                      caller,
-                                      reply,
-                                      asked,
-                                      dryRun,
-                                      action,
-                                      hashes,
-                                      to,
-                                      moveQuery,
-                                      tries + 1);
-            };
-            *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
-            QTimer::singleShot(500, this, retry);
+                                came ? 1 : tries + 1);
+                });
             return;
         }
         // Refused once the plan is in: a torrent that uses the copy already there splits
@@ -2803,20 +2802,9 @@ void AgentDo::proceedRemove(const QString &json,
                         .arg(current.name))));
             return;
         }
-        QPointer<AgentDo> self(this);
-        auto connection = std::make_shared<QMetaObject::Connection>();
-        auto retried = std::make_shared<bool>(false);
-        const auto retry =
-            [self, connection, retried, json, caller, reply, asked, dryRun, hashes, tries]() {
-                if (*retried)
-                    return;
-                *retried = true;
-                QObject::disconnect(*connection);
-                if (!self.isNull())
-                    self->proceedRemove(json, caller, reply, asked, dryRun, hashes, tries + 1);
-            };
-        *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
-        QTimer::singleShot(500, this, retry);
+        awaitSharedLists([this, json, caller, reply, asked, dryRun, hashes, tries](bool came) {
+            proceedRemove(json, caller, reply, asked, dryRun, hashes, came ? 1 : tries + 1);
+        });
         return;
     }
     QHash<QString, QStringList> sharers; ///< hash → the torrents that stay on its files
@@ -3376,20 +3364,9 @@ void AgentDo::proceedDelete(const QString &json,
                         .arg(current.name))));
             return;
         }
-        QPointer<AgentDo> self(this);
-        auto connection = std::make_shared<QMetaObject::Connection>();
-        auto retried = std::make_shared<bool>(false);
-        const auto retry =
-            [self, connection, retried, json, caller, reply, asked, dryRun, hashes, tries]() {
-                if (*retried)
-                    return;
-                *retried = true;
-                QObject::disconnect(*connection);
-                if (!self.isNull())
-                    self->proceedDelete(json, caller, reply, asked, dryRun, hashes, tries + 1);
-            };
-        *connection = connect(m_app, &App::sharedFilesLoaded, this, retry);
-        QTimer::singleShot(500, this, retry);
+        awaitSharedLists([this, json, caller, reply, asked, dryRun, hashes, tries](bool came) {
+            proceedDelete(json, caller, reply, asked, dryRun, hashes, came ? 1 : tries + 1);
+        });
         return;
     }
 
