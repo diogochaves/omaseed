@@ -62,6 +62,7 @@ class TestTransmissionTranslate : public QObject
 private Q_SLOTS:
     void tableAndObjectsReadAlike();
     void statusWordsBecomePhasesAndFlags();
+    void aVerifySaysHowFarItRead();
     void statusFromRecordedTorrents();
     void seedingPackInOmaseedsTerms();
     void stoppedTorrentKeepsItsOwnLimits();
@@ -147,6 +148,24 @@ void TestTransmissionTranslate::statusWordsBecomePhasesAndFlags()
     QCOMPARE(of(7).phase, P::Unknown);
     QVERIFY(of(7).word.isEmpty());
     QCOMPARE(TT::status(QJsonObject()).phase, P::Unknown);
+}
+
+void TestTransmissionTranslate::aVerifySaysHowFarItRead()
+{
+    // research/379-cut-verify: percent_done stays at the old figure while it verifies.
+    const auto of = [](int status) {
+        return TT::torrent({{QStringLiteral("hash_string"), QStringLiteral("aa")},
+                            {QStringLiteral("status"), status},
+                            {QStringLiteral("percent_done"), 1.0},
+                            {QStringLiteral("recheck_progress"), 0.25}},
+                           {})
+            .values;
+    };
+    QCOMPARE(of(2).recheckProgress, 0.25);
+    QCOMPARE(of(2).progress, 1.0);
+    QCOMPARE(of(1).recheckProgress, -1.0); // queued: nothing read yet
+    QCOMPARE(of(0).recheckProgress, -1.0);
+    QVERIFY(TT::listFields().contains(QStringLiteral("recheck_progress")));
 }
 
 void TestTransmissionTranslate::statusFromRecordedTorrents()

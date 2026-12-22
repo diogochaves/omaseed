@@ -59,6 +59,7 @@ enum class TorrentField {
     InfohashV2,
     MagnetUri,
     ErrorMessage,
+    RecheckProgress,
     Count ///< not a field: how many there are
 };
 

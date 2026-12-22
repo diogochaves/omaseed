@@ -60,6 +60,9 @@ struct Torrent
     qint64 size = 0;      ///< bytes of the selected files
     qint64 totalSize = 0; ///< bytes of every file, -1 before the metadata arrives
     double progress = 0.0;
+    /// How far its running recheck has read, when `progress` doesn't say so: Transmission keeps
+    /// the old percentage until the check ends (research/379-cut-verify). -1 otherwise.
+    double recheckProgress = -1.0;
     TorrentStatus status;
 
     qint64 dlspeed = 0;

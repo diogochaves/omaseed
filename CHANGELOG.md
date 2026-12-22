@@ -20,6 +20,11 @@ before it will tag a release.
   shared. The confirm now waits, and says so when a list can't be read; an agent's `do delete`,
   `do remove` and `do move` answer `failed`. A file straight in the save path that another torrent
   uses is kept. (#376)
+- **A copy's check that was cut short no longer counts as passed.** A move that uses a copy already
+  at the destination deletes the source once the copy checks. Stopped halfway, or cut by the
+  server restarting, that check still read 100 %. omaseed now starts it again, and if it never
+  gets to its end it points the torrent back and keeps both copies. On Transmission, a check
+  longer than half an hour is no longer taken for one that never ends. (#379)
 
 ## v0.30.1 — 2026-12-22
 

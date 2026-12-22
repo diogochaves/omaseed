@@ -4042,7 +4042,11 @@ none).
   it fill; the source stays) and "show both folders". After a quit, a lost session or server, the
   job resumes as any move (C15 M13) and deletes only once omaseed reads the gate again (a cut
   recheck is started again). A torrent found pointed elsewhere, or removed, gets no delete; the
-  summary says why.
+  summary says why. Assumed 2026-12-22 (#379): engines say 100 % after a cut check as after a
+  passed one, so the check's pace tells them apart: it ended when what it still had to read fits
+  in the time since the last poll. A small one never seen running (256 MB at most, or a bigger
+  one twice in a row) ended between two polls. One that left early is asked again three times;
+  with no telling after that it goes back as "couldn't be checked" and the source stays.
 - **FT6 a.** The source copy stays while any torrent outside the move uses it (board 26's rule):
   the line says "its copy in FROM stays: NAME seeds it" (C56 RF4's words). Sharers in the same
   move each find the copy by FT1, and the source goes only when all have passed. No

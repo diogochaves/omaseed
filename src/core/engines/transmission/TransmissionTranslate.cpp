@@ -253,6 +253,7 @@ QStringList listFields()
             QStringLiteral("error_string"),
             QStringLiteral("metadata_percent_complete"),
             QStringLiteral("percent_done"),
+            QStringLiteral("recheck_progress"),
             QStringLiteral("size_when_done"),
             QStringLiteral("total_size"),
             QStringLiteral("left_until_done"),
@@ -472,6 +473,13 @@ TorrentPatch torrent(const QJsonObject &json, const Session &session)
               hasMetadata ? json.value(QStringLiteral("percent_done")).toDouble() : 0.0);
     if (has(json, "status"))
         p.set(&Torrent::status, F::Status, status(json));
+    // percent_done stays at the old figure for the whole verify (research/379-cut-verify).
+    if (has(json, "recheck_progress") && has(json, "status"))
+        p.set(&Torrent::recheckProgress,
+              F::RecheckProgress,
+              number(json, "status") == Check
+                  ? json.value(QStringLiteral("recheck_progress")).toDouble()
+                  : -1.0);
     if (has(json, "rate_download"))
         p.set(&Torrent::dlspeed, F::DlSpeed, number(json, "rate_download"));
     if (has(json, "rate_upload"))

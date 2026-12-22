@@ -162,8 +162,18 @@ public:
         qint64 deletedBytes = -1;
         /// FT8: when it was first rechecked at `to` (the story's "Checking in TO"). Saved.
         QDateTime checkingAt;
-        bool checkSeen = false; ///< the recheck was seen running (not saved)
-        /// The stuck clock (#330's B2): the progress last read while it checks, and when it
+        bool checkSeen = false; ///< the recheck was seen running, not only queued (not saved)
+        // #379: whether the check ended or was cut, told by its pace (MoveJob::checkEnded).
+        // Not saved: a resume asks the check again.
+        double checkRead = -1;    ///< how far it had read when last seen running
+        QDateTime checkReadAt;    ///< when that was
+        double checkPace = 0;     ///< the fastest seen, of the whole per ms
+        QDateTime checkQuietAt;   ///< the ask, or the last poll it wasn't running in
+        qint64 checkGapMs = 0;    ///< the longest between two polls, none seeing it run
+        bool checkUnseen = false; ///< the check before this one was never seen running
+        int checksCut = 0;        ///< checks that left early, or too early to tell
+        bool checkLost = false;   ///< the server was lost since it was asked
+        /// The stuck clock (#330's B2): the reading last taken while it checks, and when it
         /// last changed. A check that reads the same for kCheckStuckSeconds never ends
         /// (Deluge's hang, research/294-locate (5)). Not saved: a resume asks it again.
         double checkProgress = -1;
@@ -465,10 +475,17 @@ private:
     /// One poll's reading of a copy; true when it changed.
     bool followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at);
     void askRecheck(Entry &entry);
-    /// FT5; `stuck`: its check never ended (cause "copyStuck", no percentage).
-    void goShort(Entry &entry, const Torrent &torrent, bool stuck = false);
+    /// Why a copy goes back (FT5): what its check read (or its error); a check that never
+    /// ended (cause "copyStuck"); one that never got to its end (#379). The last two have no
+    /// percentage.
+    enum class ShortWhy { Read, Stuck, Cut };
+    void goShort(Entry &entry, const Torrent &torrent, ShortWhy why = ShortWhy::Read);
     /// The stuck clock: true once `entry`'s check has read the same for kCheckStuckSeconds.
     static bool checkStuck(Entry &entry, const Torrent &torrent, const QDateTime &at);
+    /// #379: one poll of a check: how far it has read, or that it only waits.
+    static void noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &at);
+    /// #379: no longer checking: whether it read to its end, as far as the polls can tell.
+    static bool checkEnded(const Entry &entry, const Torrent &torrent, const QDateTime &at);
     void restoreCopies();
     void settle();
     void checkStuck();

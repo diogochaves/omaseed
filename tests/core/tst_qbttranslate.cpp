@@ -265,6 +265,7 @@ void TestQbtTranslate::absentKeysStayAbsent()
     // Every field but the error's words: qBittorrent keeps those in its log (C2 D1).
     TorrentFields expected = TorrentFields::all();
     expected.clear(TorrentField::ErrorMessage);
+    expected.clear(TorrentField::RecheckProgress); // its `progress` says it
     QCOMPARE(all.fields, expected);
     QCOMPARE(all.values.tags, QStringList({QStringLiteral("a"), QStringLiteral("b")}));
 }

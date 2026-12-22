@@ -14,7 +14,10 @@ using omaseed::core::MoveFeed;
 using omaseed::core::MoveJob;
 using omaseed::core::MovePlan;
 using omaseed::core::Torrent;
+using omaseed::core::TorrentField;
 using omaseed::core::TorrentModel;
+using omaseed::core::TorrentPatch;
+using omaseed::core::TorrentPatch;
 
 namespace {
 
@@ -217,8 +220,35 @@ class TestMoveJob : public QObject
     void passCheck(int i)
     {
         m_job->onRecheckResult({hashOf(i)}, ApiError());
+        wait(1);
         m_library.state(i, QStringLiteral("checkingUP"));
         poll();
+    }
+
+    /// The copy of `i` is pointed at kTo, its recheck asked and the answer in.
+    void pointCopy(int i)
+    {
+        m_library.land(i);
+        m_library.state(i, QStringLiteral("stoppedUP"));
+        poll();
+        m_job->onRecheckResult({hashOf(i)}, ApiError());
+    }
+    /// A poll a second after the last one, `i` checking and `read` of it read.
+    void checkingPoll(int i, double read)
+    {
+        wait(1);
+        m_library.state(i, QStringLiteral("checkingUP"));
+        m_library.rows[hashOf(i)].progress = read;
+        poll();
+    }
+    /// A poll a second after the last one, `i` stopped, with the 100 % it had before its check
+    /// (Transmission's words after a cut one and after one that passed: research/379).
+    void stoppedPoll(int i, bool full = false)
+    {
+        wait(1);
+        m_library.state(i, QStringLiteral("stoppedUP"));
+        m_library.rows[hashOf(i)].progress = 1.0;
+        poll(full);
     }
 
 private slots:
@@ -1217,6 +1247,202 @@ private slots:
         poll();
         QVERIFY(m_checked.isEmpty());
         QCOMPARE(m_job->summary().bytesDeleted, 3 * kMiB);
+    }
+
+    void aServerLostMidCheckStartsTheCheckAgain()
+    {
+        // FT5 (#379): the engine doesn't take a cut check up again, and says 100 % after it.
+        // Lost and back, or a full update (it restarted): the check is asked again, seen
+        // before or not.
+        m_library.add(1, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        QCOMPARE(m_rechecked.size(), 1);
+        checkingPoll(1, 0.5);
+        stoppedPoll(1, true);
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        QCOMPARE(m_rechecked.size(), 2);
+
+        // Never seen checking, quiet for a while: the restart starts it over too.
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        stoppedPoll(1);
+        stoppedPoll(1);
+        stoppedPoll(1);
+        stoppedPoll(1, true);
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_rechecked.size(), 3);
+
+        // The same when only the connection says so.
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.5);
+        m_job->setConnected(false);
+        m_job->setConnected(true);
+        stoppedPoll(1);
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_rechecked.size(), 4);
+
+        // One that runs to its end passes.
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.6);
+        stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+    }
+
+    void aServerLostDuringTheCheckAtHomeStartsItAgain()
+    {
+        m_library.add(1, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        checkingPoll(1, 0.9);
+        wait(1);
+        m_library.state(1, QStringLiteral("stoppedDL"));
+        m_library.rows[hashOf(1)].progress = 0.9;
+        poll();
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+        m_library.land(1, kRoot);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->backStage, 2);
+        QCOMPARE(m_rechecked.size(), 2);
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.5);
+        stoppedPoll(1, true);
+        QCOMPARE(m_rechecked.size(), 3);
+        QCOMPARE(m_job->entry(hashOf(1))->backStage, 2);
+        QVERIFY(m_started.isEmpty());
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.5);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->backStage, 0);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+    }
+
+    void aCheckStoppedEarlyIsAskedAgainThenGoesBack()
+    {
+        // #379: someone stops it 6 % in, and the engine still says 100 %. Checked again; cut
+        // each time, it goes back with the source kept, and says the check didn't finish.
+        m_library.add(1, 100 * 1024 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        for (int asked = 1; asked <= 4; ++asked) {
+            QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+            QCOMPARE(m_rechecked.size(), asked);
+            m_job->onRecheckResult({hashOf(1)}, ApiError());
+            checkingPoll(1, 0.02);
+            checkingPoll(1, 0.04);
+            checkingPoll(1, 0.06);
+            stoppedPoll(1);
+            QVERIFY(m_checked.isEmpty());
+        }
+        const MoveJob::Entry *entry = m_job->entry(hashOf(1));
+        QCOMPARE(entry->step, MoveJob::Step::Short);
+        QCOMPARE(entry->causeKey, QStringLiteral("copyShort"));
+        QCOMPARE(entry->checkedPercent, -1);
+        QCOMPARE(entry->reason,
+                 QStringLiteral("its copy in %1 couldn't be checked: its check was stopped before "
+                                "the end")
+                     .arg(kTo));
+        QCOMPARE(m_pointed.last(), qMakePair(QStringList({hashOf(1)}), kRoot));
+        QCOMPARE(m_rechecked.size(), 4);
+    }
+
+    void aLongCheckThatEndsPassesAtOnce()
+    {
+        m_library.add(1, 100 * 1024 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        for (int i = 1; i <= 49; ++i)
+            checkingPoll(1, 0.02 * i);
+        stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+        QCOMPARE(m_rechecked.size(), 1);
+    }
+
+    void transmissionsCheckIsReadByItsOwnFigure()
+    {
+        // research/379: Transmission says 100 % for the whole check, and how far it is apart.
+        // That figure is the one read: a long check is not stuck, a cut one not passed.
+        m_library.add(1, 100 * 1024 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        const auto read = [this](double share) {
+            m_library.state(1, QStringLiteral("checkingUP"));
+            qbtfeed::full(*m_model, m_library.json());
+            Torrent values;
+            values.hash = hashOf(1);
+            values.recheckProgress = share;
+            m_model->applyPartial({TorrentPatch::of(values, TorrentField::RecheckProgress)}, {});
+            m_job->onSynced();
+        };
+        for (int i = 1; i <= 4; ++i) {
+            wait(20 * 60);
+            read(0.1 * i);
+            QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        }
+        stoppedPoll(1);
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        QCOMPARE(m_rechecked.size(), 2);
+    }
+
+    void aCheckOnlyQueuedIsNotSeen()
+    {
+        // #379: waiting behind another check proves nothing.
+        m_library.add(1, 100 * 1024 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        wait(1);
+        m_library.state(1, QStringLiteral("queuedForChecking"));
+        poll();
+        for (int i = 0; i < 4; ++i)
+            stoppedPoll(1);
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        QCOMPARE(m_rechecked.size(), 2); // 100 GB weren't read between two polls
+    }
+
+    void aSmallCheckEndsBetweenTwoPolls()
+    {
+        // The other side of #379: a small check ends unseen, or last seen far from its end.
+        // It passes, checked again once at most here.
+        m_library.add(1, kMiB);
+        m_library.add(2, 1024 * kMiB);
+        m_library.add(3, 2048 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1, 2, 3}), QStringLiteral("home")));
+        pointCopy(1);
+        for (int i = 0; i < 4; ++i)
+            stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+        QCOMPARE(m_rechecked.size(), 1);
+
+        // 1 GB never seen: twice the same is a check that ended, not one that was stopped.
+        pointCopy(2);
+        for (int i = 0; i < 4; ++i)
+            stoppedPoll(2);
+        QCOMPARE(m_checked.size(), 1);
+        QCOMPARE(m_rechecked.size(), 3);
+        m_job->onRecheckResult({hashOf(2)}, ApiError());
+        for (int i = 0; i < 4; ++i)
+            stoppedPoll(2);
+        QCOMPARE(m_checked, QStringList({hashOf(1), hashOf(2)}));
+
+        // Seen once at 10 %: too early to tell; seen again past half, it ended.
+        pointCopy(3);
+        checkingPoll(3, 0.1);
+        stoppedPoll(3);
+        QCOMPARE(m_checked.size(), 2);
+        m_job->onRecheckResult({hashOf(3)}, ApiError());
+        checkingPoll(3, 0.6);
+        stoppedPoll(3);
+        QCOMPARE(m_checked, QStringList({hashOf(1), hashOf(2), hashOf(3)}));
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
     }
 
     void removedOrPointedElsewhereDeletesNothing()
