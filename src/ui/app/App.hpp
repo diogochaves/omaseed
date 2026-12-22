@@ -2857,7 +2857,8 @@ public:
     /// `freeLeftovers`, the files the last plan would delete and the leftovers with pieces (a
     /// hybrid's or a v2-only torrent's, C29) go while it is away; with no plan for `hash` in
     /// hand (shift+f straight to the confirm, C30 F13), it is read first. Answers with
-    /// `torrentAddedAgain({hash, ok, error, name, deleted})`.
+    /// `torrentAddedAgain({hash, ok, error, name, deleted})`; when it was removed and didn't come
+    /// back, the outcome strip offers the copy kept for it (C69 AA2).
     Q_INVOKABLE void addTorrentAgain(const QString &hash, bool freeLeftovers);
 
 Q_SIGNALS:

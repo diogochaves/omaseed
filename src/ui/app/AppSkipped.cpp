@@ -6,8 +6,10 @@
 
 #include "core/Format.hpp"
 #include "core/ProblemLog.hpp"
+#include "core/RemovedKeep.hpp"
 #include "core/SkippedOutlook.hpp"
 #include "core/TorrentFilesModel.hpp"
+#include "core/Version.hpp"
 #include "core/engines/qbt/AddAgainJob.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
 
@@ -368,9 +370,13 @@ void App::addTorrentAgain(const QString &hash, bool freeLeftovers)
     if (freeLeftovers && m_lastFreePlanHash != hash) {
         m_skippedStep = QStringLiteral("reading");
         Q_EMIT skippedOnDiskChanged();
-        makeFreePlan(hash, [this, hash](const QVariantMap &plan) {
+        const quint64 generation = m_serverGeneration;
+        makeFreePlan(hash, [this, hash, generation](const QVariantMap &plan) {
             m_skippedStep.clear();
-            const QString error = plan.value(QStringLiteral("error")).toString();
+            QString error = plan.value(QStringLiteral("error")).toString();
+            // #389: the torrent is the server's it was asked on, never another's of that hash.
+            if (error.isEmpty() && generation != m_serverGeneration)
+                error = tr("the server was switched, so nothing was removed");
             if (!error.isEmpty() || m_lastFreePlanHash != hash) {
                 Q_EMIT skippedOnDiskChanged();
                 Q_EMIT torrentAddedAgain(
@@ -388,6 +394,10 @@ void App::addTorrentAgain(const QString &hash, bool freeLeftovers)
     const QString name = m_engine->torrents()->torrent(hash).name;
     AddAgainJob::Input input;
     input.hash = hash;
+    input.server.appVersion = version();
+    input.server.serverName = m_server.name;
+    input.server.serverUrl = m_server.url.toString();
+    input.server.engine = m_server.engine;
     if (freeLeftovers && m_lastFreePlanHash == hash)
         input.deletePaths = m_lastFreePlan.deletePaths() + m_lastFreePlan.piecesPaths();
     // What a program opened since the plan stays (C17 D3).
@@ -415,6 +425,17 @@ void App::addTorrentAgain(const QString &hash, bool freeLeftovers)
                      {QStringLiteral("name"), name},
                      {QStringLiteral("deleted"), outcome.deleted},
                      {QStringLiteral("warnings"), outcome.warnings}});
+                refreshRemovedKept();
+                // C69 AA2: gone from the server, so the strip offers the way back kept for it,
+                // in an add back's own words.
+                if (!outcome.keptId.isEmpty())
+                    m_outcomes->reportWords(
+                        {{QStringLiteral("kind"), QStringLiteral("mixed")},
+                         {QStringLiteral("mark"), QStringLiteral("!")},
+                         {QStringLiteral("headline"), tr("%1 didn't come back").arg(name)},
+                         {QStringLiteral("line"),
+                          tr("%1 · kept %2 days").arg(outcome.error).arg(RemovedKeep::kDays)},
+                         {QStringLiteral("keptIds"), QStringList{outcome.keptId}}});
                 // The same hash, a new torrent: read its disk again once its list is in.
                 m_skipped->clear();
                 m_skippedAfterRefresh = m_filesTabActive;

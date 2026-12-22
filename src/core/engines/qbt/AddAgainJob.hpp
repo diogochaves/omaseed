@@ -8,6 +8,11 @@
 // names and priorities, then start it if it was started. Its ratio, seeding time and added date
 // are lost; the sheet says so before it runs.
 //
+// Nothing goes before it can come back (DECISIONS C69, #389): the export is checked, and the
+// torrent kept in the removed folder (RemovedKeep) until it is back. Whatever stops the job in
+// between (a refusal, a server that stops answering, omaseed quitting, a crash) leaves it there
+// to add back. The job is one server's: on a switch to another it stops, and sends it nothing.
+//
 // A qBittorrent surface (docs/36 §4.4): the record it keeps is C9's TorrentRecord, read from
 // torrents/info, files, trackers and export, so it takes the engine and talks to its
 // transport. App offers it when EngineFeatures::addAgain says the server can.
@@ -24,6 +29,7 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 
 #include <functional>
 #include <memory>
@@ -40,6 +46,8 @@ public:
     struct Input
     {
         QString hash;
+        /// Who the server is, for the kept file: its name, URL and engine (RemovedKeep).
+        TorrentsManifest server;
         /// Local paths deleted once the torrent is gone and before it comes back: a hybrid's or
         /// a v2-only torrent's skipped files that hold downloaded pieces (C29). Empty for an
         /// errored hybrid (board 28).
@@ -57,6 +65,8 @@ public:
         QString hash; ///< the torrent as it came back
         int deleted = 0;
         QStringList warnings; ///< steps after the add that the server refused
+        /// It didn't come back: its RemovedKeep id, to add it back from. "" otherwise.
+        QString keptId;
     };
 
     explicit AddAgainJob(QbtEngine *engine, QObject *parent = nullptr);
@@ -77,11 +87,16 @@ Q_SIGNALS:
 
 private:
     void readRecord();
+    void keepAndRemove();
     void waitGone(int waited);
     void add();
     void waitAdded(int waited);
     void restore();
     void finish(const QString &error = QString());
+    /// The client points at another server now: finishes, and true.
+    bool switched();
+    /// The torrent is still on the server: no way back is needed.
+    void forgetKept();
 
     QPointer<QbtClient> m_client;
     Input m_input;
@@ -89,6 +104,8 @@ private:
     TorrentRecord m_record;
     QByteArray m_torrent;
     QString m_apiVersion;
+    QUrl m_url;     ///< the server it began on
+    QString m_kept; ///< its RemovedKeep id, once kept
     std::shared_ptr<std::function<void()>> m_chain;
     bool m_busy = false;
 };

@@ -1,8 +1,11 @@
 #include "core/engines/qbt/AddAgainJob.hpp"
 
+#include "core/RemovedKeep.hpp"
+#include "core/TorrentFile.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/QbtTranslate.hpp"
 
+#include <QDateTime>
 #include <QDebug>
 #include <QJsonObject>
 #include <QTimer>
@@ -71,8 +74,12 @@ void AddAgainJob::start(const Input &input)
     m_outcome = Outcome();
     m_record = TorrentRecord();
     m_torrent.clear();
+    m_kept.clear();
+    m_url = m_client->baseUrl();
     Q_EMIT step(QStringLiteral("reading"));
     m_client->webApiVersion()->then(this, [this](const Result<QString> &r) {
+        if (switched())
+            return;
         m_apiVersion = r.isError() ? QString() : r.value();
         readRecord();
     });
@@ -83,6 +90,8 @@ void AddAgainJob::readRecord()
     TorrentsInfoQuery query;
     query.hashes = {m_input.hash};
     m_client->torrentsInfo(query)->then(this, [this](const Result<QJsonArray> &info) {
+        if (switched())
+            return;
         if (info.isError() || info.value().isEmpty()) {
             finish(info.isError() ? info.error().toString() : tr("the torrent is gone"));
             return;
@@ -90,6 +99,8 @@ void AddAgainJob::readRecord()
         const QJsonObject object = info.value().first().toObject();
         m_client->torrentsFiles(m_input.hash)
             ->then(this, [this, object](const Result<QJsonArray> &files) {
+                if (switched())
+                    return;
                 if (files.isError()) {
                     finish(files.error().toString());
                     return;
@@ -97,6 +108,8 @@ void AddAgainJob::readRecord()
                 const QJsonArray fileList = files.value();
                 m_client->torrentsTrackers(m_input.hash)
                     ->then(this, [this, object, fileList](const Result<QJsonArray> &trackers) {
+                        if (switched())
+                            return;
                         const QJsonArray trackerList =
                             trackers.isError() ? QJsonArray() : trackers.value();
                         QUrlQuery query;
@@ -105,6 +118,8 @@ void AddAgainJob::readRecord()
                             ->then(this,
                                    [this, object, fileList, trackerList](
                                        const Result<QByteArray> &exported) {
+                                       if (switched())
+                                           return;
                                        if (exported.isError() || exported.value().isEmpty()) {
                                            finish(tr("couldn't export its .torrent"));
                                            return;
@@ -115,25 +130,45 @@ void AddAgainJob::readRecord()
                                            finish(tr("its .torrent came damaged"));
                                            return;
                                        }
-                                       m_torrent = exported.value();
+                                       // As the export writes it: libtorrent refuses a v2
+                                       // layer repeated for each file that shares it (#71).
+                                       m_torrent = TorrentFile::repairPieceLayers(exported.value());
                                        m_record = TorrentsBackup::recordFrom(
                                            object, fileList, trackerList, m_torrent);
-                                       Q_EMIT step(QStringLiteral("removing"));
-                                       log(QStringLiteral("adding %1 again: removing it, "
-                                                          "keeping its files")
-                                               .arg(m_record.name));
-                                       m_client->torrentsDelete({m_input.hash}, false)
-                                           ->then(this, [this](const Result<QByteArray> &r) {
-                                               if (r.isError()) {
-                                                   finish(r.error().toString());
-                                                   return;
-                                               }
-                                               waitGone(0);
-                                           });
+                                       keepAndRemove();
                                    });
                     });
             });
     });
+}
+
+void AddAgainJob::keepAndRemove()
+{
+    TorrentsManifest manifest = m_input.server;
+    manifest.created = QDateTime::currentDateTimeUtc();
+    manifest.apiVersion = m_apiVersion;
+    QString why;
+    const std::optional<RemovedKeep::Entry> kept =
+        RemovedKeep::keep(manifest, m_record, m_torrent, &why);
+    if (!kept) {
+        finish(tr("couldn't keep a way back: %1").arg(why));
+        return;
+    }
+    m_kept = kept->id;
+    Q_EMIT step(QStringLiteral("removing"));
+    log(QStringLiteral("adding %1 again: removing it, keeping its files").arg(m_record.name));
+    m_client->torrentsDelete({m_input.hash}, false)
+        ->then(this, [this](const Result<QByteArray> &r) {
+            if (switched())
+                return;
+            // An answer lost on the way says nothing of the remove: the list does.
+            if (r.isError() && !r.error().isTransient()) {
+                forgetKept();
+                finish(r.error().toString());
+                return;
+            }
+            waitGone(0);
+        });
 }
 
 void AddAgainJob::waitGone(int waited)
@@ -141,6 +176,8 @@ void AddAgainJob::waitGone(int waited)
     TorrentsInfoQuery query;
     query.hashes = {m_input.hash};
     m_client->torrentsInfo(query)->then(this, [this, waited](const Result<QJsonArray> &r) {
+        if (switched())
+            return;
         if (!r.isError() && r.value().isEmpty()) {
             if (!m_input.deletePaths.isEmpty())
                 Q_EMIT step(QStringLiteral("deleting"));
@@ -152,11 +189,18 @@ void AddAgainJob::waitGone(int waited)
             return;
         }
         if (waited >= m_input.waitMs) {
+            if (r.isError()) {
+                finish(r.error().toString());
+                return;
+            }
+            forgetKept();
             finish(tr("qBittorrent didn't remove it"));
             return;
         }
-        QTimer::singleShot(
-            m_input.pollMs, this, [this, waited]() { waitGone(waited + m_input.pollMs); });
+        QTimer::singleShot(m_input.pollMs, this, [this, waited]() {
+            if (!switched())
+                waitGone(waited + m_input.pollMs);
+        });
     });
 }
 
@@ -166,8 +210,10 @@ void AddAgainJob::add()
     const QString fileName = m_record.id + QStringLiteral(".torrent");
     m_client->torrentsAddFile(fileName, m_torrent, addOptions(m_record))
         ->then(this, [this](const Result<QByteArray> &r) {
-            if (r.isError()) {
-                // It is gone from the server now: say what to add back, and from where.
+            if (switched())
+                return;
+            // A lost answer: the add may be in, and the list says so.
+            if (r.isError() && !r.error().isTransient()) {
                 finish(tr("qBittorrent refused the add: %1").arg(r.error().toString()));
                 return;
             }
@@ -180,6 +226,8 @@ void AddAgainJob::waitAdded(int waited)
     TorrentsInfoQuery query;
     query.hashes = {m_record.id};
     m_client->torrentsInfo(query)->then(this, [this, waited](const Result<QJsonArray> &r) {
+        if (switched())
+            return;
         if (!r.isError() && !r.value().isEmpty()) {
             m_outcome.hash = r.value().first().toObject().value(QStringLiteral("hash")).toString();
             restore();
@@ -189,8 +237,10 @@ void AddAgainJob::waitAdded(int waited)
             finish(tr("the torrent didn't come back"));
             return;
         }
-        QTimer::singleShot(
-            m_input.pollMs, this, [this, waited]() { waitAdded(waited + m_input.pollMs); });
+        QTimer::singleShot(m_input.pollMs, this, [this, waited]() {
+            if (!switched())
+                waitAdded(waited + m_input.pollMs);
+        });
     });
 }
 
@@ -255,6 +305,8 @@ void AddAgainJob::restore()
     }
     auto next = std::make_shared<std::function<void()>>();
     *next = [this, steps, next]() {
+        if (switched())
+            return;
         if (steps->isEmpty()) {
             log(QStringLiteral("%1 is back").arg(m_record.name));
             finish();
@@ -273,10 +325,30 @@ void AddAgainJob::restore()
     (*next)();
 }
 
+bool AddAgainJob::switched()
+{
+    if (!m_client.isNull() && m_client->baseUrl() == m_url)
+        return false;
+    finish(m_kept.isEmpty() ? tr("the server was switched, so nothing was removed")
+                            : tr("the server was switched before it was back"));
+    return true;
+}
+
+void AddAgainJob::forgetKept()
+{
+    RemovedKeep::forget(m_kept);
+    m_kept.clear();
+}
+
 void AddAgainJob::finish(const QString &error)
 {
     m_outcome.error = error;
     m_outcome.ok = error.isEmpty();
+    if (m_outcome.ok)
+        forgetKept();
+    // Back but cut short (a switch while its names went back): the kept file stays, unoffered.
+    else if (m_outcome.hash.isEmpty())
+        m_outcome.keptId = m_kept;
     if (!error.isEmpty())
         log(QStringLiteral("adding %1 again: %2").arg(m_record.name, error));
     m_busy = false;

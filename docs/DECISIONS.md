@@ -4415,3 +4415,9 @@ Assumed while the maintainer was away, to confirm. **Amends** C17 D3 and C29.
   "Add it again" stops before it removes anything ("its .torrent came damaged"); a torrents export
   fails whole ("NAME's .torrent came damaged"), as for any other answer it can't get, rather than
   write a file that couldn't bring that torrent back.
+- **AA2.** Before the remove, the torrent goes into the removed folder (C50 GT6's, 30 days), and
+  leaves it once it is back. If it doesn't come back, the outcome strip says so with GT6's `add
+  back`; after a crash it is in the same `add back…` of the Agents row. No other notice at start.
+  Without that copy on disk nothing is removed.
+- **AA3.** An answer lost on the way to a remove or an add doesn't end it: the torrents list says
+  whether it went through. A switch to another server does, and nothing is sent to the other one.

@@ -1,6 +1,7 @@
 #pragma once
 
-// RemovedKeep — the way back for a torrent an agent removed (docs/DECISIONS.md C50 GT6; #295).
+// RemovedKeep — the way back for a torrent an agent removed (docs/DECISIONS.md C50 GT6; #295),
+// or one "add it again" has off the server (C69 AA2; engines/qbt/AddAgainJob).
 //
 // Before a removal, the torrent goes into a folder of its own:
 //

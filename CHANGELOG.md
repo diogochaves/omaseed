@@ -46,6 +46,12 @@ before it will tag a release.
   as a proxy or a VPN can do, passed for a whole one. "Add it again" then removed the torrent
   with a broken `.torrent` in hand, and a backup stored it without a word. omaseed now asks
   again, and both check that the file is whole and that torrent's own before they go on. (#389)
+- **"Add it again" can't lose the torrent any more.** It removed the torrent with its `.torrent`
+  only in memory, so a refused add, a qBittorrent that stopped answering, or omaseed closing in
+  between lost it with its names, selection and tags. It is now kept on disk first, as an
+  agent's remove is, for 30 days: the strip offers **add back**, and so does Settings › General ›
+  Agents after a restart. Switching servers halfway stops it, where it used to carry on against the
+  other server. A v2 torrent with identical files is no longer refused when it goes back. (#389)
 
 ## v0.30.1 — 2026-12-22
 

@@ -307,6 +307,7 @@ private slots:
     void aFileBeingDownloadedIsNamed();
     void aRefusalNamesTheDownload();
     void addBackAddsItStoppedWhereItWas();
+    void addAgainThatFailsIsAddedBack();
     void crossSeededPairRemovesOne();
     void aFileOfItsOwnBesideASharerIsRefused();
     void unseenCrossSeedGoesByThePaths();
@@ -740,6 +741,41 @@ void TestAppAgentRemove::addBackAddsItStoppedWhereItWas()
     QVERIFY(m_qbt.lastAdd.contains(m_qbt.savePath.toUtf8()));
     QVERIFY(m_qbt.lastAdd.contains("stopped"));
     QVERIFY(RemovedKeep::list().isEmpty());
+    QVERIFY(m_app->removedKept().isEmpty());
+}
+
+// #389: the same way back when it was omaseed's own "add it again" that couldn't put it back.
+void TestAppAgentRemove::addAgainThatFailsIsAddedBack()
+{
+    start();
+    m_server->setHandler([this](const Recorded &request, int) {
+        return request.target.startsWith("/api/v2/torrents/add")
+                   ? httpResponse(415, "Unsupported Media Type", "not a valid torrent file")
+                   : m_qbt.answer(request);
+    });
+    m_app->addTorrentAgain(kSingle, false);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        m_app->outcomes()->current().value(QStringLiteral("headline")).toString(),
+        QStringLiteral("Single.bin didn't come back"),
+        8000);
+    const QVariantMap strip = m_app->outcomes()->current();
+    QCOMPARE(strip.value(QStringLiteral("kind")).toString(), QStringLiteral("mixed"));
+    QVERIFY2(
+        strip.value(QStringLiteral("line")).toString().endsWith(QStringLiteral(" · kept 30 days")),
+        qPrintable(strip.value(QStringLiteral("line")).toString()));
+    const QStringList ids = strip.value(QStringLiteral("keptIds")).toStringList();
+    QCOMPARE(ids.size(), 1);
+    QCOMPARE(m_app->removedKept().size(), 1);
+    QCOMPARE(m_app->removedKept().constFirst().toMap().value(QStringLiteral("here")).toBool(),
+             true);
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->torrents()->indexOfHash(kSingle) < 0, 5000);
+
+    m_server->setHandler([this](const Recorded &request, int) { return m_qbt.answer(request); });
+    m_app->addBack(ids);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        m_app->outcomes()->current().value(QStringLiteral("headline")).toString(),
+        QStringLiteral("Single.bin added back · stopped"),
+        8000);
     QVERIFY(m_app->removedKept().isEmpty());
 }
 

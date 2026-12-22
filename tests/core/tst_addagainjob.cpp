@@ -4,6 +4,8 @@
 
 #include "../FakeHttp.hpp"
 
+#include "core/Bencode.hpp"
+#include "core/RemovedKeep.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/engines/qbt/AddAgainJob.hpp"
 #include "core/engines/qbt/QbtClient.hpp"
@@ -16,6 +18,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -33,6 +36,27 @@ QByteArray fixture(const QString &name)
 {
     QFile file(QStringLiteral(OMASEED_FIXTURES_DIR "/") + name);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+/// A v2 .torrent whose two 48 KiB files have the same content, so one "pieces root"; `layer` is
+/// what its "piece layers" holds: three hashes, or six as torrents/export writes them (#71).
+QByteArray duplicateFilesTorrent(const QByteArray &layer)
+{
+    const QByteArray root(32, 'R');
+    const auto leaf = [&root] {
+        return bencode::Value(bencode::Dict{
+            {QByteArray(),
+             bencode::Value(bencode::Dict{{"length", bencode::Value(qint64(3 * 16384))},
+                                          {"pieces root", bencode::Value(root)}})}});
+    };
+    const bencode::Value info(bencode::Dict{
+        {"file tree", bencode::Value(bencode::Dict{{"a.bin", leaf()}, {"b.bin", leaf()}})},
+        {"meta version", bencode::Value(qint64(2))},
+        {"name", bencode::Value(QByteArray("Pair"))},
+        {"piece length", bencode::Value(qint64(16384))}});
+    return bencode::encode(bencode::Value(bencode::Dict{
+        {"info", info},
+        {"piece layers", bencode::Value(bencode::Dict{{root, bencode::Value(layer)}})}}));
 }
 
 /// One torrent, there or not; every call but the reads is recorded in `calls`.
@@ -54,6 +78,14 @@ public:
     QList<int> priorities;
     QStringList calls;
     QByteArray added; ///< the add's body
+    QString state = QStringLiteral("stoppedUP");
+    QByteArray deleteAnswer = httpResponse(200, "OK", "Ok.");
+    QByteArray addAnswer = httpResponse(200, "OK", "Ok.");
+    bool deletes = true;   ///< a delete takes the torrent off the list
+    bool adds = true;      ///< an add puts it back
+    bool answers = true;   ///< torrents/info: 500 while false
+    bool goesDown = false; ///< torrents/info answers 500 once the delete came
+    std::function<void()> onDelete;
 
 private:
     static QByteArray json(const QJsonArray &array)
@@ -67,13 +99,15 @@ private:
         if (path == u"app/webapiVersion")
             return httpResponse(200, "OK", "2.15.1");
         if (path == u"torrents/info") {
+            if (!answers)
+                return httpResponse(500, "Internal Server Error", "");
             if (!present)
                 return json(QJsonArray());
             return json(
                 QJsonArray{QJsonObject{{QStringLiteral("hash"), hash},
                                        {QStringLiteral("name"), QStringLiteral("Single.bin")},
                                        {QStringLiteral("save_path"), QStringLiteral("/data")},
-                                       {QStringLiteral("state"), QStringLiteral("stoppedUP")}}});
+                                       {QStringLiteral("state"), state}}});
         }
         if (path == u"torrents/files") {
             QJsonArray files;
@@ -88,11 +122,17 @@ private:
         if (path == u"torrents/export")
             return exported;
         calls << path;
-        if (path == u"torrents/delete")
-            present = false;
+        if (path == u"torrents/delete") {
+            present = present && !deletes;
+            answers = !goesDown;
+            if (onDelete)
+                onDelete();
+            return deleteAnswer;
+        }
         if (path == u"torrents/add") {
-            present = true;
+            present = adds;
             added = request.body;
+            return addAnswer;
         }
         return httpResponse(200, "OK", "Ok.");
     }
@@ -110,6 +150,15 @@ private slots:
 
     void aDamagedExportRemovesNothing_data();
     void aDamagedExportRemovesNothing();
+    void itsWayBackIsOnDiskUntilItIsBack();
+    void noWayBackNoRemove();
+    void aRefusedAddLeavesAWayBack();
+    void aServerThatStopsAnsweringLeavesAWayBack();
+    void aRefusedRemoveKeepsNothing();
+    void aLostAnswerIsNotTheEnd();
+    void aServerSwitchStopsIt();
+    void aServerSwitchWhileItIsPutBackStopsIt();
+    void repeatedPieceLayersGoBackWhole();
 
 private:
     AddAgainJob::Input input() const;
@@ -119,6 +168,7 @@ private:
     std::unique_ptr<StandIn> m_server;
     std::unique_ptr<QbtEngine> m_engine;
     QStringList m_deleted; ///< the leftovers the job deleted
+    std::function<void(const QString &)> m_onStep;
 };
 
 void TestAddAgainJob::init()
@@ -130,6 +180,7 @@ void TestAddAgainJob::init()
     m_engine->setBaseUrl(m_server->url());
     m_engine->setMaxRetries(0);
     m_deleted.clear();
+    m_onStep = nullptr;
 }
 
 void TestAddAgainJob::cleanup()
@@ -145,6 +196,7 @@ AddAgainJob::Input TestAddAgainJob::input() const
     input.hash = m_server->hash;
     input.pollMs = 10;
     input.waitMs = 100;
+    input.deletePaths = {QStringLiteral("/data/leftover.bin")};
     return input;
 }
 
@@ -152,6 +204,10 @@ AddAgainJob::Outcome TestAddAgainJob::run(const AddAgainJob::Input &input)
 {
     AddAgainJob job(m_engine.get());
     QSignalSpy finished(&job, &AddAgainJob::finished);
+    connect(&job, &AddAgainJob::step, this, [this](const QString &what) {
+        if (m_onStep)
+            m_onStep(what);
+    });
     AddAgainJob::Input own = input;
     own.remove = [this](const QString &path) {
         m_deleted << path;
@@ -182,14 +238,125 @@ void TestAddAgainJob::aDamagedExportRemovesNothing()
 {
     QFETCH(QByteArray, answer);
     m_server->exported = answer;
-    AddAgainJob::Input in = input();
-    in.deletePaths = {QStringLiteral("/data/leftover.bin")};
-    const AddAgainJob::Outcome outcome = run(in);
+    const AddAgainJob::Outcome outcome = run(input());
     QVERIFY(!outcome.ok);
     QVERIFY(!outcome.error.isEmpty());
     QCOMPARE(m_server->calls, QStringList());
     QVERIFY(m_server->present);
     QCOMPARE(m_deleted, QStringList());
+}
+
+// Its .torrent and its record are on disk before the remove is sent, and until it is back.
+void TestAddAgainJob::itsWayBackIsOnDiskUntilItIsBack()
+{
+    QList<RemovedKeep::Entry> atDelete;
+    m_server->onDelete = [&]() { atDelete = RemovedKeep::list(); };
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    QCOMPARE(atDelete.size(), 1);
+    QCOMPARE(atDelete.constFirst().hash, m_server->hash);
+    QCOMPARE(atDelete.constFirst().savePath, QStringLiteral("/data"));
+    QCOMPARE(m_deleted.size(), 1);
+    QCOMPARE(RemovedKeep::list().size(), 0);
+}
+
+void TestAddAgainJob::noWayBackNoRemove()
+{
+    QFile file(m_home->filePath(QStringLiteral("not-a-folder")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    qputenv("XDG_DATA_HOME", file.fileName().toUtf8());
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QCOMPARE(m_server->calls, QStringList());
+    QCOMPARE(m_deleted, QStringList());
+}
+
+void TestAddAgainJob::aRefusedAddLeavesAWayBack()
+{
+    m_server->adds = false;
+    m_server->addAnswer = httpResponse(415, "Unsupported Media Type", "not a valid torrent file");
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    const QList<RemovedKeep::Entry> kept = RemovedKeep::list();
+    QCOMPARE(kept.size(), 1);
+    const auto contents = RemovedKeep::take(kept.constFirst().id);
+    QVERIFY(contents.has_value());
+    QCOMPARE(contents->records.constFirst().id, m_server->hash);
+}
+
+void TestAddAgainJob::aServerThatStopsAnsweringLeavesAWayBack()
+{
+    m_server->goesDown = true;
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QCOMPARE(m_deleted, QStringList());
+    QCOMPARE(RemovedKeep::list().size(), 1);
+}
+
+void TestAddAgainJob::aRefusedRemoveKeepsNothing()
+{
+    m_server->deletes = false;
+    m_server->deleteAnswer = httpResponse(400, "Bad Request", "");
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QCOMPARE(m_server->calls, QStringList{QStringLiteral("torrents/delete")});
+    QCOMPARE(m_deleted, QStringList());
+    QCOMPARE(RemovedKeep::list().size(), 0);
+}
+
+// The remove or the add reached qBittorrent and only its answer was lost: the list says so.
+void TestAddAgainJob::aLostAnswerIsNotTheEnd()
+{
+    const QByteArray cut = httpResponse(200, "OK", "Ok.").chopped(2);
+    m_server->deleteAnswer = cut;
+    m_server->addAnswer = cut;
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    QVERIFY(m_server->present);
+    QCOMPARE(RemovedKeep::list().size(), 0);
+}
+
+// Another server on show while the remove is waited on: its empty list is not this one's.
+void TestAddAgainJob::aServerSwitchStopsIt()
+{
+    StandIn other(fixture(QStringLiteral("single_file_v1.torrent")));
+    other.present = false;
+    m_server->deletes = false;
+    m_server->onDelete = [&]() {
+        QTimer::singleShot(25, this, [&]() { m_engine->setBaseUrl(other.url()); });
+    };
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QCOMPARE(other.requests.size(), 0);
+    QCOMPARE(m_deleted, QStringList());
+    QCOMPARE(RemovedKeep::list().size(), 1);
+}
+
+void TestAddAgainJob::aServerSwitchWhileItIsPutBackStopsIt()
+{
+    StandIn other(fixture(QStringLiteral("single_file_v1.torrent")));
+    m_server->state = QStringLiteral("stalledUP");
+    m_onStep = [&](const QString &what) {
+        if (what == QLatin1String("restoring"))
+            m_engine->setBaseUrl(other.url());
+    };
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY(!outcome.ok);
+    QCOMPARE(outcome.hash, m_server->hash);
+    QCOMPARE(other.requests.size(), 0);
+}
+
+// torrents/export repeats a v2 layer two files share, and torrents/add refuses that (#71).
+void TestAddAgainJob::repeatedPieceLayersGoBackWhole()
+{
+    const QByteArray layer = QByteArray(32, '1') + QByteArray(32, '2') + QByteArray(32, '3');
+    const QByteArray good = duplicateFilesTorrent(layer);
+    m_server = std::make_unique<StandIn>(good);
+    m_server->exported = httpResponse(200, "OK", duplicateFilesTorrent(layer + layer));
+    m_engine->setBaseUrl(m_server->url());
+    const AddAgainJob::Outcome outcome = run(input());
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    QVERIFY(m_server->added.contains(good));
 }
 
 QTEST_GUILESS_MAIN(TestAddAgainJob)
