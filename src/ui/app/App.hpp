@@ -1229,6 +1229,8 @@ private:
     /// The add sheet's file picker (docs/11 D1): the files of the `.torrent` the sheet shows,
     /// filled by `loadAddFiles(token)`.
     Q_PROPERTY(omaseed::core::AddFilesModel *addFiles READ addFiles CONSTANT)
+    /// #390: the same for the add window's sheet, which can be open beside the main window's.
+    Q_PROPERTY(omaseed::core::AddFilesModel *windowAddFiles READ windowAddFiles CONSTANT)
     /// docs/29 (#44): the lookup of the magnet or link the add sheet shows (its Files row).
     Q_PROPERTY(omaseed::core::MetadataLookup *addLookup READ addLookup CONSTANT)
     /// #193: an add pressed while `addLookup` was still asking qBittorrent for that magnet's
@@ -1237,6 +1239,7 @@ private:
 
 public:
     omaseed::core::AddFilesModel *addFiles() const { return m_addFiles; }
+    omaseed::core::AddFilesModel *windowAddFiles() const { return m_windowAddFiles; }
     omaseed::core::MetadataLookup *addLookup() const { return m_addLookup; }
     bool addWaitsForList() const { return !m_addAfterLookup.isEmpty(); }
 
@@ -1254,16 +1257,19 @@ public:
     /// with that torrent's files. Empty outside demo mode.
     Q_INVOKABLE QString demoMagnet() const;
 
-    /// Shows the files of the parsed `.torrent` behind `token` in `addFiles`, every one at
-    /// "normal"; empties it when the token names nothing (a magnet, a URL, a stale parse).
-    Q_INVOKABLE void loadAddFiles(const QString &token);
+    /// Shows the files of the parsed `.torrent` behind `token` in `files` (`addFiles` when not
+    /// given), every one at "normal"; empties it when the token names nothing (a magnet, a
+    /// URL, a stale parse).
+    Q_INVOKABLE void loadAddFiles(const QString &token,
+                                  omaseed::core::AddFilesModel *files = nullptr);
     /// #67: where the add sheet would put the files of the `.torrent` behind `where.token`
     /// (`savePath`, `autoTMM`, `category`, `contentLayout`, as the add request has them), so
-    /// `addFiles` refuses a rename onto something already on disk there. Sees nothing unless
+    /// `files` refuses a rename onto something already on disk there. Sees nothing unless
     /// this machine reads the server's disks (#29), as the library's renames (#64).
-    Q_INVOKABLE void setAddFilesWhere(const QVariantMap &where);
-    /// DECISIONS C47 I6: tree · flat for one window's file pane, `scope` "add" (addFiles'
-    /// tree) or "details" (details' files). A real run (start()) keeps each in state.json.
+    Q_INVOKABLE void setAddFilesWhere(const QVariantMap &where,
+                                      omaseed::core::AddFilesModel *files = nullptr);
+    /// DECISIONS C47 I6: tree · flat for one window's file pane, `scope` "add" (both add
+    /// sheets' trees) or "details" (details' files). A real run (start()) keeps each in state.json.
     Q_INVOKABLE void setFilesView(const QString &scope, bool flat);
 
     /// What one line of "magnet / http(s) URL / .torrent path / info hash" is, as the sheet
@@ -1618,6 +1624,7 @@ private:
     QMetaObject::Connection m_addWatch;
     int m_nextAddableToken = 0;
     omaseed::core::AddFilesModel *m_addFiles = new omaseed::core::AddFilesModel(this);
+    omaseed::core::AddFilesModel *m_windowAddFiles = new omaseed::core::AddFilesModel(this);
     /// #67: what the add sheet's renames would land on, for the add `where` describes (see
     /// setAddFilesWhere()), and the torrent's root folder in the save path ("" without one).
     std::pair<omaseed::core::RenameDisk, QString> addRenameDisk(const QVariantMap &where) const;

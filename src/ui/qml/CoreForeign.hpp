@@ -287,7 +287,8 @@ struct AddFilesModelForeign
     Q_GADGET
     QML_FOREIGN(omaseed::core::AddFilesModel)
     QML_NAMED_ELEMENT(AddFilesModel)
-    QML_UNCREATABLE("AddFilesModel is App.addFiles; it is not created from QML.")
+    QML_UNCREATABLE(
+        "AddFilesModel is App.addFiles or App.windowAddFiles; it is not created from QML.")
 };
 
 /// docs/29 (#44): the lookup of the magnet or link the add sheet shows; `phase`, `seconds`,

@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **The files you ticked stay with their torrent.** With a torrent open in the main window's add sheet, a
+  link or `.torrent` opened from a browser took the place of its files: the choices and new names made
+  there were lost, or went to the other torrent. Each sheet now has its own. (#390)
 - **An add's answer goes to the sheet that sent it.** One still out when its sheet was closed, or one from
   the other of the main window's sheet and the add window, closed the sheet open by then, or put its
   error there, and the torrent in it was never added. The footer now says such a refusal. (#390)

@@ -26,14 +26,16 @@ ColumnLayout {
     property string engineName: App.serverEngineName || "qBittorrent"
     /// D9 needs the files: off for a batch of several torrents.
     property bool perFile: true
+    /// Their model: the sheet's own (#390).
+    property AddFilesModel files: App.addFiles
 
     /// App.freeSpaceFor(savePath), read again as it moves; a test gives its own.
     property var room: App.freeSpaceRevision >= 0 ? App.freeSpaceFor(root.savePath) : ({})
     readonly property bool allocates: root.room.allocatesInFull === true && !root.serverDown
     readonly property bool fits: root.neededBytes <= root.room.bytesFree
     /// D9: the ticked files FAT32 can't hold; read again whenever the ticks change.
-    property var tooBig: root.perFile && root.room.fat32 === true && App.addFiles.wantedSize >= 0
-                                  ? App.addFiles.wantedFilesOfAtLeast(4 * 1024 * 1024 * 1024) : []
+    property var tooBig: root.perFile && root.room.fat32 === true && root.files.wantedSize >= 0
+                                  ? root.files.wantedFilesOfAtLeast(4 * 1024 * 1024 * 1024) : []
 
     spacing: Theme.space(4)
     visible: root.allocates && root.neededBytes >= 0
@@ -89,7 +91,7 @@ ColumnLayout {
             objectName: "addFat32Skip"
             text: qsTr("Skip these %n", "", root.tooBig.length)
 
-            onClicked: App.addFiles.skipFilesOfAtLeast(4 * 1024 * 1024 * 1024)
+            onClicked: root.files.skipFilesOfAtLeast(4 * 1024 * 1024 * 1024)
         }
     }
 }

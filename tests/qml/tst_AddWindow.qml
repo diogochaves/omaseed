@@ -34,6 +34,15 @@ TestCase {
         AddWindow {}
     }
 
+    // The main window's sheet, still open while an add from outside opens the add window.
+    Component {
+        id: mainSheetComponent
+
+        AddSheet {
+            anchors.fill: parent
+        }
+    }
+
     Component {
         id: spyComponent
 
@@ -640,5 +649,51 @@ TestCase {
         compare(sheet.opened, false, "the answer brought the sheet back");
         compare(window.visible, false);
         compare(sheet._adding, false);
+    }
+
+    // #390: each sheet has its own files. The add window's took the place of the main sheet's, and
+    // its add went with the other torrent's choices, or none.
+    function test_the_main_sheets_file_choices_stay_its_own() {
+        const main = createTemporaryObject(mainSheetComponent, testCase);
+        main.openWith(App.demoTorrentPath(), "file");
+        tryCompare(main, "showFiles", true, 5000);
+        const count = App.addFiles.fileCount;
+        App.addFiles.toggleWanted(App.addFiles.count - 1);
+        verify(App.addFiles.rename(0, "Another name"));
+        const before = main.request(false);
+        verify(before.filePriorities.length > 0);
+        compare(before.fileRenames.length, 1);
+
+        const window = testCase.makeWindow();
+        const sheet = window.addSheet;
+        const fixtures = decodeURIComponent(Qt.resolvedUrl("../fixtures").toString().replace(/^file:\/\//, ""));
+        window.openList([fixtures + "/multi_file_v1_unicode.torrent"], "handoff");
+        tryCompare(sheet, "showFiles", true, 5000);
+        compare(sheet.request(false).filePriorities, [], "the add window's took the main sheet's");
+        verify(sheet.filesTree.view.count !== main.filesTree.view.count);
+
+        const during = main.request(false);
+        compare(during.token, before.token);
+        compare(during.filePriorities, before.filePriorities);
+        compare(during.fileRenames, before.fileRenames);
+        compare(during.renameAnchor, before.renameAnchor);
+
+        // Nothing of the window's stays behind in it.
+        window.cancel();
+        compare(App.addFiles.fileCount, count);
+        compare(main.request(false).filePriorities, before.filePriorities);
+        App.addFiles.setAllWanted(true);
+        main.dismiss();
+    }
+
+    // C47 I6: tree · flat is one choice for the add, wherever it opens.
+    function test_tree_or_flat_is_the_same_in_both() {
+        const window = testCase.makeWindow();
+        compare(window.addSheet.filesTree.model.tree.flat, false);
+        App.setFilesView("add", true);
+        compare(window.addSheet.filesTree.model.tree.flat, true);
+        compare(App.addFiles.tree.flat, true);
+        App.setFilesView("add", false);
+        compare(window.addSheet.filesTree.model.tree.flat, false);
     }
 }

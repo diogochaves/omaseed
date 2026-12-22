@@ -216,6 +216,7 @@ Window {
     AddFlow {
         id: flow
 
+        addSheet.addFiles: App.windowAddFiles
         addSheet.framed: false
         addSheet.roomWidth: root.screenWidth
         categoryPicker: categoryPalette

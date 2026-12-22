@@ -4657,3 +4657,7 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
 - **AD1** (completes C20, C35). An add's answer is for the sheet that sent it, and only while that sheet
   still waits for it. A refusal no open sheet waits for is said in the main window's footer, also
   when a sheet there holds another torrent by then.
+- **AD2.** The main window's sheet and the add window's each have their own files, with their choices and
+  new names. Tree or flat stays one choice for both (C47 I6). The metadata lookup is still one: the
+  sheet that asked last has it, and the other's magnet, its list not in yet, is added as one with no
+  lookup is.

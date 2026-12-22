@@ -20,7 +20,7 @@ import Omaseed.Kit
 // `cancel` before it closes anything.
 //
 // A `.torrent` also gets the file picker (docs/11 D1): its tree, read from the metainfo
-// (`App.addFiles`), with a check mark and a priority per file and folder. It is the last row,
+// (`addFiles`), with a check mark and a priority per file and folder. It is the last row,
 // and it takes the height the window has left, scrolling past that. A single file gets a
 // one-row list instead (C47 I1): its name, kind and size and a rename, no tick, no toolbar.
 //
@@ -317,9 +317,13 @@ Sheet {
     /// on show and its choices travel with the add. One file gets the one-row list (C47 I1).
     readonly property bool showFiles: sheet.addable !== null && sheet.addable.valid === true
                                       && (sheet.addable.kind === "file" || (sheet.addable.token || "").length > 0)
-                                      && App.addFiles.fileCount > 0
+                                      && sheet.addFiles.fileCount > 0
     /// C47 I1: a torrent of one file: no tick, no priority, no toolbar, the chip without a box.
-    readonly property bool singleFile: sheet.showFiles && App.addFiles.fileCount === 1
+    readonly property bool singleFile: sheet.showFiles && sheet.addFiles.fileCount === 1
+
+    /// #390: this sheet's own files and the choices made on them; the add window's sheet has
+    /// `App.windowAddFiles`, as both can be open, each on its torrent.
+    property AddFilesModel addFiles: App.addFiles
 
     /// C47 I2: the logical width the sheet can grow into. The main window's sheet has its own
     /// room; the add window sets the screen's work area (`AddWindow.screenWidth`).
@@ -356,7 +360,7 @@ Sheet {
         if (!sheet.addable || sheet.addable.valid !== true)
             return -1;
         if (sheet.showFiles)
-            return App.addFiles.wantedSize;
+            return sheet.addFiles.wantedSize;
         return sheet.addable.totalSize !== undefined ? sheet.addable.totalSize : -1;
     }
     /// The "in Downloads" list is on show: nothing in the field yet, and the folder has a
@@ -477,7 +481,7 @@ Sheet {
 
     /// #43: every file of the `.torrent` unticked. It is still added, stopped, so its files
     /// can be chosen later in the Files tab; the primary button says so.
-    readonly property bool _nothingTicked: sheet.showFiles && App.addFiles.wantedCount === 0
+    readonly property bool _nothingTicked: sheet.showFiles && sheet.addFiles.wantedCount === 0
 
     /// Fig. 5's three layout values, in the order the figure lists them.
     readonly property var _layoutOptions: [qsTr("Original"), qsTr("Subfolder"), qsTr(
@@ -557,7 +561,10 @@ Sheet {
             "contentLayout": sheet.layoutValue()
         })
 
-    on_FilesWhereChanged: App.setAddFilesWhere(sheet._filesWhere)
+    on_FilesWhereChanged: {
+        if (sheet._filesToken.length > 0)
+            App.setAddFilesWhere(sheet._filesWhere, sheet.addFiles);
+    }
 
     /// What the clipboard offers, or "" — the fake first, so a test can drive it. The fake
     /// goes through the same probe as the real clipboard: never a bare info hash (#147).
@@ -653,7 +660,7 @@ Sheet {
         return;
     }
     const touched = renameField.text.trim().length > 0
-            || (sheet.showFiles && (App.addFiles.customised || App.addFiles.renameList().length > 0));
+            || (sheet.showFiles && (sheet.addFiles.customised || sheet.addFiles.renameList().length > 0));
     if (touched || sheet.addable === null) {
         sheet.queue = sheet.queue.concat(list);
         return;
@@ -826,11 +833,11 @@ Sheet {
     map["dlLimitKb"] = sheet._limitKb(dlLimitField.text);
     map["rename"] = renameField.text.trim();
     map["firstLastPiecePrio"] = firstLastToggle.checked;
-    map["filePriorities"] = sheet.showFiles && App.addFiles.customised
-            ? App.addFiles.priorityList() : [];
+    map["filePriorities"] = sheet.showFiles && sheet.addFiles.customised
+            ? sheet.addFiles.priorityList() : [];
     // M18: the file and folder renames, replayed on the server after the add.
-    map["fileRenames"] = sheet.showFiles ? App.addFiles.renameList() : [];
-    map["renameAnchor"] = sheet.showFiles ? App.addFiles.renameAnchor() : ({});
+    map["fileRenames"] = sheet.showFiles ? sheet.addFiles.renameList() : [];
+    map["renameAnchor"] = sheet.showFiles ? sheet.addFiles.renameAnchor() : ({});
     map["sequentialDownload"] = sequentialToggle.checked;
     map["skipChecking"] = skipCheckToggle.checked;
     map["stopped"] = stopped;
@@ -1324,7 +1331,7 @@ Sheet {
                 if (token === sheet._filesToken)
                 return;
                 sheet._filesToken = token;
-                App.loadAddFiles(token);
+                App.loadAddFiles(token, sheet.addFiles);
                 filesTree.cursorIndex = 0;
             }
 
@@ -2209,6 +2216,7 @@ Sheet {
                         // makes every ticked file take its full size at once.
                         AddDriverLine {
                             Layout.fillWidth: true
+                            files: sheet.addFiles
                             neededBytes: sheet.neededBytes
                             perFile: !sheet.batchMode
                             savePath: savePathField.text
@@ -2419,12 +2427,12 @@ Sheet {
                                 Layout.fillWidth: true
                                 // C47 I1: one file's chip has nothing to tick.
                                 boxes: !sheet.singleFile
-                                countText: App.addFiles.summaryText
-                                files: App.addFiles.tree
+                                countText: sheet.addFiles.summaryText
+                                files: sheet.addFiles.tree
                                 objectName: "addFilesPaneHead"
                                 visible: sheet.showFiles
 
-                                onKindTicked: kind => App.addFiles.toggleKindWanted(kind)
+                                onKindTicked: kind => sheet.addFiles.toggleKindWanted(kind)
                             }
 
                             // The lookup's words; with the files in, the pane's head says the count.
@@ -2444,7 +2452,7 @@ Sheet {
                             id: filesToolbar
 
                             Layout.fillWidth: true
-                            files: App.addFiles.tree
+                            files: sheet.addFiles.tree
                             objectName: "addFilesToolbar"
                             scope: "add"
                             // C47 I1: one file has nothing to filter, sort or fold.
@@ -2460,12 +2468,12 @@ Sheet {
                             id: programLine
 
                             Layout.fillWidth: true
-                            check: App.addFiles.tree.programCheck
+                            check: sheet.addFiles.tree.programCheck
                             objectName: "addProgramLine"
                             visible: sheet.showFiles && programLine.speaks
 
-                            onSkipRequested: App.addFiles.toggleKindWanted("programs")
-                            onUndoRequested: App.addFiles.toggleKindWanted("programs")
+                            onSkipRequested: sheet.addFiles.toggleKindWanted("programs")
+                            onUndoRequested: sheet.addFiles.toggleKindWanted("programs")
                         }
 
                         // docs/29 F1, F3-F5, F7, F8: the lookup's wait, where the tree will be.
@@ -2522,7 +2530,7 @@ Sheet {
                             Layout.preferredHeight: implicitHeight
                             // The header and four rows at least: below that the whole body scrolls.
                             maximumHeight: Math.max(sheet._treeFloor, sheet._treeRoom)
-                            model: App.addFiles
+                            model: sheet.addFiles
                             single: sheet.singleFile
 
                             onToolbarKey: action => filesToolbar.run(action)
@@ -2539,7 +2547,7 @@ Sheet {
                             dim: true
                             objectName: "addExtrasLine"
                             size: "caption"
-                            text: App.addFiles.extrasText
+                            text: sheet.addFiles.extrasText
                             visible: sheet.showFiles && text.length > 0
                             wrapMode: Text.Wrap
                         }

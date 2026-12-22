@@ -532,8 +532,8 @@ void App::start()
     // (demos and QML tests never call start(), so they never write it).
     m_details->setRememberViewState(true);
     // DECISIONS C47 I6: and the add's tree · flat, kept apart from details'.
-    m_addFiles->tree()->setFlat(FilesViewState::view(QStringLiteral("add")) ==
-                                QLatin1String("flat"));
+    setFilesView(QStringLiteral("add"),
+                 FilesViewState::view(QStringLiteral("add")) == QLatin1String("flat"));
     connect(m_addFiles->tree(), &TorrentFilesModel::flatChanged, this, [this]() {
         FilesViewState::setView(QStringLiteral("add"),
                                 m_addFiles->tree()->flat() ? QStringLiteral("flat")
@@ -3250,14 +3250,16 @@ void App::failAfterAdd(const QString &id, AddStep step, const QString &line, con
     Q_EMIT actionFailed(QString(), words.sentence());
 }
 
-void App::loadAddFiles(const QString &token)
+void App::loadAddFiles(const QString &token, AddFilesModel *files)
 {
+    if (files == nullptr)
+        files = m_addFiles;
     const auto it = m_pendingTorrentFiles.constFind(token);
     if (token.isEmpty() || it == m_pendingTorrentFiles.constEnd()) {
-        m_addFiles->clear();
+        files->clear();
         return;
     }
-    m_addFiles->load(it->files);
+    files->load(it->files);
 }
 
 std::pair<RenameDisk, QString> App::addRenameDisk(const QVariantMap &where) const
@@ -3299,20 +3301,24 @@ std::pair<RenameDisk, QString> App::addRenameDisk(const QVariantMap &where) cons
     return {local.isEmpty() ? RenameDisk() : RenameDisk(local, own), root};
 }
 
-void App::setAddFilesWhere(const QVariantMap &where)
+void App::setAddFilesWhere(const QVariantMap &where, AddFilesModel *files)
 {
+    if (files == nullptr)
+        files = m_addFiles;
     const auto [disk, root] = addRenameDisk(where);
-    m_addFiles->setRenameDisk(disk, root);
+    files->setRenameDisk(disk, root);
 }
 
 void App::setFilesView(const QString &scope, bool flat)
 {
     // DECISIONS C47 I6: the model keeps it, and its flatChanged writes state.json on a real
     // run (start() for the add, TorrentDetails' rememberViewState for details).
-    if (scope == QLatin1String("add"))
+    if (scope == QLatin1String("add")) {
+        m_windowAddFiles->tree()->setFlat(flat);
         m_addFiles->tree()->setFlat(flat);
-    else if (scope == QLatin1String("details"))
+    } else if (scope == QLatin1String("details")) {
         m_details->files()->setFlat(flat);
+    }
 }
 
 QString App::addRenameTaken(const QVariantMap &request) const
@@ -6618,6 +6624,7 @@ void App::updateFeatures()
     // C25 K17: the Files tab and the add sheet step through the engine's own priorities.
     m_details->files()->setPrioritySet(features.filePriorities);
     m_addFiles->setPrioritySet(features.filePriorities);
+    m_windowAddFiles->setPrioritySet(features.filePriorities);
     // C25 K21–K23: moves follow the engine (failures, one at a time, the sheet's checks).
     if (m_move != nullptr)
         m_move->setFeatures(features);
