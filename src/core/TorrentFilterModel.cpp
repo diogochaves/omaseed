@@ -43,8 +43,11 @@ TorrentFilterModel::TorrentFilterModel(QObject *parent)
         if (m_groupBy != NoGroups && !m_inRuns)
             rebuildGroups();
     };
-    connect(this, &QAbstractItemModel::rowsInserted, this, regroup);
-    connect(this, &QAbstractItemModel::rowsRemoved, this, regroup);
+    // Rows come and go inside a loop of Qt's over proxy rows it read beforehand, and Space's
+    // groups may sort: that waits until the whole operation is over (#375).
+    const auto regroupAfter = [this]() { m_rebuildPending = m_groupBy != NoGroups; };
+    connect(this, &QAbstractItemModel::rowsInserted, this, regroupAfter);
+    connect(this, &QAbstractItemModel::rowsRemoved, this, regroupAfter);
     connect(this, &QAbstractItemModel::modelReset, this, regroup);
     connect(this, &QAbstractItemModel::layoutChanged, this, regroup);
     // The roles the proxy answers itself are made of the source's: a change to any of a
@@ -441,7 +444,11 @@ void TorrentFilterModel::setSourceModel(QAbstractItemModel *model)
                 this,
                 [this](const QModelIndex &topLeft, const QModelIndex &bottomRight) {
                     noteGroupChanges(topLeft.row(), bottomRight.row());
+                    rebuildPendingGroups();
                 }),
+        // #375: torrents added or removed, however many runs that took: one rebuild, once the
+        // library is whole again.
+        connect(torrents, &TorrentModel::updated, this, &TorrentFilterModel::rebuildPendingGroups),
     };
 }
 
@@ -782,6 +789,7 @@ void TorrentFilterModel::refilter()
 {
     beginFilterChange();
     endFilterChange(Direction::Rows);
+    rebuildPendingGroups();
 }
 
 void TorrentFilterModel::resort()
@@ -1362,6 +1370,7 @@ void TorrentFilterModel::rebuildGroups()
 {
     if (m_spaceResorting)
         return;
+    m_rebuildPending = false;
     const StallProbe::Span span("proxy.groups");
     const auto *source = qobject_cast<const TorrentModel *>(sourceModel());
     // C32 D12 a: the folders go the largest first, by the rows shown, which only this pass
@@ -1495,6 +1504,12 @@ void TorrentFilterModel::rebuildGroups()
         m_groups = std::move(next);
         Q_EMIT groupsChanged();
     }
+}
+
+void TorrentFilterModel::rebuildPendingGroups()
+{
+    if (m_rebuildPending && !m_inRuns) // the runs' end rebuilds them itself (releaseSort())
+        rebuildGroups();
 }
 
 void TorrentFilterModel::noteGroupChanges(int first, int last)

@@ -10,6 +10,7 @@
 #include "core/TorrentModel.hpp"
 #include "core/TrackerModel.hpp"
 
+#include <QAbstractItemModelTester>
 #include <QItemSelectionModel>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -281,6 +282,11 @@ private slots:
     void spaceGroupsByFolderTheLargestFirst();
     void spaceGroupsCarryDrawnAndSmallRows();
     void spaceGroupDrawsItsEightLargest();
+    void spaceFilterDropsScatteredRows();
+    void spaceRemovalOfScatteredRows();
+    void spaceInsertsThatTurnTheOrder();
+    void spaceChangesThatLeaveTheFilter();
+    void spaceSortsOncePerRemoval();
     void spaceGroupsCarryHealthSplit();
     void spaceHealthRole();
     void seedsWordFiltersByHealth_data();
@@ -1730,6 +1736,176 @@ void TestFilterModel::spaceGroupDrawsItsEightLargest()
     QCOMPARE(group.value(QStringLiteral("drawnBytes")).toLongLong(), 8000);
     QCOMPARE(group.value(QStringLiteral("small")).toList().size(), 2992);
     m_proxy.setGroupBy(TorrentFilterModel::NoGroups);
+}
+
+namespace {
+
+QJsonObject spaceTorrent(const char *name, const char *folder, qint64 gb)
+{
+    return QJsonObject{
+        {QStringLiteral("name"), QLatin1String(name)},
+        {QStringLiteral("save_path"), QLatin1String(folder)},
+        {QStringLiteral("size"), gb * 1000000000LL},
+        {QStringLiteral("state"), QStringLiteral("stoppedUP")},
+        {QStringLiteral("progress"), 1.0},
+    };
+}
+
+/// Two folders: /A holds 100 GB in three rows, /B 90 GB in one, so /A comes first until its
+/// rows go. Fed one at a time, a1 and a3 are neighbours in the source and apart in the proxy.
+void feedTwoFolders(TorrentModel &source)
+{
+    const auto add = [&source](const char *hash, const QJsonObject &torrent) {
+        qbtfeed::partial(source, QJsonObject{{QLatin1String(hash), torrent}}, {});
+    };
+    add("a1", spaceTorrent("x1", "/A", 40));
+    add("a3", spaceTorrent("x3", "/A", 30));
+    add("a2", spaceTorrent("x2 keep", "/A", 30));
+    add("b1", spaceTorrent("keep b", "/B", 90));
+}
+
+/// `proxy` against one set up on the same source from the start: the same rows, the same
+/// groups, and a mapping that agrees both ways.
+void compareWithFresh(const TorrentFilterModel &proxy, TorrentModel &source)
+{
+    TorrentFilterModel fresh;
+    fresh.setSourceModel(&source);
+    fresh.setText(proxy.text());
+    fresh.setGroupBy(TorrentFilterModel::BySpace);
+    QCOMPARE(visibleHashes(proxy), visibleHashes(fresh));
+    QCOMPARE(proxy.groups(), fresh.groups());
+    for (int row = 0; row < proxy.rowCount(); ++row)
+        QCOMPARE(proxy.mapFromSource(proxy.mapToSource(proxy.index(row, 0))).row(), row);
+}
+
+} // namespace
+
+// #375: several proxy rows leave in one operation, and without the first of them the other
+// folder is the larger. A re-sort in the middle of Qt's own loop took the wrong rows.
+void TestFilterModel::spaceFilterDropsScatteredRows()
+{
+    TorrentModel source;
+    feedTwoFolders(source);
+    TorrentFilterModel proxy;
+    proxy.setSourceModel(&source);
+    proxy.setGroupBy(TorrentFilterModel::BySpace);
+    QCOMPARE(visibleHashes(proxy),
+             (QStringList{QStringLiteral("a1"),
+                          QStringLiteral("a2"),
+                          QStringLiteral("a3"),
+                          QStringLiteral("b1")}));
+    const QAbstractItemModelTester tester(&proxy);
+    proxy.setText(QStringLiteral("keep"));
+    QCOMPARE(visibleHashes(proxy), (QStringList{QStringLiteral("b1"), QStringLiteral("a2")}));
+    compareWithFresh(proxy, source);
+    // And back: the two return apart, and turn the order again.
+    proxy.setText(QString());
+    QCOMPARE(visibleHashes(proxy).first(), QStringLiteral("a1"));
+    compareWithFresh(proxy, source);
+}
+
+void TestFilterModel::spaceRemovalOfScatteredRows()
+{
+    TorrentModel source;
+    feedTwoFolders(source);
+    TorrentFilterModel proxy;
+    proxy.setSourceModel(&source);
+    proxy.setGroupBy(TorrentFilterModel::BySpace);
+    const QAbstractItemModelTester tester(&proxy);
+    qbtfeed::partial(source, {}, {QStringLiteral("a1"), QStringLiteral("a3")});
+    QCOMPARE(visibleHashes(proxy), (QStringList{QStringLiteral("b1"), QStringLiteral("a2")}));
+    compareWithFresh(proxy, source);
+}
+
+void TestFilterModel::spaceInsertsThatTurnTheOrder()
+{
+    TorrentModel source;
+    qbtfeed::partial(source,
+                     QJsonObject{{QStringLiteral("a2"), spaceTorrent("x2 keep", "/A", 30)},
+                                 {QStringLiteral("b1"), spaceTorrent("keep b", "/B", 90)}},
+                     {});
+    TorrentFilterModel proxy;
+    proxy.setSourceModel(&source);
+    proxy.setGroupBy(TorrentFilterModel::BySpace);
+    const QAbstractItemModelTester tester(&proxy);
+    qbtfeed::partial(source,
+                     QJsonObject{{QStringLiteral("a1"), spaceTorrent("x1", "/A", 40)},
+                                 {QStringLiteral("a3"), spaceTorrent("x3", "/A", 30)},
+                                 {QStringLiteral("b0"), spaceTorrent("a", "/B", 1)}},
+                     {});
+    QCOMPARE(visibleHashes(proxy),
+             (QStringList{QStringLiteral("a1"),
+                          QStringLiteral("a2"),
+                          QStringLiteral("a3"),
+                          QStringLiteral("b1"),
+                          QStringLiteral("b0")}));
+    compareWithFresh(proxy, source);
+}
+
+// The same rows leave the filter by a change of their own (renamed): one run of source rows,
+// then two runs with one between them.
+void TestFilterModel::spaceChangesThatLeaveTheFilter()
+{
+    TorrentModel source;
+    feedTwoFolders(source);
+    TorrentFilterModel proxy;
+    proxy.setSourceModel(&source);
+    proxy.setText(QStringLiteral("e"));
+    proxy.setGroupBy(TorrentFilterModel::BySpace);
+    const QAbstractItemModelTester tester(&proxy);
+    const auto rename = [&source](const char *one, const char *other, const char *name) {
+        const QJsonObject named{{QStringLiteral("name"), QLatin1String(name)}};
+        qbtfeed::partial(
+            source, QJsonObject{{QLatin1String(one), named}, {QLatin1String(other), named}}, {});
+    };
+    rename("a1", "a3", "x1 e");
+    QCOMPARE(visibleHashes(proxy).size(), 4);
+    compareWithFresh(proxy, source);
+    rename("a1", "a3", "x1");
+    QCOMPARE(visibleHashes(proxy), (QStringList{QStringLiteral("b1"), QStringLiteral("a2")}));
+    compareWithFresh(proxy, source);
+    rename("a1", "a2", "x1 e");
+    compareWithFresh(proxy, source);
+    rename("a1", "a2", "x1");
+    QCOMPARE(visibleHashes(proxy), QStringList{QStringLiteral("b1")});
+    compareWithFresh(proxy, source);
+}
+
+// A sort of the whole list only when a folder's size changed, and one for a delete of many:
+// 3,500 torrents, every fifth gone; then polls of speeds, which sort nothing.
+void TestFilterModel::spaceSortsOncePerRemoval()
+{
+    TorrentModel source;
+    QJsonObject library = seedLibrary(3500);
+    int at = 0;
+    for (auto it = library.begin(); it != library.end(); ++it, ++at) {
+        QJsonObject torrent = it->toObject();
+        torrent.insert(QStringLiteral("save_path"), QStringLiteral("/data/%1").arg(at % 40));
+        torrent.insert(QStringLiteral("size"), 1000 + (at * 7919) % 5000);
+        *it = torrent;
+    }
+    qbtfeed::full(source, library);
+    TorrentFilterModel proxy;
+    proxy.setSourceModel(&source);
+    proxy.setGroupBy(TorrentFilterModel::BySpace);
+    QSignalSpy layouts(&proxy, &QAbstractItemModel::layoutChanged);
+    QJsonArray gone;
+    for (int row = 0; row < source.rowCount(); row += 5)
+        gone.append(source.torrentAt(row).hash);
+    qbtfeed::partial(source, {}, gone);
+    QCOMPARE(proxy.rowCount(), 2800);
+    QVERIFY2(layouts.count() <= 1, qPrintable(QString::number(layouts.count())));
+    compareWithFresh(proxy, source);
+
+    layouts.clear();
+    for (int poll = 1; poll <= 3; ++poll) {
+        QJsonObject diff;
+        for (int row = poll; row < source.rowCount(); row += 9)
+            diff.insert(source.torrentAt(row).hash,
+                        QJsonObject{{QStringLiteral("upspeed"), row * poll}});
+        qbtfeed::partial(source, diff, {});
+    }
+    QCOMPARE(layouts.count(), 0);
 }
 
 // C58 SB5, SB11: each space group splits its bytes and counts by swarm health, by the rule

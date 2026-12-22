@@ -427,6 +427,9 @@ private:
     /// Re-reads the groups from the rows: m_groups (signalled when it changed) and each shown
     /// torrent's key in m_groupOf.
     void rebuildGroups();
+    /// rebuildGroups() if rows came or went since the last one. Never from the proxy's own
+    /// rowsInserted or rowsRemoved: it may sort, and Qt is then still in its loop (#375).
+    void rebuildPendingGroups();
     /// BySpace's order: each group's bytes among the rows shown.
     QHash<QString, qint64> spaceBytesShown() const;
     /// A torrent's BySpace key under m_spaceBy: its folder, its drive or its tracker's host.
@@ -516,6 +519,7 @@ private:
     mutable QHash<QString, QString> m_hostOfUrl; ///< hostOfUrl()'s answers
     bool m_inRuns = false; ///< between runsAboutToBeAnnounced and runsAnnounced
     bool m_regroupPending = false;
+    bool m_rebuildPending = false; ///< rows came or went since the last rebuildGroups()
     bool m_sortHeld = false;
     bool m_refilterAfterHold = false;
 };

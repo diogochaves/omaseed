@@ -137,6 +137,10 @@ before it will tag a release.
 - **A big tick waiting to be sent stays with its server.** Ticking a whole torrent, or more than 1 GiB,
   waits 3 seconds so it can be undone. Switching servers in that time sent it to the other server's
   torrent of the same hash, whose skipped files then downloaded. It now ends, and says so. (#385)
+- **Space keeps the right torrents when several leave at once.** A filter typed in Space, or several
+  torrents deleted, could change which folder is the largest halfway through: the list then hid
+  torrents that matched, showed ones that didn't, and could crash. The folders are now put in order
+  once, after the last row. (#375)
 
 ## v0.30.1 — 2026-12-22
 
