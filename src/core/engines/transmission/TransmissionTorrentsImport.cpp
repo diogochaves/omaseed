@@ -97,6 +97,7 @@ bool gone(const ApiError &error)
     switch (error.kind()) {
     case ApiError::Kind::Network:
     case ApiError::Kind::Certificate:
+    case ApiError::Kind::Redirect:
     case ApiError::Kind::Timeout:
     case ApiError::Kind::Unauthorized:
     case ApiError::Kind::Forbidden:

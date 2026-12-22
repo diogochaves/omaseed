@@ -19,6 +19,9 @@
 //   N s. omaseed keeps asking." (BZ7 b.: the headline names the drive once); read without the
 //   headline (`lineAlone`, status's problem): "… It is busy writing to FOLDER. …"
 // - certificate: Q27's words / review it in Settings › Servers
+// - a redirect (C84): "NAME redirects to ADDRESS" / "omaseed doesn't follow it. Change the
+//   server's address to ADDRESS." (the same host over https), else "… Check the server's
+//   address."
 // - 401, a sign-in: "NAME refused the sign-in" / credentialRefusedText, in a sentence
 // - 403: "NAME refused omaseed" / banned, or too many failed sign-ins
 // - setLocation (C15 M19): 400 "No folder given"; 409 "qBittorrent can't create FOLDER";
@@ -135,8 +138,9 @@ public:
     /// waitingLine(seconds) when `folder` is empty.
     static QString waitingLine(int seconds, const QString &folder, int busyPercent);
     /// The short reason a server row prints for its last failed try: "unreachable", "not
-    /// found", "not answering" (docs/44 D11), "sign-in refused", "certificate refused", "refused
-    /// omaseed", "internal error", "unreadable answer", "no daemon" (C25 K10), "error".
+    /// found", "not answering" (docs/44 D11), "sign-in refused", "certificate refused",
+    /// "redirected", "refused omaseed", "internal error", "unreadable answer", "no daemon"
+    /// (C25 K10), "error".
     static QString shortReason(const ApiError &error);
     /// "network error · GET sync/maindata · Connection refused · 127.0.0.1:8091": the kind
     /// (and status), the request, the API's or Qt's own text, the address.

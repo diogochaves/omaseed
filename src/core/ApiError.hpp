@@ -15,6 +15,7 @@ public:
         None,
         Network,      ///< connection refused, host unreachable, TLS failure
         Certificate,  ///< TLS refused the server's certificate; see certificateSha256()
+        Redirect,     ///< sent on to another address, not followed; see Redirects.hpp
         Timeout,      ///< the request took longer than the client allows
         Unauthorized, ///< 401: missing or stale credential
         Forbidden,    ///< 403: the credential is not allowed here

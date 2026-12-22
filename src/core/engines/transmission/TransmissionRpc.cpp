@@ -1,6 +1,7 @@
 #include "core/engines/transmission/TransmissionRpc.hpp"
 
 #include "core/CertificatePin.hpp"
+#include "core/Redirects.hpp"
 #include "core/Version.hpp"
 #include "core/engines/transmission/TransmissionFingerprint.hpp"
 
@@ -95,6 +96,7 @@ TransmissionRpc::TransmissionRpc(QObject *parent)
     , m_nam(new QNetworkAccessManager(this))
 {
     m_nam->setAutoDeleteReplies(false);
+    Redirects::restrict(m_nam);
 }
 
 TransmissionRpc::~TransmissionRpc()
@@ -318,6 +320,7 @@ void TransmissionRpc::send(const JobPtr &job)
     request.setTransferTimeout(job->timeout.count() > 0 ? job->timeout : m_timeout);
 
     QNetworkReply *networkReply = m_nam->post(request, job->body);
+    Redirects::watch(networkReply);
     job->networkReply = networkReply;
     job->refusedCertificate.clear();
     job->refusedCertificateReason.clear();
@@ -366,12 +369,15 @@ void TransmissionRpc::onFinished(const JobPtr &job)
     answer.headers = networkReply->rawHeaderPairs();
     const QNetworkReply::NetworkError networkError = networkReply->error();
     const QString networkText = networkReply->errorString();
+    const QString where = job->what;
+    const ApiError redirected = Redirects::refusal(networkReply, where, m_baseUrl);
     networkReply->deleteLater();
 
-    const QString where = job->what;
     ApiError error;
     if (job->cancelled) {
         error = ApiError(ApiError::Kind::Cancelled, QStringLiteral("%1: cancelled").arg(where));
+    } else if (redirected.isError()) {
+        error = redirected;
     } else if (answer.status == 409) {
         const QByteArray id = answer.header("X-Transmission-Session-Id");
         const QByteArray rpcVersion = answer.header("X-Transmission-Rpc-Version");

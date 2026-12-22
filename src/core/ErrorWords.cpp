@@ -220,6 +220,8 @@ QString ErrorWords::shortReason(const ApiError &error)
         return tr("not answering");
     case ApiError::Kind::Certificate:
         return tr("certificate refused");
+    case ApiError::Kind::Redirect:
+        return tr("redirected");
     case ApiError::Kind::Unauthorized:
         return tr("sign-in refused");
     case ApiError::Kind::Forbidden:
@@ -420,6 +422,20 @@ ErrorWords::Text ErrorWords::forServer(const ApiError &error, const Subject &sub
                             : tr("%1's certificate changed").arg(name);
         text.line = tr("Review it in Settings › Servers before omaseed trusts it.");
         return text;
+    case ApiError::Kind::Redirect: {
+        // C84: "redirects to ADDRESS", and ", the address to save" for the same host over https.
+        static const QRegularExpression pointed(
+            QStringLiteral("redirects to (\\S+?)(, the address to save)?$"));
+        const QRegularExpressionMatch match = pointed.match(error.message());
+        const QString to = match.hasMatch() ? match.captured(1) : tr("another address");
+        text.kind = QStringLiteral("request");
+        text.headline = tr("%1 redirects to %2").arg(name, to);
+        text.line =
+            match.capturedLength(2) > 0
+                ? tr("omaseed doesn't follow it. Change the server's address to %1.").arg(to)
+                : tr("omaseed doesn't follow it. Check the server's address.");
+        return text;
+    }
     case ApiError::Kind::Unauthorized:
     case ApiError::Kind::Forbidden:
         if (isRefusedSignIn(error, subject.authMode)) {

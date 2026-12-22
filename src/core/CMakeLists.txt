@@ -58,6 +58,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     CategoryModel.hpp
     CertificatePin.cpp
     CertificatePin.hpp
+    Redirects.cpp
+    Redirects.hpp
     DeleteKeeps.cpp
     DeleteKeeps.hpp
     EmptyFolders.cpp

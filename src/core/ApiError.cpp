@@ -65,6 +65,8 @@ QString ApiError::kindName(Kind kind)
         return QStringLiteral("network");
     case Kind::Certificate:
         return QStringLiteral("certificate");
+    case Kind::Redirect:
+        return QStringLiteral("redirect");
     case Kind::Timeout:
         return QStringLiteral("timeout");
     case Kind::Unauthorized:

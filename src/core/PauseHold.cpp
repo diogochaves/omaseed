@@ -42,6 +42,7 @@ bool refused(ApiError::Kind kind)
     case ApiError::Kind::Forbidden:
     case ApiError::Kind::NotFound:
     case ApiError::Kind::Conflict:
+    case ApiError::Kind::Redirect: // never sent on (C84)
     case ApiError::Kind::Server:
         return true;
     default:

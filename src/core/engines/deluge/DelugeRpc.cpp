@@ -1,6 +1,7 @@
 #include "core/engines/deluge/DelugeRpc.hpp"
 
 #include "core/CertificatePin.hpp"
+#include "core/Redirects.hpp"
 #include "core/Version.hpp"
 #include "core/engines/deluge/DelugeFingerprint.hpp"
 
@@ -73,6 +74,7 @@ DelugeRpc::DelugeRpc(QObject *parent)
     , m_nam(new QNetworkAccessManager(this))
 {
     m_nam->setAutoDeleteReplies(false);
+    Redirects::restrict(m_nam);
     m_nam->setCookieJar(new QNetworkCookieJar(m_nam)); // the session cookie lives here
 }
 
@@ -347,6 +349,7 @@ void DelugeRpc::send(const JobPtr &job)
 
     QNetworkReply *networkReply =
         m_nam->post(request, this->request(job->method, job->params, nextId()));
+    Redirects::watch(networkReply);
     job->networkReply = networkReply;
     job->refusedCertificate.clear();
     job->refusedCertificateReason.clear();
@@ -393,12 +396,15 @@ void DelugeRpc::onFinished(const JobPtr &job)
     const QByteArray body = networkReply->isReadable() ? networkReply->readAll() : QByteArray();
     const QNetworkReply::NetworkError networkError = networkReply->error();
     const QString networkText = networkReply->errorString();
+    const QString where = job->method;
+    const ApiError redirected = Redirects::refusal(networkReply, where, m_baseUrl);
     networkReply->deleteLater();
 
-    const QString where = job->method;
     ApiError error;
     if (job->cancelled) {
         error = ApiError(ApiError::Kind::Cancelled, QStringLiteral("%1: cancelled").arg(where));
+    } else if (redirected.isError()) {
+        error = redirected;
     } else if (status == 200) {
         const Result<QJsonValue> answer = answerOf(where, body);
         if (answer.isError() && answer.error().kind() == ApiError::Kind::Unauthorized &&

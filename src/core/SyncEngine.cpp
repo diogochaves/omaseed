@@ -386,6 +386,8 @@ void SyncEngine::onPollError(const ApiError &error)
     // A refused certificate is a server we cannot reach until someone trusts it (or the
     // server goes back to one we do): lost, and retried, like any other unreachable one.
     case ApiError::Kind::Certificate:
+    // Nor one that sends us to another address (C84), until its own is put right.
+    case ApiError::Kind::Redirect:
         enterLostState(error);
         return;
     default:

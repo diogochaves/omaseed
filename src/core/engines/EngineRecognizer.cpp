@@ -1,6 +1,7 @@
 #include "core/engines/EngineRecognizer.hpp"
 
 #include "core/CertificatePin.hpp"
+#include "core/Redirects.hpp"
 #include "core/engines/deluge/DelugeFingerprint.hpp"
 #include "core/engines/qbt/QbtFingerprint.hpp"
 #include "core/engines/transmission/TransmissionFingerprint.hpp"
@@ -33,7 +34,7 @@ EngineRecognizer::EngineRecognizer(QObject *parent)
     , m_nam(new QNetworkAccessManager(this))
 {
     m_nam->setCookieJar(new QNetworkCookieJar(m_nam));
-    m_nam->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    Redirects::restrict(m_nam);
 }
 
 EngineRecognizer::~EngineRecognizer()
@@ -90,6 +91,7 @@ void EngineRecognizer::start(const QUrl &address, EngineKind only)
     m_nam->setCookieJar(new QNetworkCookieJar(m_nam)); // the old jar goes with the manager's child
     m_address = address;
     m_result = Recognition();
+    m_redirected = ApiError();
     m_queue = only == EngineKind::Unknown ? order(address) : QList<EngineKind>{only};
     m_done = false;
     askNext();
@@ -110,6 +112,7 @@ void EngineRecognizer::send(const QString &label,
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         reply = m_nam->post(request, body);
     }
+    Redirects::watch(reply);
     m_replies.append(reply);
 
     const quint64 run = m_run;
@@ -136,6 +139,11 @@ void EngineRecognizer::send(const QString &label,
         m_replies.removeAll(reply);
         if (run != m_run || m_done)
             return;
+        if (const ApiError redirected = Redirects::refusal(reply, label, m_address);
+            redirected.isError()) {
+            redirectRefused(redirected, reply->url());
+            return;
+        }
         const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
         const QNetworkReply::NetworkError error = reply->error();
         if (status.isValid() && status.toInt() > 0) {
@@ -168,6 +176,10 @@ void EngineRecognizer::askNext()
 {
     if (m_queue.isEmpty()) {
         m_result.outcome = Recognition::Outcome::Unrecognised;
+        if (m_redirected.isError()) {
+            m_result.outcome = Recognition::Outcome::Failed;
+            m_result.error = m_redirected;
+        }
         finish();
         return;
     }
@@ -186,6 +198,22 @@ void EngineRecognizer::askNext()
     case EngineKind::Unknown:
         break;
     }
+    askNext();
+}
+
+void EngineRecognizer::redirectRefused(const ApiError &redirected, const QUrl &to)
+{
+    if (m_result.recognised()) {
+        // It answered as itself, then sent the login on: the engine's own calls would meet it.
+        m_result.outcome = Recognition::Outcome::Failed;
+        m_result.error = redirected;
+        finish();
+        return;
+    }
+    // A proxy may send on only what it doesn't serve: the others are still asked.
+    m_result.error = redirected;
+    if (!m_redirected.isError() && !Redirects::sameOrigin(to, m_address))
+        m_redirected = redirected;
     askNext();
 }
 
@@ -268,6 +296,7 @@ void EngineRecognizer::askTransmissionAgain(const QByteArray &sessionId, bool le
     QNetworkReply *reply = m_nam->post(request,
                                        legacy ? TransmissionFingerprint::legacySessionGetBody()
                                               : TransmissionFingerprint::sessionGetBody());
+    Redirects::watch(reply);
     m_replies.append(reply);
     const quint64 run = m_run;
     const bool sentLogin = !m_username.isEmpty() || !m_password.isEmpty();
@@ -280,6 +309,13 @@ void EngineRecognizer::askTransmissionAgain(const QByteArray &sessionId, bool le
                 m_replies.removeAll(reply);
                 if (run != m_run || m_done)
                     return;
+                const QString label =
+                    QStringLiteral("POST %1").arg(m_result.endpoint.path().mid(1));
+                if (const ApiError redirected = Redirects::refusal(reply, label, m_address);
+                    redirected.isError()) {
+                    redirectRefused(redirected, reply->url());
+                    return;
+                }
                 HttpAnswer answer;
                 answer.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 answer.body = reply->readAll();

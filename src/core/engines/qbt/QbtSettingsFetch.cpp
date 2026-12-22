@@ -105,7 +105,8 @@ QString QbtSettingsFetch::reasonText(const ApiError &error, AuthMode mode)
         return refused;
     if (error.kind() == ApiError::Kind::Timeout)
         return QStringLiteral("no answer in time");
-    if (error.kind() == ApiError::Kind::Network && !error.message().isEmpty()) {
+    if ((error.kind() == ApiError::Kind::Network || error.kind() == ApiError::Kind::Redirect) &&
+        !error.message().isEmpty()) {
         // "GET app/version: Connection refused" reads "connection refused".
         QString text = error.message().section(QStringLiteral(": "), -1).trimmed();
         if (text.isEmpty())

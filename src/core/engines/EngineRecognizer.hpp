@@ -17,6 +17,8 @@
 //
 // A transport failure (nothing listening, no answer in time, a certificate the system refuses
 // and the server's pin doesn't name) ends it at once: another engine would meet the same.
+// A redirect to another address isn't followed (DECISIONS C84): the other engines are still
+// asked, and when none answers it ends as Failed, naming where it pointed.
 // Every request leaves through one QNetworkAccessManager of its own, with a cookie jar for
 // deluge-web's session; nothing is kept after `finished`.
 
@@ -105,6 +107,8 @@ private:
                     std::function<void(const QJsonValue &result, const QString &error)> done);
     void delugeSignedIn();
     void notItself(const HttpAnswer &answer, const QString &label);
+    /// A question or a login was redirected to `to` and not followed (Redirects, C84).
+    void redirectRefused(const ApiError &redirected, const QUrl &to);
     void finish();
 
     QNetworkAccessManager *m_nam = nullptr;
@@ -115,6 +119,7 @@ private:
     QUrl m_address;
     QList<EngineKind> m_queue;
     Recognition m_result;
+    ApiError m_redirected; ///< the first question sent to another origin
     QList<QPointer<QNetworkReply>> m_replies;
     quint64 m_run = 0;
     int m_delugeId = 0;

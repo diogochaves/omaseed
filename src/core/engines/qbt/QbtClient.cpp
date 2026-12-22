@@ -1,6 +1,7 @@
 #include "core/engines/qbt/QbtClient.hpp"
 
 #include "core/CertificatePin.hpp"
+#include "core/Redirects.hpp"
 #include "core/Version.hpp"
 
 #include <QHttpMultiPart>
@@ -286,6 +287,7 @@ QbtClient::QbtClient(QObject *parent)
     , m_nam(new QNetworkAccessManager(this))
 {
     m_nam->setAutoDeleteReplies(false);
+    Redirects::restrict(m_nam);
 }
 
 QbtClient::~QbtClient()
@@ -525,6 +527,7 @@ void QbtClient::send(const JobPtr &job)
         networkReply = m_nam->get(request);
     }
 
+    Redirects::watch(networkReply);
     job->networkReply = networkReply;
     job->refusedCertificate.clear();
     job->refusedCertificateReason.clear();
@@ -576,10 +579,13 @@ void QbtClient::onJobReplyFinished(const JobPtr &job)
     job->networkError = networkReply->error();
     const QString reason =
         job->networkError == QNetworkReply::NoError ? firstLine(body) : networkReply->errorString();
+    const ApiError redirected = Redirects::refusal(
+        networkReply, QStringLiteral("%1 %2").arg(job->spec.verb, job->spec.path), m_baseUrl);
     networkReply->deleteLater();
     ++job->attempt;
 
-    ApiError error = mapError(job, status, reason);
+    ApiError error =
+        redirected.isError() && !job->cancelled ? redirected : mapError(job, status, reason);
     if (job->spec.forbiddenMayNameRequest && status == 403) {
         const QByteArray own = body.trimmed();
         if (!own.isEmpty() && own != QByteArrayLiteral("Forbidden")) {

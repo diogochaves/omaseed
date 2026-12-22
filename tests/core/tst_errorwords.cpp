@@ -42,6 +42,34 @@ private slots:
                                 "127.0.0.1:8091"));
     }
 
+    // C84: a redirect omaseed doesn't follow names where it pointed, and the address to save
+    // when that is the same host over https.
+    void redirected()
+    {
+        const ApiError upgrade(ApiError::Kind::Redirect,
+                               QStringLiteral("GET sync/maindata: redirects to "
+                                              "https://seedbox.example/qbt, the address to save"));
+        const ErrorWords::Text text = ErrorWords::forServer(upgrade, server());
+        QCOMPARE(text.headline, QStringLiteral("private redirects to https://seedbox.example/qbt"));
+        QCOMPARE(text.line,
+                 QStringLiteral("omaseed doesn't follow it. Change the server's address to "
+                                "https://seedbox.example/qbt."));
+        QCOMPARE(text.kind, QStringLiteral("request"));
+        QCOMPARE(ErrorWords::shortReason(upgrade), QStringLiteral("redirected"));
+        // The sheet's test has the text alone (App::serverTestProblem).
+        QCOMPARE(ApiError::fromString(upgrade.toString()), upgrade);
+        QCOMPARE(ErrorWords::forTest(upgrade, server()).line, text.line);
+
+        const ApiError portal(ApiError::Kind::Redirect,
+                              QStringLiteral("POST auth/login: redirects to "
+                                             "https://portal.example/login"));
+        const ErrorWords::Text other = ErrorWords::forServer(portal, server());
+        QCOMPARE(other.headline,
+                 QStringLiteral("private redirects to https://portal.example/login"));
+        QCOMPARE(other.line,
+                 QStringLiteral("omaseed doesn't follow it. Check the server's address."));
+    }
+
     void noRoute()
     {
         const ApiError error(ApiError::Kind::Network,

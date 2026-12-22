@@ -7,6 +7,16 @@ before it will tag a release.
 
 ## Unreleased
 
+### Security
+
+- **A redirect no longer takes a server's login to another address.** A server, or anyone able to
+  answer for it on a plain http network, could redirect omaseed to another host and be sent
+  qBittorrent's API key or Transmission's login, and with a 307 or 308 the username and password of
+  a qBittorrent or Deluge sign-in. omaseed now follows a redirect only on the server's own scheme,
+  host and port, and otherwise says where it pointed. **A server saved as `http://` behind a proxy
+  that redirects to `https://`** isn't followed either: its list used to load while its actions
+  were refused, and now the error names the https address to save.
+
 ### Fixed
 
 - **A magnet typed in again while another add waits for its list gets its own list back.** Its file list went and

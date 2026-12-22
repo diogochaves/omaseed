@@ -4773,3 +4773,25 @@ Assumed while the maintainer was away, to confirm.
   included, and a third waits for one to end. `omaseed space` waits 10 s for a reading (a sleeping disk wakes
   within them), then answers with what was read before and `note`: "reading drives…", the window's words; the
   answer has that field only then, and a folder not read yet is under `elsewhere`.
+
+## C84 — A redirect never carries a login on (assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm.
+
+- **RD1.** A request follows a redirect only on the origin it was sent to (scheme, host and port;
+  `127.0.0.1` and `localhost` are two hosts) and only while it stays the same request. Qt follows
+  with the `Authorization` header, and a 307 or 308 repeats the body, so anything else is refused
+  before a byte goes out (`core/Redirects.hpp`). That holds for the three engines and for the
+  question that recognises one.
+- **RD2.** The same host over https is refused too, not followed, and the error names the address
+  to save. Each request would go out over plain http first, login included, before being sent on;
+  and on a network that can answer for the server the port in the redirect may be anyone's. Saved
+  as https, the certificate is checked, or trusted by hand (Q27), as for any server. It costs a
+  server saved as http:// behind such a proxy its list, which used to load, until its address is
+  changed; its actions were refused already after a 301 or 302.
+- **RD3.** On the server's own origin a POST behind a 301, 302 or 303 is refused as well: Qt would
+  send it as a GET with no body, a bare 405.
+- **RD4.** A refused redirect is `ApiError::Kind::Redirect`: the server is lost and retried, as with
+  a refused certificate; a request that met it was not done.
+- **RD5.** Recognising an engine, a question sent elsewhere doesn't end it: a proxy may redirect
+  only what it doesn't serve. The others are asked, and the redirect is said when none answers.
