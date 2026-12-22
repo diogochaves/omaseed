@@ -7547,11 +7547,16 @@ QVariantMap App::restoreBackup(const QVariantMap &choice)
     if (m_ledger->isOpen())
         m_ledger->flush(now);
     m_ledger->close();
+    const AgentGate gate = agentGate();
     QString error;
     const std::optional<OmaseedBackup::Outcome> outcome =
         OmaseedBackup::restore(*m_pendingRestore, plan, *m_servers, backupSources(), now, &error);
     m_pendingRestore.reset();
     reloadAfterRestore();
+    // DECISIONS C77 RS1: what agents may do is never a restore's to change, whatever was left of
+    // the file it was kept from.
+    if (AgentGate::fromJson(stateSection(QStringLiteral("agents"))) != gate)
+        saveAgentGate();
     if (!outcome)
         return {{QStringLiteral("ok"), false}, {QStringLiteral("text"), error}};
 
@@ -7591,6 +7596,8 @@ QVariantMap App::restoreBackup(const QVariantMap &choice)
         text +=
             QLatin1Char(' ') + tr("Already here, so kept as they were: %1.").arg(kept.join(comma));
     text += QLatin1Char(' ') + tr("What was here is in %1.").arg(tildePath(outcome->safetyCopy));
+    if (outcome->agentsKept)
+        text += QLatin1Char(' ') + tr("What agents may do stays as it was here.");
     if (!outcome->addedServers.isEmpty())
         text += QLatin1Char(' ') + tr("Sign in to new servers once, in Servers.");
     qInfo().noquote() << QStringLiteral("restore: %1").arg(text);
@@ -7606,7 +7613,24 @@ void App::reloadAfterRestore()
     loadSettings();
     // #288 build call 7: the restored choice, or the migration of a backup from before it.
     readLayoutChoice();
+    // #394: everything held in memory is read again, or its next save writes the old one back.
+    readDisplays();
     redrawLayout();
+    updateDisplay();
+    Q_EMIT spaceByChanged();
+    Q_EMIT spacePaintChanged();
+    m_altPresets->reloadStore(stateSection(QStringLiteral("altPresets")));
+    m_deleteFilesDefaultLoaded = false;
+    Q_EMIT deleteFilesDefaultChanged();
+    m_selectionHintsShown = -1;
+    Q_EMIT selectionHintsShownChanged();
+    m_storyServerId.clear();
+    loadStory();
+    if (m_hasServer && !m_demoMode) {
+        m_move->reloadHistory();
+        loadDismissedFailures();
+        loadLogLevels();
+    }
     m_notificationTogglesLoaded = false;
     loadNotificationToggles();
     m_autoBackup->setMode(

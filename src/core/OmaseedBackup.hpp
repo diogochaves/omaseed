@@ -154,6 +154,8 @@ public:
         /// Names whose file was already here and stayed as it was (#362: never overwritten).
         QStringList skinsKept;
         QStringList layoutsKept;
+        /// The backup says something else of what agents may do; this machine's stayed (#394).
+        bool agentsKept = false;
     };
     /// Restores `plan`'s parts of `contents` into `sources` and `store`, after the safety
     /// copy. History for a server that neither matches nor is restored is skipped.

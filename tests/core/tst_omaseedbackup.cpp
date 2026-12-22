@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -435,6 +436,76 @@ private slots:
     }
 
     // #362: the person's skins and layouts ride along, and come back with the settings.
+    void whatBelongsToThisMachineStays()
+    {
+        // #394: a restore of the settings brought the backup's agents' gate, its paused list and
+        // its running burst, and took this machine's newer moves and stories away.
+        const auto fixes = [](const QString &level) {
+            return QJsonObject{{QStringLiteral("fixes"), level}};
+        };
+        const auto of = [](const QString &id, const QJsonObject &entry) {
+            return QJsonObject{{id, entry}};
+        };
+        const QString home = QStringLiteral("home-id");
+        const QString laptop = QStringLiteral("laptop-home");
+        const QString burst = QStringLiteral("burstDl");
+        const QString running = QStringLiteral("running");
+        freshHome(QStringLiteral("mine-from"));
+        StateFile::writeSection(QStringLiteral("agents"), fixes(QStringLiteral("allow")));
+        StateFile::writeSection(
+            QStringLiteral("pauseHold"),
+            of(home, QJsonObject{{QStringLiteral("hashes"), QJsonArray{QStringLiteral("aa")}}}));
+        StateFile::writeSection(
+            QStringLiteral("altPresets"),
+            of(home,
+               QJsonObject{{burst, 7000}, {running, QJsonObject{{QStringLiteral("dl"), 1}}}}));
+        StateFile::writeSection(
+            QStringLiteral("moves"),
+            of(home, QJsonObject{{QStringLiteral("recent"), QJsonArray{QStringLiteral("/old")}}}));
+        const QByteArray archive = backupOfALibrary(kNow - 50 * kDay);
+        const auto contents = OmaseedBackup::parse(archive);
+        QVERIFY(contents.has_value());
+
+        freshHome(QStringLiteral("mine-to"));
+        ServerStore store;
+        store.add(
+            server(laptop, QStringLiteral("home"), QStringLiteral("http://192.168.1.10:8080")));
+        StateFile::writeSection(QStringLiteral("agents"), fixes(QStringLiteral("off")));
+        StateFile::writeSection(
+            QStringLiteral("altPresets"),
+            of(laptop, QJsonObject{{burst, 1}, {running, QJsonObject{{QStringLiteral("dl"), 2}}}}));
+        StateFile::writeSection(
+            QStringLiteral("moves"),
+            of(laptop,
+               QJsonObject{{QStringLiteral("recent"), QJsonArray{QStringLiteral("/new")}}}));
+        const auto outcome =
+            OmaseedBackup::restore(*contents, OmaseedBackup::Plan{}, store, m_sources, kNow);
+        QVERIFY(outcome.has_value());
+        QCOMPARE(StateFile::readSection(QStringLiteral("agents")), fixes(QStringLiteral("off")));
+        QVERIFY(outcome->agentsKept);
+        QVERIFY(StateFile::readSection(QStringLiteral("pauseHold")).isEmpty());
+        QCOMPARE(StateFile::readSection(QStringLiteral("altPresets")),
+                 of(laptop,
+                    QJsonObject{{burst, 7000}, {running, QJsonObject{{QStringLiteral("dl"), 2}}}}));
+        QCOMPARE(StateFile::readSection(QStringLiteral("moves")),
+                 of(laptop,
+                    QJsonObject{{QStringLiteral("recent"), QJsonArray{QStringLiteral("/new")}}}));
+
+        // A machine with nothing of its own yet: the moves come, the gate stays at its defaults.
+        freshHome(QStringLiteral("mine-empty"));
+        ServerStore empty;
+        const auto fresh =
+            OmaseedBackup::restore(*contents, OmaseedBackup::Plan{}, empty, m_sources, kNow);
+        QVERIFY(fresh.has_value());
+        QVERIFY(StateFile::readSection(QStringLiteral("agents")).isEmpty());
+        QVERIFY(fresh->agentsKept);
+        QCOMPARE(StateFile::readSection(QStringLiteral("altPresets")),
+                 of(home, QJsonObject{{burst, 7000}}));
+        QCOMPARE(
+            StateFile::readSection(QStringLiteral("moves")),
+            of(home, QJsonObject{{QStringLiteral("recent"), QJsonArray{QStringLiteral("/old")}}}));
+    }
+
     void skinsAndLayoutsRoundTrip()
     {
         freshHome(QStringLiteral("looks-from"));

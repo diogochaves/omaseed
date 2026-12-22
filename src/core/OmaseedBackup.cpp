@@ -1,5 +1,6 @@
 #include "core/OmaseedBackup.hpp"
 
+#include "core/AgentGate.hpp"
 #include "core/Paths.hpp"
 #include "core/SeedLedger.hpp"
 #include "core/ServerStore.hpp"
@@ -186,14 +187,14 @@ QJsonObject parseObject(const QByteArray &bytes, bool *ok)
     return doc.object();
 }
 
-/// The table layouts a restore writes (`tables` in state.json, keyed by server id, #34): each
+/// A section of state.json keyed by server id as a restore writes it (`tables`, #34): each
 /// of the backup's under the id its server has here, and this machine's own for the servers
-/// here that the backup brings none for. A layout whose server is neither here nor restored
+/// here that the backup brings none for. An entry whose server is neither here nor restored
 /// goes: its id could be another server's here.
-QJsonObject restoredTables(const QJsonObject &backup,
-                           const QJsonObject &here,
-                           const QHash<QString, QString> &localIdOf,
-                           const QList<Server> &local)
+QJsonObject restoredByServer(const QJsonObject &backup,
+                             const QJsonObject &here,
+                             const QHash<QString, QString> &localIdOf,
+                             const QList<Server> &local)
 {
     QJsonObject out;
     for (auto it = backup.constBegin(); it != backup.constEnd(); ++it) {
@@ -205,6 +206,71 @@ QJsonObject restoredTables(const QJsonObject &backup,
         if (!out.contains(server.id) && here.contains(server.id))
             out.insert(server.id, here.value(server.id));
     }
+    return out;
+}
+
+/// What an agent may do as `state` says it, without the last act's line.
+AgentGate gateOf(const QJsonObject &state)
+{
+    QJsonObject section = state.value(QStringLiteral("agents")).toObject();
+    section.remove(QStringLiteral("last"));
+    return AgentGate::fromJson(section);
+}
+
+/// The backup's state.json as a restore writes it over `here` (DECISIONS C77 RS1–RS3).
+QJsonObject restoredState(const QJsonObject &backup,
+                          const QJsonObject &here,
+                          const QHash<QString, QString> &localIdOf,
+                          const QList<Server> &local)
+{
+    QJsonObject out = backup;
+    const auto put = [&out](const QString &key, const QJsonObject &section) {
+        if (section.isEmpty())
+            out.remove(key);
+        else
+            out.insert(key, section);
+    };
+    const auto byServer = [&](const QString &key) {
+        return restoredByServer(
+            backup.value(key).toObject(), here.value(key).toObject(), localIdOf, local);
+    };
+
+    // This machine's: what agents may do, what Pause Torrents holds now, when each server was
+    // last seen.
+    for (const char *key : {"agents", "pauseHold", "servers"})
+        put(QLatin1String(key), here.value(QLatin1String(key)).toObject());
+
+    // What was done here (moves and stories, dismissed failures, a create under way) stays; the
+    // backup fills in a server that has none.
+    for (const char *name : {"moves", "failures", "create"}) {
+        const QString key = QLatin1String(name);
+        QJsonObject section = byServer(key);
+        const QJsonObject mine = here.value(key).toObject();
+        for (auto it = mine.constBegin(); it != mine.constEnd(); ++it)
+            section.insert(it.key(), it.value());
+        put(key, section);
+    }
+
+    put(QStringLiteral("tables"), byServer(QStringLiteral("tables")));
+    put(QStringLiteral("log"), byServer(QStringLiteral("log")));
+
+    // The burst's limits come; whether one is running, and the turtle it puts back, is now's.
+    const QString presetsKey = QStringLiteral("altPresets");
+    const QString running = QStringLiteral("running");
+    const QJsonObject mine = here.value(presetsKey).toObject();
+    QJsonObject presets = byServer(presetsKey);
+    for (const QString &id : presets.keys() + mine.keys()) {
+        QJsonObject entry = presets.value(id).toObject();
+        const QJsonObject now = mine.value(id).toObject();
+        entry.remove(running);
+        if (now.contains(running))
+            entry.insert(running, now.value(running));
+        if (!entry.isEmpty())
+            presets.insert(id, entry);
+        else
+            presets.remove(id);
+    }
+    put(presetsKey, presets);
     return out;
 }
 
@@ -538,19 +604,11 @@ std::optional<OmaseedBackup::Outcome> OmaseedBackup::restore(const Contents &con
     }
 
     if (plan.settings && contents.hasSettings) {
-        const QString tablesKey = QStringLiteral("tables");
         bool hereOk = false;
         const QJsonObject here =
-            parseObject(readAll(sources.statePath).value_or(QByteArray()), &hereOk)
-                .value(tablesKey)
-                .toObject();
-        QJsonObject state = contents.state;
-        const QJsonObject tables =
-            restoredTables(state.value(tablesKey).toObject(), here, localIdOf, store.servers());
-        if (tables.isEmpty())
-            state.remove(tablesKey);
-        else
-            state.insert(tablesKey, tables);
+            parseObject(readAll(sources.statePath).value_or(QByteArray()), &hereOk);
+        const QJsonObject state = restoredState(contents.state, here, localIdOf, store.servers());
+        outcome.agentsKept = gateOf(contents.state) != gateOf(here);
         const QByteArray bytes = QJsonDocument(state).toJson(QJsonDocument::Indented);
         if (!writeAtomically(sources.statePath, bytes, error))
             return std::nullopt;

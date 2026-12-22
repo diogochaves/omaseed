@@ -205,6 +205,21 @@ void MoveController::setServer(const QString &serverId)
     sayLeft();
 }
 
+void MoveController::reloadHistory()
+{
+    if (m_serverId.isEmpty())
+        return;
+    if (m_hooks.loadRecents)
+        m_recents = m_hooks.loadRecents(m_serverId);
+    if (m_hooks.loadHistory)
+        m_history = core::MoveHistory::fromJson(m_hooks.loadHistory(m_serverId));
+    if (m_history.prune(now()))
+        saveHistory();
+    ++m_historyRevision;
+    Q_EMIT historyChanged();
+    bump();
+}
+
 void MoveController::leaveServer()
 {
     for (const QJsonObject &spec : std::exchange(m_pending, {}))

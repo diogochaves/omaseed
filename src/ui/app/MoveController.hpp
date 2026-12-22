@@ -137,6 +137,9 @@ public:
     /// The server the window is on now; "" for none (first run, demo). The job of the one it
     /// leaves is saved and let go; that server's file takes it up again on the way back.
     void setServer(const QString &serverId);
+    /// The server's finished moves and last destinations read again: a restore of a backup may
+    /// have brought them (#394). The job goes on.
+    void reloadHistory();
     /// #385 (DECISIONS C70): that server is about to be left, or edited. The moves waiting for its
     /// lists end here; setServer() says so (movesLeft()), once the window is on the next one.
     /// The rechecks one by one end too.

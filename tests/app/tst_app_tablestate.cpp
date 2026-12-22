@@ -4,6 +4,7 @@
 // `createCategory()`/`applyCategory()`/`createTag()`/`applyTags()` (they must not crash or
 // reach a client with no server configured).
 
+#include "core/AltPresets.hpp"
 #include "core/OmaseedBackup.hpp"
 #include "core/ServerStore.hpp"
 #include "core/StateFile.hpp"
@@ -39,6 +40,7 @@ private slots:
     void demoModeCategoryAndTagCallsDoNotCrash();
     void restoringSettingsAppliesTheLayoutsAtOnce();
     void restoringAnOlderBackupMigratesItsTable();
+    void aRestoreIsInForceAtOnceAndNeverWidensTheAgentsGate(); // #394
     void recentCommandsKeepTheLastFiveNewestFirst();
 
 private:
@@ -371,6 +373,70 @@ void TestAppTableState::restoringAnOlderBackupMigratesItsTable()
     QCOMPARE(layout.tableWidths.value(QStringLiteral("eta")), 90);
     QCOMPARE(app.tableState(id).value(QStringLiteral("sortRole")).toString(),
              QStringLiteral("size"));
+}
+
+void TestAppTableState::aRestoreIsInForceAtOnceAndNeverWidensTheAgentsGate()
+{
+    using omaseed::core::OmaseedBackup;
+    using omaseed::core::Server;
+    using omaseed::core::ServerStore;
+    using omaseed::core::StateFile;
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    const QByteArray previousData = qgetenv("XDG_DATA_HOME");
+    qputenv("XDG_CONFIG_HOME", home.filePath(QStringLiteral("config")).toUtf8());
+    qputenv("XDG_DATA_HOME", home.filePath(QStringLiteral("data")).toUtf8());
+    const auto restoreData = qScopeGuard([&] {
+        if (previousData.isNull())
+            qunsetenv("XDG_DATA_HOME");
+        else
+            qputenv("XDG_DATA_HOME", previousData);
+    });
+    const QString id = QStringLiteral("server-one");
+    {
+        ServerStore store;
+        Server server;
+        server.id = id;
+        server.name = QStringLiteral("one");
+        server.url = QUrl(QStringLiteral("http://127.0.0.1:9")); // nothing listens there
+        store.add(server);
+        store.setDefault(id);
+    }
+    // The backup: agents may fix, Space by tracker, a burst of its own, delete with the files.
+    StateFile::writeSection(QStringLiteral("agents"),
+                            {{QStringLiteral("fixes"), QStringLiteral("allow")}});
+    StateFile::writeSection(QStringLiteral("displays"),
+                            {{QStringLiteral("spaceBy"), QStringLiteral("tracker")}});
+    StateFile::writeSection(QStringLiteral("altPresets"),
+                            {{id, QJsonObject{{QStringLiteral("burstDl"), 7000}}}});
+    StateFile::writeSection(QStringLiteral("deleteFiles"), {{QStringLiteral("value"), true}});
+    const QString path = home.filePath(QStringLiteral("older.omaseed"));
+    QString error;
+    QVERIFY2(OmaseedBackup::createFile(
+                 OmaseedBackup::defaultSources(), path, QDateTime::currentSecsSinceEpoch(), &error),
+             qPrintable(error));
+
+    // Since then: all of it back to the defaults.
+    for (const char *key : {"agents", "displays", "altPresets", "deleteFiles"})
+        StateFile::writeSection(QLatin1String(key), {});
+    App app;
+    app.start();
+    QCOMPARE(app.agentFixes(), QStringLiteral("off"));
+    QCOMPARE(app.spaceBy(), QStringLiteral("folder"));
+    QCOMPARE(app.altPresets()->burstDl(), 0);
+    QVERIFY(!app.deleteFilesDefault());
+
+    QVERIFY(app.readBackup(path).value(QStringLiteral("ok")).toBool());
+    const QVariantMap result = app.restoreBackup({{QStringLiteral("settings"), true}});
+    const QString text = result.value(QStringLiteral("text")).toString();
+    QVERIFY2(result.value(QStringLiteral("ok")).toBool(), qPrintable(text));
+    QCOMPARE(app.spaceBy(), QStringLiteral("tracker"));
+    QCOMPARE(app.altPresets()->burstDl(), 7000);
+    QVERIFY(app.deleteFilesDefault());
+    QCOMPARE(app.agentFixes(), QStringLiteral("off"));
+    QCOMPARE(App().agentFixes(), QStringLiteral("off")); // the next start's
+    QVERIFY2(text.contains(QStringLiteral("What agents may do stays as it was here.")),
+             qPrintable(text));
 }
 
 QTEST_MAIN(TestAppTableState)

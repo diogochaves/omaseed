@@ -102,6 +102,9 @@ public:
     /// Every server's presets and running burst, as state.json keeps them.
     QJsonObject store() const { return m_store; }
     void setStore(const QJsonObject &store);
+    /// The store after a restore of a backup, which keeps what is running (DECISIONS C77 RS2):
+    /// the burst goes on as it was.
+    void reloadStore(const QJsonObject &store);
 
     QString current() const;
     bool burstOn() const;

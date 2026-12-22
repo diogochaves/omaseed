@@ -132,6 +132,12 @@ void AltPresets::setStore(const QJsonObject &store)
     recover();
 }
 
+void AltPresets::reloadStore(const QJsonObject &store)
+{
+    m_store = store;
+    Q_EMIT changed();
+}
+
 QDateTime AltPresets::now() const
 {
     return m_clock ? m_clock() : QDateTime::currentDateTime();

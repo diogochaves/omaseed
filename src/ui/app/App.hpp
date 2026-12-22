@@ -3062,6 +3062,8 @@ Q_SIGNALS:
 
 private:
     void setUpLibraryDisplays();
+    /// m_displays from state.json, or this run's first choice (H4).
+    void readDisplays();
     void updateDisplay();
     void saveDisplays();
     /// Writes the displays when this run decided them and has not written them yet: the first

@@ -40,7 +40,7 @@ core::StorageReading demoReading(const QString &local)
 
 } // namespace
 
-void App::setUpLibraryDisplays()
+void App::readDisplays()
 {
     // H4: rows for a new install, the table for one made before this build (#168 assumed 3).
     // Decided from state.json as this run finds it, and written when a real run starts
@@ -71,6 +71,11 @@ void App::setUpLibraryDisplays()
         m_displays.setSpacePaint(paint);
         m_displaysUnsaved = true;
     }
+}
+
+void App::setUpLibraryDisplays()
+{
+    readDisplays();
 
     connect(m_filtered, &TorrentFilterModel::questionChanged, this, &App::updateDisplay);
     connect(m_filtered, &TorrentFilterModel::categoryChanged, this, &App::updateDisplay);

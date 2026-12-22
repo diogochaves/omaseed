@@ -9,6 +9,10 @@ before it will tag a release.
 
 ### Fixed
 
+- **A restore is in force at once, and never changes what agents may do.** A backup's agents' levels came
+  in unsaid at the next start, while burst's limits, the displays and others were written over by the
+  old ones. The levels now stay this machine's, as do the paused torrents, a running burst, and the
+  moves and stories of a server that has some. (#394)
 - **A password changed while the keyring was locked is the one used.** It went to a file, and once the
   keyring answered again omaseed signed in with the old one from there. The file's is now used and
   moved into the keyring. (#394)

@@ -4619,3 +4619,11 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
 - **KF3.** A backup carries a state.json or servers.json that doesn't parse as it is, named
   `….unreadable`, which no restore reads; one that can't be read makes the backup fail, and so the
   restore whose safety copy it was.
+- **RS1.** Restoring settings never changes what agents may do: the sheet names "appearance, keys, columns,
+  notifications, tray", so the gate stays this machine's (a new install's: the defaults), and the
+  result says so when the backup's was another.
+- **RS2.** What is happening here stays too: the torrents Pause Torrents holds, a running burst and the
+  turtle it puts back, when each server was last seen.
+- **RS3.** What was done here (move history, stories, dismissed failures, a create under way) stays, and
+  the backup's fills in only a server that has none. Every section kept per server goes to the id
+  its server has here, as the tables do (#34). The rest of the backup's settings are in force at once.
