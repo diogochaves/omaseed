@@ -15,7 +15,10 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
+#include <QTimeZone>
 #include <QUrlQuery>
+
+#include <ctime>
 
 using namespace omaseed::core;
 
@@ -42,6 +45,7 @@ private slots:
     void anEditOfTheServerFlipsNothingBack();
     void aServerWithoutTheModeCallIsFlipped();
     void aBurstEndsAtItsTimeAfterASuspend();
+    void aBurstsEndIsOneMomentInAnyZone();
 };
 
 namespace {
@@ -561,6 +565,69 @@ void TestAltPresets::aBurstEndsAtItsTimeAfterASuspend()
     QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
     QVERIFY(at.holdsTurtle());
     QVERIFY(!at.on);
+}
+
+namespace {
+
+/// The process's time zone for one test.
+struct Zone
+{
+    QByteArray before = qgetenv("TZ");
+    explicit Zone(const char *name) { set(name); }
+    ~Zone()
+    {
+        if (before.isEmpty())
+            qunsetenv("TZ");
+        else
+            qputenv("TZ", before);
+        tzset();
+    }
+    void set(const char *name)
+    {
+        qputenv("TZ", name);
+        tzset();
+    }
+};
+
+} // namespace
+
+// #395: an hour from 01:30 on the night the clocks go back is 01:30 again: the end is kept as a
+// moment, not as a time of day, and a state.json from before is read as it was.
+void TestAltPresets::aBurstsEndIsOneMomentInAnyZone()
+{
+    Zone zone("America/New_York");
+    Stand at;
+    // 2026-11-01 05:30 UTC, 01:30 EDT; an hour on it is 01:30 EST.
+    const QDateTime first(QDate(2026, 11, 1), QTime(5, 30), QTimeZone::UTC);
+    at.now = first.toLocalTime();
+    QCOMPARE(at.now.time(), QTime(1, 30));
+    at.burst(60);
+    QCOMPARE(at.presets.burstUntil(), first.addSecs(3600));
+    QCOMPARE(at.presets.burstUntil().timeSpec(), Qt::LocalTime); // as it is shown
+    QCOMPARE(at.presets.burstUntil().time(), QTime(1, 30));
+    QTest::qWait(150);
+    QVERIFY(at.presets.burstOn());
+
+    // Read back in another zone (a laptop that travelled): the same moment.
+    zone.set("Asia/Tokyo");
+    QCOMPARE(at.presets.burstUntil(), first.addSecs(3600));
+    zone.set("America/New_York");
+    // Its end moved: kept the same way.
+    QVERIFY(at.presets.pickFor(QStringLiteral("burst"), 30));
+    QVERIFY(at.presets.pickFor(QStringLiteral("burst"), 60));
+    QCOMPARE(at.presets.burstUntil(), first.addSecs(3600));
+
+    // An older omaseed's end, local with no offset.
+    AltPresets old;
+    QJsonObject store = runningStore(0, 2 * 1024 * 1024);
+    QJsonObject entry = store.value(QStringLiteral("public")).toObject();
+    QJsonObject run = entry.value(QStringLiteral("running")).toObject();
+    run.insert(QStringLiteral("until"), QStringLiteral("2026-12-08T14:00:00"));
+    entry.insert(QStringLiteral("running"), run);
+    store.insert(QStringLiteral("public"), entry);
+    old.setStore(store);
+    old.setServer(QStringLiteral("public"));
+    QCOMPARE(old.burstUntil(), QDateTime(QDate(2026, 12, 8), QTime(14, 0)));
 }
 
 QTEST_MAIN(TestAltPresets)

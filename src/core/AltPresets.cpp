@@ -160,7 +160,15 @@ bool AltPresets::burstOn() const
 QDateTime AltPresets::burstUntil() const
 {
     const QString until = running().value(QStringLiteral("until")).toString();
-    return until.isEmpty() ? QDateTime() : QDateTime::fromString(until, Qt::ISODate);
+    // Shown and compared with the schedule as local time. One an older omaseed wrote has no
+    // offset and is local already.
+    return until.isEmpty() ? QDateTime() : QDateTime::fromString(until, Qt::ISODate).toLocalTime();
+}
+
+QString AltPresets::endIn(int minutes) const
+{
+    return minutes > 0 ? now().toUTC().addSecs(qint64(minutes) * 60).toString(Qt::ISODate)
+                       : QString();
 }
 
 QString AltPresets::lastPick() const
@@ -481,8 +489,7 @@ void AltPresets::beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp)
     QJsonObject run{{QStringLiteral("turtleDl"), turtleDl}, {QStringLiteral("turtleUp"), turtleUp}};
     run.insert(QStringLiteral("dl"), burstDl());
     run.insert(QStringLiteral("up"), burstUp());
-    run.insert(QStringLiteral("until"),
-               minutes > 0 ? now().addSecs(qint64(minutes) * 60).toString(Qt::ISODate) : QString());
+    run.insert(QStringLiteral("until"), endIn(minutes));
     e.insert(kRunning, run);
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
     m_recovered = true; // what runs is this run's own
@@ -514,8 +521,7 @@ bool AltPresets::pickFor(const QString &kind, int minutes)
     // C67 WT2 a: a running burst keeps its limits; only its end moves, counted from now.
     QJsonObject e = entry();
     QJsonObject run = e.value(kRunning).toObject();
-    run.insert(QStringLiteral("until"),
-               minutes > 0 ? now().addSecs(qint64(minutes) * 60).toString(Qt::ISODate) : QString());
+    run.insert(QStringLiteral("until"), endIn(minutes));
     e.insert(kRunning, run);
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
     m_endOwed = false;

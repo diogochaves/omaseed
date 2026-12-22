@@ -91,15 +91,16 @@ private Q_SLOTS:
         presets.setPreferences(&rig.preferences);
         presets.setGlobalState(&rig.state);
         // The set holds a burst omaseed wrote (its numbers would still read turtle).
+        // Its end is read as local time, whatever zone the tests run in (#395).
+        const QDateTime end(at(15, 16, 30).date(), at(15, 16, 30).time());
         presets.setStore(QJsonObject{
             {QStringLiteral("public"),
-             QJsonObject{
-                 {QStringLiteral("running"),
-                  QJsonObject{{QStringLiteral("turtleDl"), 10240},
-                              {QStringLiteral("turtleUp"), 10240},
-                              {QStringLiteral("dl"), 10240},
-                              {QStringLiteral("up"), 10240},
-                              {QStringLiteral("until"), at(15, 16, 30).toString(Qt::ISODate)}}}}}});
+             QJsonObject{{QStringLiteral("running"),
+                          QJsonObject{{QStringLiteral("turtleDl"), 10240},
+                                      {QStringLiteral("turtleUp"), 10240},
+                                      {QStringLiteral("dl"), 10240},
+                                      {QStringLiteral("up"), 10240},
+                                      {QStringLiteral("until"), end.toString(Qt::ISODate)}}}}}});
         rig.alt.setPresets(&presets);
         presets.setServer(QStringLiteral("public"));
         QVERIFY(presets.burstOn());

@@ -155,6 +155,9 @@ Q_SIGNALS:
 
 private:
     QDateTime now() const;
+    /// The end of a burst of `minutes` from now as the store keeps it: in UTC, a moment and not
+    /// a time of day (#395); "" for one until it is stopped.
+    QString endIn(int minutes) const;
     /// pick("burst") for `minutes` (0 until it is stopped).
     bool startBurst(int minutes);
     /// Its second half, once the turtle is known: kept, then burst written over the set.

@@ -23,6 +23,8 @@ before it will tag a release.
   server took it without answering in time, omaseed then flipped it back. (#395)
 - **A burst ends at the time shown after the computer slept.** Its hour stood still during a suspend, so it
   ran on for as long as the computer had been asleep. (#395)
+- **A burst started on the night the clocks go back lasts its hour.** Its end was kept as a time of day,
+  which comes twice that night, and the first had just passed. (#395)
 - **An import that is stopped, or loses the server, finishes every torrent the next time.** Those whose add was still on its way arrived all the same, but the next import of
   the file took them for yours and left them stopped, unchecked and under their old names. They are
   now noted before they are sent. A torrent you added yourself is still left alone.
