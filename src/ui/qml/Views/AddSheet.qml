@@ -536,6 +536,8 @@ Sheet {
     property var filesMatches: []
     /// #146 (C27 CR8, CR9): App.madeHereFor for the `.torrent` in the field; {} for none.
     property var madeHere: ({})
+    /// What the form had before a torrent made here filled it in, and what it set (#390).
+    property var _beforeMadeHere: null
     property int matchIndex: 0
     property bool savedThere: false
     property var _beforeSaveThere: null
@@ -1194,6 +1196,7 @@ Sheet {
                 sheet.matchIndex = 0;
                 sheet.savedThere = false;
                 sheet._beforeSaveThere = null;
+                sheet._beforeMadeHere = null;
                 sheet._matchToken = "";
                 categoryChips.current = "";
                 categoryChips.cursorIndex = 0;
@@ -1270,17 +1273,52 @@ Sheet {
                 /// #146 (C27 CR8): the site's copy of a torrent made here goes where its files are,
                 /// in seed mode when the hash is the same, checked when it isn't.
                 function _applyMadeHere(made) {
+                    sheet._undoMadeHere();
                     sheet.madeHere = made;
                     const kind = made.kind ?? "";
                     if (kind !== "same" && kind !== "files")
                         return;
+                    const layout = sheet._layoutOptions[Math.max(0, sheet._layoutValues.indexOf(made.layout))];
+                    sheet._beforeMadeHere = {
+                        "path": savePathField.text,
+                        "autoTMM": sheet.autoTMM,
+                        "edited": sheet._savePathEdited,
+                        "layout": layoutChips.current,
+                        "skipCheck": skipCheckToggle.checked,
+                        "set": {
+                            "path": made.savePath,
+                            "layout": layout,
+                            "skipCheck": made.check !== true
+                        }
+                    };
                     sheet._programmatic = true;
                     savePathField.text = made.savePath;
                     sheet._programmatic = false;
                     sheet.autoTMM = false;
                     sheet._savePathEdited = true;
-                    layoutChips.current = sheet._layoutOptions[Math.max(0, sheet._layoutValues.indexOf(made.layout))];
+                    layoutChips.current = layout;
                     skipCheckToggle.checked = made.check !== true;
+                }
+
+                /// #390: what it set was for that torrent alone: another source, or a batch, gets
+                /// back what was there before. A value changed by hand since stays.
+                function _undoMadeHere() {
+                    const before = sheet._beforeMadeHere;
+                    sheet._beforeMadeHere = null;
+                    if (!before)
+                        return;
+                    if (savePathField.text === before.set.path) {
+                        sheet._programmatic = true;
+                        savePathField.text = before.path;
+                        sheet._programmatic = false;
+                        sheet.autoTMM = before.autoTMM;
+                        sheet._savePathEdited = before.edited;
+                        sheet._applyCategorySavePath();
+                    }
+                    if (layoutChips.current === before.set.layout)
+                        layoutChips.current = before.layout;
+                    if (skipCheckToggle.checked === before.set.skipCheck)
+                        skipCheckToggle.checked = before.skipCheck;
                 }
 
                 /// `save there` (X2): Save to and the layout put the files where the match's are,

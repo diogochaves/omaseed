@@ -833,6 +833,98 @@ TestCase {
         compare(sheet.opened, false);
     }
 
+    // ---- #390: what a torrent made here set ----------------------------------------------------
+
+    readonly property string otherMagnet: "magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=other"
+
+    /// A sheet on the site's copy of a torrent made here (App.madeHereFor's map for one).
+    function sheetOnMadeHere() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.freshMagnet, "drop");
+        testCase.makeItMadeHere(sheet);
+        return sheet;
+    }
+
+    function makeItMadeHere(sheet) {
+        sheet._applyMadeHere({
+                                 "kind": "same",
+                                 "savePath": "/srv/made",
+                                 "layout": "NoSubfolder",
+                                 "check": false
+                             });
+        const request = sheet.request(false);
+        compare(request.savePath, "/srv/made");
+        compare(request.skipChecking, true);
+        compare(request.autoTMM, false);
+        compare(request.contentLayout, "NoSubfolder");
+    }
+
+    // The folder and the seed mode are that torrent's: another one added with them would read
+    // complete with none of its data there.
+    function test_what_a_torrent_made_here_set_goes_with_it() {
+        // One more source: a batch.
+        const batch = testCase.sheetOnMadeHere();
+        batch.openWith(testCase.otherMagnet, "drop");
+        compare(batch.batchMode, true);
+        let request = batch.batchRequest(false);
+        compare(request.skipChecking, false);
+        compare(request.savePath, "");
+        compare(request.autoTMM, true);
+        compare(request.contentLayout, "Original");
+        batch.dismiss();
+
+        // Another source in the field.
+        const other = testCase.sheetOnMadeHere();
+        other.sourceField.text = testCase.otherMagnet;
+        request = other.request(false);
+        compare(request.skipChecking, false);
+        compare(request.savePath, "");
+        compare(request.autoTMM, true);
+        compare(request.contentLayout, "Original");
+        other.dismiss();
+
+        // The next one queued.
+        const queued = testCase.sheetOnMadeHere();
+        queued.queue = [testCase.otherMagnet];
+        queued.finish(true, "");
+        compare(queued.sourceField.text, testCase.otherMagnet);
+        compare(queued.request(false).skipChecking, false);
+        compare(queued.request(false).savePath, "");
+    }
+
+    // What was picked by hand stays, before it or since.
+    function test_your_own_values_stay_after_a_torrent_made_here() {
+        const before = createTemporaryObject(addSheetComponent, testCase);
+        before.openWith(testCase.freshMagnet, "drop");
+        before.savePathField.text = "/data/mine";
+        before.skipCheckToggle.checked = true;
+        before.layoutChips.current = "Subfolder";
+        testCase.makeItMadeHere(before);
+        before.sourceField.text = testCase.otherMagnet;
+        let request = before.request(false);
+        compare(request.savePath, "/data/mine");
+        compare(request.autoTMM, false);
+        compare(request.skipChecking, true);
+        compare(request.contentLayout, "Subfolder");
+        before.dismiss();
+
+        const since = testCase.sheetOnMadeHere();
+        since.savePathField.text = "/data/since";
+        since.sourceField.text = testCase.otherMagnet;
+        request = since.request(false);
+        compare(request.savePath, "/data/since");
+        compare(request.autoTMM, false);
+        compare(request.skipChecking, false);
+        since.dismiss();
+
+        // A category picked meanwhile names the folder, as it would have.
+        const filed = testCase.sheetOnMadeHere();
+        filed.categoryChips.pick("linux");
+        compare(filed.savePathField.text, "/srv/made");
+        filed.sourceField.text = testCase.otherMagnet;
+        compare(filed.savePathField.text, "/data/torrents/linux");
+    }
+
     // ---- #390: whose answer it is ------------------------------------------------------------
 
     /// A sheet on `magnet` whose add was pressed and not answered yet: `[sheet, its adds]`.

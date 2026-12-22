@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **What a torrent made here sets in the add sheet goes with it.** Its folder and skip hash check, filled in
+  by themselves, stayed on for the next torrent, or for every one of a batch: those were added in the
+  wrong folder, and read complete with nothing there. (#390)
 - **More than 64 `.torrent` files can be added at once.** Pressing add on a larger batch only said "NAME was
   not read; pick it again", whatever was picked again. A few hundred also no longer hold the window
   while they are compared with a large library. (#390)

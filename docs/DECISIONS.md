@@ -4663,3 +4663,6 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
   lookup is.
 - **AD3.** A `.torrent` an open sheet shows is kept until that sheet lets it go, however many it shows, with
   no bound of its own: they are what was picked. The 64 newest nobody holds stay as before.
+- **AD4** (C27 CR8). The folder, the layout and the seed mode the sheet fills in for the site's copy of a
+  torrent made here are that torrent's. Another source, the next one queued or a batch gets back what
+  was there before; a value changed by hand since stays. In a batch that copy is checked as the rest are.
