@@ -9,6 +9,10 @@ before it will tag a release.
 
 ### Fixed
 
+- **An import into a qBittorrent that keeps incomplete torrents in a folder of their own no longer
+  moves your files there.** A torrent under automatic management had it turned on before the check,
+  while qBittorrent still took it for unfinished: a whole library could be copied to that folder and
+  back. It is now turned on once the check has found the torrent complete. (#384)
 - **On Transmission and Deluge, the file you untick is the file skipped.** In a torrent with padding
   between its files, the add numbered the files without it and those two count it: a different file
   was skipped, or none for a magnet on Deluge. New names given in the add

@@ -112,6 +112,25 @@ bool writeExport(const QString &path,
     return ok && writer.finish();
 }
 
+/// The same, each record with a .torrent of its own.
+bool writeExport(const QString &path,
+                 const TorrentsManifest &m,
+                 const QList<QPair<TorrentRecord, QByteArray>> &torrents)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    TarWriter writer(&file);
+    bool ok = writer.add(TorrentsBackup::kManifest, QJsonDocument(m.toJson()).toJson(), 0);
+    for (const auto &[r, bytes] : torrents) {
+        ok = ok &&
+             writer.add(TorrentsBackup::recordEntry(r.id), QJsonDocument(r.toJson()).toJson(), 0);
+        if (!r.isMagnet())
+            ok = ok && writer.add(TorrentsBackup::torrentEntry(r.id), bytes, 0);
+    }
+    return ok && writer.finish();
+}
+
 // ---- a qBittorrent of our own, for the add (#71) ----------------------------------------
 
 /// A v2 .torrent named `name` whose two 48 KiB files have the same content (one "pieces root",
@@ -262,6 +281,8 @@ public:
     std::function<QJsonObject(const QString &id, int poll)> checked;
     QStringList started;
     QStringList files; ///< what torrents/files answers
+    QByteArray preferences = R"({"save_path":"/d"})";
+    QByteArray categories = "{}";
 
 protected:
     void incomingConnection(qintptr descriptor) override
@@ -305,9 +326,9 @@ private:
         if (path.endsWith(u"/app/webapiVersion"))
             return httpResponse(200, "OK", "2.15.1");
         if (path.endsWith(u"/app/preferences"))
-            return httpResponse(200, "OK", R"({"save_path":"/d"})");
+            return httpResponse(200, "OK", preferences);
         if (path.endsWith(u"/torrents/categories"))
-            return httpResponse(200, "OK", "{}");
+            return httpResponse(200, "OK", categories);
         if (path.endsWith(u"/torrents/files")) {
             QJsonArray list;
             for (const QString &name : std::as_const(files))
@@ -337,9 +358,11 @@ private:
             return httpResponse(200, "OK", exported);
         if (path.endsWith(u"/torrents/recheck")) {
             m_rechecked = true;
+            posts.append({path.section(QLatin1Char('/'), -2), QUrlQuery(QString::fromUtf8(body))});
             return httpResponse(200, "OK", "");
         }
         if (path.endsWith(u"/torrents/start")) {
+            posts.append({path.section(QLatin1Char('/'), -2), QUrlQuery(QString::fromUtf8(body))});
             started += QUrlQuery(QString::fromUtf8(body))
                            .queryItemValue(QStringLiteral("hashes"), QUrl::FullyDecoded)
                            .split(QLatin1Char('|'), Qt::SkipEmptyParts);
@@ -1075,6 +1098,98 @@ private Q_SLOTS:
         QCOMPARE(outcome.leftStopped, 0);
         QCOMPARE(server.started.size(), 2);
         QVERIFY(server.started.contains(waits.id));
+    }
+
+    // #384: automatic management puts an unfinished torrent in the server's incomplete folder,
+    // and one not checked yet counts as unfinished: qBittorrent 5.3 moves its complete files
+    // there. Where the category has such a folder here, it is turned on only once the check has
+    // found the torrent complete; without one, before the check, as ever.
+    void managesAutomaticallyOnlyWhatIsComplete_data()
+    {
+        QTest::addColumn<QByteArray>("preferences");
+        QTest::addColumn<QByteArray>("folder"); // the category's download_path
+        QTest::addColumn<bool>("check");
+        QTest::addColumn<bool>("movesUnfinished");
+        const QByteArray off = R"({"save_path":"/d","temp_path_enabled":false})";
+        const QByteArray on = R"({"save_path":"/d","temp_path_enabled":true})";
+        QTest::newRow("the session's") << on << QByteArray("null") << true << true;
+        QTest::newRow("the category's") << off << QByteArray("\"/temp\"") << true << true;
+        QTest::newRow("left stopped") << on << QByteArray("null") << false << true;
+        QTest::newRow("off for the category") << on << QByteArray("false") << true << false;
+        QTest::newRow("none") << off << QByteArray("null") << true << false;
+    }
+
+    void managesAutomaticallyOnlyWhatIsComplete()
+    {
+        QFETCH(QByteArray, preferences);
+        QFETCH(QByteArray, folder);
+        QFETCH(bool, check);
+        QFETCH(bool, movesUnfinished);
+        QTemporaryDir dir;
+        const QByteArray whole = fixture(QStringLiteral("single_file_v1.torrent"));
+        const QByteArray half = fixture(QStringLiteral("multi_file_v1_unicode.torrent"));
+        QList<QPair<TorrentRecord, QByteArray>> torrents;
+        for (const QByteArray &bytes : {whole, half}) {
+            const TorrentFile parsed = TorrentFile::parse(bytes);
+            TorrentRecord r = record(
+                parsed.torrentId(), QStringLiteral("/d/films"), 100, QStringLiteral("films"));
+            r.infohashV1 = parsed.infoHashV1;
+            r.autoTmm = true;
+            torrents.append({r, bytes});
+        }
+        const QString complete = torrents.at(0).first.id;
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        QVERIFY(writeExport(path, manifest(), torrents));
+        const auto contents = TorrentsBackup::read(path);
+        QVERIFY(contents.has_value());
+
+        FakeQbt server;
+        server.preferences = preferences;
+        server.categories =
+            R"({"films":{"name":"films","savePath":"/d/films","download_path":)" + folder + "}}";
+        server.checked = [&complete](const QString &id, int poll) {
+            return QJsonObject{
+                {QStringLiteral("state"),
+                 poll == 1 ? QStringLiteral("checkingUP") : QStringLiteral("stoppedDL")},
+                {QStringLiteral("progress"), id == complete ? 1.0 : 0.5},
+                {QStringLiteral("amount_left"), id == complete ? 0 : 50}};
+        };
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsImport import(&client);
+        TorrentsImport::Options options;
+        options.check = check;
+        options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
+        options.pollMs = 20;
+        QSignalSpy finished(&import, &TorrentsImport::finished);
+        import.start(*contents, TorrentsImport::plan(*contents, {}), options);
+        QVERIFY(finished.wait(20000));
+        const auto outcome = finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+        QVERIFY2(outcome.complete, qPrintable(outcome.errors.join(u"; ")));
+
+        QStringList before; // managed before the check was asked, and after it
+        QStringList after;
+        bool rechecked = false;
+        bool started = false;
+        for (const auto &[what, form] : std::as_const(server.posts)) {
+            rechecked = rechecked || what == QLatin1String("torrents/recheck");
+            started = started || what == QLatin1String("torrents/start");
+            if (what != QLatin1String("torrents/setAutoManagement"))
+                continue;
+            QVERIFY(!started);
+            (rechecked ? after : before) +=
+                form.queryItemValue(QStringLiteral("hashes"), QUrl::FullyDecoded)
+                    .split(QLatin1Char('|'));
+        }
+        if (!movesUnfinished) {
+            QCOMPARE(before.size(), 2);
+            QCOMPARE(after, QStringList());
+            QCOMPARE(outcome.keptManual, 0);
+            return;
+        }
+        QCOMPARE(before, QStringList());
+        QCOMPARE(after, check ? QStringList{complete} : QStringList());
+        QCOMPARE(outcome.keptManual, check ? 1 : 2);
     }
 
     // ---- another engine's file (docs/57 §5, C40 X4) ----------------------------------

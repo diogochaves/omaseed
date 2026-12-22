@@ -4528,3 +4528,12 @@ length and drops any other without a word.
 - **FN5** (#386). Padding takes the choice of the file before it, in an add, an import and the Files
   tab. It fills that file's last piece: left wanted beside a skipped file, it has Transmission
   download the piece and count it missing. On Deluge it changes nothing.
+
+## C74 — What an import may take for its own (#384, #387; assumed 2026-12-22)
+
+- **IM1** (completes C9, #384). Settled on qBittorrent 5.3: automatic management turned on for a
+  complete torrent not checked yet moves its files into the incomplete folder its category has or
+  inherits, and the check then brings them back. Where there is one here, it is turned on after the
+  check, for the torrents found complete, before they start. One that checks short, or any torrent
+  with "leave them stopped", stays managed by hand and is counted in the result as before. With no
+  incomplete folder it is turned on before the check, as it was.

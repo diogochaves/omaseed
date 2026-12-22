@@ -187,6 +187,40 @@ QString TorrentsImport::categoryPathHere(const QString &category) const
     return QDir::cleanPath(path);
 }
 
+bool TorrentsImport::incompleteFolderHere(const QString &category) const
+{
+    // A category's own word: false is off, a path is on ("" the default one). null follows its
+    // parent, then the server's setting; what a parent turns off is still taken as on here,
+    // which only has the torrent wait for its check.
+    const auto own = [this](const QString &name) {
+        return m_categoriesHere.value(name).toObject().value(QStringLiteral("download_path"));
+    };
+    if (own(category).isBool())
+        return own(category).toBool();
+    for (QString name = category; !name.isEmpty(); name = name.section(QLatin1Char('/'), 0, -2)) {
+        if (own(name).isString())
+            return true;
+    }
+    return m_incompleteFolderHere;
+}
+
+TorrentsImport::Managed TorrentsImport::managedHere(const Item &item) const
+{
+    const TorrentRecord &r = record(item.index);
+    // A category crossed from a label has no folder to manage by (C40 X4): never turned on.
+    if (!r.autoTmm || crosses(m_contents.manifest))
+        return Managed::No;
+    // Automatic management moves files to the category's folder: turned on only where that
+    // folder is the one the files are in, and nothing sits in an incomplete folder.
+    if (!r.downloadPath.isEmpty() || categoryPathHere(r.category) != QDir::cleanPath(item.savePath))
+        return Managed::KeptManual;
+    // #384: with an incomplete folder here it takes a torrent not checked yet for an unfinished
+    // one, and moves its files there. A link has none.
+    if (!r.isMagnet() && incompleteFolderHere(r.category))
+        return m_options.check ? Managed::OnceComplete : Managed::KeptManual;
+    return Managed::Now;
+}
+
 void TorrentsImport::next()
 {
     if (m_client.isNull())
@@ -269,6 +303,7 @@ void TorrentsImport::next()
             if (r.isError())
                 return fail(r.error().toString());
             m_savePathHere = r.value().value(QStringLiteral("save_path")).toString();
+            m_incompleteFolderHere = r.value().value(QStringLiteral("temp_path_enabled")).toBool();
             next();
         });
         return;
@@ -677,26 +712,16 @@ void TorrentsImport::followUps(int at)
                 });
         });
     }
-    // A category crossed from a label has no folder to manage by (C40 X4): never turned on.
-    if (r.autoTmm && !crosses(m_contents.manifest)) {
-        // Automatic management moves files to the category's folder: turned on only where that
-        // folder is the one the files are in, and nothing sits in an incomplete folder.
-        if (r.downloadPath.isEmpty() &&
-            categoryPathHere(r.category) == QDir::cleanPath(item.savePath)) {
-            steps.append([this, id, generation](std::function<void()> go) {
-                m_client->torrentsSetAutoManagement({id}, true)
-                    ->then(this, [this, go, generation](const Result<QByteArray> &x) {
-                        if (!live(generation))
-                            return;
-                        if (x.isError())
-                            m_outcome.errors.append(QStringLiteral("automatic management: %1")
-                                                        .arg(x.error().toString()));
-                        go();
-                    });
-            });
-        } else {
-            ++m_outcome.keptManual;
-        }
+    switch (managedHere(item)) {
+    case Managed::No:
+    case Managed::OnceComplete: // poll()
+        break;
+    case Managed::KeptManual:
+        ++m_outcome.keptManual;
+        break;
+    case Managed::Now:
+        steps.append([this, id](std::function<void()> go) { manage({id}, go); });
+        break;
     }
     if (r.isMagnet() && r.state == QLatin1String("forced") && m_options.check) {
         steps.append([this, id, generation](std::function<void()> go) {
@@ -730,6 +755,20 @@ void TorrentsImport::followUps(int at)
         }
         followUps(at + 1);
     });
+}
+
+void TorrentsImport::manage(const QStringList &ids, std::function<void()> then)
+{
+    const int generation = m_generation;
+    m_client->torrentsSetAutoManagement(ids, true)->then(
+        this, [this, then, generation](const Result<QByteArray> &x) {
+            if (!live(generation))
+                return;
+            if (x.isError())
+                m_outcome.errors.append(
+                    QStringLiteral("automatic management: %1").arg(x.error().toString()));
+            then();
+        });
 }
 
 void TorrentsImport::moveQueue(int at)
@@ -780,13 +819,18 @@ void TorrentsImport::poll()
     auto waiting = std::make_shared<int>(0);
     auto toStart = std::make_shared<QStringList>();
     auto toForce = std::make_shared<QStringList>();
+    auto toManage = std::make_shared<QStringList>();
     auto seen = std::make_shared<QSet<QString>>();
     const QStringList checking = m_checking;
-    const auto settleAll = [this, generation, toStart, toForce] {
+    const auto settleAll = [this, generation, toStart, toForce, toManage] {
         saveJournal();
         Q_EMIT progress(
             QStringLiteral("checking"), m_checkTotal - int(m_checking.size()), m_checkTotal);
         QList<std::function<void(std::function<void()>)>> steps;
+        for (int at = 0; at < toManage->size(); at += kChunk) {
+            const QStringList chunk = toManage->mid(at, kChunk);
+            steps.append([this, chunk](std::function<void()> go) { manage(chunk, go); });
+        }
         for (int at = 0; at < toStart->size(); at += kChunk) {
             const QStringList chunk = toStart->mid(at, kChunk);
             steps.append([this, chunk, generation](std::function<void()> go) {
@@ -826,7 +870,7 @@ void TorrentsImport::poll()
     // torrent at a time, and one waiting for its turn shows stopped at 0 % (5.3.0: #208), as
     // one checked with nothing on disk does. So an incomplete one never seen checking settles
     // only after kQuietPolls polls in a row with none of these checking.
-    const auto settle = [this, polled, seen, toStart, toForce, settleAll] {
+    const auto settle = [this, polled, seen, toStart, toForce, toManage, settleAll] {
         const bool anyChecking =
             std::any_of(polled->cbegin(), polled->cend(), [](const QJsonObject &t) {
                 return isChecking(t.value(QStringLiteral("state")).toString());
@@ -854,6 +898,12 @@ void TorrentsImport::poll()
                                   t.value(QStringLiteral("progress")).toDouble() >= 0.9999;
             const bool known = item.index >= 0;
             const QString exported = known ? record(item.index).state : QString();
+            if (known && managedHere(item) == Managed::OnceComplete) {
+                if (complete)
+                    toManage->append(id);
+                else
+                    ++m_outcome.keptManual;
+            }
             if (complete && known && exported != QLatin1String("stopped") && !item.keepStopped) {
                 toStart->append(id);
                 if (exported == QLatin1String("forced"))

@@ -19,7 +19,8 @@
 //   2. the torrents, `batch` (20) at a time and in the exported queue order, each added
 //      stopped, with its content layout, folders, category, tags and speed limits; torrents
 //      whose options agree share one request. After each batch: the renames, file
-//      priorities, trackers the .torrent lacks, share limits and automatic management;
+//      priorities, trackers the .torrent lacks, share limits and automatic management (after
+//      the check instead, where the category has an incomplete folder here: #384);
 //   3. the queue order, by moving the queued ones to the bottom in their exported order;
 //   4. (D6 a) a check of every added torrent; once qBittorrent has checked one, it starts if
 //      it is complete and was started at export, and stays stopped otherwise ("files
@@ -148,7 +149,13 @@ private:
         QString downloadPath;
         QStringList extraTrackers;
         bool keepStopped = false;
-        bool autoTmm = false;
+    };
+    /// When a torrent exported under automatic management goes under it here.
+    enum class Managed {
+        No,           ///< it wasn't, or its category is another engine's label
+        Now,          ///< with its other steps
+        OnceComplete, ///< the category has an incomplete folder here: once checked complete
+        KeptManual,   ///< it would move the files
     };
 
     void next();
@@ -170,6 +177,9 @@ private:
     const TorrentRecord &record(int index) const { return m_contents.records.at(index); }
     void saveJournal();
     QString categoryPathHere(const QString &category) const;
+    bool incompleteFolderHere(const QString &category) const;
+    Managed managedHere(const Item &item) const;
+    void manage(const QStringList &ids, std::function<void()> then);
 
     QPointer<QbtClient> m_client;
     TorrentsBackup::Contents m_contents;
@@ -187,6 +197,7 @@ private:
     QTimer m_pollTimer;
     QJsonObject m_categoriesHere;
     QString m_savePathHere;
+    bool m_incompleteFolderHere = false; ///< the server's "Keep incomplete torrents in"
     QString m_apiVersion;
     int m_step = 0;
     int m_next = 0;
