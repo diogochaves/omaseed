@@ -128,7 +128,11 @@ MoveController::MoveController(QObject *parent)
     m_foldersTimer.setInterval(0);
     connect(&m_foldersTimer, &QTimer::timeout, this, &MoveController::rebuildFolders);
     // A start waiting for file lists or the server's listings goes once they are in.
-    connect(this, &MoveController::planChanged, this, &MoveController::tryPending);
+    connect(this, &MoveController::planChanged, this, [this]() {
+        if (m_job != nullptr)
+            m_job->startQueued(); // #388: accepted before those
+        tryPending();
+    });
 }
 
 MoveController::~MoveController()
@@ -418,12 +422,16 @@ void MoveController::onSynced()
         onCarryWanted();
     // #388: a source copy whose delete waited for the server, and what waits for it. Queued: the
     // job reads this answer first (after a restart, each gate again).
-    if (m_job != nullptr && (m_closeDue || sourcesDue())) {
+    const bool waits = m_job != nullptr && m_job->state() == MoveJob::State::Idle &&
+                       !m_job->queuedSpecs().isEmpty();
+    if (m_job != nullptr && (m_closeDue || waits || sourcesDue())) {
         QMetaObject::invokeMethod(
             this,
             [this]() {
                 deleteCopiedSources();
                 closeWaiting();
+                if (m_job != nullptr)
+                    m_job->startQueued();
             },
             Qt::QueuedConnection);
     }

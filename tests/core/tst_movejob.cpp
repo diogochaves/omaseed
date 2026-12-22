@@ -1043,6 +1043,52 @@ private slots:
         QCOMPARE(m_sent.last().second, QStringLiteral("/mnt/fast/music2"));
     }
 
+    void aQueuedMoveNotKnownYetKeepsItsPlace()
+    {
+        // #388: what the queued move needs to be checked is still being read: it waits, first in
+        // line, and through a restart.
+        m_library.add(1, kMiB);
+        m_library.add(2, kMiB);
+        m_library.add(3, kMiB);
+        poll();
+        const auto start = [this](int i) {
+            return m_job->start(selection({hashOf(i)}, QStringLiteral("/srv/x")),
+                                QStringLiteral("home"),
+                                false,
+                                0,
+                                spec(QStringLiteral("t%1").arg(i)));
+        };
+        bool known = false;
+        const MoveJob::Replan replan = [&](const QJsonObject &one) -> std::optional<QJsonObject> {
+            if (!known)
+                return std::nullopt;
+            const int i = one.value(QStringLiteral("title")).toString().mid(1).toInt();
+            return MoveJob::planJson(
+                selection({hashOf(i)}, QStringLiteral("/srv/x")), false, 0, one);
+        };
+        m_job->setReplan(replan);
+        QSignalSpy dropped(m_job, &MoveJob::queuedDropped);
+        QVERIFY(start(1));
+        QVERIFY(!start(2));
+        m_library.land(1, QStringLiteral("/srv/x"));
+        poll();
+        m_job->closeSummary();
+        QCOMPARE(m_job->state(), MoveJob::State::Idle);
+        QVERIFY(!start(3)); // behind it
+        QCOMPARE(m_job->queuedTitles(), QStringList({QStringLiteral("t2"), QStringLiteral("t3")}));
+        const QJsonObject saved = m_job->toJson();
+        newJob();
+        m_job->setReplan(replan);
+        QVERIFY(m_job->fromJson(saved));
+        QCOMPARE(m_job->state(), MoveJob::State::Idle);
+        known = true;
+        m_job->startQueued();
+        QCOMPARE(m_job->title(), QStringLiteral("t2"));
+        QCOMPARE(m_job->state(), MoveJob::State::Running);
+        QCOMPARE(m_job->queuedTitles(), QStringList({QStringLiteral("t3")}));
+        QCOMPARE(dropped.count(), 0);
+    }
+
     void looseFilesComeAfter()
     {
         m_library.add(1, kMiB);

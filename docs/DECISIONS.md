@@ -4583,3 +4583,6 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
   omaseed sees the disks, else named by its path with the server's own figure. On a server whose
   disks aren't seen, a selection moved within that folder is most likely renamed: its room is
   "can't tell", never a block.
+- **ME6** (completes C16 L12). A queued move whose check needs something not read yet (the server's first
+  answer, file lists, its folder listings) keeps its place and no other passes it; it starts, or is
+  dropped, once that is in. Until then nothing shows but the last summary.

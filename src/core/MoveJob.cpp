@@ -312,8 +312,9 @@ bool MoveJob::start(const MovePlan &plan,
 
 bool MoveJob::startJson(const QJsonObject &json, const QString &serverId)
 {
-    if (m_state != State::Idle) {
-        // M18: one at a time; this one waits behind the running one (or its summary).
+    if (m_state != State::Idle || !m_queued.isEmpty()) {
+        // M18: one at a time; this one waits behind the running one (or its summary), and
+        // behind any other that waits.
         m_queued.append(json);
         touch();
         return false;
@@ -386,20 +387,30 @@ void MoveJob::startPlan(const QJsonObject &plan)
     touch();
 }
 
+void MoveJob::startQueued()
+{
+    if (m_state == State::Idle && !m_queued.isEmpty())
+        startNext();
+}
+
 void MoveJob::startNext()
 {
     while (!m_queued.isEmpty()) {
-        QJsonObject next = m_queued.takeFirst();
+        QJsonObject next = m_queued.constFirst();
         const QJsonObject spec = next.value(QStringLiteral("spec")).toObject();
         // L12: checked again now, against the library as it is.
         if (m_replan && !spec.isEmpty()) {
-            const QJsonObject fresh = m_replan(spec);
-            if (fresh.isEmpty()) {
+            const std::optional<QJsonObject> fresh = m_replan(spec);
+            if (!fresh.has_value())
+                break; // not known yet: it keeps its place
+            if (fresh->isEmpty()) {
+                m_queued.removeFirst();
                 Q_EMIT queuedDropped(spec.value(QStringLiteral("title")).toString());
                 continue;
             }
-            next = fresh;
+            next = *fresh;
         }
+        m_queued.removeFirst();
         startPlan(next);
         return;
     }

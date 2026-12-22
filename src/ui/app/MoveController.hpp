@@ -480,7 +480,8 @@ private:
     /// C28 (#176): deletes those of `paths` that `plan` finds replaceable; what went.
     QStringList removeReplaced(const core::MovePlan &plan, const QStringList &paths) const;
     void tryPending();
-    QJsonObject replan(const QJsonObject &spec) const;
+    /// The queued move's plan now (MoveJob::setReplan): nothing while what it needs is read.
+    std::optional<QJsonObject> replan(const QJsonObject &spec);
     void rememberDestination(const QString &path);
     void closeQuietSummary();
     /// The job's summary goes, and the next queued move starts; both once sourcesDue() is over.

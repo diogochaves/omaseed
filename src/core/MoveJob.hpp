@@ -62,6 +62,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 
 namespace omaseed::core {
 
@@ -288,11 +289,13 @@ public:
     /// start() for a plan already in planJson()'s form.
     bool startJson(const QJsonObject &plan, const QString &serverId);
     /// L12: plans a queued job again from its spec when its turn comes: the plan's json
-    /// (planJson()), or an empty object when it can't move any more (it is dropped).
-    void setReplan(std::function<QJsonObject(const QJsonObject &spec)> replan)
-    {
-        m_replan = std::move(replan);
-    }
+    /// (planJson()), or an empty object when it can't move any more (it is dropped), or nothing
+    /// when that can't be told yet (lists still to come): it keeps its place, no job runs, and
+    /// startQueued() asks again (#388).
+    using Replan = std::function<std::optional<QJsonObject>(const QJsonObject &spec)>;
+    void setReplan(Replan replan) { m_replan = std::move(replan); }
+    /// Starts the next plan waiting, when no job runs nor shows its summary.
+    void startQueued();
     /// Plans waiting behind the running one, oldest first: their roots.
     QStringList queuedRoots() const;
     /// The same, by title ("films", "2 torrents"), and their specs.
@@ -523,7 +526,7 @@ private:
     std::function<qint64(const QString &, const QString &)> m_growthProbe;
     std::function<bool(const QString &)> m_movingHint;
     std::function<QString(const QString &, const QString &)> m_sourceProbe;
-    std::function<QJsonObject(const QJsonObject &)> m_replan;
+    Replan m_replan;
     qint64 m_lowDiskThreshold = 2LL * 1024 * 1024 * 1024;
     QString m_engineName;
     int m_ahead = 3;

@@ -208,6 +208,10 @@ before it will tag a release.
   moved into that folder from another drive wasn't checked for room at all. (#388)
 - **A move that waited and was then dropped says it failed.** The strip read "0 moved to" with a tick;
   it now says "games didn't move" and why. (#403)
+- **A move waiting behind another survives a restart on a server elsewhere.** When its turn came after
+  omaseed had started again, or after a switch to another server and back, it was dropped with
+  "nothing in it can move any more", though all of it could: what the server had listed was gone. It now
+  keeps its place until the server has listed it again. (#388)
 
 ## v0.30.1 — 2026-12-22
 

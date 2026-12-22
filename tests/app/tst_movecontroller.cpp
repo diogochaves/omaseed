@@ -3,6 +3,7 @@
 // answer, and the test lands the torrents by moving their save paths, as a poll would).
 
 #include "QbtFeed.hpp"
+#include "core/ActionOutcome.hpp"
 #include "core/CategoryModel.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/MoveJob.hpp"
@@ -88,9 +89,9 @@ QJsonObject library()
     };
 }
 
-/// A qBittorrent that only answers app/getDirectoryContent, from `folders` (a folder's entries
-/// as full paths); any other folder is "Directory does not exist". `unsupported` answers as a
-/// qBittorrent without the endpoint.
+/// A qBittorrent that answers app/getDirectoryContent, from `folders` (a folder's entries as full
+/// paths), and anything else "Ok."; any other folder is "Directory does not exist". `unsupported`
+/// answers as a qBittorrent without the endpoint.
 class ListingServer : public QTcpServer
 {
 public:
@@ -109,10 +110,13 @@ public:
                     const QUrl url(QString::fromUtf8(target));
                     const QString folder = QUrlQuery(url).queryItemValue(QStringLiteral("dirPath"),
                                                                          QUrl::FullyDecoded);
-                    asked << folder;
+                    const bool lists = url.path().endsWith(QLatin1String("getDirectoryContent"));
+                    if (lists)
+                        asked << folder;
                     QByteArray status = "200 OK";
-                    QByteArray body;
-                    if (unsupported) {
+                    QByteArray body = "Ok.";
+                    if (!lists) {
+                    } else if (unsupported) {
                         status = "404 Not Found";
                         body = "Endpoint does not exist";
                     } else if (folders.contains(folder)) {
@@ -690,6 +694,57 @@ private slots:
         QVERIFY(checkTexts(m_move->plan(games, QStringLiteral("/volume2/new-games"), false))
                     .contains(QStringLiteral(
                         "Nothing already there. home listed where the torrents go.")));
+        m_engine->setClient(nullptr);
+    }
+
+    void aQueuedMoveAsksAgainAfterARestart()
+    {
+        // #388: a restart loses what the server listed. The move that waited is checked again when
+        // its turn comes, once the server has listed its folder: it isn't dropped meanwhile.
+        ListingServer server;
+        server.folders.insert(QStringLiteral("/volume2/films"), {});
+        server.folders.insert(QStringLiteral("/volume2/games"),
+                              {QStringLiteral("/volume2/games/Open Arena")});
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        qbtfeed::full(*m_engine->torrents(), library());
+        m_move->setServer(QStringLiteral("home"));
+        const auto start = [this](const QStringList &hashes, const QString &to) {
+            QVERIFY(m_move->startSelection(hashes, to, QStringLiteral("oneFolder")));
+        };
+        start({QStringLiteral("d4")}, QStringLiteral("/volume2/films"));
+        QTRY_VERIFY(m_move->job()->entry(QStringLiteral("d4")) != nullptr);
+        start({QStringLiteral("a1"), QStringLiteral("b2")}, QStringLiteral("/volume2/games"));
+        QTRY_COMPARE(m_move->queued().size(), 1);
+
+        make();
+        m_move->setServer(QStringLiteral("home"));
+        QSignalSpy notes(m_move, &MoveController::note);
+        QSignalSpy outcomes(m_move, &MoveController::outcome);
+        server.asked.clear();
+        landSent();
+        QTRY_VERIFY(m_move->job()->entry(QStringLiteral("b2")) != nullptr);
+        QVERIFY(server.asked.contains(QStringLiteral("/volume2/games")));
+        QCOMPARE(m_move->job()->entry(QStringLiteral("a1"))->step, MoveJob::Step::LeftOut);
+        QCOMPARE(m_move->job()->withServer(), 1);
+        for (const QList<QVariant> &note : std::as_const(notes))
+            QVERIFY2(!note.at(2).toBool(), qPrintable(note.at(0).toString()));
+
+        // Nothing in it can move any more: dropped, and said as a failure (#403).
+        start({QStringLiteral("c3")}, QStringLiteral("/volume2/next"));
+        QTRY_COMPARE(m_move->queued().size(), 1);
+        qbtfeed::partial(*m_engine->torrents(), {}, {QStringLiteral("c3")});
+        outcomes.clear();
+        landSent();
+        QTRY_VERIFY(!outcomes.isEmpty() &&
+                    outcomes.last().at(0).toMap().value(QStringLiteral("cause")).toString() ==
+                        QStringLiteral("nothing in it can move any more"));
+        const QVariantMap words =
+            omaseed::core::ActionOutcome::fromMap(outcomes.last().at(0).toMap()).words();
+        QCOMPARE(words.value(QStringLiteral("kind")).toString(), QStringLiteral("failed"));
+        QCOMPARE(words.value(QStringLiteral("headline")).toString(),
+                 QStringLiteral("Homebrew Pack didn't move"));
         m_engine->setClient(nullptr);
     }
 

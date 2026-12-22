@@ -1847,12 +1847,18 @@ QVariantList MoveController::moveLines() const
     return out;
 }
 
-QJsonObject MoveController::replan(const QJsonObject &spec) const
+std::optional<QJsonObject> MoveController::replan(const QJsonObject &spec)
 {
-    // L12: checked again now; one that can't move any more is dropped.
+    // L12: checked again now; one that can't move any more is dropped. A restart or a switch lost
+    // the torrents, their file lists and the server's listings: it waits for them, as a new
+    // move does (startSpec), rather than read as one that can't move (#388).
+    if (!m_synced)
+        return std::nullopt;
     const MovePlan plan = planFor(spec);
-    if (!plan.canMove() || plan.namesCheck() == MovePlan::NamesCheck::Pending)
-        return {};
+    if (fetchFor(plan) && canAsk())
+        return std::nullopt;
+    if (!plan.canMove())
+        return QJsonObject();
     return MoveJob::planJson(plan, spec.value(QStringLiteral("carry")).toBool(), 0, spec);
 }
 
