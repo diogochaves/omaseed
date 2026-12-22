@@ -89,6 +89,7 @@ private slots:
     void aSharerThroughAnotherPathKeepsTheSource();
     void aHardLinkOfAnotherTorrentGoes();
     void aLooseFileAnotherTorrentUsesIsKept();
+    void aThirdTorrentsFileStaysInAChain();
 };
 
 // The film's folder holds a subtitle no torrent has: kept, named; the film, its part file and
@@ -765,6 +766,39 @@ void TestDeleteKeeps::aLooseFileAnotherTorrentUsesIsKept()
     const DeleteKeeps blind = DeleteKeeps::check(unseen, library, {QStringLiteral("loose")}, {});
     QCOMPARE(blind.left(), QStringList{QStringLiteral("loose")});
     QCOMPARE(blind.torrents.first().leftReason(), DeleteKeeps::sharedReason());
+}
+
+// #389: single A shares A.mkv with the loose pack C, which shares D.mkv with single D. "Delete the
+// files and that torrent too" takes A and C; D was never named, so D.mkv stays.
+void TestDeleteKeeps::aThirdTorrentsFileStaysInAChain()
+{
+    QTemporaryDir dir;
+    const QString save = dir.path();
+    const OwnershipFile a{QStringLiteral("A.mkv"), 100, 100};
+    const OwnershipFile d{QStringLiteral("D.mkv"), 100, 100};
+    write(save + QStringLiteral("/A.mkv"), 100);
+    write(save + QStringLiteral("/D.mkv"), 100);
+    OwnershipTorrent pack =
+        torrent(QStringLiteral("c"), QStringLiteral("Loose pack"), save, {a, d});
+    pack.contentPath = save;
+    const QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("A.mkv"), save, {a}),
+        pack,
+        torrent(QStringLiteral("d"), QStringLiteral("D.mkv"), save, {d})};
+    const QStringList both{QStringLiteral("a"), QStringLiteral("c")};
+    const FileOwnership ownership(library, same());
+    const DeleteKeeps check = DeleteKeeps::check(ownership, library, both, {});
+    QVERIFY(check.left().isEmpty());
+    // The pack isn't the engine's to delete; A.mkv alone is.
+    QCOMPARE(check.keeping(), QStringList{QStringLiteral("c")});
+    DeleteKeeps::deleteOwn(library, check.keeping(), same());
+    QVERIFY2(QFile::exists(save + QStringLiteral("/D.mkv")), "the third torrent's file went");
+
+    // Where omaseed can't see the disks, the pack is left alone and said.
+    const FileOwnership unseen(library, [](const QString &) { return QString(); });
+    const DeleteKeeps blind = DeleteKeeps::check(unseen, library, both, {});
+    QCOMPARE(blind.left(), QStringList{QStringLiteral("c")});
+    QCOMPARE(blind.torrents.last().leftReason(), DeleteKeeps::sharedReason());
 }
 
 QTEST_GUILESS_MAIN(TestDeleteKeeps)
