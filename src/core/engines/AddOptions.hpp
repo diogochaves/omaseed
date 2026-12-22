@@ -73,6 +73,9 @@ struct AddResult
     bool refused = false;
     /// The ids of the torrents it added, when the server says (qBittorrent 5.x).
     QStringList addedIds;
+    /// Of several sent at once, how many the server says it didn't take while it took the
+    /// others; 0 when it doesn't say. Every one refused is `refused`, or an error.
+    int missing = 0;
 };
 
 } // namespace omaseed::core

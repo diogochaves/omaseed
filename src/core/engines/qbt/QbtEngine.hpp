@@ -130,7 +130,7 @@ public:
 
 private:
     Reply<Done> *done(Reply<QByteArray> *reply);
-    Reply<AddResult> *added(Reply<QByteArray> *reply);
+    Reply<AddResult> *added(Reply<QByteArray> *reply, qsizetype sent);
 
     QbtClient *m_client = nullptr;
     /// app/webapiVersion from the last probe of this server, for the add's skip-checking

@@ -4479,3 +4479,11 @@ Assumed while the maintainer was away, to confirm.
   the same way, and the torrent stays stopped where it was added.
 - **SS9.** A file selection held for its 3 s (C17 D5) is dropped when its server is left, not sent on
   the way out: the switch would cut that request anyway. The footer says it wasn't sent.
+
+## C71 — Several added at once and some of them refused (#380, #387; assumed 2026-12-22)
+
+The add counts as failed in the sheet, not as done: it stays open in red with every row, and the
+ones that went in turn into "in the library · left out" with the next poll, so pressing add again
+sends the rest alone. The notice says the one left out by name ("NAME wasn't added"), or how many
+("Not added: 2 of 5 torrents"), then why, or that the engine doesn't say, and "The rest are on
+SERVER." A link has no hash before its metadata, so one that went in is not left out of the list.

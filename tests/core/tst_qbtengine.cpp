@@ -15,6 +15,7 @@
 
 using namespace fakehttp;
 using omaseed::core::AddOptions;
+using omaseed::core::AddResult;
 using omaseed::core::ContentLayout;
 using omaseed::core::Done;
 using omaseed::core::EngineClient;
@@ -53,6 +54,7 @@ private slots:
     void shareLimitActionIsLeftOutWhenAbsent();
     void addOptionsBecomeTheForm();
     void addAnswers();
+    void addCountsWhatIsMissing();
     void addSendsUseDownloadPathFalse();
     void addSendsNothingWhenOn();
     void startAndStopAll();
@@ -277,6 +279,45 @@ void TestQbtEngine::addAnswers()
     const auto conflict = await(this, engine.addUrls({QStringLiteral("magnet:?a")}, {}));
     QVERIFY(conflict.isError());
     QCOMPARE(conflict.error().kind(), ApiError::Kind::Conflict);
+}
+
+// #380: 5.x counts what it added, what it refused and the links it is still fetching.
+void TestQbtEngine::addCountsWhatIsMissing()
+{
+    FakeServer server;
+    QByteArray body;
+    server.setHandler([&body](const Recorded &, int) { return httpResponse(200, "OK", body); });
+    QbtEngine engine;
+    engine.setBaseUrl(server.url());
+    const auto add = [&](const QByteArray &answer) {
+        body = answer;
+        const QByteArray bytes = QByteArrayLiteral("d4:infoe");
+        const auto result = await(this,
+                                  engine.addMany({{QStringLiteral("a.torrent"), bytes},
+                                                  {QStringLiteral("b.torrent"), bytes}},
+                                                 {QStringLiteral("https://example.org/c")},
+                                                 {}));
+        return result.isError() ? AddResult{true, {}, -1} : result.value();
+    };
+    // All three: two in, the link on its way.
+    AddResult result = add(R"({"added_torrent_ids":["aa","bb"],"failure_count":0,)"
+                           R"("pending_count":1,"success_count":2})");
+    QCOMPARE(result.missing, 0);
+    QVERIFY(!result.refused);
+    // One dropped without a failure (two uploads of one name), one counted as a failure.
+    for (const char *failures : {"0", "1"}) {
+        result = add(QByteArray(R"({"added_torrent_ids":["aa"],"failure_count":)") + failures +
+                     R"(,"pending_count":1,"success_count":1})");
+        QCOMPARE(result.missing, 1);
+        QVERIFY(!result.refused);
+    }
+    // None of them.
+    result = add(R"({"added_torrent_ids":[],"failure_count":3,"pending_count":0,)"
+                 R"("success_count":0})");
+    QVERIFY(result.refused);
+    // Without the counts there is nothing to go by.
+    QCOMPARE(add(R"({"added_torrent_ids":["aa"]})").missing, 0);
+    QCOMPARE(add("Ok.").missing, 0);
 }
 
 void TestQbtEngine::startAndStopAll()

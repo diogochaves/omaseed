@@ -220,6 +220,13 @@ omaseed_add_test(tst_app_add LIVE
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 
+# A batch the server takes in part (#380, #387), against fake servers (not live).
+omaseed_add_test(tst_app_addbatch
+    SOURCES tst_app_addbatch.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
+)
+
 # Manual box M18: renames after the add, against a fake server (not live).
 omaseed_add_test(tst_app_add_renames
     SOURCES tst_app_add_renames.cpp

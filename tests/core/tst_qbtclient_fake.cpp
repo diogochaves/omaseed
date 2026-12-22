@@ -8,6 +8,8 @@
 #include <QEventLoop>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -186,6 +188,7 @@ private slots:
     void cancelledLoginLeavesTheAuthStateAlone();
     void multipartAddLogsInAgainAfterAnExpiredSession();
     void addManySendsEveryFileAndLinkInOneRequest();
+    void addManyNeverRepeatsAnUploadName();
     void probeAbortFinishesCancelled();
     void originLeavesOutUserInfo();
     void maxRetriesIsCapped();
@@ -789,6 +792,38 @@ void TestQbtClientFake::addManySendsEveryFileAndLinkInOneRequest()
     QVERIFY(
         body.contains("1111111111111111111111111111111111111111\nhttps://example.org/a.torrent"));
     QVERIFY(body.contains("movies"));
+}
+
+// #380: qBittorrent keeps one upload per name and drops the others without a word.
+void TestQbtClientFake::addManyNeverRepeatsAnUploadName()
+{
+    FakeServer server;
+    server.setHandler([](const Recorded &, int) -> QByteArray {
+        return httpResponse(200, "OK", "{\"success_count\":6}");
+    });
+    QbtClient client;
+    client.setBaseUrl(server.url());
+
+    const QList<QbtClient::AddFile> files{
+        {QStringLiteral("release.torrent"), QByteArrayLiteral("d1:a1:1e")},
+        {QStringLiteral("release.torrent"), QByteArrayLiteral("d1:a1:2e")},
+        {QStringLiteral("2-release.torrent"), QByteArrayLiteral("d1:a1:3e")},
+        // Two names of one length outside ASCII, and one that is their stand-in.
+        {QStringLiteral("\u0424\u0438\u043b.torrent"), QByteArrayLiteral("d1:a1:4e")},
+        {QStringLiteral("\u0421\u0435\u0440.torrent"), QByteArrayLiteral("d1:a1:5e")},
+        {QStringLiteral("___.torrent"), QByteArrayLiteral("d1:a1:6e")},
+    };
+    QVERIFY(!await(this, client.torrentsAddMany(files, {}, {})).isError());
+
+    QSet<QString> names;
+    static const QRegularExpression filename(QStringLiteral("filename=\"([^\"]*)\""));
+    auto it = filename.globalMatch(QString::fromLatin1(server.requests.at(0).body));
+    int parts = 0;
+    for (; it.hasNext(); ++parts)
+        names.insert(it.next().captured(1));
+    QCOMPARE(parts, 6);
+    QCOMPARE(names.size(), 6);
+    QVERIFY(names.contains(QStringLiteral("release.torrent")));
 }
 
 void TestQbtClientFake::probeAbortFinishesCancelled()

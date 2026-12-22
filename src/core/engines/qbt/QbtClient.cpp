@@ -12,6 +12,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
+#include <QSet>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QSslError>
@@ -1482,8 +1483,16 @@ Reply<QByteArray> *QbtClient::torrentsAddMany(const QList<AddFile> &files,
     const QList<QPair<QString, QString>> items = optionsForm.queryItems(QUrl::FullyDecoded);
     QList<AddFile> uploads;
     uploads.reserve(files.size());
-    for (const AddFile &file : files)
-        uploads.append(AddFile{safeUploadName(file.fileName), file.bytes});
+    // #380: of two uploads under one name qBittorrent keeps the last, and counts no failure.
+    QSet<QString> names;
+    for (const AddFile &file : files) {
+        const QString safe = safeUploadName(file.fileName);
+        QString name = safe;
+        for (int n = 2; names.contains(name); ++n)
+            name = QStringLiteral("%1-%2").arg(n).arg(safe);
+        names.insert(name);
+        uploads.append(AddFile{name, file.bytes});
+    }
     const QString links = urls.join(QLatin1Char('\n'));
 
     // Built again for every attempt (see postMultipart), from values captured by copy.

@@ -8,6 +8,8 @@
 #include <QPointer>
 #include <QUrlQuery>
 
+#include <algorithm>
+
 namespace omaseed::core {
 
 namespace {
@@ -119,8 +121,9 @@ QList<QbtClient::AddFile> wireFiles(const QList<AddFile> &files)
 }
 
 /// torrents/add's answer: 5.x lists the ids it added; 4.x says "Ok." or, refusing the
-/// payload, "Fails." with a 200 (5.x answers 409 instead, an error before this).
-AddResult addResult(const QByteArray &body)
+/// payload, "Fails." with a 200 (5.x answers 409 instead, an error before this). `sent` is how
+/// many torrents the request held.
+AddResult addResult(const QByteArray &body, qsizetype sent)
 {
     AddResult result;
     if (QString::fromUtf8(body).trimmed().compare(QStringLiteral("Fails."), Qt::CaseInsensitive) ==
@@ -128,10 +131,20 @@ AddResult addResult(const QByteArray &body)
         result.refused = true;
         return result;
     }
-    const QJsonArray added =
-        QJsonDocument::fromJson(body).object().value(QStringLiteral("added_torrent_ids")).toArray();
+    const QJsonObject answer = QJsonDocument::fromJson(body).object();
+    const QJsonArray added = answer.value(QStringLiteral("added_torrent_ids")).toArray();
     for (const QJsonValue &id : added)
         result.addedIds.append(id.toString());
+    // #380: what is neither in nor a link still being fetched. Counted from what was sent, as
+    // failure_count leaves out an upload qBittorrent dropped before it looked at it.
+    const QJsonValue pending = answer.value(QStringLiteral("pending_count"));
+    if (pending.isDouble()) {
+        result.missing = int(std::max<qsizetype>(0, sent - added.size() - pending.toInt()));
+        if (added.isEmpty() && pending.toInt() == 0 && result.missing > 0) {
+            result.refused = true;
+            result.missing = 0;
+        }
+    }
     return result;
 }
 
@@ -156,9 +169,10 @@ Reply<Done> *QbtEngine::done(Reply<QByteArray> *reply)
     return mapReply<Done>(reply, this, [](const QByteArray &) { return Done{}; });
 }
 
-Reply<AddResult> *QbtEngine::added(Reply<QByteArray> *reply)
+Reply<AddResult> *QbtEngine::added(Reply<QByteArray> *reply, qsizetype sent)
 {
-    return mapReply<AddResult>(reply, this, addResult);
+    return mapReply<AddResult>(
+        reply, this, [sent](const QByteArray &body) { return addResult(body, sent); });
 }
 
 // --- qBittorrent's own ---------------------------------------------------------------------
@@ -672,20 +686,23 @@ Reply<Done> *QbtEngine::setAltSpeed(bool on)
 
 Reply<AddResult> *QbtEngine::addUrls(const QStringList &urls, const AddOptions &options)
 {
-    return added(m_client->torrentsAddUrls(urls, wireAddOptions(options, m_apiVersion)));
+    return added(m_client->torrentsAddUrls(urls, wireAddOptions(options, m_apiVersion)),
+                 urls.size());
 }
 
 Reply<AddResult> *
 QbtEngine::addFile(const QString &fileName, const QByteArray &bytes, const AddOptions &options)
 {
-    return added(m_client->torrentsAddFile(fileName, bytes, wireAddOptions(options, m_apiVersion)));
+    return added(m_client->torrentsAddFile(fileName, bytes, wireAddOptions(options, m_apiVersion)),
+                 1);
 }
 
 Reply<AddResult> *
 QbtEngine::addMany(const QList<AddFile> &files, const QStringList &urls, const AddOptions &options)
 {
     return added(
-        m_client->torrentsAddMany(wireFiles(files), urls, wireAddOptions(options, m_apiVersion)));
+        m_client->torrentsAddMany(wireFiles(files), urls, wireAddOptions(options, m_apiVersion)),
+        files.size() + urls.size());
 }
 
 } // namespace omaseed::core

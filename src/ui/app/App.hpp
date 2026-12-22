@@ -2651,6 +2651,9 @@ Q_SIGNALS:
 private:
     /// An add the API refused: `addFailure` in words, then `addFinished(false, sentence)`.
     void failAdd(const omaseed::core::ApiError &error, const QString &torrent);
+    /// A batch the server took in part (#380): `addFailure` in words, then `addFinished(false,
+    /// sentence)`. `items` are the request's.
+    void failAddInPart(const omaseed::core::AddResult &added, const QVariantList &items);
     /// An add that ended before it was sent, its server left (#385, DECISIONS C70).
     void failAddLeft(const QString &torrent);
     /// What a step after the add was doing (DECISIONS C20, #124).

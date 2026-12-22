@@ -141,6 +141,10 @@ before it will tag a release.
   torrents deleted, could change which folder is the largest halfway through: the list then hid
   torrents that matched, showed ones that didn't, and could crash. The folders are now put in order
   once, after the last row. (#375)
+- **Two `.torrent` files with the same name are both added.** Added together to qBittorrent, only the
+  last one went in, and the sheet closed as if both had. The same happened to names of the same
+  length outside the Latin alphabet. Whenever qBittorrent takes some of several and not the others,
+  the sheet now stays and says so. (#380)
 
 ## v0.30.1 — 2026-12-22
 

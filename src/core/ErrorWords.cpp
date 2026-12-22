@@ -597,6 +597,18 @@ ErrorWords::Text ErrorWords::forRequest(const ApiError &error, const Subject &su
     return forServer(error, plain);
 }
 
+ErrorWords::Text ErrorWords::forAddedInPart(int missing, int asked, const Subject &subject)
+{
+    Text text;
+    text.kind = QStringLiteral("request");
+    text.headline = missing == 1 && !subject.torrent.isEmpty()
+                        ? tr("%1 wasn't added").arg(subject.torrent)
+                        : tr("Not added: %1 of %2 torrents").arg(missing).arg(asked);
+    text.line = tr("%1 doesn't say why. The rest are on %2.")
+                    .arg(engineOr(subject.engine), serverName(subject));
+    return text;
+}
+
 ErrorWords::Text ErrorWords::forMoveFailure(const QString &torrent,
                                             const QString &folder,
                                             const QString &drive,

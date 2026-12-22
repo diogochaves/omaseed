@@ -112,6 +112,10 @@ public:
     /// An action that failed (a request about a torrent, an add): per request where it is
     /// known, else per kind.
     static Text forRequest(const ApiError &error, const Subject &subject);
+    /// Several torrents added at once and `missing` of the `asked` not taken (#380): "TORRENT
+    /// wasn't added", or "Not added: 2 of 5 torrents" when there are more or `subject` names
+    /// none / "qBittorrent doesn't say why. The rest are on NAME."
+    static Text forAddedInPart(int missing, int asked, const Subject &subject);
     /// A server sheet's test that failed (docs/33 N5, docs/35 N7): a test is asked once, so
     /// nothing is retried and the line says what to check. Nothing answering at the address:
     /// "Nothing answered at ADDRESS" / "Check the address and port, and that qBittorrent's Web

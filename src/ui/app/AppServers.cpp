@@ -506,6 +506,29 @@ void App::failAdd(const ApiError &error, const QString &torrent)
     Q_EMIT addFinished(false, sentence.isEmpty() ? error.message() : sentence, QString());
 }
 
+void App::failAddInPart(const AddResult &added, const QVariantList &items)
+{
+    ErrorWords::Subject subject = errorSubject();
+    // The one left out by name, when the ids tell it from the others (a link has none).
+    QStringList unseen;
+    for (const QVariant &value : items) {
+        const QVariantMap item = value.toMap();
+        const QString id =
+            TorrentFile::torrentIdFor(item.value(QStringLiteral("infoHashV1")).toString(),
+                                      item.value(QStringLiteral("infoHashV2")).toString());
+        if (id.isEmpty() || !added.addedIds.contains(id, Qt::CaseInsensitive))
+            unseen.append(item.value(QStringLiteral("name")).toString());
+    }
+    if (added.missing == 1 && unseen.size() == 1)
+        subject.torrent = unseen.first();
+    const ErrorWords::Text words =
+        ErrorWords::forAddedInPart(added.missing, int(items.size()), subject);
+    qWarning().noquote() << QStringLiteral("batch add: %1").arg(words.headline);
+    m_addFailure = words.toMap();
+    Q_EMIT addFailureChanged();
+    Q_EMIT addFinished(false, words.sentence(), QString());
+}
+
 void App::failAddLeft(const QString &torrent)
 {
     ErrorWords::Text words;

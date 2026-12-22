@@ -2942,6 +2942,13 @@ void App::addBatch(const QVariantMap &request)
             Q_EMIT addFinished(false, tr("the server refused these torrents"), QString());
             return;
         }
+        // #380: some in, some not. The sheet stays with everything it read: what went in is in
+        // the library by the next poll, and its list leaves that out by itself.
+        if (result.value().missing > 0) {
+            failAddInPart(result.value(), items);
+            noticeAdds(request, result.value().addedIds);
+            return;
+        }
         for (const QString &token : tokens)
             forgetTorrentFile(token);
         if (!first.isEmpty())
