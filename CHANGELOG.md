@@ -24,7 +24,8 @@ before it will tag a release.
 - **A copy's check that was cut short no longer counts as passed.** A move that uses a copy already
   at the destination deletes the source once the copy checks. Stopped halfway, or cut by the
   server restarting, that check still read 100 %. omaseed now starts it again, and if it never
-  gets to its end it points the torrent back and keeps both copies. On Transmission, a check
+  gets to its end it points the torrent back and keeps both copies. A small check, over in a moment,
+  is told from a stopped one. On Transmission, a check
   longer than half an hour is no longer taken for one that never ends. (#379)
 - **A torrent whose copy checked short is no longer left stopped.** The move counted as over while
   the torrent was still being pointed back at its old folder, so the next move, or closing the

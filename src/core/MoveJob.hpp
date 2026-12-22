@@ -168,6 +168,7 @@ public:
         double checkRead = -1;    ///< how far it had read when last seen running
         QDateTime checkReadAt;    ///< when that was
         double checkPace = 0;     ///< the fastest seen, of the whole per ms
+        bool checkPaced = false;  ///< seen running at two polls, so that pace is its own
         QDateTime checkQuietAt;   ///< the ask, or the last poll it wasn't running in
         qint64 checkGapMs = 0;    ///< the longest between two polls, none seeing it run
         bool checkUnseen = false; ///< the check before this one was never seen running

@@ -45,7 +45,7 @@ constexpr double kCheckSlack = 2;
 /// Polls are at least this far apart, whatever the clock says between two of them.
 constexpr qint64 kCheckGapFloorMs = 1000;
 /// One this small, never seen running, ended between two polls; a bigger one is believed when
-/// it happens twice in a row.
+/// it happens twice in a row. So is one this small seen once, early: too early for a pace.
 constexpr qint64 kQuickCheckBytes = 256LL * 1024 * 1024;
 /// A check that left early, or too early to tell, is asked again this many times.
 constexpr int kCheckRepeats = 3;
@@ -811,6 +811,7 @@ void MoveJob::askRecheck(Entry &entry)
     entry.checkRead = -1;
     entry.checkReadAt = QDateTime();
     entry.checkPace = 0;
+    entry.checkPaced = false;
     entry.checkQuietAt = entry.sentAt;
     entry.checkGapMs = 0;
     entry.checkLost = false;
@@ -877,6 +878,7 @@ void MoveJob::noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &a
         entry.checkSeen = false;
         entry.checkRead = -1;
         entry.checkPace = 0;
+        entry.checkPaced = false;
         entry.checkGapMs = 0;
         entry.checkPolls = 0;
     }
@@ -889,6 +891,7 @@ void MoveJob::noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &a
     if (ms > 0)
         entry.checkPace =
             std::max(entry.checkPace, (read - (first ? 0 : entry.checkRead)) / double(ms));
+    entry.checkPaced = !first;
     entry.checkSeen = true;
     entry.checkRead = read;
     entry.checkReadAt = at;
@@ -904,7 +907,12 @@ bool MoveJob::checkEnded(const Entry &entry, const Torrent &torrent, const QDate
     if (left <= 0)
         return true;
     const auto ms = double(std::max(entry.checkReadAt.msecsTo(at), kCheckGapFloorMs));
-    return left * bytes <= kFastestCheckPerMs * ms && left <= entry.checkPace * ms * kCheckSlack;
+    if (left * bytes > kFastestCheckPerMs * ms)
+        return false;
+    // A first reading is mostly the wait for it to start, and may come at the same point each
+    // time it is asked.
+    return left <= entry.checkPace * ms * kCheckSlack ||
+           (bytes <= double(kQuickCheckBytes) && !entry.checkPaced && entry.checksCut > 0);
 }
 
 bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at)

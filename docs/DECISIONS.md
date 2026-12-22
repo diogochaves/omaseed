@@ -4045,7 +4045,9 @@ none).
   summary says why. Assumed 2026-12-22 (#379): engines say 100 % after a cut check as after a
   passed one, so the check's pace tells them apart: it ended when what it still had to read fits
   in the time since the last poll. A small one never seen running (256 MB at most, or a bigger
-  one twice in a row) ended between two polls. One that left early is asked again three times;
+  one twice in a row) ended between two polls. Nor does one reading tell a pace: a small one seen
+  once, early, and over by the next poll is asked again, and ended if it does the same. One that
+  left early is asked again three times;
   with no telling after that it goes back as "couldn't be checked" and the source stays.
   Assumed 2026-12-22 (#378): the move isn't over, and the next one waits, until a short copy is
   home, rechecked and started; "end the move" waits for it too.

@@ -1529,6 +1529,52 @@ private slots:
         QCOMPARE(m_job->state(), MoveJob::State::Done);
     }
 
+    void aSmallCheckSeenOnceEarlyTwicePasses()
+    {
+        // #379: a small check over by the poll after the one that saw it 5 % in. The polls and the
+        // ask keep in step, so it is seen there again: it ended both times.
+        m_library.add(1, 100 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        checkingPoll(1, 0.05);
+        stoppedPoll(1);
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_rechecked.size(), 2);
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.05);
+        stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+        QCOMPARE(m_rechecked.size(), 2);
+    }
+
+    void aCheckSeenAtItsPaceAndStoppedNeverPasses_data()
+    {
+        QTest::addColumn<qint64>("bytes");
+        QTest::addColumn<QList<double>>("seen");
+        // Read at two polls, its pace is known: this one had long to go.
+        QTest::newRow("small, slow") << 200 * kMiB << QList<double>{0.02, 0.04};
+        QTest::newRow("big, seen once") << 2048 * kMiB << QList<double>{0.05};
+    }
+
+    void aCheckSeenAtItsPaceAndStoppedNeverPasses()
+    {
+        QFETCH(qint64, bytes);
+        QFETCH(QList<double>, seen);
+        m_library.add(1, bytes);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        for (int asked = 1; asked <= 4; ++asked) {
+            m_job->onRecheckResult({hashOf(1)}, ApiError());
+            for (const double read : std::as_const(seen))
+                checkingPoll(1, read);
+            stoppedPoll(1);
+        }
+        QVERIFY(m_checked.isEmpty());
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+    }
+
     void removedOrPointedElsewhereDeletesNothing()
     {
         // FT5: removed, or found pointed elsewhere: no delete, said.
