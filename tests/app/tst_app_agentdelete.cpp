@@ -22,11 +22,14 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSet>
 #include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThreadPool>
 #include <QUrlQuery>
 
 #include <chrono>
@@ -256,6 +259,8 @@ private slots:
     void anUnseenFolderIsSaid();
     void aListThatCantBeReadIsFailed();
     void aSharerByAnotherPathIsFound();
+    void aServerSwitchDuringTheCheckDeletesNothing_data();
+    void aServerSwitchDuringTheCheckDeletesNothing();
 
 private:
     void start(const omaseed::core::StorageReader &reader = nullptr);
@@ -678,6 +683,58 @@ void TestAppAgentDelete::anUnseenFolderIsSaid()
     QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
     QCOMPARE(object.value(QLatin1String("foldersUnchecked")).toBool(), true);
     QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("true")});
+}
+
+void TestAppAgentDelete::aServerSwitchDuringTheCheckDeletesNothing_data()
+{
+    QTest::addColumn<bool>("walking");
+    QTest::newRow("while its file list is read") << false;
+    QTest::newRow("while its folder is looked at") << true;
+}
+
+// #389 (delete-disk#4): the same torrent is on two servers, and the other one is on show before
+// the check of its folder ends. The delete was asked of the first: nothing goes on either.
+void TestAppAgentDelete::aServerSwitchDuringTheCheckDeletesNothing()
+{
+    QFETCH(bool, walking);
+    write(path(QStringLiteral("lib/Single.bin")), 50000);
+    Qbt others = m_qbt;
+    FakeServer other;
+    other.setHandler([&others](const Recorded &request, int) { return others.answer(request); });
+    start();
+    const QString id = m_app->addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                         {QStringLiteral("url"), other.url().toString()},
+                                         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    QSignalSpy failed(m_app.get(), &App::actionFailed);
+    // Every worker busy, so the look at the disk waits its turn.
+    const auto free = std::make_shared<QSemaphore>();
+    const int workers = walking ? QThreadPool::globalInstance()->maxThreadCount() : 0;
+    const auto unblock = qScopeGuard([free, workers]() { free->release(workers); });
+    for (int i = 0; i < workers; ++i)
+        QThreadPool::globalInstance()->start([free]() { free->acquire(); });
+    if (walking) {
+        m_app->remove({kSingle}, true);
+        QTRY_VERIFY_WITH_TIMEOUT(sent("/api/v2/torrents/files") > 0, 5000);
+        QTest::qWait(100); // its answer
+    } else {
+        m_server->setHandler([this](const Recorded &request, int) {
+            m_server->hold = m_server->hold || request.target.startsWith("/api/v2/torrents/files");
+            return m_qbt.answer(request);
+        });
+        m_app->remove({kSingle}, true);
+        QTRY_VERIFY_WITH_TIMEOUT(m_server->heldCount() > 0, 5000);
+    }
+    QVERIFY(m_app->setDefaultServer(id));
+    if (walking) {
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->count(), 3, 5000);
+        free->release(workers);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(!failed.isEmpty() || !others.deleteFiles.isEmpty(), 5000);
+    QCOMPARE(others.deleteFiles, QStringList());
+    QCOMPARE(m_qbt.deleteFiles, QStringList());
+    QCOMPARE(failed.first().at(1).toString(),
+             QStringLiteral("Not deleted: the server went away: nothing deleted"));
+    QVERIFY(QFile::exists(path(QStringLiteral("lib/Single.bin"))));
 }
 
 QTEST_MAIN(TestAppAgentDelete)

@@ -50,17 +50,26 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
     // Their own lists first: their roots come from them. Then where the library's folders really
     // are (#397, on a worker: it reads the disk), then every list a look at their files needs (a
     // torrent whose content could lie there, or hold one of them).
-    // #346: the client gone mid-read says so; nothing is deleted on lists never read.
+    // #346: the client gone mid-read says so; nothing is deleted on lists never read. Nor on
+    // another server (#389): it cancels the lists, which reads as refused, and has its own
+    // torrents.
+    const auto switched = [self, generation = m_serverGeneration]() {
+        return self->m_serverGeneration != generation;
+    };
     const auto gone = [done]() {
         DeleteKeeps failed;
         failed.failure = DeleteKeeps::serverGoneReason();
         done(failed);
     };
     OwnershipRead::fill(
-        read, m_client, this, hashes, [self, guard, read, hashes, elsewhere, done, gone](bool ok) {
+        read,
+        m_client,
+        this,
+        hashes,
+        [self, guard, read, hashes, elsewhere, done, gone, switched](bool ok) {
             if (self.isNull() || guard.isNull())
                 return;
-            if (!ok) {
+            if (!ok || switched()) {
                 gone();
                 return;
             }
@@ -70,19 +79,25 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                     return ownership.readPlacesFor(hashes);
                 },
                 guard.data(),
-                [self, guard, read, hashes, elsewhere, done, gone](const FilePlaces &places) {
+                [self, guard, read, hashes, elsewhere, done, gone, switched](
+                    const FilePlaces &places) {
                     if (self.isNull() || guard.isNull())
                         return;
+                    if (switched()) {
+                        gone();
+                        return;
+                    }
                     const FileOwnership ownership(read->library, self->ownershipLocalFor(), places);
                     OwnershipRead::fill(
                         read,
                         self->m_client,
                         self.data(),
                         ownership.missingFilesForDelete(hashes),
-                        [self, guard, read, hashes, elsewhere, places, done, gone](bool ok) {
+                        [self, guard, read, hashes, elsewhere, places, done, gone, switched](
+                            bool ok) {
                             if (self.isNull() || guard.isNull())
                                 return;
-                            if (!ok) {
+                            if (!ok || switched()) {
                                 gone();
                                 return;
                             }
@@ -95,7 +110,14 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                                         ownership, library, hashes, elsewhere);
                                 },
                                 guard.data(),
-                                [done](const DeleteKeeps &check) { done(check); });
+                                [self, done, gone, switched](const DeleteKeeps &check) {
+                                    if (self.isNull())
+                                        return;
+                                    if (switched())
+                                        gone();
+                                    else
+                                        done(check);
+                                });
                         });
                 });
         });

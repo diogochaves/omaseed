@@ -55,6 +55,9 @@ before it will tag a release.
 - **"Add it again" frees only what is skipped now.** After "Free the space…" had been opened once, a
   later "add it again" went by that first list: a file ticked and downloaded since was deleted.
   The files are now read again each time, and once more right before the remove. (#389)
+- **A delete can't land on the server you switched to.** With files, it first checks the torrents'
+  folders. Switching servers in that moment sent the delete to the other server, unchecked, where
+  the same torrent and its files went. It now stops, and nothing is deleted. (#389)
 - **"Free the space…" leaves a file another torrent reaches by another path.** Saved through a
   symlink, a bind mount or a pool, that torrent wasn't seen, and a file it wants could be deleted
   because this one skips it. The sheet now says it is shared, and it stays, when a torrent is
