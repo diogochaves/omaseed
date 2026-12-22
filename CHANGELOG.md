@@ -92,6 +92,10 @@ before it will tag a release.
   left open while you switched servers (from the tray, the bar or the palette) acted on the other
   server's torrents, and a delete with files could go unchecked before its list was in. They now
   close when you switch, and a delete with files is refused until the list is in. (#385)
+- **An agent's `do remove` keeps its way back when the answer is lost.** With the connection cut, or
+  the server switched, before qBittorrent answered, omaseed threw away the copy it had kept, though
+  the torrent could be gone. It now stays 30 days in Settings › General › Agents, and goes only when
+  the server refused the remove. (#385)
 
 ## v0.30.1 — 2026-12-22
 

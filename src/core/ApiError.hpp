@@ -45,6 +45,9 @@ public:
     bool isError() const { return m_kind != Kind::None; }
     /// True when retrying the same request later can plausibly succeed.
     bool isTransient() const;
+    /// True when it says nothing of whether the server did what was asked: the answer was lost on
+    /// the way, or dropped here, as a switch to another server does (#385, DECISIONS C70 SS5).
+    bool leavesUnknown() const { return isTransient() || m_kind == Kind::Cancelled; }
 
     /// A one-line form for logs and banners, e.g. "unauthorized (401): bad credential".
     QString toString() const;

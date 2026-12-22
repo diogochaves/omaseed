@@ -20,13 +20,6 @@ void log(const QString &text)
     qInfo().noquote() << QStringLiteral("free space: %1").arg(text);
 }
 
-/// Whether `error` says nothing of what was asked: lost on the way, or dropped by a switch to
-/// another server, whose clearAuth() cancels it while the address is still this one's (#389).
-bool unknown(const ApiError &error)
-{
-    return error.isTransient() || error.kind() == ApiError::Kind::Cancelled;
-}
-
 } // namespace
 
 AddAgainJob::AddAgainJob(QbtEngine *engine, QObject *parent)
@@ -180,7 +173,7 @@ void AddAgainJob::keepAndRemove()
             if (switched())
                 return;
             // Not known: the list says whether it is gone, or the switch ends it there.
-            if (r.isError() && !unknown(r.error())) {
+            if (r.isError() && !r.error().leavesUnknown()) {
                 forgetKept();
                 finish(r.error().toString());
                 return;
@@ -231,7 +224,7 @@ void AddAgainJob::add()
             if (switched())
                 return;
             // Not known: the add may be in, and the list says so.
-            if (r.isError() && !unknown(r.error())) {
+            if (r.isError() && !r.error().leavesUnknown()) {
                 finish(tr("qBittorrent refused the add: %1").arg(r.error().toString()));
                 return;
             }

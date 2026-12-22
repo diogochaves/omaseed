@@ -313,6 +313,8 @@ private slots:
     void crossSeededPairRemovesOne();
     void aFileOfItsOwnBesideASharerIsRefused();
     void unseenCrossSeedGoesByThePaths();
+    void theWayBackStaysUnlessTheRemoveIsRefused_data();
+    void theWayBackStaysUnlessTheRemoveIsRefused();
 
 private:
     void start(bool viaEnv = true);
@@ -917,6 +919,50 @@ void TestAppAgentRemove::unseenCrossSeedGoesByThePaths()
     QCOMPARE(codeOf(pack), QStringLiteral("not-removable"));
     QVERIFY2(messageOf(pack).contains(QStringLiteral("doesn't say Unicode Pack's files are gone")),
              qPrintable(messageOf(pack)));
+}
+
+void TestAppAgentRemove::theWayBackStaysUnlessTheRemoveIsRefused_data()
+{
+    QTest::addColumn<QString>("end");
+    QTest::addColumn<bool>("kept");
+    QTest::newRow("the server is switched") << QStringLiteral("switch") << true;
+    QTest::newRow("the answer is lost") << QStringLiteral("lost") << true;
+    QTest::newRow("refused") << QStringLiteral("refused") << false;
+}
+
+// #385 (DECISIONS C70 SS5): qBittorrent may have removed it though its answer never came, so what
+// was kept of it goes only when the server said no.
+void TestAppAgentRemove::theWayBackStaysUnlessTheRemoveIsRefused()
+{
+    QFETCH(QString, end);
+    QFETCH(bool, kept);
+    start();
+    m_app->setAgentRemove(QStringLiteral("ask"));
+    FakeServer other;
+    other.setHandler([](const Recorded &, int) { return httpResponse(200, "OK", "Ok."); });
+    const QString id = m_app->addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                         {QStringLiteral("url"), other.url().toString()},
+                                         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    m_server->setHandler([this, end](const Recorded &request, int) {
+        if (!request.target.startsWith("/api/v2/torrents/delete"))
+            return m_qbt.answer(request);
+        if (end == QLatin1String("refused"))
+            return httpResponse(403, "Forbidden", "no");
+        m_server->hold = end == QLatin1String("switch");
+        const QByteArray answer = m_qbt.answer(request); // it goes
+        return end == QLatin1String("lost") ? httpResponse(502, "Bad Gateway", "") : answer;
+    });
+    const auto pending = begin(*m_service, removeJson({kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->agentAsk()->isOpen(), 5000);
+    m_app->agentAsk()->allow();
+    QTRY_VERIFY_WITH_TIMEOUT(sent("/api/v2/torrents/delete") > 0, 5000);
+    if (end == QLatin1String("switch"))
+        QVERIFY(m_app->setDefaultServer(id));
+    const QJsonObject object = finish(pending);
+    QCOMPARE(object.value(QLatin1String("failed")).toArray().size(), 1);
+    QCOMPARE(m_qbt.items.contains(kSingle), !kept);
+    QCOMPARE(RemovedKeep::list().size(), kept ? 1 : 0);
+    QCOMPARE(m_app->removedKept().size(), kept ? 1 : 0);
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentRemove)
