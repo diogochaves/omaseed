@@ -394,7 +394,7 @@ Item {
         const open = [deleteConfirmPanel, moveSheet, moveLooseList, moveRecheckSheet, freeSpaceSheet,
                       addAgainConfirm, limitsSheetPanel, globalLimitsSheet, renameSheetPanel, renameFilesSheet,
                       detailsAddSheet, banPeerConfirm, sharedMoveConfirm, actionsMenuPanel, barListMenu,
-                      folderMenuPanel];
+                      folderMenuPanel, altSpeedMenu];
         for (const panel of open)
             panel.close();
         // Picking for the add sheet, they act on no torrent.

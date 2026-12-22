@@ -2562,13 +2562,14 @@ TestCase {
                     {"tag": "a folder's menu", "panel": "folderMenuPanel", "open": p => {
                             p.folder = "/data";
                             p.open();
-                        }}
+                        }},
+                    {"tag": "the speed chip's menu", "panel": "altSpeedMenu", "open": p => p.openAt(10, 10)}
                 ];
     }
 
     function test_a_server_switch_closes_what_is_open_about_its_torrents(data) {
         testCase._twoServers();
-        const panel = view[data.panel];
+        const panel = view[data.panel] ?? findChild(view, data.panel);
         data.open(panel);
         compare(panel.opened, true);
         const other = [App.serverList.idAt(0), App.serverList.idAt(1)].find(

@@ -132,6 +132,8 @@ before it will tag a release.
 - **Rechecks one by one end with their server.** After a move's failures, omaseed rechecks them one at
   a time. With the server's address edited meanwhile, the rest were rechecked, and started, on
   whatever was at the new one. (#385)
+- **The speed chip's menu closes when you switch servers.** Left open, its Turtle or Burst was set on
+  the other server. (#385)
 
 ## v0.30.1 — 2026-12-22
 
