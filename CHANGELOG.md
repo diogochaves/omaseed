@@ -5,12 +5,12 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
-## Unreleased
+## v0.30.1 — 2026-12-22
 
 ### Fixed
 
 - **A move to another name of the same folder no longer deletes the files.** When the new path
-  was the old folder reached through a symlink, a bind mount, a pool (mergerfs) or a different
+  was the old folder reached through a symlink, a bind mount, a pooled mount or a different
   case on exFAT, omaseed took the files there for a second copy, checked them, and deleted "the
   source": the only copy. The files no torrent owns, carried after a folder move, were lost the
   same way. Now a source file goes only once its copy is seen to stay without it, and the
