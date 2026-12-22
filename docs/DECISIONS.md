@@ -4489,3 +4489,10 @@ sends the rest alone. The notice says the one left out by name ("NAME wasn't add
 SERVER." A link has no hash before its metadata, so one that went in is not left out of the list.
 On Transmission and Deluge, one already on the server isn't counted as refused; when nothing new went
 in, the refusal is the answer, as it was.
+
+## C72 — A magnet's add on Deluge (#382, #392; assumed 2026-12-22)
+
+- **ST1** (C5 D5). Deluge can't stop a torrent when its metadata comes, and a paused magnet never gets
+  it. "Add stopped" before the list is in adds it paused, so nothing downloads unasked; its list
+  comes once it is started, and the sheet's line says so on Deluge. omaseed doesn't watch for the
+  metadata to stop it then: part of it would download first, and all of it if omaseed quit.

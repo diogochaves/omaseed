@@ -107,6 +107,7 @@ private Q_SLOTS:
     void peersAreAddedNeverBanned();
     void addSendsOptionsThenTheLabel();
     void oneRefusedOfSeveralLeavesTheRestAdded();
+    void stoppedOnceItsListIsInIsAddedPaused();
     void addSaysWhenEverythingWasThereAlready();
     void addOffIsDownloadLocationAndNoMoveCompleted();
     void addOnMovesCompletedToSaveTo();
@@ -1181,6 +1182,25 @@ void TestDelugeEngine::addSendsOptionsThenTheLabel()
     QCOMPARE(wait(m_engine->addFile(QStringLiteral("x"), QByteArray("x"), options)).error().kind(),
              ApiError::Kind::Conflict);
     QVERIFY(m_web->calls.isEmpty());
+}
+
+// #392: Deluge has nothing that stops a torrent when its metadata comes, and took such a magnet
+// started. It goes in paused: stopped is what was asked for.
+void TestDelugeEngine::stoppedOnceItsListIsInIsAddedPaused()
+{
+    signIn();
+    m_web->answer = [this](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method == QLatin1String("core.add_torrent_magnet"))
+            return result("core_add_torrent_magnet.json");
+        return m_daemon->answer(method, params);
+    };
+    AddOptions options;
+    options.stopped = false; // as App sends it (docs/29 D5)
+    options.stopCondition = StopCondition::MetadataReceived;
+    QVERIFY(
+        wait(m_engine->addUrls({QStringLiteral("magnet:?xt=urn:btih:%1").arg(kMagnet)}, options))
+            .isValid());
+    QCOMPARE(m_web->calls.at(0).params.at(1).toObject(), QJsonObject({{"add_paused", true}}));
 }
 
 // #387: one of three refused: the other two are in, so they get their label, and the answer

@@ -152,6 +152,9 @@ before it will tag a release.
 - **Renaming a folder on Deluge leaves its neighbours alone.** Renaming "Season 1" also moved the files
   of "Season 10" and "Season 1 extras", into folders nobody asked for, and renaming it back didn't
   undo that. (#381)
+- **"Add stopped" on Deluge no longer starts a magnet.** Pressed before the magnet's file list was
+  in, the torrent went in started and downloaded everything as soon as somebody had it. It is now
+  added stopped, and the sheet says that Deluge gets its list only once you start it. (#392)
 
 ## v0.30.1 — 2026-12-22
 

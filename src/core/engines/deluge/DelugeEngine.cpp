@@ -1472,6 +1472,10 @@ Reply<AddResult> *DelugeEngine::add(const QList<QPair<QString, QJsonArray>> &cal
     }
     if (options.stopped)
         common.insert(QStringLiteral("add_paused"), *options.stopped);
+    // #392 (DECISIONS C72): Deluge can't stop a torrent when its metadata comes. Asked to, it
+    // is added paused, so nothing downloads; its list comes once it is started.
+    if (options.stopCondition == StopCondition::MetadataReceived)
+        common.insert(QStringLiteral("add_paused"), true);
     if (options.skipChecking)
         common.insert(QStringLiteral("seed_mode"), *options.skipChecking);
     if (options.rename && !options.rename->isEmpty())

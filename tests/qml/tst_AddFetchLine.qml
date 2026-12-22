@@ -81,6 +81,17 @@ TestCase {
         compare(never.lines[1], "Deluge stops looking soon after you close this sheet.");
     }
 
+    // #392: "add stopped" is a paused add on Deluge, which gets no list until it is started.
+    function test_add_stopped_on_deluge_waits_for_a_start() {
+        for (const phase of ["slow", "never"]) {
+            const line = testCase.make(phase, 70);
+            verify(line.lines[0].indexOf("until its list arrives") > 0 || line.lines[0].indexOf("as soon as its list arrives") > 0, phase);
+            line.engineName = "Deluge";
+            verify(line.lines[0].indexOf("list arrives") < 0, phase);
+            verify(line.lines[0].indexOf("adds it stopped, and Deluge gets its list only once you start it.") > 0, phase);
+        }
+    }
+
     // #193: an add pressed before the list waits for it, and the line says why; at F4 it
     // has gone, and a link never waits.
     function test_an_add_waiting_for_the_list() {

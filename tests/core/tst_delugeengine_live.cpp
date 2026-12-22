@@ -4,9 +4,9 @@
 // every call's method, params and option names are accepted, and each change shows up on the
 // server and in the poll. Adds one fixture torrent of its own (multi_file_v1_unicode.torrent,
 // paused, into a folder of the test's), one made here (three files of one byte, two folders with
-// one's name at the start of the other's) and one label, and removes them again; the server's
-// other torrents are only read. QSKIPs when nothing listens on :8086 or DELUGE_TEST_PASS isn't
-// in the environment (set -a; . ~/.config/omaseed/dev.env; set +a).
+// one's name at the start of the other's), a magnet nobody has and one label, and removes them
+// again; the server's other torrents are only read. QSKIPs when nothing listens on :8086 or
+// DELUGE_TEST_PASS isn't in the environment (set -a; . ~/.config/omaseed/dev.env; set +a).
 
 #include "LiveServer.hpp"
 
@@ -109,6 +109,7 @@ private Q_SLOTS:
     void actionsReachTheDaemon();
     void aFolderRenameLeavesSiblingsOfItsPrefix();
     void aMagnetIsLookedUpWithoutAnAdd();
+    void stoppedOnceItsListIsInStaysStopped();
     void removeShowsInThePoll();
     void settingsReadAndWriteCoreConf();
 
@@ -409,6 +410,23 @@ void TestDelugeEngineLive::aMagnetIsLookedUpWithoutAnAdd()
                  .error()
                  .kind(),
              ApiError::Kind::NotFound);
+}
+
+// #392: "stop when the metadata comes" is a paused add: it doesn't start.
+void TestDelugeEngineLive::stoppedOnceItsListIsInStaysStopped()
+{
+    const QString hash(40, QLatin1Char('d'));
+    const auto away = qScopeGuard([&]() { await(this, m_engine->remove({hash}, true), 20000); });
+    await(this, m_engine->remove({hash}, true), 20000);
+    AddOptions options;
+    options.savePath = m_dir.path();
+    options.stopped = false;
+    options.stopCondition = StopCondition::MetadataReceived;
+    const AddResult added = ok(m_engine->addUrls(
+        {QStringLiteral("magnet:?xt=urn:btih:%1&dn=omaseed-live-stopped").arg(hash)}, options));
+    QCOMPARE(added.addedIds, QStringList({hash}));
+    QTest::qWait(1000);
+    QVERIFY(ok(m_engine->stoppedAmong({hash})).contains(hash));
 }
 
 void TestDelugeEngineLive::removeShowsInThePoll()

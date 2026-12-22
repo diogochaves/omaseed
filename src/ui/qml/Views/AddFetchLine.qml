@@ -176,6 +176,9 @@ Rectangle {
         const add = root.keyText(qsTr("add"));
         const leftRunning = root._qbt ? qsTr("qBittorrent goes on looking until it restarts, even after you close this sheet.")
                                       : qsTr("%1 stops looking soon after you close this sheet.").arg(root.engineName);
+        // #392 (DECISIONS C72): Deluge can't stop a magnet when its list comes, so it goes in
+        // paused, and a paused one never gets its list.
+        const stopped = qsTr("%1 adds it stopped, and %2 gets its list only once you start it.").arg(shiftEnter).arg(root.engineName);
         const noReport = qsTr("%1 doesn't report a failed download here.").arg(root.engineName);
         // #193: qBittorrent 5.3 can crash when a magnet is added while it is still fetching
         // that magnet's list, so the add waits for it, up to F4's minute.
@@ -191,10 +194,13 @@ Rectangle {
         case "slow":
             return root.isLink
                     ? [noReport + " " + qsTr("%1 adds it with every file. %2 adds it and stops it as soon as its list arrives.").arg(enter).arg(shiftEnter)]
+                    : !root._qbt
+                    ? [qsTr("Some magnets take minutes. %1 adds it with every file.").arg(enter) + " " + stopped]
                     : [qsTr("Some magnets take minutes. %1 adds it with every file. %2 adds it and stops it as soon as its list arrives, so you choose in the Files tab before anything downloads.").arg(enter).arg(shiftEnter)];
         case "never":
             return [(root.isLink ? noReport : qsTr("A magnet nobody seeds never gets one.")) + " "
-                    + qsTr("The ways out are the same: %1 adds every file, %2 adds it stopped until its list arrives.").arg(enter).arg(shiftEnter),
+                    + (root._qbt ? qsTr("The ways out are the same: %1 adds every file, %2 adds it stopped until its list arrives.").arg(enter).arg(shiftEnter)
+                                 : qsTr("The ways out are the same: %1 adds every file.").arg(enter) + " " + stopped),
                     leftRunning];
         case "private":
             return [qsTr("Your library's torrents from %1 are private, and %3 can't fetch a private torrent's list from a magnet, so omaseed doesn't ask. To choose files first, add the site's %2 instead.").arg(root.keyText(root.privateHost)).arg(root.keyText(qsTr(".torrent"))).arg(root.engineName),
