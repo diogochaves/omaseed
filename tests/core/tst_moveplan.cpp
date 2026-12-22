@@ -672,6 +672,80 @@ private slots:
         QCOMPARE(plan.drive(), m_archive);
     }
 
+    void theDefaultSavePathIsOnADriveToo()
+    {
+        // #388: the server answers for its default folder with a figure of its own; the move is
+        // still a rename when this machine sees both ends on one drive.
+        m_probe = FreeSpaceProbe([this](const QString &) {
+            StorageReading reading;
+            reading.valid = true;
+            reading.exists = true;
+            reading.rootPath = m_archive;
+            reading.bytesFree = 50 * kGiB;
+            reading.bytesTotal = 1000 * kGiB;
+            return reading;
+        });
+        const QString games = m_archive + QStringLiteral("/games");
+        m_probe.setServer(games, 50 * kGiB, PathMap(), false);
+        const Torrent big = torrent(QStringLiteral("Big"), games, 60 * kGiB);
+        const Torrent other = torrent(QStringLiteral("Other"), m_archive + "/old", 60 * kGiB);
+        // From it: a selection, and the folder itself.
+        MovePlan plan = MovePlan::make(
+            selection({big}, {big.hash}, m_archive + "/films", MovePlan::Rule::OneFolder));
+        QVERIFY(plan.sameDrive());
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::None);
+        plan = MovePlan::make(input({big}, m_archive + "/films"));
+        QVERIFY(plan.sameDrive());
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::None);
+        // To it.
+        plan = MovePlan::make(selection({other}, {other.hash}, games, MovePlan::Rule::OneFolder));
+        QVERIFY(plan.sameDrive());
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::None);
+    }
+
+    void aSelectionToTheDefaultSavePathIsCheckedForRoom()
+    {
+        // #388: its drive had no name, and was then passed over.
+        const Torrent big = torrent(QStringLiteral("Big"), m_archive + "/games", 98 * kGiB);
+        const Torrent more = torrent(QStringLiteral("More"), m_archive + "/games", kGiB);
+        m_probe.setServer(m_fast, 100 * kGiB, PathMap(), false);
+        QVERIFY(m_probe.seesServerDisks());
+        MovePlan plan = MovePlan::make(
+            selection({big, more}, {big.hash, more.hash}, m_fast, MovePlan::Rule::OneFolder));
+        QCOMPARE(plan.room(), MovePlan::Check::Block); // 1 GiB left, under the 2 GiB kept free
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::NoRoom);
+        QCOMPARE(plan.bytesFreeAfter(), kGiB);
+        QCOMPARE(plan.drive(), m_fast);
+
+        // With another folder of the same drive: one drive, one sum.
+        MovePlan::Input in =
+            selection({big, more}, {big.hash, more.hash}, QString(), MovePlan::Rule::EachOwn);
+        in.targets = {{big.hash, m_fast}, {more.hash, m_fast + "/more"}};
+        plan = MovePlan::make(in);
+        QVERIFY(plan.drives().isEmpty());
+        QCOMPARE(plan.bytesFreeAfter(), kGiB);
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::NoRoom);
+
+        // A server whose disks aren't seen: its own figure, its default folder's name.
+        FreeSpaceProbe remote([](const QString &) { return StorageReading(); });
+        remote.setServer(QStringLiteral("/downloads"), 50 * kGiB, PathMap(), false);
+        const Torrent far = torrent(QStringLiteral("Far"), QStringLiteral("/other"), 60 * kGiB);
+        in = selection({far}, {far.hash}, QStringLiteral("/downloads"), MovePlan::Rule::OneFolder);
+        in.probe = &remote;
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::NoRoom);
+        QCOMPARE(plan.drive(), QStringLiteral("/downloads"));
+        // Within that folder it is most likely a rename: can't tell, never a block.
+        const Torrent near =
+            torrent(QStringLiteral("Near"), QStringLiteral("/downloads/a"), 60 * kGiB);
+        in = selection(
+            {near}, {near.hash}, QStringLiteral("/downloads/b"), MovePlan::Rule::OneFolder);
+        in.probe = &remote;
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.room(), MovePlan::Check::Unknown);
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::None);
+    }
+
     void aSubvolumeIsAnotherDrive()
     {
         // #240: a btrfs subvolume under the archive's mount point has its own device, so a move

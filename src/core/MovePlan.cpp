@@ -723,10 +723,11 @@ MovePlan MovePlan::make(const Input &input)
     // M5: room.
     if (probe != nullptr) {
         const FreeSpaceProbe::Answer there = probe->answer(to);
-        if (plan.m_seesDisks) {
-            const FreeSpaceProbe::Answer here = probe->answer(root);
-            plan.m_sameDrive = FreeSpaceProbe::sameDrive(here, there);
-        }
+        // Read here on both sides: answer() gives the server's own figure for its default
+        // folder, which names no drive (#388; C56 RF7 for the landings).
+        if (plan.m_seesDisks)
+            plan.m_sameDrive =
+                FreeSpaceProbe::sameDrive(probe->answerLocal(root), probe->answerLocal(to));
         if (there.source != FreeSpaceProbe::Source::Unknown) {
             plan.m_bytesFree = there.bytesFree;
             plan.m_drive = there.where;
@@ -847,20 +848,32 @@ void MovePlan::roomForEach(const Input &input)
             continue;
         }
         const FreeSpaceProbe::Answer there = probe->answer(item.to);
+        QString name = there.where;
         if (m_seesDisks) {
-            const FreeSpaceProbe::Answer here = probe->answer(item.from);
-            if (FreeSpaceProbe::sameDrive(here, there))
+            const FreeSpaceProbe::Answer here = probe->answerLocal(item.to);
+            if (FreeSpaceProbe::sameDrive(probe->answerLocal(item.from), here))
                 continue; // a rename
+            name = here.where;
+        } else if (there.source == FreeSpaceProbe::Source::Default &&
+                   probe->answer(item.from).source == FreeSpaceProbe::Source::Default) {
+            // Both ends in the server's default folder: most likely a rename, but nothing here
+            // can tell, so it isn't what blocks the move.
+            unknown = true;
+            allSame = false;
+            continue;
         }
+        // #388: the server's default folder, whose figure comes with no drive.
+        if (name.isEmpty())
+            name = probe->defaultSavePath();
         allSame = false;
         if (there.source == FreeSpaceProbe::Source::Unknown) {
             unknown = true;
             continue;
         }
-        Drive &drive = drives[there.where];
+        Drive &drive = drives[name];
         drive.bytes += item.bytes;
-        drive.free = there.bytesFree;
-        drive.local = there.source == FreeSpaceProbe::Source::Local;
+        drive.free = drive.free < 0 ? there.bytesFree : std::min(drive.free, there.bytesFree);
+        drive.local = drive.local || there.source == FreeSpaceProbe::Source::Local;
         drive.server = there.source == FreeSpaceProbe::Source::Server;
     }
     m_sameDrive = any && allSame;

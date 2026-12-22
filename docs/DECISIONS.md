@@ -4579,3 +4579,7 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
 - **ME4** (C15 M5, M11). The room read before each send is the plan's: a rename needs none, only what is
   on its way to the same drive is taken from it, less what the moving one has written. Where this
   machine can't read the drives, everything with the server is taken, as before.
+- **ME5** (C15 M5). The server's default folder is on a drive like any other: read here on both ends where
+  omaseed sees the disks, else named by its path with the server's own figure. On a server whose
+  disks aren't seen, a selection moved within that folder is most likely renamed: its room is
+  "can't tell", never a block.

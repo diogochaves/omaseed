@@ -203,6 +203,9 @@ before it will tag a release.
   checked again, and that check counted torrents that only change folder on their own drive, those
   going to another drive, and what the one moving had already written. A move the sheet had
   approved could then pause at the same torrent every time it was resumed. (#388)
+- **Moves from and to the server's default folder read the room right.** Within one drive such a move is a
+  rename, but it was blocked with "Not enough room" when it was bigger than the free space. A selection
+  moved into that folder from another drive wasn't checked for room at all. (#388)
 
 ## v0.30.1 — 2026-12-22
 
