@@ -99,13 +99,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The window's tree, for people to read; the checks read tree_json (whole, no list cut) or has.
 tree() { omabox tree -b "$BOX" --window "$APP_ID" 2>/dev/null; }
+tree_json() { omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null || echo '[]'; }
+# has TEXT: a line of the window's tree holds TEXT, `"NAME" [STATE]` too.
+has() { omabox tree -b "$BOX" --window "$APP_ID" --find "$1" >/dev/null 2>&1; }
 # key KEY…: sent; what it did is read back from the tree (until_by), not waited on here.
 key() { omabox keys -b "$BOX" --window "$APP_ID" "$@" >/dev/null || true; }
 qbt() { omabox run -b "$BOX" -- curl -fsS "$@"; }
 
 # by_is WORD: the switch's radio "by WORD" is the checked one.
-by_is() { grep -F -- "\"by $1\" [checked]" <<<"$(tree)" >/dev/null; }
+by_is() { has "\"by $1\" [checked]"; }
 until_by() {
     for _ in $(seq 1 10); do by_is "$1" && return 0; sleep 0.5; done
     echo "  (the switch isn't on \"by $1\")" >&2
@@ -113,27 +117,36 @@ until_by() {
 }
 
 # groups_json: the map's groups as the tree names them, as JSON on stdout: "groups", one
-# {title, private, size, drawn} each, the drawn ones (inside the map: a button "TITLE [private]
-# · SIZE") then the small ones (a chip under the map: a button "TITLE · N · SIZE", C32 D12),
+# {title, private, size, drawn} each, the drawn ones (inside the map, the list "torrents by
+# size": a button "TITLE [private] · SIZE") then the small ones (a chip under the map: a button
+# "TITLE · N · SIZE", C32 D12),
 # and "strips", the drawn groups' health strips (C58 SB3: an image naming each health's share,
 # "thin 40 % · …").
 groups_json() {
-    tree | python3 -I -c '
+    tree_json | python3 -I -c '
 import json, re, sys
 groups, small, strips = [], [], []
 size = r"([0-9.]+ [KMGTP]?B|0)"
-for line in sys.stdin:
-    m = re.match(r"    button \"(.+?)( private)? · " + size + r"\"", line)
+inside = None  # the depth of the map, while in it
+for n in json.load(sys.stdin):
+    name, role, depth = n.get("name") or "", n["role"], n["depth"]
+    if inside is not None and depth <= inside:
+        inside = None
+    if role == "list" and name == "torrents by size":
+        inside = depth
+        continue
+    m = re.fullmatch(r"(.+?)( private)? · [0-9]+ · " + size, name) if role == "button" else None
+    if m and inside is None:
+        small.append({"title": m.group(1), "private": bool(m.group(2)), "size": m.group(3), "drawn": False})
+        continue
+    if inside is None:
+        continue
+    m = re.fullmatch(r"(.+?)( private)? · " + size, name) if role == "button" else None
     if m:
         groups.append({"title": m.group(1), "private": bool(m.group(2)), "size": m.group(3), "drawn": True})
         continue
-    m = re.match(r"  button \"(.+?)( private)? · [0-9]+ · " + size + r"\"", line)
-    if m:
-        small.append({"title": m.group(1), "private": bool(m.group(2)), "size": m.group(3), "drawn": False})
-        continue
-    m = re.match(r"    image \"([^\"]+ %)\"", line)
-    if m:
-        strips.append(m.group(1))
+    if role == "image" and name.endswith(" %"):
+        strips.append(name)
 json.dump({"groups": groups + small, "strips": strips}, sys.stdout)'
 }
 
@@ -218,18 +231,19 @@ strips_name() {
 # drive_lines: by drive, each framed group's title and its second line (SB8), as JSON on stdout
 # ([{title, words}]): the line is a text under its group's button in the tree.
 drive_lines() {
-    tree | python3 -I -c '
+    tree_json | python3 -I -c '
 import json, re, sys
 out, title = [], None
 size = r"([0-9.]+ [KMGTP]?B|0)"
-for line in sys.stdin:
-    m = re.match(r"    button \"(.+?)( private)? · " + size + r"\"", line)
+for n in json.load(sys.stdin):
+    name = n.get("name") or ""
+    m = re.fullmatch(r"(.+?)( private)? · " + size, name) if n["role"] == "button" else None
     if m:
         title = m.group(1)
         continue
-    m = re.search(r"\"([^\"]* not torrents · [^\"]* free of [^\"]*|omaseed can.t see this drive)\"", line)
-    if m and title is not None:
-        out.append({"title": title, "words": m.group(1)})
+    if title is not None and re.fullmatch(
+            r".* not torrents · .* free of .*|omaseed can.t see this drive", name):
+        out.append({"title": title, "words": name})
         title = None
 json.dump(out, sys.stdout)'
 }
@@ -297,12 +311,12 @@ sys.exit(0 if lines.get("elsewhere") == "omaseed can\x27t see this drive" else 1
 
 # until_tree TEXT: the window's tree holds TEXT within 5 s; until_gone TEXT: it no longer does.
 until_tree() {
-    for _ in $(seq 1 10); do grep -qF -- "$1" <<<"$(tree)" && return 0; sleep 0.5; done
+    for _ in $(seq 1 10); do has "$1" && return 0; sleep 0.5; done
     echo "  (the tree has no $1)" >&2
     return 1
 }
 until_gone() {
-    for _ in $(seq 1 10); do grep -qF -- "$1" <<<"$(tree)" || return 0; sleep 0.5; done
+    for _ in $(seq 1 10); do has "omaseed menu" && ! has "$1" && return 0; sleep 0.5; done
     echo "  (the tree still has $1)" >&2
     return 1
 }
@@ -311,12 +325,12 @@ until_gone() {
 # the torrent) are the ones made alone (one seeder) and whole on 127.0.0.2, and only those.
 shown_are_alone() {
     for _ in $(seq 1 10); do
-        tree | python3 -I -c '
-import json, re, sys
+        tree_json | python3 -I -c '
+import json, sys
 made = json.load(open(sys.argv[1]))
 names = {t["name"] for t in made}
 want = {t["name"] for t in made if t["tracker"] == sys.argv[2] and t["seeds"] == 1 and t["add"] == "seed"}
-shown = {m.group(1) for m in re.finditer(r"list item \"([^\"]+)\"", sys.stdin.read())} & names
+shown = {n.get("name") for n in json.load(sys.stdin) if n["role"] == "list item"} & names
 print("  shown: %s" % sorted(shown), file=sys.stderr)
 sys.exit(0 if shown == want else 1)' "$RUN/space-walk-made.json" "$B_URL" && return 0
         sleep 0.5
@@ -335,7 +349,7 @@ saved_paint() {
 }
 
 # paint_is WORD: the paint switch's radio "paint WORD" is the checked one (C58 SB3).
-paint_is() { grep -F -- "\"paint $1\" [checked]" <<<"$(tree)" >/dev/null; }
+paint_is() { has "\"paint $1\" [checked]"; }
 until_paint() {
     for _ in $(seq 1 10); do paint_is "$1" && return 0; sleep 0.5; done
     echo "  (the switch isn't on \"paint $1\")" >&2
@@ -634,8 +648,7 @@ print(sum(1 for t in json.load(open(sys.argv[1]))
 omabox click -b "$BOX" --window "$APP_ID" --find "alone" >/dev/null
 check "a click on the strip's alone: the filter says seeds:alone" until_tree 'seeds:alone'
 check "the map shows the $ALONE alone on 127.0.0.2, no other" shown_are_alone
-# shellcheck disable=SC2016 # expanded by the inner bash, from its positional arguments
-check "nothing is selected by the click" bash -c '! grep -q " selected\"" <<<"$1"' _ "$(tree)"
+check "nothing is selected by the click" until_gone ' selected"'
 tree >"$ANSWERS/tree-seeds.txt"
 step "seeds:alone from the strip" "The filter field holds a seeds:alone chip; the map shows only the red alone blocks of 127.0.0.2 (\"only you\"); nothing selected."
 key colon
