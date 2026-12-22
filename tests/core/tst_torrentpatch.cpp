@@ -102,7 +102,8 @@ void TestTorrentPatch::everyFieldFeedsTheTorrentRole()
                                        TorrentField::SuperSeeding,
                                        TorrentField::AutoTmm,
                                        TorrentField::UploadedSession,
-                                       TorrentField::ErrorMessage};
+                                       TorrentField::ErrorMessage,
+                                       TorrentField::RecheckProgress};
     for (int i = 0; i < int(TorrentField::Count); ++i) {
         const auto field = TorrentField(i);
         QCOMPARE(TorrentModel::rolesForField(field).isEmpty(), roleless.contains(field));
