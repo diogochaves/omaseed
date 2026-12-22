@@ -627,6 +627,7 @@ void TestAppMagnet::aClosedSheetsWaitingAddStillGoes()
     QVariantMap request = addable;
     request[QStringLiteral("stopped")] = true;
     request[QStringLiteral("untilMetadata")] = true;
+    request[QStringLiteral("ask")] = 7;
     QSignalSpy finished(&app, &App::addFinished);
     app.addTorrent(request);
     QVERIFY(app.addWaitsForList());
@@ -635,6 +636,7 @@ void TestAppMagnet::aClosedSheetsWaitingAddStillGoes()
 
     QVERIFY(finished.wait(6000));
     QVERIFY(finished.first().at(0).toBool());
+    QCOMPARE(finished.first().at(3).toInt(), 7); // #390: whose answer it is
     QCOMPARE(server.count("torrents/fetchMetadata"), 4);
     QVERIFY(positions(server, "torrents/fetchMetadata").last() <
             positions(server, "torrents/add").first());
@@ -682,6 +684,7 @@ void TestAppMagnet::aWaitingAddEndsWithItsServer()
     QVariantMap request = addable;
     request[QStringLiteral("savePath")] = QStringLiteral("/first/films");
     request[QStringLiteral("category")] = QStringLiteral("films");
+    request[QStringLiteral("ask")] = 7;
     QSignalSpy finished(&app, &App::addFinished);
     app.addTorrent(request);
     QVERIFY(app.addWaitsForList());
@@ -698,6 +701,7 @@ void TestAppMagnet::aWaitingAddEndsWithItsServer()
     QVERIFY(!finished.first().at(0).toBool());
     QCOMPARE(finished.first().at(1).toString(),
              QStringLiteral("Public Domain Sampler wasn't added: the server was switched"));
+    QCOMPARE(finished.first().at(3).toInt(), 7);
     // The open sheet follows the switch (docs/33 D14); a closed one's lookup is over.
     QCOMPARE(app.addLookup()->phase(),
              sheetOpen ? MetadataLookup::Phase::Done : MetadataLookup::Phase::Idle);

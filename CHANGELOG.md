@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **An add's answer goes to the sheet that sent it.** One still out when its sheet was closed, or one from
+  the other of the main window's sheet and the add window, closed the sheet open by then, or put its
+  error there, and the torrent in it was never added. The footer now says such a refusal. (#390)
 - **A server that can't be saved is said, not lost at the next start.** With a full disk or a locked
   `servers.json`, an add, an edit or a removal looked done, and a removal had already deleted the
   login. It is now left undone, with the reason. (#394)

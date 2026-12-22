@@ -539,6 +539,9 @@ Sheet {
     /// would send the same torrent again (qBittorrent refuses it, 409, and the refusal would
     /// land on the next queued torrent's form), so `_send` waits for the answer.
     property bool _adding: false
+    /// #390: the last add sent from here (App.newAddAsk), 0 after a reset: `App.addFinished` says
+    /// whose answer it brings, and another's changes nothing here.
+    property int _ask: 0
     /// The add has been out long enough to say so: the primary button reads "adding…".
     property bool _addingShown: false
     property bool _savePathEdited: false
@@ -1010,7 +1013,10 @@ Sheet {
             sheet._held = null;
             sheet._adding = true;
             addingTimer.restart();
-            sheet.addRequested(sheet.batchMode ? sheet.batchRequest(stopped) : sheet.request(stopped));
+            sheet._ask = App.newAddAsk();
+            const request = sheet.batchMode ? sheet.batchRequest(stopped) : sheet.request(stopped);
+            request.ask = sheet._ask;
+            sheet.addRequested(request);
         }
 
             /// The server answers again (or the app is on another one that does): a held add goes.
@@ -1085,6 +1091,11 @@ Sheet {
             sheet.submit(sheet._submitWhenRead);
         }
 
+            /// #390: `ask` came from the add last sent from here.
+            function isOwnAnswer(ask: int): bool {
+                return ask > 0 && ask === sheet._ask;
+            }
+
             /// `App.addFinished`: move to the next queued source, close, or stay open in red.
             function finish(ok: bool, message: string): void {
             sheet._adding = false;
@@ -1158,6 +1169,7 @@ Sheet {
                 sheet._awaitingPick = false;
                 sheet._submitWhenRead = null;
                 sheet._adding = false;
+                sheet._ask = 0;
                 sheet._addingShown = false;
                 sheet.extraCategories = [];
                 sheet.extraTags = [];
@@ -1503,7 +1515,9 @@ Sheet {
                 }
 
                 Connections {
-                    function onAddFinished(ok: bool, message: string, hash: string): void {
+                    function onAddFinished(ok: bool, message: string, hash: string, ask: int): void {
+                    if (!sheet.isOwnAnswer(ask))
+                        return;
                     if (sheet.opened) {
                         sheet.finish(ok, message);
                     } else {

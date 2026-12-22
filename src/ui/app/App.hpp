@@ -1345,7 +1345,10 @@ public:
     ///
     /// Board 54 W5 (#219): a request with `notifyAdded: true` (the add window's) asks for
     /// `notifyAdded` on every torrent qBittorrent took, a batch's each, once it answers OK.
+    ///
+    /// #390: a request's `ask`, a number from `newAddAsk()`, comes back with its `addFinished`.
     Q_INVOKABLE void addTorrent(const QVariantMap &request);
+    Q_INVOKABLE int newAddAsk() { return ++m_lastAddAsk; }
 
     /// `OMASEED_DEMO_ADD`: the text a `--demo` run drops into the sheet when it opens, so
     /// Fig. 5 and Fig. 10 can be screenshot reproducibly. Empty everywhere else.
@@ -1444,8 +1447,9 @@ Q_SIGNALS:
     /// is, with these URIs (file:// URIs made paths), or the blank sheet when empty.
     void addWindowRequested(QStringList uris);
     /// `ok` false: `message` is what the sheet prints in red while staying open. `ok` true:
-    /// `hash` is the new torrent's infohash, or empty when the source did not say.
-    void addFinished(bool ok, QString message, QString hash);
+    /// `hash` is the new torrent's infohash, or empty when the source did not say. `ask` is the
+    /// request's (#390): two sheets listen, and one may hold another torrent by now. 0: none.
+    void addFinished(bool ok, QString message, QString hash, int ask);
     /// docs/29 F2: the lookup's 200, as the addable it completes: `value` is the source the
     /// sheet holds, now with `token` (its files, for loadAddFiles and findFilesMatch, as a
     /// parsed .torrent's), `fileCount`, `totalSize`, `sizeText`, the info-hashes and `name`.
@@ -1491,6 +1495,10 @@ private:
     /// parsed and then abandoned do not pile up for the life of the process.
     void rememberTorrentFile(const QString &token, const PendingTorrentFile &file);
     void forgetTorrentFile(const QString &token);
+    /// `addFinished` for `request`, with its `ask`.
+    void
+    finishAdd(const QVariantMap &request, bool ok, const QString &message, const QString &hash);
+    int m_lastAddAsk = 0;
     /// #40: addTorrent's batch half.
     void addBatch(const QVariantMap &request);
     /// W5 (#219): `notifyAdded` for each of `ids` when `request` asked for it.
@@ -2659,12 +2667,12 @@ Q_SIGNALS:
 
 private:
     /// An add the API refused: `addFailure` in words, then `addFinished(false, sentence)`.
-    void failAdd(const omaseed::core::ApiError &error, const QString &torrent);
+    void failAdd(const omaseed::core::ApiError &error, const QVariantMap &request);
     /// A batch the server took in part (#380): `addFailure` in words, then `addFinished(false,
-    /// sentence)`. `items` are the request's.
-    void failAddInPart(const omaseed::core::AddResult &added, const QVariantList &items);
+    /// sentence)`.
+    void failAddInPart(const omaseed::core::AddResult &added, const QVariantMap &request);
     /// An add that ended before it was sent, its server left (#385, DECISIONS C70).
-    void failAddLeft(const QString &torrent);
+    void failAddLeft(const QVariantMap &request);
     /// What a step after the add was doing (DECISIONS C20, #124).
     enum class AddStep { Names, Choices, Start };
     /// A step after qBittorrent took the add (its file names, file choices or start) failed.

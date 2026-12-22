@@ -2806,7 +2806,7 @@ void App::addTorrent(const QVariantMap &request)
         m_client->remove({replaceHash}, false)
             ->then(this, [this, next](const Result<Done> &result) {
                 if (result.isError()) {
-                    failAdd(result.error(), next.value(QStringLiteral("name")).toString());
+                    failAdd(result.error(), next);
                     return;
                 }
                 addTorrent(next);
@@ -2823,7 +2823,7 @@ void App::addTorrent(const QVariantMap &request)
 
     if (kind != QLatin1String("magnet") && kind != QLatin1String("url") &&
         kind != QLatin1String("file")) {
-        Q_EMIT addFinished(false, tr("nothing to add"), QString());
+        finishAdd(request, false, tr("nothing to add"), QString());
         return;
     }
 
@@ -2837,19 +2837,19 @@ void App::addTorrent(const QVariantMap &request)
     if (hasList) {
         const QString taken = addRenameTaken(request);
         if (!taken.isEmpty()) {
-            Q_EMIT addFinished(false, tr("%1 already exists on disk").arg(taken), QString());
+            finishAdd(request, false, tr("%1 already exists on disk").arg(taken), QString());
             return;
         }
     }
 
     if (m_demoMode) {
         qInfo().noquote() << QStringLiteral("demo: would add %1 (%2)").arg(value, kind);
-        Q_EMIT addFinished(true, QString(), hash);
+        finishAdd(request, true, QString(), hash);
         noticeAdds(request, {hash});
         return;
     }
     if (!m_hasServer) {
-        Q_EMIT addFinished(false, tr("no server is configured"), QString());
+        finishAdd(request, false, tr("no server is configured"), QString());
         return;
     }
 
@@ -2900,7 +2900,7 @@ void App::addTorrent(const QVariantMap &request)
         if (torrentId.isEmpty())
             torrentId = file.torrentId;
         if (file.bytes.isEmpty()) {
-            Q_EMIT addFinished(false, tr("the .torrent was not read; pick it again"), QString());
+            finishAdd(request, false, tr("the .torrent was not read; pick it again"), QString());
             return;
         }
         reply = m_client->addFile(file.fileName, file.bytes, options);
@@ -2922,13 +2922,13 @@ void App::addTorrent(const QVariantMap &request)
                 return;
             }
             qWarning().noquote() << QStringLiteral("add failed: %1").arg(result.error().toString());
-            failAdd(result.error(), request.value(QStringLiteral("name")).toString());
+            failAdd(result.error(), request);
             return;
         }
         // qBittorrent 4.x refuses the payload outright with a 200; 5.x answers 409 Conflict
         // instead, which arrives above as an error.
         if (result.value().refused) {
-            Q_EMIT addFinished(false, tr("the server refused this torrent"), QString());
+            finishAdd(request, false, tr("the server refused this torrent"), QString());
             return;
         }
         if (!isFile) {
@@ -2947,7 +2947,7 @@ void App::addTorrent(const QVariantMap &request)
         const QString id = added.isEmpty() ? torrentId : added.first();
         // DECISIONS C20 (#124): qBittorrent took it, so the sheet closes now; the names, file
         // choices and start below go on without it, and say in the footer if one fails.
-        Q_EMIT addFinished(true, QString(), id);
+        finishAdd(request, true, QString(), id);
         noticeAdds(request, {id});
         if (!withPriorities && !withRenames)
             return;
@@ -2976,10 +2976,11 @@ void App::addBatch(const QVariantMap &request)
             const QString token = item.value(QStringLiteral("token")).toString();
             const PendingTorrentFile file = m_pendingTorrentFiles.value(token);
             if (file.bytes.isEmpty()) {
-                Q_EMIT addFinished(false,
-                                   tr("%1 was not read; pick it again")
-                                       .arg(item.value(QStringLiteral("name")).toString()),
-                                   QString());
+                finishAdd(request,
+                          false,
+                          tr("%1 was not read; pick it again")
+                              .arg(item.value(QStringLiteral("name")).toString()),
+                          QString());
                 return;
             }
             files.append(AddFile{file.fileName, file.bytes});
@@ -2995,19 +2996,19 @@ void App::addBatch(const QVariantMap &request)
             ids.append(id);
     }
     if (files.isEmpty() && urls.isEmpty()) {
-        Q_EMIT addFinished(false, tr("nothing to add"), QString());
+        finishAdd(request, false, tr("nothing to add"), QString());
         return;
     }
     const QString first = ids.value(0);
     if (m_demoMode) {
         qInfo().noquote() << QStringLiteral("demo: would add %1 torrents at once")
                                  .arg(files.size() + urls.size());
-        Q_EMIT addFinished(true, QString(), first);
+        finishAdd(request, true, QString(), first);
         noticeAdds(request, ids);
         return;
     }
     if (!m_hasServer) {
-        Q_EMIT addFinished(false, tr("no server is configured"), QString());
+        finishAdd(request, false, tr("no server is configured"), QString());
         return;
     }
 
@@ -3017,17 +3018,17 @@ void App::addBatch(const QVariantMap &request)
         if (result.isError()) {
             qWarning().noquote()
                 << QStringLiteral("batch add failed: %1").arg(result.error().toString());
-            failAdd(result.error(), request.value(QStringLiteral("name")).toString());
+            failAdd(result.error(), request);
             return;
         }
         if (result.value().refused) {
-            Q_EMIT addFinished(false, tr("the server refused these torrents"), QString());
+            finishAdd(request, false, tr("the server refused these torrents"), QString());
             return;
         }
         // #380: some in, some not. The sheet stays with everything it read: what went in is in
         // the library by the next poll, and its list leaves that out by itself.
         if (result.value().missing > 0) {
-            failAddInPart(result.value(), items);
+            failAddInPart(result.value(), request);
             noticeAdds(request, result.value().addedIds);
             return;
         }
@@ -3035,12 +3036,20 @@ void App::addBatch(const QVariantMap &request)
             forgetTorrentFile(token);
         if (!first.isEmpty())
             watchForAddedHash(first);
-        Q_EMIT addFinished(true, QString(), first);
+        finishAdd(request, true, QString(), first);
         // 5.x names every torrent it took, a link's too; an older server says "Ok." and the
         // metainfo's own ids stand in.
         const QStringList &taken = result.value().addedIds;
         noticeAdds(request, taken.isEmpty() ? ids : taken);
     });
+}
+
+void App::finishAdd(const QVariantMap &request,
+                    bool ok,
+                    const QString &message,
+                    const QString &hash)
+{
+    Q_EMIT addFinished(ok, message, hash, request.value(QStringLiteral("ask")).toInt());
 }
 
 void App::noticeAdds(const QVariantMap &request, const QStringList &ids)
@@ -3645,7 +3654,7 @@ void App::endHeldAdd()
     // (docs/33 D14), and so does its lookup.
     if (m_lookupAddable.isEmpty())
         m_addLookup->stop();
-    failAddLeft(request.value(QStringLiteral("name")).toString());
+    failAddLeft(request);
 }
 
 void App::setLookupTestClock(double ms)
@@ -3746,7 +3755,7 @@ void App::afterUrlAdd(const AddResult &added,
         token.isEmpty() ? QVariantList() : request.value(QStringLiteral("fileRenames")).toList();
     // DECISIONS C20 (#124): taken, so the sheet closes; what follows says in the footer if it
     // fails.
-    Q_EMIT addFinished(true, QString(), id);
+    finishAdd(request, true, QString(), id);
     noticeAdds(request, {id});
     if (!renames.isEmpty() || !AddFilesModel::priorityGroups(laterPriorities).isEmpty())
         m_addsInFollowUp.insert(id, request.value(QStringLiteral("name")).toString());
@@ -3772,7 +3781,7 @@ void App::retryUrlAdd(const QVariantMap &request,
     // A fetch the switch dropped ends here too: it was no answer to fall back from.
     const auto left = [=, this]() {
         if (session.over())
-            failAddLeft(request.value(QStringLiteral("name")).toString());
+            failAddLeft(request);
         return session.over();
     };
     if (left())
@@ -3787,7 +3796,7 @@ void App::retryUrlAdd(const QVariantMap &request,
         m_client->addUrls(QStringList{value}, untilMetadata)
             ->then(this, [=, this](const Result<AddResult> &result) {
                 if (result.isError()) {
-                    failAdd(result.error(), request.value(QStringLiteral("name")).toString());
+                    failAdd(result.error(), request);
                     return;
                 }
                 afterUrlAdd(result.value(),
@@ -3821,8 +3830,7 @@ void App::retryUrlAdd(const QVariantMap &request,
                     if (result.isError()) {
                         // Dropped by a switch, it may be on the server all the same (C70 SS5).
                         if (session.over())
-                            failAdd(result.error(),
-                                    request.value(QStringLiteral("name")).toString());
+                            failAdd(result.error(), request);
                         else
                             fallback();
                         return;

@@ -803,6 +803,55 @@ TestCase {
         compare(sheet.sourceText, "from drop");
     }
 
+    // ---- #390: whose answer it is ------------------------------------------------------------
+
+    /// A sheet on `magnet` whose add was pressed and not answered yet: `[sheet, its adds]`.
+    function sheetWithAnAddOut(magnet) {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        const added = createTemporaryObject(addSpy, testCase, {
+                                                "target": sheet
+                                            });
+        sheet.openWith(magnet, "drop");
+        sheet.submit(false);
+        compare(added.count, 1);
+        return [sheet, added];
+    }
+
+    // An add still out when its sheet closed is answered while the sheet holds another torrent.
+    function test_an_earlier_adds_answer_leaves_the_next_torrent_alone() {
+        const [sheet, added] = testCase.sheetWithAnAddOut(testCase.freshMagnet);
+        const earlier = added.signalArguments[0][0];
+        sheet.dismiss();
+        const next = "magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next";
+        sheet.openWith(next, "drop");
+        sheet.savePathField.text = "/data/elsewhere";
+
+        App.addTorrent(earlier); // the demo answers at once
+        compare(sheet.opened, true, "the earlier add's answer closed the sheet");
+        compare(sheet.sourceField.text, next);
+        compare(sheet.savePathField.text, "/data/elsewhere");
+
+        // Its own add out too: the earlier answer isn't its.
+        sheet.submit(false);
+        App.addTorrent(earlier);
+        compare(sheet.opened, true, "the earlier add's answer was taken for the sheet's own");
+        verify(sheet._adding);
+        App.addTorrent(added.signalArguments[1][0]);
+        compare(sheet.opened, false, "its own answer did not close it");
+    }
+
+    // The main window's sheet and the add window's both hear App.
+    function test_another_sheets_answer_leaves_this_one_alone() {
+        const waiting = createTemporaryObject(addSheetComponent, testCase);
+        waiting.openWith("magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=waiting", "drop");
+        const [other, added] = testCase.sheetWithAnAddOut(testCase.freshMagnet);
+
+        App.addTorrent(added.signalArguments[0][0]);
+        compare(other.opened, false);
+        compare(waiting.opened, true, "another sheet's add closed this one");
+        compare(waiting.errorText, "");
+    }
+
     function test_nothing_is_added_from_an_empty_sheet() {
         const sheet = createTemporaryObject(addSheetComponent, testCase);
         const added = createTemporaryObject(addSpy, testCase, {

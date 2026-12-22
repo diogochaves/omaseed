@@ -422,8 +422,9 @@ struct SearchPluginsForeign
 // "NoSubfolder", `upLimitKb` and `dlLimitKb` ints (0 = unlimited), `sequentialDownload`,
 // `skipChecking`, `firstLastPiecePrio` and `stopped` bools, `rename` string (empty keeps the
 // torrent's own name) and, for a `.torrent`, `filePriorities` (one per file id). It answers
-// with `App.addFinished(ok, message, hash)`, `hash` being the id the server keys the torrent
-// by (its v2 hash cut to 40 characters when it has one, else its v1 hash).
+// with `App.addFinished(ok, message, hash, ask)`, `hash` being the id the server keys the
+// torrent by (its v2 hash cut to 40 characters when it has one, else its v1 hash) and `ask` the
+// request's own (`App.newAddAsk()`).
 //
 // `App.findDuplicate(hashV1, hashV2)` -> `App.torrentRow`'s map for the torrent already in
 // the library, or an empty map.

@@ -662,6 +662,20 @@ TestCase {
         compare(request.notifyAdded, undefined);
     }
 
+    // #390: a refused add nobody waits for is said here, whatever the sheet holds by now.
+    function test_an_earlier_adds_refusal_is_said_over_an_open_sheet() {
+        view.addFlow.addSheet.openWith(
+                    "magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next", "drop");
+        App.addTorrent({
+                           "kind": "none",
+                           "ask": App.newAddAsk()
+                       });
+        compare(view.footerNote, "nothing to add");
+        compare(view.addFlow.addSheet.errorText, "");
+        view.footerNote = "";
+        view.addFlow.addSheet.dismiss();
+    }
+
     function test_comma_asks_for_settings() {
         keyClick(",");
         compare(settingsSpy.count, 1);

@@ -495,19 +495,20 @@ QVariantMap App::busiestOtherServer() const
     };
 }
 
-void App::failAdd(const ApiError &error, const QString &torrent)
+void App::failAdd(const ApiError &error, const QVariantMap &request)
 {
     ErrorWords::Subject subject = errorSubject();
-    subject.torrent = torrent;
+    subject.torrent = request.value(QStringLiteral("name")).toString();
     const ErrorWords::Text words = ErrorWords::forRequest(error, subject);
     m_addFailure = words.toMap();
     Q_EMIT addFailureChanged();
     const QString sentence = words.sentence();
-    Q_EMIT addFinished(false, sentence.isEmpty() ? error.message() : sentence, QString());
+    finishAdd(request, false, sentence.isEmpty() ? error.message() : sentence, QString());
 }
 
-void App::failAddInPart(const AddResult &added, const QVariantList &items)
+void App::failAddInPart(const AddResult &added, const QVariantMap &request)
 {
+    const QVariantList items = request.value(QStringLiteral("items")).toList();
     ErrorWords::Subject subject = errorSubject();
     // The one left out by name, when the ids tell it from the others (a link has none).
     QStringList unseen;
@@ -526,18 +527,19 @@ void App::failAddInPart(const AddResult &added, const QVariantList &items)
     qWarning().noquote() << QStringLiteral("batch add: %1").arg(words.sentence());
     m_addFailure = words.toMap();
     Q_EMIT addFailureChanged();
-    Q_EMIT addFinished(false, words.sentence(), QString());
+    finishAdd(request, false, words.sentence(), QString());
 }
 
-void App::failAddLeft(const QString &torrent)
+void App::failAddLeft(const QVariantMap &request)
 {
+    const QString torrent = request.value(QStringLiteral("name")).toString();
     ErrorWords::Text words;
     words.kind = QStringLiteral("request");
     words.headline = tr("%1 wasn't added").arg(torrent.isEmpty() ? tr("The torrent") : torrent);
     words.line = tr("the server was switched");
     m_addFailure = words.toMap();
     Q_EMIT addFailureChanged();
-    Q_EMIT addFinished(false, words.sentence(), QString());
+    finishAdd(request, false, words.sentence(), QString());
 }
 
 void App::loadEmptyDemo()

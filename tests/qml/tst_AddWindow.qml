@@ -633,9 +633,10 @@ TestCase {
 
         window.openList([testCase.secondMagnet], "handoff");
         sheet._adding = true; // as if qBittorrent had not answered yet
+        sheet._ask = App.newAddAsk();
         window.close();
         compare(window.visible, false);
-        App.addFinished(true, "", "");
+        App.addFinished(true, "", "", sheet._ask);
         compare(sheet.opened, false, "the answer brought the sheet back");
         compare(window.visible, false);
         compare(sheet._adding, false);

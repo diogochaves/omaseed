@@ -2252,8 +2252,8 @@ Item {
 
         /// #124 (DECISIONS C20): an add the sheet no longer waits for (cancelled while it was
         /// out) and the server refused: the footer says so, as an action's refusal.
-        function onAddFinished(ok: bool, message: string, hash: string): void {
-            if (ok || addFlow.addSheet.opened)
+        function onAddFinished(ok: bool, message: string, hash: string, ask: int): void {
+            if (ok || (addFlow.addSheet.opened && addFlow.addSheet.isOwnAnswer(ask)))
                 return;
             root.flashFooterNote(message);
             const failure = App.addFailure;

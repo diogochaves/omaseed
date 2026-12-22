@@ -4651,3 +4651,9 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
 - **SV3.** So does a change the server has made to its own way in, from Settings (its Web UI's address or
   login, a new API key): the old one no longer works. A new password or key alone needs no write of
   servers.json, and is kept whatever becomes of it.
+
+## C78 — Two add sheets at once, and a sheet's own values (#390; assumed 2026-12-22)
+
+- **AD1** (completes C20, C35). An add's answer is for the sheet that sent it, and only while that sheet
+  still waits for it. A refusal no open sheet waits for is said in the main window's footer, also
+  when a sheet there holds another torrent by then.
