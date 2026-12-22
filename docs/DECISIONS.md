@@ -4553,4 +4553,5 @@ length and drops any other without a word.
   with a v2 hash by that, cut short; the hash it answers by is the one the run then uses. On
   qBittorrent a 409 is a duplicate for every torrent of its request; a link may have been sent
   started, so its state isn't asked. Measured on the three playgrounds: the server's time is the
-  add's own second.
+  add's own second. An earlier run's time outlives a second send that adds nothing (a duplicate, or the
+  run stopped before it): the late torrent may be that first add's, and the run asks the same way.

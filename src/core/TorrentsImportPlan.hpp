@@ -95,6 +95,14 @@ public:
         /// taken out by its answer. What is left names torrents that may be the import's:
         /// `isSentAdd` says.
         QHash<QString, QDateTime> sending = {};
+        /// When an earlier run sent an add this run sends again, by id; not written.
+        QHash<QString, QDateTime> earlier = {};
+
+        /// This run is about to send `id`'s add.
+        void send(const QString &id, const QDateTime &at);
+        /// That add put nothing there: never sent, or a duplicate. An earlier run's, if it was
+        /// never answered, is the question again (true): the torrent may be that one's.
+        bool unsend(const QString &id);
 
         static QString keyFor(const TorrentsManifest &manifest);
         /// `$XDG_DATA_HOME/omaseed/imports/<server id>.json`.

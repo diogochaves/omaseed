@@ -188,6 +188,9 @@ private Q_SLOTS:
     void stoppedBeforeItsAddsAreAnswered();
     void aTorrentAddedByHandIsNotTheImports_data();
     void aTorrentAddedByHandIsNotTheImports();
+    void anEarlierRunsLateAddIsFinished_data();
+    void anEarlierRunsLateAddIsFinished();
+    void anAddNotSentAgainKeepsTheEarlierOnes();
     void aV2TorrentGoesByDelugesKey_data();
     void aV2TorrentGoesByDelugesKey();
     void whatCantBeKeptIsInTheOutcome();
@@ -1406,6 +1409,70 @@ void TestDelugeTorrentsImport::aTorrentAddedByHandIsNotTheImports()
     QCOMPARE(m_held.value(single.infohashV1).files, namesOf(kSingle));
     QCOMPARE(!m_held.value(single.infohashV1).paused, running);
     QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// #387: an add an earlier run never heard back from reached the daemon after this run's plan was
+// made: this run's own add is a duplicate, and the torrent is still the import's.
+void TestDelugeTorrentsImport::anEarlierRunsLateAddIsFinished_data()
+{
+    QTest::addColumn<int>("added"); // when it was added, in seconds from now
+    QTest::addColumn<bool>("ours");
+    QTest::newRow("the earlier run's") << -600 << true;
+    QTest::newRow("the person's") << -3600 << false;
+}
+
+void TestDelugeTorrentsImport::anEarlierRunsLateAddIsFinished()
+{
+    QFETCH(int, added);
+    QFETCH(bool, ours);
+    TorrentRecord single = recordOf(kSingle);
+    single.renamed = {{0, namesOf(kSingle).at(0), QStringLiteral("renamed.bin")}};
+    const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+    const Import::Options o = options();
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.sending.insert(single.id, QDateTime::currentDateTimeUtc().addSecs(-600));
+    QVERIFY(journal.save(o.journalPath));
+    const Import::Plan plan = Import::plan(contents, {}, journal);
+    QCOMPARE(plan.add.size(), 1);
+    Held there;
+    there.files = namesOf(kSingle);
+    there.options = {{QStringLiteral("download_location"), QStringLiteral("/data")}};
+    there.addedAt = QDateTime::currentSecsSinceEpoch() + added;
+    m_held.insert(single.infohashV1, there);
+    m_order = QStringList{single.infohashV1};
+
+    const Import::Outcome outcome = run(contents, plan, o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.added, 0);
+    QCOMPARE(outcome.finished, ours ? 1 : 0);
+    QCOMPARE(outcome.started, ours ? 1 : 0);
+    QCOMPARE(m_held.value(single.infohashV1).files,
+             ours ? QStringList({"renamed.bin"}) : namesOf(kSingle));
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// The same with the run stopped before it sends that add again: the earlier one's time stays.
+void TestDelugeTorrentsImport::anAddNotSentAgainKeepsTheEarlierOnes()
+{
+    TorrentRecord first = recordOf(kSingle);
+    first.queuePosition = 1; // sent first
+    const TorrentRecord second = recordOf(kPack);
+    const TorrentsBackup::Contents contents =
+        write({first, second}, {{first.id, kSingle}, {second.id, kPack}});
+    const Import::Options o = options();
+    const QDateTime sent = QDateTime::currentDateTimeUtc().addSecs(-600);
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.sending.insert(second.id, sent);
+    QVERIFY(journal.save(o.journalPath));
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_added = [&] { import.cancel(); };
+        import.start(contents, Import::plan(contents, {}, journal), o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+    }
+    QCOMPARE(Import::Journal::load(o.journalPath).sending.value(second.id).toSecsSinceEpoch(),
+             sent.toSecsSinceEpoch());
 }
 
 // #387: Deluge with libtorrent 2 keys a hybrid, and a v2-only torrent, by its v2 hash cut short.

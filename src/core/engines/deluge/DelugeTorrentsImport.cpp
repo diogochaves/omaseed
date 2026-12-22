@@ -249,6 +249,7 @@ void DelugeTorrentsImport::begin(const Options &options)
     m_outcome = Outcome();
     m_order.clear();
     m_batch.clear();
+    m_late.clear();
     m_items.clear();
     m_byHash.clear();
     m_keys.clear();
@@ -346,7 +347,7 @@ void DelugeTorrentsImport::emitFinished()
     ++m_generation; // answers still on their way are dropped
     m_busy = false;
     for (const int i : std::as_const(m_batch)) // never sent
-        m_journal.sending.remove(m_contents.records.at(i).id);
+        m_journal.unsend(m_contents.records.at(i).id);
     m_batch.clear();
     m_file.reset();
     m_outcome.linksWaiting = int(std::count_if(
@@ -438,6 +439,7 @@ void DelugeTorrentsImport::next()
         addBatch();
         return;
     case 2:
+        m_plan.finish += m_late;
         return confirmSent();
     case 3: {
         // Those an earlier run added: their steps again (each starts from what the daemon
@@ -512,7 +514,7 @@ void DelugeTorrentsImport::addBatch()
     const QDateTime now = QDateTime::currentDateTimeUtc();
     for (const int i : std::as_const(m_batch)) {
         const QString &id = m_contents.records.at(i).id;
-        m_journal.sending.insert(id, now);
+        m_journal.send(id, now);
         m_journal.stages.remove(id); // an earlier run's, of a torrent removed since
     }
     saveJournal();
@@ -527,7 +529,8 @@ void DelugeTorrentsImport::sendAdd()
         return followUps(0);
     }
     // C40 X6: one torrent per call, and the next only after its answer.
-    const auto item = std::make_shared<Item>(itemFor(m_batch.takeFirst()));
+    const int index = m_batch.takeFirst();
+    const auto item = std::make_shared<Item>(itemFor(index));
     const TorrentRecord &r = item->record;
     m_journal.sending.insert(r.id, QDateTime::currentDateTimeUtc());
     Reply<QJsonValue> *reply = nullptr;
@@ -553,7 +556,7 @@ void DelugeTorrentsImport::sendAdd()
                              addOptions(listed, item->savePath)});
     }
     const int generation = m_generation;
-    reply->then(this, [this, generation, item](const Result<QJsonValue> &answer) {
+    reply->then(this, [this, generation, item, index](const Result<QJsonValue> &answer) {
         if (!live(generation))
             return;
         const TorrentRecord &rec = item->record;
@@ -582,6 +585,10 @@ void DelugeTorrentsImport::sendAdd()
             m_items.append(*item);
         }
         // No id and no error: an older daemon's word for a torrent already there.
+        const bool there =
+            answer.isError() ? isDuplicate(answer.error()) : answer.value().toString().isEmpty();
+        if (there && m_journal.unsend(rec.id))
+            m_late.append(index);
         sendAdd();
     });
 }

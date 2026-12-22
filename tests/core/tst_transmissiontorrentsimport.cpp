@@ -253,6 +253,8 @@ private Q_SLOTS:
     void stoppedBeforeItsAddsAreAnswered();
     void aTorrentAddedByHandIsNotTheImports_data();
     void aTorrentAddedByHandIsNotTheImports();
+    void anEarlierRunsLateAddIsFinished_data();
+    void anEarlierRunsLateAddIsFinished();
 
     void refusedNeverSent();
     void padsWrittenBeforeAdd();
@@ -1517,6 +1519,47 @@ void TestTransmissionTorrentsImport::aTorrentAddedByHandIsNotTheImports()
     QCOMPARE(methodsFor(single.infohashV1), QStringList());
     QCOMPARE(m_held.value(single.infohashV1).files, namesOf(kSingle));
     QCOMPARE(m_held.value(single.infohashV1).running, running);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// #387: an add an earlier run never heard back from reached the daemon after this run's plan was
+// made: this run's own add is a duplicate, and the torrent is still the import's.
+void TestTransmissionTorrentsImport::anEarlierRunsLateAddIsFinished_data()
+{
+    QTest::addColumn<int>("added"); // when it was added, in seconds from now
+    QTest::addColumn<bool>("ours");
+    QTest::newRow("the earlier run's") << -600 << true;
+    QTest::newRow("the person's") << -3600 << false;
+}
+
+void TestTransmissionTorrentsImport::anEarlierRunsLateAddIsFinished()
+{
+    QFETCH(int, added);
+    QFETCH(bool, ours);
+    TorrentRecord single = recordOf(kSingle);
+    single.renamed = {{0, namesOf(kSingle).at(0), QStringLiteral("renamed.bin")}};
+    const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+    const Import::Options o = options();
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.sending.insert(single.id, QDateTime::currentDateTimeUtc().addSecs(-600));
+    QVERIFY(journal.save(o.journalPath));
+    const Import::Plan plan = Import::plan(contents, {}, journal);
+    QCOMPARE(plan.add.size(), 1);
+    Held there;
+    there.files = namesOf(kSingle);
+    there.downloadDir = QStringLiteral("/data");
+    there.checks = 0;
+    there.addedAt = QDateTime::currentSecsSinceEpoch() + added;
+    m_held.insert(single.infohashV1, there);
+    m_order = QStringList{single.infohashV1};
+
+    const Import::Outcome outcome = run(contents, plan, o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.added, 0);
+    QCOMPARE(outcome.finished, ours ? 1 : 0);
+    QCOMPARE(outcome.started, ours ? 1 : 0);
+    QCOMPARE(m_held.value(single.infohashV1).files,
+             ours ? QStringList({"renamed.bin"}) : namesOf(kSingle));
     QVERIFY(!QFile::exists(o.journalPath));
 }
 

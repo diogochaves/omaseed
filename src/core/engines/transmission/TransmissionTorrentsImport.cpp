@@ -350,6 +350,7 @@ void TransmissionTorrentsImport::begin(const Options &options)
     m_outcome = Outcome();
     m_order.clear();
     m_batch.clear();
+    m_late.clear();
     m_items.clear();
     m_byHash.clear();
     m_queued.clear();
@@ -520,7 +521,7 @@ void TransmissionTorrentsImport::emitFinished()
     ++m_generation; // answers still on their way are dropped
     m_busy = false;
     for (const int i : std::as_const(m_batch)) // never sent
-        m_journal.sending.remove(m_contents.records.at(i).id);
+        m_journal.unsend(m_contents.records.at(i).id);
     m_batch.clear();
     m_file.reset();
     m_outcome.linksWaiting = int(std::count_if(
@@ -652,6 +653,7 @@ void TransmissionTorrentsImport::next()
         addBatch();
         return;
     case 2:
+        m_plan.finish += m_late;
         return confirmSent();
     case 3: {
         // Those an earlier run added: their steps again (each starts from what the daemon
@@ -721,7 +723,7 @@ void TransmissionTorrentsImport::addBatch()
     const QDateTime now = QDateTime::currentDateTimeUtc();
     for (const int i : std::as_const(m_batch)) {
         const QString &id = m_contents.records.at(i).id;
-        m_journal.sending.insert(id, now);
+        m_journal.send(id, now);
         m_journal.stages.remove(id); // an earlier run's, of a torrent removed since
     }
     saveJournal();
@@ -768,7 +770,7 @@ void TransmissionTorrentsImport::sendAdd(int index)
     const int generation = m_generation;
     m_journal.sending.insert(r.id, QDateTime::currentDateTimeUtc());
     m_rpc->call(QStringLiteral("torrent_add"), params)
-        ->then(this, [this, generation, item, counted](const Result<QJsonObject> &answer) {
+        ->then(this, [this, generation, item, counted, index](const Result<QJsonObject> &answer) {
             if (!live(generation))
                 return;
             --m_inFlight;
@@ -802,9 +804,12 @@ void TransmissionTorrentsImport::sendAdd(int index)
                         m_outcome.shortHybrids.append(rec.name);
                 }
                 m_items.append(*item);
+            } else if (m_journal.unsend(rec.id)) {
+                m_late.append(index);
             }
             // `torrent_duplicate`: it came to the daemon since the plan was made. It is
-            // already there, as it is (the daemon drops what the add said).
+            // already there, as it is (the daemon drops what the add said), unless an earlier
+            // run's add put it there.
             pumpAdds();
         });
 }

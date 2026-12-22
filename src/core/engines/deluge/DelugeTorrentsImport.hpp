@@ -246,6 +246,7 @@ private:
     Journal m_journal;
     std::unique_ptr<QFile> m_file;
     QList<int> m_order;  ///< plan.add + plan.magnets, queue order first
+    QList<int> m_late;   ///< duplicates of an add an earlier run never heard back from (#387)
     QList<int> m_batch;  ///< record indexes of the batch on its way, not yet sent
     QList<Item> m_items; ///< the batch's torrents that were added: their steps are next
     QList<QPair<int, QString>> m_queued; ///< exported place and id: to the queue's end, in order

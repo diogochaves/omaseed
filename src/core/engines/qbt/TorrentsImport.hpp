@@ -164,6 +164,9 @@ private:
     struct AddGroup;
     void addBatch();
     void sendAdd(const std::shared_ptr<AddGroup> &group, const std::shared_ptr<int> &waiting);
+    /// The add of `index` found the torrent there. True when an earlier run's own add, never
+    /// answered, may have put it there: confirmSent() then says (#387).
+    bool alreadyThere(int index);
     void acceptAdded(const QList<Item> &items, const QByteArray &answer);
     void addAnswered(const std::shared_ptr<int> &waiting);
     void awaitAdded(int attempt);
@@ -193,6 +196,7 @@ private:
     Journal m_journal;
     std::unique_ptr<QFile> m_file;
     QList<int> m_order;  ///< plan.add + plan.magnets, queue order first
+    QList<int> m_late;   ///< duplicates of an add an earlier run never heard back from
     QList<Item> m_items; ///< the batch on its way
     QList<int> m_queued; ///< indexes to move to the bottom of the queue, in order
     QHash<QString, Item> m_byId;

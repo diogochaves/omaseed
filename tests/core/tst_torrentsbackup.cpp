@@ -286,6 +286,7 @@ public:
     QByteArray categories = "{}";
     std::function<void()> onAdd; ///< runs once, as an add arrives, before its answer
     bool down = false;           ///< every request answers 500
+    QByteArray duplicates;       ///< what an add that adds nothing answers; "" 409
     /// What torrents/info says of a torrent beside its hash: when it was added, where, its state.
     QHash<QString, QJsonObject> rows;
 
@@ -404,6 +405,8 @@ private:
                 hook();
             if (down)
                 return httpResponse(500, "Internal Server Error", "down");
+            if (!any && !duplicates.isEmpty())
+                return httpResponse(200, "OK", duplicates);
             return any ? httpResponse(200, "OK", "Ok.") : httpResponse(409, "Conflict", "Conflict");
         }
         if (!body.isEmpty())
@@ -1309,6 +1312,74 @@ private Q_SLOTS:
             });
         QVERIFY(sentRename);
         QVERIFY2(onDisk.contains(renamed.id.toLatin1()), "sent before the journal was written");
+        QVERIFY(!QFile::exists(options.journalPath));
+    }
+
+    // #387: an add an earlier run never heard back from reached qBittorrent after this run's plan
+    // was made: this run's own add is a duplicate, and the torrent is still the import's.
+    void anEarlierRunsLateAddIsFinished_data()
+    {
+        QTest::addColumn<int>("added"); // when it was added, in seconds from now
+        QTest::addColumn<bool>("ours");
+        QTest::addColumn<QByteArray>("answer"); // the add's; none: 409
+        const QByteArray none = R"({"added_torrent_ids":[],"failure_count":1,"success_count":0})";
+        QTest::newRow("the earlier run's") << -600 << true << QByteArray();
+        QTest::newRow("the earlier run's, by the ids") << -600 << true << none;
+        QTest::newRow("the person's, by the ids") << -3600 << false << none;
+    }
+
+    void anEarlierRunsLateAddIsFinished()
+    {
+        QFETCH(int, added);
+        QFETCH(bool, ours);
+        QFETCH(QByteArray, answer);
+        QTemporaryDir dir;
+        const QByteArray bytes = fixture(QStringLiteral("single_file_v1.torrent"));
+        const TorrentFile parsed = TorrentFile::parse(bytes);
+        TorrentRecord r = record(parsed.torrentId(), QStringLiteral("/d"), 100, QString());
+        r.infohashV1 = parsed.infoHashV1;
+        r.renamed = {{0, QStringLiteral("old.bin"), QStringLiteral("new.bin")}};
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        QVERIFY(writeExport(path, manifest(), {r}, bytes));
+        const auto contents = TorrentsBackup::read(path);
+        QVERIFY(contents.has_value());
+        TorrentsImport::Options options;
+        options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
+        options.pollMs = 20;
+        TorrentsImport::Journal journal{TorrentsImport::Journal::keyFor(contents->manifest), {}};
+        journal.sending.insert(r.id, QDateTime::currentDateTimeUtc().addSecs(-600));
+        QVERIFY(journal.save(options.journalPath));
+
+        FakeQbt server;
+        server.files = {QStringLiteral("old.bin")};
+        server.duplicates = answer;
+        server.added.insert(r.id, bytes);
+        server.rows.insert(
+            r.id,
+            {{QStringLiteral("added_on"), QDateTime::currentSecsSinceEpoch() + added},
+             {QStringLiteral("save_path"), QStringLiteral("/d")},
+             {QStringLiteral("state"), QStringLiteral("stoppedUP")}});
+        server.checked = [](const QString &, int) {
+            return QJsonObject{{QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                               {QStringLiteral("progress"), 1.0},
+                               {QStringLiteral("amount_left"), 0}};
+        };
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsImport import(&client);
+        QSignalSpy finished(&import, &TorrentsImport::finished);
+        import.start(*contents, TorrentsImport::plan(*contents, {}, journal), options);
+        QVERIFY(finished.wait(20000));
+        const auto outcome = finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+        QVERIFY2(outcome.complete, qPrintable(outcome.errors.join(u"; ")));
+        QCOMPARE(outcome.errors.size(), ours ? 0 : 1); // "… was not added"
+        QCOMPARE(outcome.finished, ours ? 1 : 0);
+        QCOMPARE(server.started, ours ? QStringList({r.id}) : QStringList());
+        const bool sentRename =
+            std::any_of(server.posts.cbegin(), server.posts.cend(), [](const auto &post) {
+                return post.first == QLatin1String("torrents/renameFile");
+            });
+        QCOMPARE(sentRename, ours);
         QVERIFY(!QFile::exists(options.journalPath));
     }
 

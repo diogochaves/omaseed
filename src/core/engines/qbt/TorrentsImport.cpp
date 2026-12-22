@@ -101,6 +101,7 @@ void TorrentsImport::start(const TorrentsBackup::Contents &contents,
     m_options.batch = std::max(1, m_options.batch);
     m_outcome = Outcome();
     m_items.clear();
+    m_late.clear();
     m_byId.clear();
     m_queued.clear();
     m_checking.clear();
@@ -314,6 +315,7 @@ void TorrentsImport::next()
         addBatch();
         return;
     case 6:
+        m_plan.finish += m_late;
         return confirmSent();
     case 7: {
         // Those an earlier run added: their steps again (each one checks what is done), or
@@ -457,7 +459,7 @@ void TorrentsImport::addBatch()
     const QDateTime now = QDateTime::currentDateTimeUtc();
     for (const std::shared_ptr<AddGroup> &group : std::as_const(groups)) {
         for (const Item &item : std::as_const(group->items)) {
-            m_journal.sending.insert(record(item.index).id, now);
+            m_journal.send(record(item.index).id, now);
             m_journal.stages.remove(record(item.index).id); // a run's before it was removed
         }
     }
@@ -508,8 +510,12 @@ void TorrentsImport::sendAdd(const std::shared_ptr<AddGroup> &group,
             // 409: none of them went in, each is there already (#387). After any other error
             // qBittorrent may have taken them: the journal keeps the question.
             if (error.kind() == ApiError::Kind::Conflict) {
+                // Put there by an earlier run's adds, every one: this run finishes them.
+                bool ours = true;
                 for (const Item &item : std::as_const(group->items))
-                    m_journal.sending.remove(record(item.index).id);
+                    ours = alreadyThere(item.index) && ours;
+                if (ours)
+                    return addAnswered(waiting);
             }
             return fail(error.toString());
         }
@@ -539,16 +545,18 @@ void TorrentsImport::acceptAdded(const QList<Item> &items, const QByteArray &ans
     for (const Item &item : items) {
         const TorrentRecord &rec = record(item.index);
         const QStringList recIds = rec.ids();
-        m_journal.sending.remove(rec.id); // answered, whatever it says
         const bool in =
             !refused &&
             (!knows || std::any_of(recIds.cbegin(), recIds.cend(), [&ids](const QString &id) {
                 return ids.contains(id);
             }));
         if (!in) {
+            if (alreadyThere(item.index))
+                continue;
             m_outcome.errors.append(QStringLiteral("%1 was not added").arg(rec.name));
             continue;
         }
+        m_journal.sending.remove(rec.id);
         m_journal.stages.insert(rec.id, QStringLiteral("added"));
         m_byId.insert(rec.id, item);
         m_items.append(item);
@@ -557,6 +565,14 @@ void TorrentsImport::acceptAdded(const QList<Item> &items, const QByteArray &ans
         else
             ++m_outcome.added;
     }
+}
+
+bool TorrentsImport::alreadyThere(int index)
+{
+    if (!m_journal.unsend(record(index).id))
+        return false;
+    m_late.append(index);
+    return true;
 }
 
 void TorrentsImport::addAnswered(const std::shared_ptr<int> &waiting)
@@ -640,10 +656,13 @@ void TorrentsImport::confirmSent()
                                 sent,
                                 mapPath(rec.savePath, m_options.rows),
                                 row.value(QStringLiteral("added_on")).toInteger(),
-                                row.value(QStringLiteral("save_path")).toString()))
+                                row.value(QStringLiteral("save_path")).toString())) {
                     m_journal.stages.insert(rec.id, QStringLiteral("added"));
-                else
+                } else {
                     m_plan.finish.removeAll(it.value());
+                    if (m_late.contains(it.value()))
+                        m_outcome.errors.append(QStringLiteral("%1 was not added").arg(rec.name));
+                }
             }
             saveJournal();
             next();

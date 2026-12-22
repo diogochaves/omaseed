@@ -204,6 +204,24 @@ TorrentsImportPlan::Journal TorrentsImportPlan::Journal::load(const QString &pat
     return journal;
 }
 
+void TorrentsImportPlan::Journal::send(const QString &id, const QDateTime &at)
+{
+    if (const auto before = sending.constFind(id); before != sending.constEnd())
+        earlier.insert(id, *before);
+    sending.insert(id, at);
+}
+
+bool TorrentsImportPlan::Journal::unsend(const QString &id)
+{
+    const auto before = earlier.constFind(id);
+    if (before == earlier.constEnd()) {
+        sending.remove(id);
+        return false;
+    }
+    sending.insert(id, *before);
+    return true;
+}
+
 bool TorrentsImportPlan::Journal::save(const QString &path) const
 {
     if (path.isEmpty())
