@@ -136,7 +136,7 @@ public:
             if (stopLandsAfterMs <= 0)
                 setStatus(ids, 0);
             else
-                QTimer::singleShot(stopLandsAfterMs, [this, ids]() { setStatus(ids, 0); });
+                QTimer::singleShot(stopLandsAfterMs, &server, [this, ids]() { setStatus(ids, 0); });
             return {};
         }
         if (method == QLatin1String("torrent_start") ||
@@ -190,6 +190,7 @@ private Q_SLOTS:
     void aLabelLeavingTheListIsNoRemoved();
     void detailsAreAskedOfTransmission();
     void resumeRightAfterPauseWaitsForTheStopToLand();
+    void aSwitchWhileAResumeWaitsKeepsTheHold();
     void anOldTransmissionIsRefusedInK8sWords();
     void filesStepThroughTransmissionsPriorities();
     void turtleAndItsClockAreTransmissionsSession();
@@ -1032,6 +1033,44 @@ void TestAppTransmission::resumeRightAfterPauseWaitsForTheStopToLand()
     QCOMPARE(resumed.at(0).at(1).toInt(), 0);
     const QList<QStringList> started{{kPack, kMagnet}};
     QCOMPARE(daemon.idsOf(QStringLiteral("torrent_start")), started);
+    app.engine()->stop();
+}
+
+// #385 (DECISIONS C70): between two looks the resume only waits, so a switch cancels nothing of it.
+// The next look asked the other server, started what that one keeps stopped, and forgot the first
+// server's hold.
+void TestAppTransmission::aSwitchWhileAResumeWaitsKeepsTheHold()
+{
+    Daemon daemon;
+    daemon.stopLandsAfterMs = 3000;
+    Daemon other; // the same torrents, every one stopped there
+    for (QJsonObject &torrent : other.library.torrents)
+        torrent.insert(QStringLiteral("status"), 0);
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QUrl url = other.url();
+    const QString id = app.addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                      {QStringLiteral("url"), url.toString()},
+                                      {QStringLiteral("authMode"), QStringLiteral("none")},
+                                      {QStringLiteral("engine"), QStringLiteral("transmission")}});
+    const QString first = app.pauseHold()->server();
+    QVERIFY(!first.isEmpty() && first != id);
+    QSignalSpy paused(app.pauseHold(), &omaseed::core::PauseHold::paused);
+    QSignalSpy resumed(app.pauseHold(), &omaseed::core::PauseHold::resumed);
+    app.pauseTorrents();
+    QTRY_COMPARE_WITH_TIMEOUT(paused.count(), 1, 3000);
+    QCOMPARE(app.pauseHold()->count(), 2);
+    app.resumeTorrents();
+    QTest::qWait(200); // its first look is in: the stop hasn't landed, so it waits for the next
+    QCOMPARE(resumed.count(), 0);
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_COMPARE_WITH_TIMEOUT(resumed.count(), 1, 8000);
+    QCOMPARE(resumed.at(0).at(0).toInt(), 0);
+    QVERIFY(!resumed.at(0).at(2).toString().isEmpty());
+    QTest::qWait(700); // past the next look
+    QCOMPARE(other.idsOf(QStringLiteral("torrent_start")), QList<QStringList>());
+    QVERIFY(app.pauseHold()->store().contains(first));
+    QVERIFY(!app.pauseHold()->busy());
     app.engine()->stop();
 }
 

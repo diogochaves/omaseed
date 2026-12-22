@@ -35,6 +35,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
 namespace omaseed::core {
 
@@ -59,6 +60,10 @@ public:
     /// The server omaseed is on ("" for none).
     void setServer(const QString &id);
     QString server() const { return m_server; }
+    /// #385 (DECISIONS C70): the server is being left or edited. A resume waiting to ask it again
+    /// ends here, its record kept: nothing is in flight then for the switch to cancel, and its
+    /// next question would go to the next server.
+    void leaveServer();
 
     /// Every server's held torrents, as state.json keeps them.
     QJsonObject store() const { return m_store; }
@@ -121,6 +126,8 @@ private:
     /// Since this hold's last stop was answered, and on which server.
     QElapsedTimer m_sinceStop;
     QString m_stoppedOn;
+    /// Runs while a resume waits to ask m_stoppedOn again.
+    QTimer m_settleTimer;
 };
 
 } // namespace omaseed::core

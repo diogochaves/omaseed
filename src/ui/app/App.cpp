@@ -183,6 +183,7 @@ App::App(QObject *parent)
     connect(m_pauseHold, &PauseHold::starting, this, [this](const QStringList &hashes) {
         m_engine->problems()->noteStarted(hashes);
     });
+    connect(this, &App::serverLeft, m_pauseHold, &PauseHold::leaveServer);
     connect(m_pauseHold, &PauseHold::paused, this, [this](int, const QString &error) {
         if (!error.isEmpty())
             qWarning().noquote() << QStringLiteral("pause torrents failed: %1").arg(error);
@@ -1112,14 +1113,15 @@ std::function<void(const ActionOutcome &)> App::holdAnswered(const AgentAct &act
     if (act.word.isEmpty())
         return act.answered;
     // C45 V18: the hold has no strip of its own; an agent's puts one up, with its count.
-    return [this, act](const ActionOutcome &outcome) {
+    // #385: named now; an answer a switch cancels comes once m_server is the next one.
+    return [this, act, server = m_server.name](const ActionOutcome &outcome) {
         const bool paused = outcome.action == QLatin1String("pause");
         const bool failed = !outcome.cause.isEmpty();
         const QString count = outcome.target;
         QString headline;
         if (failed)
-            headline = paused ? tr("%1 didn't pause").arg(m_server.name)
-                              : tr("%1 didn't resume").arg(m_server.name);
+            headline =
+                paused ? tr("%1 didn't pause").arg(server) : tr("%1 didn't resume").arg(server);
         else if (paused && count == QLatin1String("0"))
             headline = tr("Nothing was running: nothing paused");
         else
@@ -1133,7 +1135,7 @@ std::function<void(const ActionOutcome &)> App::holdAnswered(const AgentAct &act
                 {QStringLiteral("line"), outcome.cause},
                 {QStringLiteral("agent"), ActionOutcome::byAnAgent()},
             });
-        noteAgentAct(act, m_server.name, outcome);
+        noteAgentAct(act, server, outcome);
         if (act.answered)
             act.answered(outcome);
     };

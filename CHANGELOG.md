@@ -110,6 +110,11 @@ before it will tag a release.
   torrents, or copied the settings, into the other one. A change to qBittorrent's settings waiting
   for its confirm closes too, and copying settings from a server you switch to meanwhile no longer
   offers to copy them into itself. (#385)
+- **Resume Torrents doesn't follow you to another server.** On Transmission or Deluge, resumed right
+  after a pause and switched away while the stop was still landing, it started the other server's
+  stopped torrents of the same hash and forgot what the first one held. It now ends, and Resume
+  Torrents is still there when you are back. An agent's pause or resume cut off by a switch is noted
+  under the server it was asked of. (#385)
 
 ## v0.30.1 — 2026-12-22
 

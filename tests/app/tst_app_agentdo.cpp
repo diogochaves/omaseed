@@ -171,6 +171,7 @@ private slots:
     void dryRunSendsNothing();
     void refusedBeforeAnythingRuns();
     void pauseAndResumeHoldTheServer();
+    void aSwitchWhilePausingIsSaidOfItsServer();
     void notYetAndBusUsage();
     void saidByAnAgent();
 
@@ -634,6 +635,35 @@ void TestAppAgentDo::pauseAndResumeHoldTheServer()
     QCOMPARE(sent("/api/v2/torrents/start"), 1);
     QCOMPARE(object.value(QLatin1String("count")).toInt(), 2);
     QVERIFY(!m_app->pauseHold()->held());
+}
+
+// #385 (DECISIONS C70): the server is switched before it said what runs. Nothing is stopped on
+// either, and the answer and the Agents row's last line name the one it was asked of.
+void TestAppAgentDo::aSwitchWhilePausingIsSaidOfItsServer()
+{
+    start();
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    Qbt otherQbt;
+    FakeServer other;
+    other.setHandler(
+        [&otherQbt](const Recorded &request, int) { return otherQbt.answer(request); });
+    const QString id = m_app->addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                                         {QStringLiteral("url"), other.url().toString()},
+                                         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    m_server->hold = true;
+    const auto pending = begin(*m_service, QStringLiteral(R"({"action":"pause"})"));
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->pauseHold()->busy(), 3000);
+    QVERIFY(m_app->setDefaultServer(id));
+    const QJsonObject object = finish(pending);
+    QCOMPARE(codeOf(object), QStringLiteral("failed"));
+    QVERIFY2(messageOf(object).startsWith(QStringLiteral("127.0.0.1 didn't pause: ")),
+             qPrintable(messageOf(object)));
+    QTest::qWait(300);
+    for (const FakeServer *server : {m_server.get(), &other})
+        for (const Recorded &request : server->requests)
+            QVERIFY(!request.target.startsWith("/api/v2/torrents/stop"));
+    QCOMPARE(m_app->agentLast().value(QStringLiteral("what")).toString(),
+             QStringLiteral("pause · 127.0.0.1 · didn't"));
 }
 
 void TestAppAgentDo::notYetAndBusUsage()

@@ -4,7 +4,6 @@
 #include "core/engines/EngineClient.hpp"
 
 #include <QJsonValue>
-#include <QTimer>
 
 #include <algorithm>
 
@@ -54,7 +53,11 @@ bool refused(ApiError::Kind kind)
 
 PauseHold::PauseHold(QObject *parent)
     : QObject(parent)
-{}
+{
+    m_settleTimer.setSingleShot(true);
+    m_settleTimer.setInterval(kSettleStepMs);
+    connect(&m_settleTimer, &QTimer::timeout, this, [this]() { askStopped(m_stoppedOn); });
+}
 
 void PauseHold::setClient(EngineClient *client)
 {
@@ -67,6 +70,14 @@ void PauseHold::setServer(const QString &id)
         return;
     m_server = id;
     Q_EMIT changed();
+}
+
+void PauseHold::leaveServer()
+{
+    if (!m_settleTimer.isActive())
+        return;
+    m_settleTimer.stop();
+    resumeFailed(ApiError(ApiError::Kind::Cancelled, QStringLiteral("the server was switched")));
 }
 
 void PauseHold::setStore(const QJsonObject &store)
@@ -222,7 +233,7 @@ void PauseHold::resumeListed(const QString &server, const QStringList &stopped)
         for (const QString &hash : stopped)
             stoppedSet.insert(hash.toLower());
         if (!(holding.hashes - stoppedSet).isEmpty()) {
-            QTimer::singleShot(kSettleStepMs, this, [this, server]() { askStopped(server); });
+            m_settleTimer.start();
             return;
         }
     }
