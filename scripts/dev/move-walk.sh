@@ -91,7 +91,7 @@ table_on() {
     done
     keys -t "$1"
     for _ in $(seq 1 60); do
-        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E 'label "0 of [0-9]+"' >/dev/null || break
+        find_text 'label "0 of ' || break
         sleep 0.25
     done
     keys Tab
@@ -166,8 +166,26 @@ expect_disk() {
     fail "$what (after ${limit}s: test $op $path is false in the box)"
 }
 
-# find_text TEXT: omaseed's accessibility tree has a node holding TEXT.
+# find_text TEXT: omaseed's accessibility tree has a node holding TEXT, as its line there reads:
+# a name, or a role with one, like 'button "close"'. Always by --find: read as text, the tree
+# stops at 50 rows of a list, and the library's come before a dialog's nodes.
 find_text() { omabox tree -b "$BOX" --window omaseed --find "$1" >/dev/null 2>&1; }
+
+# absent TEXT: the whole tree was read and no node holds TEXT; a read that failed or was cut short
+# says nothing, and is made again. On a failure WHY says which it was.
+absent() {
+    WHY=""
+    for _ in 1 2 3 4 5; do
+        if WHY="$(omabox tree -b "$BOX" --window omaseed --find "$1" 2>&1 >/dev/null)"; then
+            WHY="$1 is in the window's tree"
+            return 1
+        fi
+        case "$WHY" in *"nothing in the window holds"*) return 0 ;; esac
+        sleep 1
+    done
+    WHY="the window's tree couldn't be read whole: ${WHY##*$'\n'}"
+    return 1
+}
 
 # expect_text "WHAT" TEXT [SECONDS]: wait until the window shows TEXT.
 expect_text() {
@@ -202,25 +220,23 @@ expect_brief() {
     fail "$what (after ${limit}s no \"$text\" in the window: ${said##*$'\n'})"
 }
 
-# expect_tree "WHAT" STRING [SECONDS]: wait until the window's tree, as text, holds STRING (a
+# expect_tree "WHAT" STRING [SECONDS]: wait until the window's tree has a node holding STRING (a
 # role with its name, like 'menu item "move…"', or a field's value, like "'~/sel/one'").
 expect_tree() {
     local what="$1" text="$2" limit="${3:-10}"
     for _ in $(seq 1 "$limit"); do
-        omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F -- "$text" >/dev/null && { pass "$what"; return 0; }
+        find_text "$text" && { pass "$what"; return 0; }
         sleep 1
     done
     fail "$what (after ${limit}s no $text in the window's tree)"
 }
 
-# expect_tree_re "WHAT" ERE [SECONDS [FIND]]: as expect_tree, for a pattern (grep -E).
+# expect_tree_re "WHAT" ERE SECONDS FIND: as expect_tree, for a pattern (grep -E) that one of the
+# nodes holding FIND matches.
 expect_tree_re() {
-    local what="$1" pattern="$2" limit="${3:-10}"
-    local find=()
-    # A long library's tree is cut before a dialog's rows: with $4, only what holds it is read.
-    [ -z "${4:-}" ] || find=(--find "$4")
+    local what="$1" pattern="$2" limit="$3" find="$4"
     for _ in $(seq 1 "$limit"); do
-        omabox tree -b "$BOX" --window omaseed "${find[@]}" 2>/dev/null | grep -E -- "$pattern" >/dev/null && { pass "$what"; return 0; }
+        omabox tree -b "$BOX" --window omaseed --find "$find" 2>/dev/null | grep -E -- "$pattern" >/dev/null && { pass "$what"; return 0; }
         sleep 1
     done
     fail "$what (after ${limit}s no /$pattern/ in the tree)"
@@ -355,18 +371,16 @@ for node in json.load(sys.stdin):
     omabox pointer -b "$BOX" --window omaseed -- move $at >/dev/null 2>&1 || true
 }
 
-# no_tree "WHAT" STRING: the window's tree, as text, doesn't hold STRING.
+# no_tree "WHAT" STRING: no node of the window's tree holds STRING.
 no_tree() {
-    if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F -- "$2" >/dev/null; then
-        fail "$1 ($2 is in the window's tree)"
-    else
-        pass "$1"
-    fi
+    absent "$2" || fail "$1 ($WHY)"
+    pass "$1"
 }
 
 # no_text "WHAT" TEXT: the window doesn't show TEXT.
 no_text() {
-    if find_text "$2"; then fail "$1 (\"$2\" is in the window)"; else pass "$1"; fi
+    absent "$2" || fail "$1 ($WHY)"
+    pass "$1"
 }
 
 # open_move QUERY DEST N: the cursor on QUERY's torrent, shift+m, DEST typed over the field;
@@ -765,13 +779,12 @@ expect_disk "/tmp/fast/spare/inner, emptied by the move back, is gone" ! /tmp/fa
 expect_disk "and /tmp/fast/spare" ! /tmp/fast/spare
 expect_disk "/tmp/fast, above it, stays" -d /tmp/fast
 # A quick move back leaves only the strip, which goes by itself; one that ran past 3 s leaves a
-# summary to close. Either way nothing of it is left over the next step. (grep reads the whole
-# tree: with -q, pipefail would count the tree's broken pipe.)
+# summary to close. Either way nothing of it is left over the next step.
 for _ in $(seq 1 15); do
-    omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep '"close"' >/dev/null || break
+    find_text '"close"' || break
     sleep 1
 done
-if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep '"close"' >/dev/null; then press close; fi
+if find_text '"close"'; then press close; fi
 
 if [ "$FROM" = loose ]; then
     echo
@@ -992,10 +1005,10 @@ done
 if [ "$(copy_field "Copy Resume" progress)" = 1 ]; then pass "Copy Resume is whole there"; else fail "Copy Resume is not whole there: $(copy_field "Copy Resume" state)"; fi
 shot "After the restart: Copy Resume at ~/copy/dst, its source copy gone." resumed
 for _ in $(seq 1 10); do
-    omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep '"close"' >/dev/null && break
+    find_text '"close"' && break
     sleep 1
 done
-if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep '"close"' >/dev/null; then press close; fi
+if find_text '"close"'; then press close; fi
 keys Escape
 
 # Out of the next steps' way: the seven go, and their folders.
@@ -1042,7 +1055,7 @@ expect_text "…and says why" "it is not selected" 5
 shot "The cursor one row down: the strip offers show, a dim line under its words, \"it is not selected\" (C30 F8, F10)." show
 press show
 expect_text "show put the cursor back on it" "Handheld Pack 040" 5
-for _ in $(seq 1 10); do omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F 'button "show"' >/dev/null || break; sleep 0.5; done
+for _ in $(seq 1 10); do find_text 'button "show"' || break; sleep 0.5; done
 no_tree "…and show went (F11)" 'button "show"'
 keys Escape
 no_text "esc closed the strip" "Handheld Pack 040 moved to $SEL/one"
@@ -1201,15 +1214,11 @@ keys Down
 expect_text "↓ opens the places" "fill in" 10
 # The rows the list shows, and which one is current ([selected]), from the window's tree.
 place_rows() {
-    omabox tree -b "$BOX" --window omaseed 2>/dev/null | python3 -c '
+    omabox tree -b "$BOX" --window omaseed --find "list item" 2>/dev/null | python3 -c '
 import re, sys
-inside = False
-for line in sys.stdin:
-    if "dialog \"Move Short Film 020\"" in line:
-        inside = True
-    elif inside and re.match(r"  \S", line):
-        break
-    m = re.search(r"list item \"([^\"]+)\"( \[selected\])?", line) if inside else None
+for line in sys.stdin: # each row after its ancestors
+    inside = "dialog \"Move Short Film 020\"" in line
+    m = re.search(r"list item \"([^\"]+)\"( \[[^\]]*\bselected\b[^\]]*\])?", line) if inside else None
     if m:
         print(("* " if m.group(2) else "  ") + m.group(1))'
 }
@@ -1255,10 +1264,7 @@ no_text "the palette is closed" "set location"
 table_on "Short Film 021"
 keys Return
 expect_tree "the actions menu says move…" 'menu item "move…"' 10
-if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F 'menu item "move folder…"' >/dev/null; then
-    fail "the actions menu still offers move folder…"
-fi
-pass "the actions menu offers no move folder…"
+no_tree "the actions menu offers no move folder…" 'menu item "move folder…"'
 shot "The actions menu: move…, no move folder…." actions
 keys Escape
 table_on "Short Film 021"
@@ -1798,7 +1804,7 @@ else
 fi
 shot "After the recheck: Recheck Two seeding, Recheck Three stopped, Recheck Four seeding in ~/rk/locked." after
 # Move again took the summary's place, as retry does: a band it left is closed.
-if omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -F 'link "close"' >/dev/null; then press close top; fi
+if find_text 'link "close"'; then press close top; fi
 
 step "A folder qBittorrent can't write" "The box's ~/locked/music exists, read-only. The sheet warns (yellow, not a block); enter sends the smallest alone; qBittorrent answers 200 and logs \"Permission denied\"; the job stops there: \"qBittorrent can't write to …\"."
 mkdir -p "$home/locked/music"
