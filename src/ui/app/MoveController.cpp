@@ -186,6 +186,7 @@ void MoveController::setServer(const QString &serverId)
     m_recheckStarts.clear();
     m_recheckHash.clear();
     m_pending.clear();
+    m_disksWait = false;
     m_recents =
         !serverId.isEmpty() && m_hooks.loadRecents ? m_hooks.loadRecents(serverId) : QStringList();
     // C18 D8: that server's finished moves, what is past the limits dropped.
@@ -371,11 +372,7 @@ void MoveController::attachJob()
     m_job->setReplan([this](const QJsonObject &spec) { return replan(spec); });
     connect(m_job.get(), &MoveJob::queuedDropped, this, [this](const QString &title) {
         const QString why = m_dropWhy.isEmpty() ? tr("nothing in it can move any more") : m_dropWhy;
-        Q_EMIT note(tr("%1 wasn't moved: %2").arg(title, why), {}, true);
-        Q_EMIT outcome({{QStringLiteral("action"), QStringLiteral("move")},
-                        {QStringLiteral("name"), title},
-                        {QStringLiteral("failedName"), title},
-                        {QStringLiteral("cause"), why}});
+        sayDropped(title, why);
     });
     if (m_hooks.engine != nullptr) {
         m_feed = std::make_unique<core::MoveFeed>(m_hooks.engine, m_job.get());
@@ -445,6 +442,9 @@ void MoveController::onSynced()
     m_synced = true;
     if (m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated())
         ++m_blindAnswers;
+    // #388: queued, so the job reads this answer before a move starts.
+    if (m_disksWait)
+        QMetaObject::invokeMethod(this, &MoveController::disksAnswered, Qt::QueuedConnection);
     if (m_carryWait == CarryWait::Sync)
         onCarryWanted();
     // #388: a source copy whose delete waited for the server, and what waits for it. Queued: the
@@ -758,9 +758,9 @@ bool MoveController::startSpec(const QJsonObject &specIn)
     if (!asked.isEmpty())
         spec.insert(QStringLiteral("replace"), QJsonArray::fromStringList(asked));
     MovePlan plan = planFor(spec);
-    // The file lists and the server's listings first (M8, #102): it starts once they are in, and
-    // after those asked for before it.
-    if (fetchFor(plan) || !m_pending.isEmpty()) {
+    // The file lists and the server's listings first (M8, #102), and whether omaseed sees the disks
+    // (#388): it starts once they are in, and after those asked for before it.
+    if (awaitDisks() || fetchFor(plan) || !m_pending.isEmpty()) {
         if (!m_pending.contains(spec)) // asked for twice is one move
             m_pending << spec;
         return true;
@@ -865,6 +865,15 @@ void MoveController::tryPending()
     while (!waiting.isEmpty() && m_pending.isEmpty()) // one that still waits puts itself back
         startSpec(waiting.takeFirst());
     m_pending << waiting;
+}
+
+void MoveController::sayDropped(const QString &title, const QString &why)
+{
+    Q_EMIT note(tr("%1 wasn't moved: %2").arg(title, why), {}, true);
+    Q_EMIT outcome({{QStringLiteral("action"), QStringLiteral("move")},
+                    {QStringLiteral("name"), title},
+                    {QStringLiteral("failedName"), title},
+                    {QStringLiteral("cause"), why}});
 }
 
 void MoveController::rememberDestination(const QString &path)
@@ -2318,6 +2327,35 @@ bool MoveController::disksNeverKnown() const
 {
     constexpr int kAnswers = 30; // a minute or so of polls
     return m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated() && m_blindAnswers > kAnswers;
+}
+
+bool MoveController::awaitDisks()
+{
+    if (!disksUnknown() ||
+        (m_hooks.engine != nullptr && m_hooks.engine->globalState()->freeSpaceOnDisk() == 0))
+        return false;
+    m_disksWait = true;
+    return true;
+}
+
+void MoveController::disksAnswered()
+{
+    if (!m_disksWait || awaitDisks())
+        return;
+    m_disksWait = false;
+    // As a queued one (replan()): never known, it isn't sent where a file would be replaced.
+    if (disksNeverKnown() && m_features.moveReplacesFile) {
+        const QString why = namesUnchecked();
+        for (const QJsonObject &spec : std::exchange(m_pending, {}))
+            sayDropped(spec.value(QStringLiteral("title")).toString(), why);
+    }
+    ++m_planRevision;
+    Q_EMIT planChanged();
+}
+
+QString MoveController::namesUnchecked() const
+{
+    return tr("names at the destination can't be checked on %1").arg(engineName());
 }
 
 void MoveController::onCarryWanted()

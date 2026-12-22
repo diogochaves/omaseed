@@ -484,6 +484,8 @@ private:
     /// C28 (#176): deletes those of `paths` that `plan` finds replaceable; what went.
     QStringList removeReplaced(const core::MovePlan &plan, const QStringList &paths) const;
     void tryPending();
+    /// The strip and the note for a move dropped before it started, `why` it was.
+    void sayDropped(const QString &title, const QString &why);
     /// The queued move's plan now (MoveJob::setReplan): nothing while what it needs is read.
     std::optional<QJsonObject> replan(const QJsonObject &spec);
     QString m_dropWhy; ///< why replan() just dropped one, when not for its torrents
@@ -523,7 +525,7 @@ private:
     int m_historyRevision = 0;
     /// ownsMoveOf(): by server id, a line break, then the hash → when its job ended.
     QHash<QString, QDateTime> m_ownMoveEndedAt;
-    QList<QJsonObject> m_pending; ///< starts waiting for file lists or listings, in order
+    QList<QJsonObject> m_pending; ///< starts waiting for lists, listings or the disks, in order
     QStringList m_left;           ///< leaveServer()'s, by title, for setServer() to say
     int m_rechecksCut = 0;        ///< and how many rechecks it ended
     void sayLeft();
@@ -595,7 +597,13 @@ private:
     /// path come after its first answer. Given up after a while (disksNeverKnown()).
     bool disksUnknown() const;
     bool disksNeverKnown() const;
-    int m_blindAnswers = 0; ///< the server's answers without them, as m_synced
+    /// disksUnknown() for a move not started yet: planChanged says when it is over. A default
+    /// drive said to be full (0 free) tells nothing of the disks, and nothing more would come.
+    bool awaitDisks();
+    QString namesUnchecked() const; ///< why one is dropped when it is given up
+    void disksAnswered();           ///< the end of that wait, known or given up
+    bool m_disksWait = false;       ///< something waits in awaitDisks()
+    int m_blindAnswers = 0;         ///< the server's answers without them, as m_synced
     core::LooseCarry::Progress m_carryProgress;
     QDateTime m_carryStartedAt;
     qint64 m_carryStartBytes = -1;

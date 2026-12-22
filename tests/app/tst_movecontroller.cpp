@@ -865,6 +865,71 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    void aNewMoveWaitsForTheDisks_data() { aQueuedMoveWaitsForTheDisksAfterARestart_data(); }
+
+    // #388: a move asked for right after omaseed starts, before it knows whether it sees the disks:
+    // sent then, Transmission would replace the file at its target.
+    void aNewMoveWaitsForTheDisks()
+    {
+        QFETCH(const bool, replaces);
+        QFETCH(const bool, known);
+        FlatGames at;
+        lay(at);
+        const QString far = at.disks.filePath(QStringLiteral("far"));
+        FlatGames::put(far + u"/Other");
+        at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false);
+        omaseed::core::EngineFeatures features;
+        features.moveReplacesFile = replaces;
+        m_move->setFeatures(features);
+        Q_EMIT m_engine->synced(false);
+        QSignalSpy outcomes(m_move, &MoveController::outcome);
+        const auto pending = [&]() {
+            return m_move->planSelection({QStringLiteral("o1")}, far, QStringLiteral("oneFolder"))
+                .value(QStringLiteral("pending"))
+                .toBool();
+        };
+        QVERIFY(m_move->startSelection({QStringLiteral("o1")}, far, QStringLiteral("oneFolder")));
+        QTest::qWait(100);
+        QVERIFY(m_move->job()->entry(QStringLiteral("o1")) == nullptr);
+        QVERIFY(pending()); // what an agent's move waits on
+        QSignalSpy plans(m_move, &MoveController::planChanged);
+        if (known)
+            at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+        for (int poll = 0; poll < (known ? 1 : 31); ++poll)
+            Q_EMIT m_engine->synced(false);
+        QTRY_VERIFY(!plans.isEmpty());
+        QTRY_VERIFY(!pending());
+        if (replaces) {
+            QTRY_COMPARE(outcomes.size(), 1);
+            const QString cause =
+                outcomes.last().at(0).toMap().value(QStringLiteral("cause")).toString();
+            if (known)
+                QVERIFY2(cause.startsWith(QStringLiteral("Nothing to move")), qPrintable(cause));
+            else
+                QCOMPARE(cause,
+                         QStringLiteral("names at the destination can't be checked on "
+                                        "qBittorrent"));
+        }
+        QCOMPARE(m_move->job()->entry(QStringLiteral("o1")) != nullptr, !replaces);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    // #388: a full default drive is an answer too: nothing more would come to wait for.
+    void aFullDriveIsNotWaitedFor()
+    {
+        FlatGames at;
+        lay(at);
+        at.probe.setServer(at.games, 0, omaseed::core::PathMap(), false);
+        qbtfeed::serverState(*m_engine->globalState(),
+                             QJsonObject{{QStringLiteral("free_space_on_disk"), 0}});
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("o1")}, at.fast, QStringLiteral("oneFolder")));
+        QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
     void aServerThatCantListSaysSo()
     {
         ListingServer server;

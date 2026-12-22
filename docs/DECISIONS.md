@@ -4595,7 +4595,10 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
   dropped, once that is in. Until then nothing shows but the last summary. Whether omaseed sees the
   disks counts too, as in ME2; after 30 answers without it, the move goes on as one on a server whose
   disks aren't seen, but on an engine that replaces a file at the target (Transmission) it is
-  dropped, and said: "names at the destination can't be checked on Transmission".
+  dropped, and said: "names at the destination can't be checked on Transmission". A new move of a
+  selection, a move back and a retry, asked for before the disks are known, wait and end the same way;
+  an agent's gets no ask before it. A folder's start doesn't wait: its sheet says the names can't be
+  checked and that a file there may be replaced.
 ## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.

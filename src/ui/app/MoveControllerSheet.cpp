@@ -1763,7 +1763,8 @@ QVariantMap MoveController::planBackOf(const QString &id, const QString &only, b
     const MovePlan plan = planFor(spec);
     const bool fetching = fetchFor(plan);
     QVariantMap words = selectionWords(plan, spec);
-    words.insert(QStringLiteral("pending"), fetching || roomPending(roomFolders(plan, QString())));
+    words.insert(QStringLiteral("pending"),
+                 awaitDisks() || fetching || roomPending(roomFolders(plan, QString())));
     return words;
 }
 
@@ -1857,7 +1858,7 @@ std::optional<QJsonObject> MoveController::replan(const QJsonObject &spec)
     if (!m_synced || disksUnknown())
         return std::nullopt;
     if (disksNeverKnown() && m_features.moveReplacesFile) {
-        m_dropWhy = tr("names at the destination can't be checked on %1").arg(engineName());
+        m_dropWhy = namesUnchecked();
         return QJsonObject();
     }
     const MovePlan plan = planFor(spec);
@@ -1876,9 +1877,10 @@ QVariantMap MoveController::planSelection(const QStringList &hashes,
     const MovePlan plan = planFor(spec);
     const bool fetching = fetchFor(plan);
     QVariantMap words = selectionWords(plan, spec);
-    // C45 V15 (#293): an agent's move waits for the plan's every check before it asks.
+    // C45 V15 (#293): an agent's move waits for the plan's every check before it asks, and to know
+    // whether omaseed sees the disks (#388).
     words.insert(QStringLiteral("pending"),
-                 fetching || roomPending(roomFolders(plan, plan.newPath())));
+                 awaitDisks() || fetching || roomPending(roomFolders(plan, plan.newPath())));
     return words;
 }
 

@@ -69,7 +69,7 @@ struct Qbt
     QHash<QString, QString> savePath;
     /// #325: a torrent's size when it is incomplete (only kFileSize of it on disk).
     QHash<QString, qint64> fullSize;
-    /// The server's free_space_on_disk; -1 reads the temporary folder's drive.
+    /// The server's free_space_on_disk; -1 reads the temporary folder's drive, -2 says none.
     qint64 freeOnDisk = -1;
     /// C56 RF7: preallocate_all in its preferences; -1 leaves it out.
     int preallocate = -1;
@@ -122,7 +122,9 @@ struct Qbt
                 {QStringLiteral("server_state"),
                  QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
                              {QStringLiteral("free_space_on_disk"),
-                              freeOnDisk >= 0 ? freeOnDisk : QStorageInfo(lib).bytesAvailable()}}},
+                              freeOnDisk >= 0    ? freeOnDisk
+                              : freeOnDisk == -2 ? -1
+                                                 : QStorageInfo(lib).bytesAvailable()}}},
                 {QStringLiteral("torrents"), torrents}};
             return httpResponse(200, "OK", QJsonDocument(body).toJson(QJsonDocument::Compact));
         }
@@ -254,6 +256,7 @@ private slots:
     void movesOffIsNotAllowed();
     void askedAllowedStartsAJobByAnAgent();
     void aPlanThatCantMoveIsRefused();
+    void aMoveWaitsUntilTheDisksAreKnown();
     void moveBack();
     void dryRunAsksNothing();
     void busUsage();
@@ -396,6 +399,34 @@ void TestAppAgentMove::movesOffIsNotAllowed()
              qPrintable(messageOf(object)));
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
+}
+
+// #388: right after a start omaseed doesn't know yet whether it sees the disks. The word waits for
+// that, then finds the name already there.
+void TestAppAgentMove::aMoveWaitsUntilTheDisksAreKnown()
+{
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString music = m_home->path() + QStringLiteral("/music");
+    QFile there(music + QStringLiteral("/Lantern Festival"));
+    QVERIFY(there.open(QIODevice::WriteOnly) && there.write("other") == 5);
+    there.close();
+    m_qbt.freeOnDisk = -2; // not said
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->freeSpaceOnDisk() == -1, 5000);
+    const auto pending = begin(*m_service, dryRunOf(moveLine({kLantern}, music)));
+    QTest::qWait(400);
+    QVERIFY2(pending->replies == 0, qPrintable(pending->json));
+    m_qbt.freeOnDisk = -1;
+    const QJsonObject object = finish(pending);
+    QCOMPARE(codeOf(object), QStringLiteral("refused"));
+    const QJsonArray failed = object.value(QLatin1String("failed")).toArray();
+    QCOMPARE(failed.size(), 1);
+    QVERIFY2(failed.first()
+                 .toObject()
+                 .value(QLatin1String("message"))
+                 .toString()
+                 .contains(QStringLiteral("already")),
+             qPrintable(compact(object)));
 }
 
 // C45 V15, V17: the ask says where, how much and the room; allowed, the job starts and the word
