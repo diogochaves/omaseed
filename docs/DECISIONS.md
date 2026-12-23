@@ -4689,3 +4689,5 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
   server not probed yet is taken for a current one. Added trackers are decoded once, and go as they are.
 - **QB2.** An infinite ratio passes no milestone and is not kept as the ratio before: qBittorrent has one only
   while none of a torrent's data is there or downloaded, so mid-recheck, and it then comes back as it was.
+- **QB3.** A lookup's source is escaped once more for 5.2.0 to 5.3.0 only, whose Web API decodes it twice
+  (5.3.1 fixed that). Read in its source: neither runs here.

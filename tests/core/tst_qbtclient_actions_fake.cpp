@@ -175,6 +175,8 @@ private slots:
     void fetchMetadataTellsLookingFromDone();
     void fetchMetadataOfALinkStillDownloading();
     void fetchMetadataNotFoundIsAnError();
+    void fetchMetadataKeepsATrackersQuery_data();
+    void fetchMetadataKeepsATrackersQuery();
     void addUrlsSendsFilePrioritiesAndStopCondition();
     void skipCheckingFollowsTheApiVersion_data();
     void skipCheckingFollowsTheApiVersion();
@@ -228,6 +230,44 @@ void TestQbtClientActionsFake::fetchMetadataTellsLookingFromDone()
     // The magnet's own '&' and '=' stay inside `source`.
     const QUrlQuery form(QString::fromUtf8(server.requests.at(0).body));
     QCOMPARE(form.queryItemValue(QStringLiteral("source"), QUrl::FullyDecoded), magnet);
+}
+
+void TestQbtClientActionsFake::fetchMetadataKeepsATrackersQuery_data()
+{
+    // By qBittorrent's source: 5.2.0 to 5.3.0 decode `source` once more after the form, and 5.3.1,
+    // with 5.3.0's Web API version, doesn't.
+    QTest::addColumn<QByteArray>("version");
+    QTest::addColumn<bool>("decodesAgain");
+    QTest::newRow("5.2.0") << QByteArrayLiteral("v5.2.0") << true;
+    QTest::newRow("5.2.3") << QByteArrayLiteral("v5.2.3") << true;
+    QTest::newRow("5.3.0") << QByteArrayLiteral("v5.3.0") << true;
+    QTest::newRow("5.3.1") << QByteArrayLiteral("v5.3.1") << false;
+    QTest::newRow("5.4.0") << QByteArrayLiteral("v5.4.0") << false;
+}
+
+void TestQbtClientActionsFake::fetchMetadataKeepsATrackersQuery()
+{
+    QFETCH(QByteArray, version);
+    QFETCH(bool, decodesAgain);
+    FakeServer server;
+    server.setHandler([&version](const Recorded &request, int) {
+        if (request.target.endsWith("app/version"))
+            return httpResponse(200, "OK", version);
+        if (request.target.endsWith("app/webapiVersion"))
+            return httpResponse(200, "OK", "2.16.2");
+        return httpResponse(202, "Accepted", "{}");
+    });
+    QbtClient client;
+    client.setBaseUrl(server.url());
+    QVERIFY(!await(this, client.probe()).isError());
+    // The tracker's own "&passkey" would end the magnet's `tr` once decoded too soon.
+    const QString magnet =
+        QStringLiteral("magnet:?xt=urn:btih:f43d3b0a927b9662dbb640d24793a1726aaa4c61"
+                       "&tr=https%3A%2F%2Ft.example%2Fannounce%3Fuid%3D7%26passkey%3Dabc");
+    QVERIFY(!await(this, client.torrentsFetchMetadata(magnet)).isError());
+    const QString sent = QUrlQuery(QString::fromUtf8(server.requests.constLast().body))
+                             .queryItemValue(QStringLiteral("source"), QUrl::FullyDecoded);
+    QCOMPARE(decodesAgain ? QUrl::fromPercentEncoding(sent.toLatin1()) : sent, magnet);
 }
 
 // A link qBittorrent is still downloading answers 202 `{}`, forever if the link is dead.

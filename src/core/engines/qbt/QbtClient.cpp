@@ -1477,7 +1477,11 @@ Reply<QbtClient::FetchedMetadata> *QbtClient::torrentsFetchMetadata(const QStrin
     RequestSpec spec;
     spec.verb = QStringLiteral("POST");
     spec.path = QStringLiteral("torrents/fetchMetadata");
-    addItem(spec.form, QStringLiteral("source"), source);
+    // 5.2.0 to 5.3.0 decode it once more: a magnet's tracker then lost what follows its first '&',
+    // and the add used that one. 5.3.1 has 5.3.0's Web API version, so app/version tells.
+    const bool again =
+        m_serverVersion >= QVersionNumber(5, 2, 0) && m_serverVersion < QVersionNumber(5, 3, 1);
+    addItem(spec.form, QStringLiteral("source"), again ? decodedAgain(source) : source);
     if (!downloader.isEmpty())
         addItem(spec.form, QStringLiteral("downloader"), downloader);
     // Asking again is how this call is used, so a lost answer is simply the next poll's job.

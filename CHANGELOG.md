@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **A magnet's tracker keeps its passkey on qBittorrent 5.2 to 5.3.0.** One after another value in the
+  tracker's address (`?uid=…&passkey=…`) was lost once the file list had come before the add, and the
+  tracker refused the torrent. (#391)
 - **An infinite ratio on qBittorrent reads as one.** A torrent added over files that were there, while it is
   rechecked, showed 0.00 and sorted last, and could then be told as paid back, at 2× and at 5× though it
   had passed them long ago. It is shown as ∞, and a recheck announces nothing. (#391)
