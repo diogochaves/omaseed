@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **omaseed waits for a Deluge daemon that is down when it starts.** Started, or switched to that server, while
+  the daemon was stopped, it took deluge-web's answer for a version too old and never asked again, also
+  once the daemon was back. The server sheet's daemon step no longer takes such a daemon as connected. (#392)
 - **Files brought back or prioritised in groups all get their priority on Deluge.** Bringing back files that
   had different priorities, or "by shown file order", kept only the last group's change, so the others
   stayed skipped. (#392)

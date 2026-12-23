@@ -8,6 +8,7 @@
 
 #include "FakeDeluge.hpp"
 
+#include "core/ErrorWords.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/engines/deluge/DelugeEngine.hpp"
 #include "core/engines/deluge/DelugeRpc.hpp"
@@ -74,6 +75,7 @@ private Q_SLOTS:
     void probeReadsVersionPluginsAndLibtorrent();
     void probeRefusesADelugeOlderThan21();
     void probeWithoutADaemon();
+    void aDaemonThatIsDownIsNoDaemon();
     void theDaemonStep();
 
     // the poll
@@ -405,6 +407,39 @@ void TestDelugeEngine::probeWithoutADaemon()
     QVERIFY2(info.isValid(), qPrintable(info.error().toString()));
     QCOMPARE(m_web->callsOf(QStringLiteral("web.connect")).size(), 1);
     QCOMPARE(m_web->callsOf(QStringLiteral("web.connect")).first().params, QJsonArray({kHost}));
+    QVERIFY(m_engine->daemonConnected());
+}
+
+void TestDelugeEngine::aDaemonThatIsDownIsNoDaemon()
+{
+    // As deluge-web 2.2 answers once deluged has gone: web.connect fails with neither a result
+    // nor an error, and a call to the daemon then breaks inside deluge-web.
+    m_daemon->connected = false;
+    m_web->answer = [this](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method == QLatin1String("web.connect") && !m_daemon->connected)
+            return QJsonValue();
+        if (method == QLatin1String("daemon.get_version") && !m_daemon->connected)
+            return errorOf(3,
+                           QStringLiteral("AttributeError: 'NoneType' object has no attribute "
+                                          "'send_request'"));
+        return m_daemon->answer(method, params);
+    };
+    m_engine->setDaemon(kHost);
+    Result<ServerInfo> info = wait(m_engine->probe());
+    // No daemon, asked again later: any other Conflict here is a version too old for omaseed,
+    // and SyncEngine stops for good on it.
+    QVERIFY2(ErrorWords::isNoDaemon(info.error()), qPrintable(info.error().toString()));
+    QVERIFY(!m_engine->daemonConnected());
+
+    // The daemon step on it fails as well.
+    const Result<Done> step = wait(m_engine->connectDaemon(kHost));
+    QCOMPARE(step.error().kind(), ApiError::Kind::Conflict);
+    QVERIFY(!m_engine->daemonConnected());
+
+    // Started again: the next probe connects it.
+    m_daemon->connected = true;
+    info = wait(m_engine->probe());
+    QVERIFY2(info.isValid(), qPrintable(info.error().toString()));
     QVERIFY(m_engine->daemonConnected());
 }
 

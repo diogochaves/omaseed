@@ -103,6 +103,16 @@ QByteArray torrentOf(const QByteArray &info, const QString &magnet)
     return out + QByteArrayLiteral("4:info") + info + QByteArrayLiteral("e");
 }
 
+/// `method` found deluge-web without a daemon (ErrorWords::isNoDaemon reads these words). From
+/// web.connect that is any answer but the daemon's methods: for a daemon it couldn't reach it is a
+/// null, with no error (Deluge 2.2).
+ApiError noDaemon(const char *method)
+{
+    return ApiError(ApiError::Kind::Conflict,
+                    QStringLiteral("%1: deluge-web isn't connected to a Deluge daemon")
+                        .arg(QLatin1String(method)));
+}
+
 } // namespace
 
 /// One magnet's lookup: the call in flight, and what it brought.
@@ -414,14 +424,16 @@ Reply<Done> *DelugeEngine::connectDaemon(const QString &hostId)
     QPointer<DelugeEngine> self(this);
     return mapReply<Done>(m_rpc->call(QStringLiteral("web.connect"), {hostId}),
                           this,
-                          [self, hostId](const QJsonValue &) {
+                          [self, hostId](const QJsonValue &methods) {
+                              if (!methods.isArray())
+                                  return Result<Done>(noDaemon("web.connect"));
                               if (!self.isNull()) {
                                   // Another daemon's torrents are another library.
                                   self->forget();
                                   self->m_hostId = hostId;
                                   self->setDaemonConnected(true);
                               }
-                              return Done{};
+                              return Result<Done>(Done{});
                           });
 }
 
@@ -449,14 +461,18 @@ Reply<ServerInfo> *DelugeEngine::probe()
                 return settled<QJsonValue>(QJsonValue(true));
             if (m_hostId.isEmpty()) {
                 setDaemonConnected(false);
-                return settled<QJsonValue>(
-                    ApiError(ApiError::Kind::Conflict,
-                             QStringLiteral("web.connected: deluge-web isn't connected to a "
-                                            "Deluge daemon")));
+                return settled<QJsonValue>(noDaemon("web.connected"));
             }
             // Nobody has a daemon there: the server's own is connected (K10).
             m_lastReconnectAt = m_now();
-            return m_rpc->call(QStringLiteral("web.connect"), {m_hostId});
+            return mapReply<QJsonValue>(m_rpc->call(QStringLiteral("web.connect"), {m_hostId}),
+                                        this,
+                                        [this](const QJsonValue &methods) {
+                                            if (methods.isArray())
+                                                return Result<QJsonValue>(methods);
+                                            setDaemonConnected(false);
+                                            return Result<QJsonValue>(noDaemon("web.connect"));
+                                        });
         });
     return then<QJsonValue, ServerInfo>(connected, [this](const QJsonValue &) {
         const QList<Reply<QJsonValue> *> calls{
@@ -582,9 +598,7 @@ Reply<SyncDelta> *DelugeEngine::sync(int cursor)
             if (!poll.connected) {
                 setDaemonConnected(false);
                 reconnectStored();
-                return settled<Results>(ApiError(ApiError::Kind::Conflict,
-                                                 QStringLiteral("web.update_ui: deluge-web isn't "
-                                                                "connected to a Deluge daemon")));
+                return settled<Results>(noDaemon("web.update_ui"));
             }
             setDaemonConnected(true);
             setLabelPlugin(poll.labelPlugin);
