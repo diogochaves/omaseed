@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A magnet typed in again while another add waits for its list gets its own list back.** Its file list went and
+  never came again, so its add took every file. (#408)
 - **Closing one add sheet leaves the other one's magnet looked up.** The main window's sheet and the add window's
   share the lookup, and either one ended it when it closed: the other's file list never came. (#408)
 - **Space by drive holds one reading at a time.** With a mount that hangs, each time Space was opened again another

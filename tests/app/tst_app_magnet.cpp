@@ -737,9 +737,11 @@ void TestAppMagnet::anAddWaitsForALookupLetGo_data()
 {
     QTest::addColumn<bool>("other");  // the other sheet's lookup took over; or the sheet closed
     QTest::addColumn<bool>("listed"); // and its list is in
-    QTest::newRow("another magnet looked up since") << true << false;
-    QTest::newRow("another magnet's list in since") << true << true;
-    QTest::newRow("nothing looked up since") << false << false;
+    QTest::addColumn<bool>("typed");  // and its field is typed in while the add waits
+    QTest::newRow("another magnet looked up since") << true << false << true;
+    QTest::newRow("another magnet's list in since") << true << true << false;
+    QTest::newRow("another magnet's list in since, typed in again") << true << true << true;
+    QTest::newRow("nothing looked up since") << false << false << false;
 }
 
 // #193, #408: qBittorrent can't end a lookup, so one omaseed let go of may still run when its
@@ -749,6 +751,7 @@ void TestAppMagnet::anAddWaitsForALookupLetGo()
 {
     QFETCH(bool, other);
     QFETCH(bool, listed);
+    QFETCH(bool, typed);
     MagnetServer server;
     server.lookingFor = 1000;
     App app;
@@ -772,8 +775,9 @@ void TestAppMagnet::anAddWaitsForALookupLetGo()
     }
     app.addTorrent(first);
     QVERIFY(app.addWaitsForList());
-    if (other && !listed) { // typed on in the other sheet
-        app.stopMetadataLookup();
+    if (typed) { // the field is read again: its addable has no list any more
+        if (!listed)
+            app.stopMetadataLookup(second);
         app.lookUpMetadata(second);
     }
     QCOMPARE(app.addLookup()->source(), samplerMagnet());
@@ -785,12 +789,15 @@ void TestAppMagnet::anAddWaitsForALookupLetGo()
     QVERIFY(finished.first().at(0).toBool());
     QVERIFY(!app.addWaitsForList());
     if (other) {
-        QTRY_COMPARE_WITH_TIMEOUT(lists.count(), 1, 3000);
-        QCOMPARE(lists.first().first().toMap().value(QStringLiteral("value")),
-                 second.value(QStringLiteral("value")));
+        QTRY_COMPARE_WITH_TIMEOUT(lists.count(), listed && typed ? 2 : 1, 3000);
+        for (const QList<QVariant> &list : std::as_const(lists)) {
+            QCOMPARE(list.first().toMap().value(QStringLiteral("value")),
+                     second.value(QStringLiteral("value")));
+            QVERIFY(!list.first().toMap().value(QStringLiteral("token")).toString().isEmpty());
+        }
         const qsizetype add = positions(server, "torrents/add").first();
         // The list it had, with the choices made in it, is left as it is.
-        QCOMPARE(positions(server, "torrents/fetchMetadata").last() > add, !listed);
+        QCOMPARE(positions(server, "torrents/fetchMetadata").last() > add, typed);
     } else {
         QCOMPARE(lists.count(), 0);
         QCOMPARE(app.addLookup()->phase(), MetadataLookup::Phase::Idle);

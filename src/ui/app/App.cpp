@@ -3608,8 +3608,11 @@ void App::lookUpMetadata(const QVariantMap &addable)
         m_lookupToken.clear();
     m_lookupAddable = addable;
     // #408: an add waits on the lookup of another magnet: this one's turn comes when it is out.
-    if (!m_addsAfterLookup.isEmpty() && key != m_addLookup->key())
+    // Asked without a list, it has none to keep (its field was typed in again).
+    if (!m_addsAfterLookup.isEmpty() && key != m_addLookup->key()) {
+        m_lookupToken.clear();
         return;
+    }
     // The same magnet, its list already in (the field was read again, say, after a keystroke
     // past the hash): the same files under the same token, so the choices made stay.
     if (key == m_addLookup->key() && m_addLookup->phase() == MetadataLookup::Phase::Done) {
