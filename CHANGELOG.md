@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **HTTP sources and trackers with escapes like `%20` can be added and removed on qBittorrent.** A source with
+  one was refused as not valid, or added as another address, and one with a space couldn't be removed; a
+  tracker with one stayed although omaseed said nothing. (#391)
 - **omaseed waits for a Deluge daemon that is down when it starts.** Started, or switched to that server, while
   the daemon was stopped, it took deluge-web's answer for a version too old and never asked again, also
   once the daemon was back. The server sheet's daemon step no longer takes such a daemon as connected. (#392)

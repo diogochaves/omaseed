@@ -170,6 +170,8 @@ private slots:
     void banPeersSendsPipedPeers();
     void setSpeedLimitsModeSendsTheMode();
     void webSeedWritesSendTheHashAndTheUrls();
+    void webSeedsKeepTheirPercentEscapes();
+    void removedTrackersKeepTheirPercentEscapes();
     void fetchMetadataTellsLookingFromDone();
     void fetchMetadataOfALinkStillDownloading();
     void fetchMetadataNotFoundIsAnError();
@@ -368,6 +370,78 @@ void TestQbtClientActionsFake::seedModeSupportFollowsTheApiVersion()
     QVERIFY(!QbtClient::supportsSeedMode(QStringLiteral("nonsense")));
 }
 
+/// The URLs of a '|' list as qBittorrent reads them: decoded once with the form, then each once
+/// more (torrentscontroller.cpp, validateWebSeedUrl and removeTrackersAction).
+static QStringList urlsAsTheServerReads(const QByteArray &body, const QString &key)
+{
+    const QString value =
+        QUrlQuery(QString::fromUtf8(body)).queryItemValue(key, QUrl::FullyDecoded);
+    QStringList urls;
+    for (const QString &item : value.split(QLatin1Char('|')))
+        urls.append(QUrl::fromPercentEncoding(item.toLatin1()));
+    return urls;
+}
+
+void TestQbtClientActionsFake::webSeedsKeepTheirPercentEscapes()
+{
+    FakeServer server;
+    server.setHandler([](const Recorded &, int) { return httpResponse(200, "OK", ""); });
+    QbtClient client;
+    client.setBaseUrl(server.url());
+
+    const QString space = QStringLiteral("https://mirror.example/My%20Film/");
+    const QString plus = QStringLiteral("https://mirror.example/a%2Bb/");
+    // As the server lists the first: QUrl::toString() shows its space.
+    const QString listed = QStringLiteral("https://mirror.example/My Film/");
+    const QString urls = QStringLiteral("urls");
+    QVERIFY(
+        !await(this, client.torrentsAddWebSeeds(QStringLiteral("h1"), {space, plus})).isError());
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(0).body, urls), QStringList({space, plus}));
+    QVERIFY(!await(this, client.torrentsRemoveWebSeeds(QStringLiteral("h1"), {listed, plus}))
+                 .isError());
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(1).body, urls), QStringList({space, plus}));
+    QVERIFY(!await(this, client.torrentsEditWebSeed(QStringLiteral("h1"), listed, plus)).isError());
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(2).body, QStringLiteral("origUrl")),
+             QStringList({space}));
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(2).body, QStringLiteral("newUrl")),
+             QStringList({plus}));
+}
+
+void TestQbtClientActionsFake::removedTrackersKeepTheirPercentEscapes()
+{
+    // From 5.0.4 on the server decodes each URL again; 5.0.3 and older take them as they are,
+    // with the same Web API version (2.11.2): only app/version tells.
+    QString version = QStringLiteral("v5.0.4");
+    FakeServer server;
+    server.setHandler([&version](const Recorded &request, int) {
+        if (request.target.endsWith("app/version"))
+            return httpResponse(200, "OK", version.toUtf8());
+        if (request.target.endsWith("app/webapiVersion"))
+            return httpResponse(200, "OK", "2.11.2");
+        return httpResponse(200, "OK", "");
+    });
+    QbtClient client;
+    client.setBaseUrl(server.url());
+    const QStringList urls{QStringLiteral("https://t.example/announce/k%2B3y"),
+                           QStringLiteral("udp://a.example:1337/announce")};
+    const auto sent = [&]() {
+        if (await(this, client.torrentsRemoveTrackers(QStringLiteral("h1"), urls)).isError())
+            return QByteArray();
+        return server.requests.constLast().body;
+    };
+
+    // Before the first probe the server is taken for a current one.
+    QCOMPARE(urlsAsTheServerReads(sent(), QStringLiteral("urls")), urls);
+    QVERIFY(!await(this, client.probe()).isError());
+    QCOMPARE(urlsAsTheServerReads(sent(), QStringLiteral("urls")), urls);
+
+    version = QStringLiteral("v5.0.3");
+    QVERIFY(!await(this, client.probe()).isError());
+    QCOMPARE(QUrlQuery(QString::fromUtf8(sent()))
+                 .queryItemValue(QStringLiteral("urls"), QUrl::FullyDecoded),
+             urls.join(QLatin1Char('|')));
+}
+
 void TestQbtClientActionsFake::webSeedWritesSendTheHashAndTheUrls()
 {
     FakeServer server;
@@ -390,18 +464,18 @@ void TestQbtClientActionsFake::webSeedWritesSendTheHashAndTheUrls()
     const QUrlQuery add(QString::fromUtf8(server.requests.at(0).body));
     QCOMPARE(add.queryItemValue(QStringLiteral("hash"), QUrl::FullyDecoded), QStringLiteral("h1"));
     // The second URL's own '&' and '=' stay inside `urls`.
-    QCOMPARE(add.queryItemValue(QStringLiteral("urls"), QUrl::FullyDecoded),
-             first + QLatin1Char('|') + second);
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(0).body, QStringLiteral("urls")),
+             QStringList({first, second}));
 
     QCOMPARE(server.requests.at(1).target, QByteArrayLiteral("/api/v2/torrents/editWebSeed"));
-    const QUrlQuery edit(QString::fromUtf8(server.requests.at(1).body));
-    QCOMPARE(edit.queryItemValue(QStringLiteral("origUrl"), QUrl::FullyDecoded), first);
-    QCOMPARE(edit.queryItemValue(QStringLiteral("newUrl"), QUrl::FullyDecoded), second);
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(1).body, QStringLiteral("origUrl")),
+             QStringList({first}));
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(1).body, QStringLiteral("newUrl")),
+             QStringList({second}));
 
     QCOMPARE(server.requests.at(2).target, QByteArrayLiteral("/api/v2/torrents/removeWebSeeds"));
-    const QUrlQuery remove(QString::fromUtf8(server.requests.at(2).body));
-    QCOMPARE(remove.queryItemValue(QStringLiteral("urls"), QUrl::FullyDecoded),
-             first + QLatin1Char('|') + second);
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(2).body, QStringLiteral("urls")),
+             QStringList({first, second}));
 }
 
 void TestQbtClientActionsFake::addTrackersSendsOneUrlPerLine()
@@ -505,8 +579,9 @@ void TestQbtClientActionsFake::removeTrackersSendsTheHashAndPipedUrls()
     QCOMPARE(server.requests.at(0).target, QByteArrayLiteral("/api/v2/torrents/removeTrackers"));
     const QUrlQuery body(QString::fromUtf8(server.requests.at(0).body));
     QCOMPARE(body.queryItemValue(QStringLiteral("hash"), QUrl::FullyDecoded), QStringLiteral("h1"));
-    QCOMPARE(body.queryItemValue(QStringLiteral("urls"), QUrl::FullyDecoded),
-             QStringLiteral("udp://a.example:1337/announce|https://b.example/announce"));
+    QCOMPARE(urlsAsTheServerReads(server.requests.at(0).body, QStringLiteral("urls")),
+             QStringList({QStringLiteral("udp://a.example:1337/announce"),
+                          QStringLiteral("https://b.example/announce")}));
 }
 
 void TestQbtClientActionsFake::setPreferencesSendsOnlyTheChangedKeysAsJson()

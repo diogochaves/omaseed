@@ -72,7 +72,9 @@
 //   POST torrents/editWebSeed           torrentsEditWebSeed(hash, origUrl, newUrl) -- 409
 //                                          when origUrl is not one of the torrent's
 //   POST torrents/removeWebSeeds        torrentsRemoveWebSeeds(hash, urls)  -- '|'-joined
-//   (the three web seed writes: checked by hand on the 5.2.3 playground, API 2.15.1)
+//   (the three web seed writes: checked by hand on the 5.2.3 playground, API 2.15.1; every
+//   version that has them, 5.1.0 on, percent-decodes each URL once more after the form, and so
+//   does removeTrackers from 5.0.4 on: #391)
 //   POST transfer/banPeers              transferBanPeers(peers)          -- '|'-joined host:port
 //   POST torrents/setCategory           torrentsSetCategory(hashes, category)
 //   POST torrents/createCategory        torrentsCreateCategory(name, savePath)
@@ -146,6 +148,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QVersionNumber>
 
 #include <chrono>
 #include <functional>
@@ -593,6 +596,8 @@ private:
     QString m_password;
     QString m_pinnedCertificate;
     AuthState m_authState = AuthState::Unknown;
+    /// app/version of the last probe; null before one, when the server is taken for a current one.
+    QVersionNumber m_serverVersion;
 
     std::chrono::milliseconds m_timeout{15000};
     std::chrono::milliseconds m_retryBackoff{500};

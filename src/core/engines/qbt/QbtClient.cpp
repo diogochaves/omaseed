@@ -38,6 +38,47 @@ void addItem(QUrlQuery &query, const QString &key, const QString &value)
                        QString::fromLatin1(QUrl::toPercentEncoding(value)));
 }
 
+/// A value qBittorrent percent-decodes once more, after the form has been: escaped a time more, so
+/// its own escapes reach the server (#391).
+QString decodedAgain(const QString &value)
+{
+    return QString::fromLatin1(QUrl::toPercentEncoding(value));
+}
+
+/// `urls` as one '|' list whose items the server decodes again.
+QString decodedAgain(const QStringList &urls)
+{
+    QStringList items;
+    items.reserve(urls.size());
+    for (const QString &url : urls)
+        items.append(decodedAgain(url));
+    return items.join(QLatin1Char('|'));
+}
+
+/// A web seed as the server takes it. It lists one with QUrl::toString(), which shows "%20" as a
+/// space, and refuses a space when the URL comes back.
+QString webSeedUrl(const QString &url)
+{
+    const QByteArray encoded = QUrl(url).toEncoded();
+    return encoded.isEmpty() ? url : QString::fromLatin1(encoded);
+}
+
+QStringList webSeedUrls(const QStringList &urls)
+{
+    QStringList out;
+    out.reserve(urls.size());
+    for (const QString &url : urls)
+        out.append(webSeedUrl(url));
+    return out;
+}
+
+/// "v5.3.1" → 5.3.1; null when there is no number.
+QVersionNumber versionNumber(const QString &version)
+{
+    return QVersionNumber::fromString(version.startsWith(QLatin1Char('v')) ? version.mid(1)
+                                                                           : version);
+}
+
 QString firstLine(const QByteArray &body)
 {
     QString text = QString::fromUtf8(body).trimmed();
@@ -260,6 +301,7 @@ void QbtClient::setBaseUrl(const QUrl &baseUrl)
     if (m_baseUrl == baseUrl)
         return;
     m_baseUrl = baseUrl;
+    m_serverVersion = {};
     // Every job builds its URL when it is sent, so anything still queued, waiting for a
     // login or backing off would otherwise go to the new server with the old server's
     // intent (a delete, a setLocation, a torrent id). Drop it all instead.
@@ -1058,6 +1100,7 @@ Reply<ServerInfo> *QbtClient::probe()
         }
         if (--(*pending) > 0)
             return;
+        m_serverVersion = versionNumber(info->version);
         Q_EMIT serverInfoChanged(info->version, info->apiVersion);
         if (!guard.isNull())
             guard->complete(Result<ServerInfo>(*info));
@@ -1129,7 +1172,10 @@ Reply<QByteArray> *QbtClient::torrentsRemoveTrackers(const QString &hash, const 
 {
     QUrlQuery form;
     addItem(form, QStringLiteral("hash"), hash);
-    addItem(form, QStringLiteral("urls"), urls.join(QLatin1Char('|')));
+    // 5.0.3 and older take each URL as it is, and a miss is no error. Their Web API version is
+    // 5.0.4's (2.11.2), so app/version tells.
+    const bool asIs = !m_serverVersion.isNull() && m_serverVersion < QVersionNumber(5, 0, 4);
+    addItem(form, QStringLiteral("urls"), asIs ? urls.join(QLatin1Char('|')) : decodedAgain(urls));
     return post(QStringLiteral("torrents/removeTrackers"), form);
 }
 
@@ -1145,7 +1191,7 @@ Reply<QByteArray> *QbtClient::torrentsAddWebSeeds(const QString &hash, const QSt
 {
     QUrlQuery form;
     addItem(form, QStringLiteral("hash"), hash);
-    addItem(form, QStringLiteral("urls"), urls.join(QLatin1Char('|')));
+    addItem(form, QStringLiteral("urls"), decodedAgain(webSeedUrls(urls)));
     return post(QStringLiteral("torrents/addWebSeeds"), form);
 }
 
@@ -1154,8 +1200,8 @@ QbtClient::torrentsEditWebSeed(const QString &hash, const QString &origUrl, cons
 {
     QUrlQuery form;
     addItem(form, QStringLiteral("hash"), hash);
-    addItem(form, QStringLiteral("origUrl"), origUrl);
-    addItem(form, QStringLiteral("newUrl"), newUrl);
+    addItem(form, QStringLiteral("origUrl"), decodedAgain(webSeedUrl(origUrl)));
+    addItem(form, QStringLiteral("newUrl"), decodedAgain(webSeedUrl(newUrl)));
     return post(QStringLiteral("torrents/editWebSeed"), form);
 }
 
@@ -1163,7 +1209,7 @@ Reply<QByteArray> *QbtClient::torrentsRemoveWebSeeds(const QString &hash, const 
 {
     QUrlQuery form;
     addItem(form, QStringLiteral("hash"), hash);
-    addItem(form, QStringLiteral("urls"), urls.join(QLatin1Char('|')));
+    addItem(form, QStringLiteral("urls"), decodedAgain(webSeedUrls(urls)));
     return post(QStringLiteral("torrents/removeWebSeeds"), form);
 }
 

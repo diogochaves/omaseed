@@ -4683,3 +4683,7 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
 - **RW1.** A list an engine can only write whole (Transmission's labels, Deluge's file priorities) is
   edited one change at a time, each read after the one before it was written. A change that fails doesn't
   stop the next; one still waiting when the server is switched is given up, as those on the wire are.
+- **QB1.** qBittorrent percent-decodes each URL of some lists once more after the form: web seeds (5.1.0 on,
+  every version that has them), removed trackers (5.0.4 on). Read in its source for the versions not run
+  here (5.3.1 is). 5.0.4 has 5.0.3's Web API version, so the trackers go by the app's version, and a
+  server not probed yet is taken for a current one. Added trackers are decoded once, and go as they are.

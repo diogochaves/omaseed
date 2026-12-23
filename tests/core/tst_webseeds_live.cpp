@@ -224,6 +224,16 @@ void TestWebSeedsLive::addEditAndRemove()
 
     QVERIFY(!await(this, client.removeWebSeeds(m_hash, {edited})).isError());
     QVERIFY(seedsBecome(client, sorted({kFirst, kSecond})));
+
+    // Percent-escapes (#391): one lists as its character, one stays as written, both go again.
+    const QString space = QStringLiteral("https://escaped.invalid/My%20Film/");
+    const QString plus = QStringLiteral("https://escaped.invalid/a%2Bb/");
+    const QString listed = QStringLiteral("https://escaped.invalid/My Film/");
+    const Result<Done> add = await(this, client.addWebSeeds(m_hash, {space, plus}));
+    QVERIFY2(!add.isError(), qPrintable(add.error().toString()));
+    QVERIFY(seedsBecome(client, sorted({kFirst, kSecond, listed, plus})));
+    QVERIFY(!await(this, client.removeWebSeeds(m_hash, {listed, plus})).isError());
+    QVERIFY(seedsBecome(client, sorted({kFirst, kSecond})));
 }
 
 void TestWebSeedsLive::theServerRefusesWhatItCannotUse()
