@@ -3459,8 +3459,8 @@ void App::setUpMetadataLookup()
     if (scale > 0)
         m_addLookup->setClockScale(scale);
     connect(m_addLookup, &MetadataLookup::fetched, this, &App::takeFetchedMetadata);
-    connect(m_addLookup, &MetadataLookup::changed, this, &App::releaseHeldAdd);
-    connect(this, &App::serverLeft, this, &App::endHeldAdd);
+    connect(m_addLookup, &MetadataLookup::changed, this, &App::releaseHeldAdds);
+    connect(this, &App::serverLeft, this, &App::endHeldAdds);
     connect(
         m_engine->globalState(), &GlobalState::connectedChanged, this, &App::updateLookupServer);
     connect(
@@ -3624,7 +3624,7 @@ void App::stopMetadataLookup()
     m_lookupAddable.clear();
     // #193: an add pressed before the list waits on this lookup, and goes on after a close
     // as an add already out does (DECISIONS C20): the polls go on until it can go.
-    if (!m_addAfterLookup.isEmpty())
+    if (!m_addsAfterLookup.isEmpty())
         return;
     m_addLookup->stop();
 }
@@ -3651,28 +3651,25 @@ bool App::holdAddForLookup(const QVariantMap &request)
     if (key.isEmpty() || key != m_addLookup->key() || !lookupAsking(m_addLookup->phase()))
         return false;
     qInfo().noquote() << QStringLiteral("add: %1 waits for its file list first (#193)").arg(key);
-    m_addAfterLookup = request;
+    m_addsAfterLookup.append(request);
     Q_EMIT addWaitsForListChanged();
     return true;
 }
 
-void App::releaseHeldAdd()
+void App::releaseHeldAdds()
 {
-    if (m_addAfterLookup.isEmpty())
+    if (m_addsAfterLookup.isEmpty())
         return;
+    const QVariantMap &first = m_addsAfterLookup.constFirst();
     const QString key =
-        TorrentFile::torrentIdFor(m_addAfterLookup.value(QStringLiteral("infoHashV1")).toString(),
-                                  m_addAfterLookup.value(QStringLiteral("infoHashV2")).toString());
+        TorrentFile::torrentIdFor(first.value(QStringLiteral("infoHashV1")).toString(),
+                                  first.value(QStringLiteral("infoHashV2")).toString());
     const MetadataLookup::Phase phase = m_addLookup->phase();
     const bool sameMagnet = key == m_addLookup->key();
     if (sameMagnet && lookupAsking(phase))
         return;
-    QVariantMap request = std::exchange(m_addAfterLookup, {});
+    QList<QVariantMap> requests = std::exchange(m_addsAfterLookup, {});
     Q_EMIT addWaitsForListChanged();
-    // D5's stop condition is for a list that is not in yet. It is in now: "add stopped" is a
-    // plain stopped add.
-    if (sameMagnet && phase == MetadataLookup::Phase::Done)
-        request[QStringLiteral("untilMetadata")] = false;
     qInfo().noquote() << QStringLiteral("add: %1 goes now, its lookup %2")
                              .arg(key,
                                   sameMagnet ? m_addLookup->phaseName()
@@ -3680,20 +3677,27 @@ void App::releaseHeldAdd()
     // The sheet closed meanwhile: nothing else wants the lookup.
     if (m_lookupAddable.isEmpty() && sameMagnet)
         m_addLookup->stop();
-    addTorrent(request);
+    for (QVariantMap &request : requests) {
+        // D5's stop condition is for a list that is not in yet. It is in now: "add stopped" is a
+        // plain stopped add.
+        if (sameMagnet && phase == MetadataLookup::Phase::Done)
+            request[QStringLiteral("untilMetadata")] = false;
+        addTorrent(request);
+    }
 }
 
-void App::endHeldAdd()
+void App::endHeldAdds()
 {
-    if (m_addAfterLookup.isEmpty())
+    if (m_addsAfterLookup.isEmpty())
         return;
-    const QVariantMap request = std::exchange(m_addAfterLookup, {});
+    const QList<QVariantMap> requests = std::exchange(m_addsAfterLookup, {});
     Q_EMIT addWaitsForListChanged();
     // The sheet closed meanwhile: nothing else wants the lookup. An open one follows the switch
     // (docs/33 D14), and so does its lookup.
     if (m_lookupAddable.isEmpty())
         m_addLookup->stop();
-    failAddLeft(request);
+    for (const QVariantMap &request : requests)
+        failAddLeft(request);
 }
 
 void App::setLookupTestClock(double ms)

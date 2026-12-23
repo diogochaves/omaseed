@@ -1241,7 +1241,7 @@ public:
     omaseed::core::AddFilesModel *addFiles() const { return m_addFiles; }
     omaseed::core::AddFilesModel *windowAddFiles() const { return m_windowAddFiles; }
     omaseed::core::MetadataLookup *addLookup() const { return m_addLookup; }
-    bool addWaitsForList() const { return !m_addAfterLookup.isEmpty(); }
+    bool addWaitsForList() const { return !m_addsAfterLookup.isEmpty(); }
 
     /// docs/29 D1: asks the current server for the metadata of the magnet or link in
     /// `addable` (parseAddable's map), on its own client so the session keeps the answer.
@@ -1606,15 +1606,16 @@ private:
     /// magnet that `torrents/add` took while a `torrents/fetchMetadata` lookup of the same
     /// magnet was still running. The API can't end a lookup (docs/29 D6), so an add of the
     /// magnet the lookup is asking about (quiet, fetching or slow) waits in
-    /// `m_addAfterLookup` for its answer. F4's minute is the way out its words already give
+    /// `m_addsAfterLookup` for its answer. F4's minute is the way out its words already give
     /// ("enter adds every file"): a magnet nobody seeds never answers, and never crashes it.
     /// Kept for every version until a fixed qBittorrent ships. True when it held `request`.
     bool holdAddForLookup(const QVariantMap &request);
-    /// The held add goes once the lookup has answered, reached F4, or let go of its magnet.
-    void releaseHeldAdd();
-    /// #385 (DECISIONS C70): its server was left: it ends, said as failed.
-    void endHeldAdd();
-    QVariantMap m_addAfterLookup;
+    /// The held adds go once the lookup has answered, reached F4, or let go of their magnet.
+    void releaseHeldAdds();
+    /// #385 (DECISIONS C70): their server was left: they end, said as failed.
+    void endHeldAdds();
+    /// In the order they were pressed: each of the two add surfaces may have one (#390).
+    QList<QVariantMap> m_addsAfterLookup;
     omaseed::core::MetadataLookup *m_addLookup = nullptr;
     /// C26 SR9: the search plugin that fetches the lookup's link (`downloader`), or "".
     QString m_lookupDownloader;

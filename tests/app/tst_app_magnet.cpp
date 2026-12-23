@@ -195,15 +195,16 @@ private slots:
     void aMagnetHandedOverBeforeTheFirstSyncWaitsForTheLibrary();
     void anOldServerKeepsTodaysSheet();
     void aReplacedSessionIsAskedAgain();
-    void aBareInfoHashIsReadAsItsMagnet();       // #147
-    void anAddBeforeTheListWaitsForIt();         // #193
-    void aClosedSheetsWaitingAddStillGoes();     // #193
-    void aWaitingAddEndsWithItsServer_data();    // #385
-    void aWaitingAddEndsWithItsServer();         // #385
-    void anAddsRetriesEndWithTheirServer_data(); // #385
-    void anAddsRetriesEndWithTheirServer();      // #385
-    void aWaitingAddGoesAtTheMinute();           // #193
-    void aboutAfterTheLookupHasPieces();         // C47 I15
+    void aBareInfoHashIsReadAsItsMagnet();          // #147
+    void anAddBeforeTheListWaitsForIt();            // #193
+    void aClosedSheetsWaitingAddStillGoes();        // #193
+    void twoAddsWaitingForOneListAreBothAnswered(); // #390
+    void aWaitingAddEndsWithItsServer_data();       // #385
+    void aWaitingAddEndsWithItsServer();            // #385
+    void anAddsRetriesEndWithTheirServer_data();    // #385
+    void anAddsRetriesEndWithTheirServer();         // #385
+    void aWaitingAddGoesAtTheMinute();              // #193
+    void aboutAfterTheLookupHasPieces();            // C47 I15
 
 private:
     bool startOn(App &app, MagnetServer &server);
@@ -645,6 +646,32 @@ void TestAppMagnet::aClosedSheetsWaitingAddStillGoes()
     QVERIFY(!sent.form.hasQueryItem(QStringLiteral("stopCondition")));
     // Nothing else wants the lookup now.
     QCOMPARE(app.addLookup()->phase(), MetadataLookup::Phase::Idle);
+    app.engine()->stop();
+}
+
+// #390: the main window's sheet and the add window's both add one magnet before its list: the
+// second took the first's place, and the first was never answered.
+void TestAppMagnet::twoAddsWaitingForOneListAreBothAnswered()
+{
+    MagnetServer server;
+    server.lookingFor = 2;
+    App app;
+    QVERIFY(startOn(app, server));
+    QVariantMap request = app.parseAddable(samplerMagnet());
+    app.lookUpMetadata(request);
+    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > 0, 3000);
+    QSignalSpy finished(&app, &App::addFinished);
+    for (const int ask : {1, 2}) {
+        request[QStringLiteral("ask")] = ask;
+        app.addTorrent(request);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 6000);
+    QSet<int> answered;
+    for (const QList<QVariant> &answer : std::as_const(finished))
+        answered.insert(answer.at(3).toInt());
+    QCOMPARE(answered, (QSet<int>{1, 2}));
+    QCOMPARE(server.count("torrents/add"), 2); // the server says what it makes of the second
+    QVERIFY(!app.addWaitsForList());
     app.engine()->stop();
 }
 

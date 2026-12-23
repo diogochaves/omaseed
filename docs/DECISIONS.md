@@ -4694,6 +4694,8 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
   new names. Tree or flat stays one choice for both (C47 I6). The metadata lookup is still one: the
   sheet that asked last has it, and the other's magnet, its list not in yet, is added as one with no
   lookup is.
+  Two adds of one magnet that wait for its list go one after the other once it is in, and the server says
+  what it makes of the second.
 - **AD3.** A `.torrent` an open sheet shows is kept until that sheet lets it go, however many it shows, with
   no bound of its own: they are what was picked. The 64 newest nobody holds stay as before.
 - **AD4** (C27 CR8). The folder, the layout and the seed mode the sheet fills in for the site's copy of a

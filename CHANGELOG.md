@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A magnet added from the main window and the add window at once no longer leaves one of them on "adding…".**
+  Pressed before its file list was in, the second add took the first one's place. (#390)
 - **A removed torrent's log line no longer opens another of its name.** Nor is it shown with the log narrowed to
   that one, nor given to it by `omaseed log`. (#396)
 - **An import with folders mapped sends no incomplete folder of the other machine.** One that no row covers is left
