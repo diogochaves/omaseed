@@ -39,20 +39,22 @@ void addItem(QUrlQuery &query, const QString &key, const QString &value)
 }
 
 /// A value qBittorrent percent-decodes once more, after the form has been: escaped a time more, so
-/// its own escapes reach the server (#391).
+/// its own escapes reach the server (#391). What a URL is made of stays as it is, so one with no
+/// escapes reads the same on a server that doesn't.
 QString decodedAgain(const QString &value)
 {
-    return QString::fromLatin1(QUrl::toPercentEncoding(value));
+    return QString::fromLatin1(
+        QUrl::toPercentEncoding(value, QByteArrayLiteral(":/?#[]@!$&'()*+,;=")));
 }
 
-/// `urls` as one '|' list whose items the server decodes again.
-QString decodedAgain(const QStringList &urls)
+/// `urls` as one list whose items the server decodes again.
+QString decodedAgain(const QStringList &urls, const QString &separator = QStringLiteral("|"))
 {
     QStringList items;
     items.reserve(urls.size());
     for (const QString &url : urls)
         items.append(decodedAgain(url));
-    return items.join(QLatin1Char('|'));
+    return items.join(separator);
 }
 
 /// A web seed as the server takes it. It lists one with QUrl::toString(), which shows "%20" as a
@@ -1655,8 +1657,15 @@ Reply<QString> *QbtClient::torrentCreatorAddTask(const CreateTask &task)
     addItem(spec.form, QStringLiteral("private"), flag(task.isPrivate));
     addItem(spec.form, QStringLiteral("ignoreDotfiles"), flag(task.ignoreDotfiles));
     addItem(spec.form, QStringLiteral("startSeeding"), flag(false));
-    addItem(spec.form, QStringLiteral("trackers"), task.trackers.join(QStringLiteral("||")));
-    addItem(spec.form, QStringLiteral("urlSeeds"), task.urlSeeds.join(QLatin1Char('|')));
+    const QString tiers = QStringLiteral("||");
+    if (!m_serverVersion.isNull() && m_serverVersion < QVersionNumber(5, 2, 0)) {
+        addItem(spec.form, QStringLiteral("trackers"), task.trackers.join(tiers));
+        addItem(spec.form, QStringLiteral("urlSeeds"), task.urlSeeds.join(QLatin1Char('|')));
+    } else {
+        // From 5.2.0 on the creator decodes each URL again, and writes it so in the .torrent.
+        addItem(spec.form, QStringLiteral("trackers"), decodedAgain(task.trackers, tiers));
+        addItem(spec.form, QStringLiteral("urlSeeds"), decodedAgain(task.urlSeeds));
+    }
     addItem(spec.form, QStringLiteral("source"), task.source);
     addItem(spec.form, QStringLiteral("comment"), task.comment);
     spec.retryOnTransient = false;

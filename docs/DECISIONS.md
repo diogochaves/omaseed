@@ -4691,3 +4691,5 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
   while none of a torrent's data is there or downloaded, so mid-recheck, and it then comes back as it was.
 - **QB3.** A lookup's source is escaped once more for 5.2.0 to 5.3.0 only, whose Web API decodes it twice
   (5.3.1 fixed that). Read in its source: neither runs here.
+- **QB4.** The URLs a torrent is made with are escaped once more from 5.2.0 on, whose creator decodes them
+  again (measured on 5.3.1; 5.0 and 5.1, by their source, don't).

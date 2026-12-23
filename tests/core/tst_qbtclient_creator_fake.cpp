@@ -29,6 +29,8 @@ class TestQbtClientCreatorFake : public QObject
 
 private slots:
     void addTaskSendsEveryField();
+    void addTaskKeepsTheUrlsEscapes_data();
+    void addTaskKeepsTheUrlsEscapes();
     void statusIsOneTask();
     void anUnknownTaskIs404();
     void theTorrentFileAndItsConflictWords();
@@ -86,6 +88,49 @@ void TestQbtClientCreatorFake::addTaskSendsEveryField()
     client.setBaseUrl(broken.url());
     QVERIFY(await(this, client.torrentCreatorAddTask(task)).isError());
     QCOMPARE(broken.requests.size(), 1);
+}
+
+void TestQbtClientCreatorFake::addTaskKeepsTheUrlsEscapes_data()
+{
+    // By qBittorrent's source: from 5.2.0 on the creator decodes each URL again after the form.
+    QTest::addColumn<QByteArray>("version");
+    QTest::addColumn<bool>("decodesAgain");
+    QTest::newRow("5.1.4") << QByteArrayLiteral("v5.1.4") << false;
+    QTest::newRow("5.2.0") << QByteArrayLiteral("v5.2.0") << true;
+    QTest::newRow("5.3.1") << QByteArrayLiteral("v5.3.1") << true;
+}
+
+void TestQbtClientCreatorFake::addTaskKeepsTheUrlsEscapes()
+{
+    QFETCH(QByteArray, version);
+    QFETCH(bool, decodesAgain);
+    FakeServer server;
+    server.setHandler([&version](const Recorded &request, int) {
+        if (request.target.endsWith("app/version"))
+            return httpResponse(200, "OK", version);
+        if (request.target.endsWith("app/webapiVersion"))
+            return httpResponse(200, "OK", "2.16.2");
+        return httpResponse(200, "OK", R"({"taskID":"52abf916-abf5-406a-a724-db433c3277e7"})");
+    });
+    QbtClient client;
+    client.setBaseUrl(server.url());
+    QVERIFY(!await(this, client.probe()).isError());
+    QbtClient::CreateTask task;
+    task.sourcePath = QStringLiteral("/srv/a");
+    task.trackers = {QStringLiteral("https://t.example/announce/k%2B3y"),
+                     QStringLiteral("udp://b.example:6969/announce")};
+    task.urlSeeds = {QStringLiteral("https://mirror.example/My%20Film/")};
+    QVERIFY(!await(this, client.torrentCreatorAddTask(task)).isError());
+    const auto read = [&](const char *name) {
+        QStringList urls;
+        for (const QString &item :
+             field(server.requests.constLast(), QString::fromLatin1(name)).split(QLatin1Char('|')))
+            urls.append(decodesAgain ? QUrl::fromPercentEncoding(item.toLatin1()) : item);
+        return urls;
+    };
+    // One tier each: an empty item between them.
+    QCOMPARE(read("trackers"), QStringList({task.trackers.at(0), QString(), task.trackers.at(1)}));
+    QCOMPARE(read("urlSeeds"), task.urlSeeds);
 }
 
 void TestQbtClientCreatorFake::statusIsOneTask()
