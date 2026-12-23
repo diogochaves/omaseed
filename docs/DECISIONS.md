@@ -4693,3 +4693,5 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
   (5.3.1 fixed that). Read in its source: neither runs here.
 - **QB4.** The URLs a torrent is made with are escaped once more from 5.2.0 on, whose creator decodes them
   again (measured on 5.3.1; 5.0 and 5.1, by their source, don't).
+- **TR1.** The gap between two polls of a Transmission counts the time asleep (`CLOCK_BOOTTIME`), as a burst's
+  end does (C76 BU4). A clock that is set doesn't move it.

@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **What a Transmission did while this machine slept is seen on waking.** A torrent removed meanwhile stayed in
+  the list, and one that finished went on as downloading, when the first poll after it got through. (#392)
 - **A search let go at once leaves nothing running on the server.** Cleared, replaced or asked again before
   qBittorrent had answered its start, it kept a place among the five searches qBittorrent runs at a time. (#391)
 - **A torrent made on qBittorrent keeps its trackers' and HTTP sources' escapes.** `%2B` in a tracker's

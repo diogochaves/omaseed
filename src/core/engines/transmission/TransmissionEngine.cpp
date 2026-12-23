@@ -10,6 +10,7 @@
 #include <QSet>
 
 #include <chrono>
+#include <ctime>
 #include <memory>
 
 namespace omaseed::core {
@@ -79,16 +80,21 @@ bool isStopped(const QJsonObject &torrent)
     return torrent.value(QStringLiteral("status")).toInt(-1) == 0;
 }
 
+/// Milliseconds since the machine started, asleep or not: a suspend is a gap between polls like any
+/// other (#392), which a steady clock doesn't count.
+qint64 msSinceBoot()
+{
+    timespec time{};
+    clock_gettime(CLOCK_BOOTTIME, &time);
+    return qint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+}
+
 } // namespace
 
 TransmissionEngine::TransmissionEngine(QObject *parent)
     : EngineClient(parent)
     , m_rpc(new TransmissionRpc(this))
-    , m_now([]() {
-        return qint64(std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::steady_clock::now().time_since_epoch())
-                          .count());
-    })
+    , m_now(msSinceBoot)
 {}
 
 TransmissionEngine::~TransmissionEngine() = default;

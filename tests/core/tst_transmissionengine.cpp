@@ -15,8 +15,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
+
+#include <ctime>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 #ifndef OMASEED_FIXTURES_DIR
 #error "OMASEED_FIXTURES_DIR must be defined by CMake"
@@ -46,6 +51,19 @@ QJsonArray strings(const QStringList &list)
 
 } // namespace
 
+/// How long the machine has slept, for clock_gettime below.
+static time_t secondsAsleep = 0;
+
+/// The C library's, in its place for this test and all it loads: CLOCK_BOOTTIME counts a suspend
+/// that no other clock does, and none can be had here for real.
+extern "C" int clock_gettime(clockid_t clock, timespec *time) noexcept
+{
+    const int result = int(syscall(SYS_clock_gettime, clock, time));
+    if (result == 0 && clock == CLOCK_BOOTTIME)
+        time->tv_sec += secondsAsleep;
+    return result;
+}
+
 class TestTransmissionEngine : public QObject
 {
     Q_OBJECT
@@ -73,6 +91,7 @@ private Q_SLOTS:
     // the poll
     void firstPollIsFullThenRecentlyActive();
     void aGapOverFiftySecondsAsksForEverything();
+    void timeAsleepCountsAsAGap();
     void aRenamedTorrentsNameComesInTheNextPoll();
     void aCursorNotHandedOutIsFull();
     void anotherServerStartsOver();
@@ -440,6 +459,23 @@ void TestTransmissionEngine::aGapOverFiftySecondsAsksForEverything()
     QCOMPARE(delta.value().removedTorrents, QStringList({kMagnet}));
     QVERIFY(delta.value().torrents.isEmpty()); // nothing else moved
     QCOMPARE(delta.value().removedTrackers, QStringList());
+}
+
+void TestTransmissionEngine::timeAsleepCountsAsAGap()
+{
+    // The engine's own clock, not setClock()'s: a suspend moves CLOCK_BOOTTIME alone.
+    PollAnswers answers;
+    m_daemon->answer = [&answers](const QString &m, const QJsonObject &p) {
+        return answers.answer(m, p);
+    };
+    const auto back = qScopeGuard([]() { secondsAsleep = 0; });
+    const Result<SyncDelta> first = wait(m_engine->sync(0));
+    QVERIFY(first.isValid());
+    m_daemon->calls.clear();
+    secondsAsleep = 3600;
+    QVERIFY(wait(m_engine->sync(first.value().cursor.value_or(-1))).isValid());
+    QCOMPARE(m_daemon->calls.first().method, QStringLiteral("torrent_get"));
+    QVERIFY(!m_daemon->calls.first().params.contains(QStringLiteral("ids")));
 }
 
 // #249: a torrent renamed on the daemon (by omaseed or anyone) is in recently_active at once
