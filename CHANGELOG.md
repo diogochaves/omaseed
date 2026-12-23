@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Data checked after an add is no finished download.** A torrent added over files already there, checked for more
+  than a second or two, said "Download complete", one notice each for a library added again. (#396)
 - **Space by drive reads again when it was left before its first reading came in.** It said "reading drives…"
   for up to a minute with nothing being read, and `omaseed space` could give older figures as new. (#396)
 - **A rename that failed no longer takes the one before it out of the story.** Renamed twice within ten minutes, with

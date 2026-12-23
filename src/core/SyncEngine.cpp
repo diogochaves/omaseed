@@ -523,7 +523,11 @@ void SyncEngine::applyData(const SyncDelta &data)
                 diff.has(TorrentField::Progress) ? diff.values.progress : before.progress;
             const bool hasCompletionOn =
                 diff.has(TorrentField::CompletionOn) && diff.values.completionOn.isValid();
-            if ((progress >= 1.0 || hasCompletionOn) && !before.isComplete() &&
+            // As for a new row: nothing downloaded is data that was already there, seen while
+            // it was checked (#396).
+            const qint64 downloaded =
+                diff.has(TorrentField::Downloaded) ? diff.values.downloaded : before.downloaded;
+            if ((progress >= 1.0 || hasCompletionOn) && downloaded > 0 && !before.isComplete() &&
                 !before.completionOn.isValid())
                 completed.append(diff.hash);
         }

@@ -180,6 +180,7 @@ private slots:
     void aCompletionAfterARestartIsAnnounced();
     void aStalePollIsNotAppliedAfterAServerSwitch();
     void aTorrentAddedAndFinishedBetweenPollsIsAnnounced();
+    void aCheckOfDataAlreadyThereIsNoCompletion();
     void trackerErrorFlagReachesTheRowWithoutANotice();
     void diskAlmostFullFiresOncePerCrossing();
     void serverLostOnceThenBackWithAFullUpdate();
@@ -629,6 +630,56 @@ void TestSyncEngineFixtures::aTorrentAddedAndFinishedBetweenPollsIsAnnounced()
 
 // Q16 dropped the tracker-error notice: a torrent losing its trackers is a row flag (the
 // Trackers tab badge and the rail filter read it), not an event the engine announces.
+// #396: added over data already on disk and checked for longer than a poll: its row is there
+// before it is complete. Nothing was downloaded, so it is no finished download. One that got
+// its last bytes is, also when the poll that completes it doesn't say `downloaded` again.
+void TestSyncEngineFixtures::aCheckOfDataAlreadyThereIsNoCompletion()
+{
+    const QString there = QStringLiteral("aaaa000000000000000000000000000000000001");
+    const QString got = QStringLiteral("bbbb000000000000000000000000000000000002");
+    const auto partial = [](int rid, const QJsonObject &torrents) {
+        return QJsonDocument(QJsonObject{{QStringLiteral("rid"), rid},
+                                         {QStringLiteral("torrents"), torrents}})
+            .toJson(QJsonDocument::Compact);
+    };
+    const auto row = [](const QString &name, const QString &state, qint64 downloaded) {
+        return QJsonObject{{QStringLiteral("name"), name},
+                           {QStringLiteral("state"), state},
+                           {QStringLiteral("progress"), 0.4},
+                           {QStringLiteral("completion_on"), -1},
+                           {QStringLiteral("downloaded"), downloaded},
+                           {QStringLiteral("size"), 4096}};
+    };
+    const QJsonObject done{{QStringLiteral("state"), QStringLiteral("stalledUP")},
+                           {QStringLiteral("progress"), 1.0},
+                           {QStringLiteral("completion_on"), 1790000000}};
+    FixtureServer server;
+    QVERIFY(server.start());
+    server.setMainData(
+        {m_full,
+         partial(2,
+                 {{there, row(QStringLiteral("there"), QStringLiteral("checkingUP"), 0)},
+                  {got, row(QStringLiteral("got"), QStringLiteral("downloading"), 2048)}}),
+         partial(3, {{there, done}, {got, done}}),
+         partial(4, {})});
+
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    SyncEngine engine;
+    engine.setClient(&client);
+    engine.setIntervals(std::chrono::milliseconds(10),
+                        std::chrono::milliseconds(10),
+                        std::chrono::milliseconds(10),
+                        std::chrono::milliseconds(10));
+    QSignalSpy completed(&engine, &SyncEngine::torrentCompleted);
+    engine.start();
+    QVERIFY(waitFor([&] { return server.mainDataRequests >= 5; }));
+    engine.stop();
+    QVERIFY(engine.torrents()->torrent(there).isComplete());
+    QCOMPARE(completed.count(), 1);
+    QCOMPARE(completed.first().at(0).toString(), got);
+}
+
 void TestSyncEngineFixtures::trackerErrorFlagReachesTheRowWithoutANotice()
 {
     FixtureServer server;

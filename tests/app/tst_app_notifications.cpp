@@ -153,6 +153,7 @@ QJsonObject torrentRow(const QString &name, const QString &category, double prog
     row.insert(QStringLiteral("category"), category);
     row.insert(QStringLiteral("progress"), progress);
     row.insert(QStringLiteral("size"), size);
+    row.insert(QStringLiteral("downloaded"), qint64(progress * double(size)));
     row.insert(QStringLiteral("total_size"), size);
     row.insert(QStringLiteral("state"),
                progress >= 1.0 ? QStringLiteral("uploading") : QStringLiteral("downloading"));
