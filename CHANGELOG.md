@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **Unfinished torrents leaving a Transmission keep their files.** With its incomplete folder on, the export
+  named only the folder they would finish in: a qBittorrent found nothing there and downloaded them
+  again from nothing. (#393)
 - **An import taken up again after a restart of the server checks its torrents again.** Transmission forgets
   a check it was asked and then says 100 %, so torrents that were never read were started as
   complete. Deluge went on checking, then downloaded the short ones instead of leaving them stopped. (#393)

@@ -718,6 +718,8 @@ void App::exportTorrents(const QString &path, bool nameBack)
         auto *exporter = new TransmissionTorrentsExport(transmission, this);
         m_transmissionExport = exporter;
         exporter->setTorrentsFolder(folder);
+        exporter->setLocalPathFor(
+            [this](const QString &serverPath) { return m_freeSpace.localPathFor(serverPath); });
         if (nameBack) {
             // C66 PB2: the setting held off is said in the import's journal, which is one
             // run's at a time: a look at its links gives way, as for an import.
@@ -727,8 +729,6 @@ void App::exportTorrents(const QString &path, bool nameBack)
             if (m_exportPollMs > 0)
                 exporter->setPollMs(m_exportPollMs);
             exporter->setJournalPath(TorrentsImport::Journal::pathFor(m_server.id));
-            exporter->setLocalPathFor(
-                [this](const QString &serverPath) { return m_freeSpace.localPathFor(serverPath); });
             connect(
                 exporter, &TransmissionTorrentsExport::checking, this, [this](int done, int total) {
                     setTorrentsRunning(

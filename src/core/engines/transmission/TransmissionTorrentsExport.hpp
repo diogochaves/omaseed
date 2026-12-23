@@ -131,7 +131,8 @@ public:
     /// The import journal of this server (TorrentsImportPlan::Journal::pathFor): where the
     /// setting held off is said (`partialNamesOff`), the rest of it kept as it is.
     void setJournalPath(const QString &path);
-    /// Where this machine sees the daemon's folders, for counting .part files (PB1).
+    /// Where this machine sees the daemon's folders, for counting .part files (PB1) and telling
+    /// which unfinished torrents are in the incomplete folder.
     void setLocalPathFor(LocalPathFor localPathFor);
     /// How often the checks are polled; 2000 ms by default.
     void setPollMs(int ms);
@@ -212,6 +213,8 @@ private:
     void readList();
     void open();
     void nextBatch();
+    /// An unfinished torrent whose files are in the daemon's incomplete folder.
+    bool inIncompleteFolder(const QJsonObject &row, const TorrentRecord &record) const;
     void writeBatch(const QList<QJsonObject> &rows);
     void fail(const QString &error);
     /// The end: with the setting held off, put back first when none of the checks runs.

@@ -815,6 +815,24 @@ void TransmissionTorrentsExport::nextBatch()
         });
 }
 
+bool TransmissionTorrentsExport::inIncompleteFolder(const QJsonObject &row,
+                                                    const TorrentRecord &record) const
+{
+    if (m_manifest.downloadPath.isEmpty() || m_manifest.downloadPath == record.savePath ||
+        !hasMetadata(row) || record.progress >= 1)
+        return false;
+    // The daemon doesn't say which of the two: one added before the folder was on keeps its files
+    // in its own. Unseen, it is named: an import looks in the save path first all the same.
+    const QString local = m_localPathFor ? m_localPathFor(record.savePath) : QString();
+    if (local.isEmpty())
+        return true;
+    const QJsonArray files = row.value(QLatin1String("files")).toArray();
+    return std::none_of(files.begin(), files.end(), [&local](const QJsonValue &file) {
+        const QString path = QDir(local).filePath(text(file.toObject(), "name"));
+        return QFileInfo::exists(path) || QFileInfo::exists(path + QStringLiteral(".part"));
+    });
+}
+
 void TransmissionTorrentsExport::writeBatch(const QList<QJsonObject> &rows)
 {
     const qint64 now = m_manifest.created.toSecsSinceEpoch();
@@ -826,7 +844,9 @@ void TransmissionTorrentsExport::writeBatch(const QList<QJsonObject> &rows)
             hasMetadata(row)
                 ? readTorrent(localTorrentPath(text(row, "torrent_file"), m_torrentsFolder), hash)
                 : QByteArray();
-        const TorrentRecord record = recordFrom(row, m_speedBytes, m_queue.value(hash), torrent);
+        TorrentRecord record = recordFrom(row, m_speedBytes, m_queue.value(hash), torrent);
+        if (inIncompleteFolder(row, record)) // #393
+            record.downloadPath = m_manifest.downloadPath;
         if (!TorrentsBackup::isTorrentId(record.id) ||
             (record.isMagnet() && !record.magnet.startsWith(QLatin1String("magnet:?")))) {
             ++m_outcome.gone; // nothing we could add back

@@ -69,6 +69,8 @@ private Q_SLOTS:
 
     void recordsRowByRow();
     void theManifestSaysTheSession();
+    void unfinishedFilesInTheIncompleteFolder_data();
+    void unfinishedFilesInTheIncompleteFolder();
     void limitsAndModes();
     void trackersPrioritiesAndUnits();
     void paddingIsNoRename();
@@ -499,6 +501,61 @@ void TestTransmissionTorrentsExport::theManifestSaysTheSession()
     QVERIFY(run().ok);
     manifest = read().manifest;
     QCOMPARE(manifest.downloadPath, QStringLiteral("/home/user/Downloads"));
+}
+
+// #393: the incomplete folder is the session's, not said per torrent, and an unfinished torrent's
+// files are there: without it an import looks in the save path and downloads them again.
+void TestTransmissionTorrentsExport::unfinishedFilesInTheIncompleteFolder_data()
+{
+    QTest::addColumn<bool>("on");
+    QTest::addColumn<QString>("seen"); // where this machine sees the files; none: no disks seen
+    QTest::addColumn<bool>("said");
+    QTest::newRow("disks unseen") << true << QString() << true;
+    QTest::newRow("files there") << true << QStringLiteral("incomplete") << true;
+    // Added before the folder was on: they stayed in its own.
+    QTest::newRow("files in the save path") << true << QStringLiteral("films") << false;
+    QTest::newRow("folder off") << false << QString() << false;
+}
+
+void TestTransmissionTorrentsExport::unfinishedFilesInTheIncompleteFolder()
+{
+    QFETCH(bool, on);
+    QFETCH(QString, seen);
+    QFETCH(bool, said);
+    shortOnly({m_pack});
+    row(m_pack).insert(QStringLiteral("download_dir"), QStringLiteral("/srv/films"));
+    m_session.insert(QStringLiteral("incomplete_dir"), QStringLiteral("/srv/incomplete"));
+    m_session.insert(QStringLiteral("incomplete_dir_enabled"), on);
+    QTemporaryDir disk;
+    Export exporter(m_engine.get());
+    exporter.setTorrentsFolder(m_folder);
+    if (!seen.isEmpty()) {
+        const QString file = row(m_pack)
+                                 .value(QStringLiteral("files"))
+                                 .toArray()
+                                 .at(0)
+                                 .toObject()
+                                 .value(QStringLiteral("name"))
+                                 .toString();
+        for (const QString &folder : {QStringLiteral("films"), QStringLiteral("incomplete")})
+            QVERIFY(QDir(disk.path()).mkpath(folder));
+        const QString at = disk.filePath(seen + QLatin1Char('/') + file + QStringLiteral(".part"));
+        QVERIFY(QDir().mkpath(QFileInfo(at).path()));
+        QFile part(at);
+        QVERIFY(part.open(QIODevice::WriteOnly));
+        exporter.setLocalPathFor([&disk](const QString &path) {
+            return path.startsWith(QLatin1String("/srv/")) ? disk.filePath(path.mid(5)) : QString();
+        });
+    }
+    QSignalSpy finished(&exporter, &Export::finished);
+    exporter.start(target(), QStringLiteral("box"), QString(), QStringLiteral("9.9.9"));
+    QVERIFY(finished.count() == 1 || finished.wait(10000));
+    const TorrentsBackup::Contents contents = read();
+    QCOMPARE(record(contents, m_pack).savePath, QStringLiteral("/srv/films"));
+    QCOMPARE(record(contents, m_pack).downloadPath,
+             said ? QStringLiteral("/srv/incomplete") : QString());
+    QCOMPARE(record(contents, m_single).downloadPath, QString()); // whole
+    QCOMPARE(record(contents, m_magnet).downloadPath, QString()); // nothing of it yet
 }
 
 void TestTransmissionTorrentsExport::limitsAndModes()

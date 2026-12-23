@@ -4574,6 +4574,11 @@ length and drops any other without a word.
   leaves stopped is paused. qBittorrent was always asked again. The check's pace (FT5) isn't
   read here: a check stopped by hand in Transmission during a run still counts as passed, as an
   import deletes nothing.
+- **IM5** (completes C40 X4, C66; #393). A Transmission says its incomplete folder once, for the session. An export
+  gives it to each torrent with its details that is short of 100 % while it is on, unless this machine
+  sees the torrent's own folder and a file of it is there (one added before the folder was on). Unseen
+  it is given: a qBittorrent finds the files in either (research/393-incomplete-folder). A
+  Transmission or a Deluge has no such folder per torrent, and its sheet now says so (C40 X5's line).
 ## C75 — What a move still owes when it ends (#388; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16 L12.
