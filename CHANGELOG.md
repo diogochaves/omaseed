@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **An agent's plan warns about a delete as a single one does.** Its window left out that omaseed can't
+  check a torrent's folder for other files, which go too, and the files in it no torrent has, which
+  stay. Both are now there, in the same words. (#390)
 - **What a torrent made here sets in the add sheet goes with it.** Its folder and skip hash check, filled in
   by themselves, stayed on for the next torrent, or for every one of a batch: those were added in the
   wrong folder, and read complete with nothing there. (#390)

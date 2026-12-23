@@ -161,6 +161,9 @@ struct DeleteKeeps
     /// "1 file not in any torrent (x.srt, 112 KB)", "3 files not in any torrent (a.srt,
     /// b.nfo…, 1.2 MB)"; "" for none.
     static QString keptText(const QList<FileOwnership::File> &kept);
+    /// The ask's sentence for `unchecked` torrents of the `of` deleted: "omaseed can't check its
+    /// folder for other files: anything else in it goes too."
+    static QString uncheckedText(int unchecked, int of);
 };
 
 } // namespace omaseed::core

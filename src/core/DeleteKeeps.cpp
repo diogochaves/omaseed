@@ -438,4 +438,15 @@ QString DeleteKeeps::keptText(const QList<FileOwnership::File> &kept)
                      .arg(shown, Format::size(size));
 }
 
+QString DeleteKeeps::uncheckedText(int unchecked, int of)
+{
+    if (unchecked <= 0)
+        return QString();
+    return of == 1 ? QStringLiteral("omaseed can't check its folder for other files: anything "
+                                    "else in it goes too.")
+                   : QStringLiteral("omaseed can't check %1 of their folders for other files: "
+                                    "anything else in them goes too.")
+                         .arg(unchecked);
+}
+
 } // namespace omaseed::core

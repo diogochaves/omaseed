@@ -317,6 +317,22 @@ TestCase {
         };
     }
 
+    // #390 (C56 RF2): a delete's row names the files in its folder no torrent has, in full.
+    function test_a_plans_row_says_what_stays_in_its_folder() {
+        const request = testCase.planRequest();
+        const said = "also in its folder: 1 file not in any torrent (night-market.en.srt, 112 KB): kept";
+        request.groups[1].rows[0].kept = said;
+        const window = testCase.makeOpen(request).window;
+        const row = findChild(window.sheet, "askTick-1:aaaa");
+        tryVerify(() => findChild(row, "askTickKept").visible);
+        compare(findChild(row, "askTickKept").text, said);
+        compare(row.Accessible.description, "/data/archive/field · 2.1 GB · " + said);
+        const plain = findChild(window.sheet, "askTick-1:bbbb");
+        verify(!findChild(plain, "askTickKept").visible);
+        verify(row.height > plain.height);
+        compare(plain.Accessible.description, "/data/archive/films · 1.4 GB");
+    }
+
     function test_a_plan_lists_groups_and_boxes() {
         const opened = testCase.makeOpen(testCase.planRequest());
         const window = opened.window;

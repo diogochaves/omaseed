@@ -3743,13 +3743,17 @@ void AgentDo::deleteMeasured(const QString &json,
         if (!check.kept().isEmpty())
             note += QStringLiteral(" Files in their folders that no torrent has stay.");
         if (unchecked > 0)
-            note += unchecked == 1 && hashes.size() == 1
-                        ? QStringLiteral(" omaseed can't check its folder for other files: "
-                                         "anything else in it goes too.")
-                        : QStringLiteral(" omaseed can't check %1 of their folders for other "
-                                         "files: anything else in them goes too.")
-                              .arg(unchecked);
+            note +=
+                QLatin1Char(' ') + core::DeleteKeeps::uncheckedText(unchecked, int(hashes.size()));
         request.insert(QStringLiteral("note"), note);
+        // #390: both again for a plan's window, which has rows of its own and one note.
+        request.insert(QStringLiteral("unchecked"), unchecked);
+        QVariantMap keptSaid;
+        for (const QString &hash : hashes)
+            if (const QString kept = core::DeleteKeeps::keptText(keptOf.value(hash));
+                !kept.isEmpty())
+                keptSaid.insert(hash, QStringLiteral("also in its folder: %1: kept").arg(kept));
+        request.insert(QStringLiteral("kept"), keptSaid);
         addCaller(&request, caller);
         request.insert(QStringLiteral("allowText"), QStringLiteral("delete them for good"));
         askFirst(json, caller, reply, QStringLiteral("delete"), subject, request);

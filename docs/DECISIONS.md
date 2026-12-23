@@ -4666,3 +4666,8 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
 - **AD4** (C27 CR8). The folder, the layout and the seed mode the sheet fills in for the site's copy of a
   torrent made here are that torrent's. Another source, the next one queued or a batch gets back what
   was there before; a value changed by hand since stays. In a batch that copy is checked as the rest are.
+
+## C79 — A delete in a plan's window (#390; assumed 2026-12-22)
+
+Completes C56 RF2. The files that stay are named on their torrent's row, under its folder and size; the
+folders omaseed can't check are counted over all the plan's delete lines and said once, under them.

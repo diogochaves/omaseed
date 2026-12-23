@@ -257,6 +257,8 @@ private slots:
     void freedBesideTheSize();
     void otherFilesInTheFolderAreKept();
     void anUnseenFolderIsSaid();
+    void aPlansAskSaysAFolderIsUnseen();
+    void aPlansAskNamesTheFilesThatStay();
     void aListThatCantBeReadIsFailed();
     void aSharerByAnotherPathIsFound();
     void manyTorrentsBesideANetworkMountAreChecked();
@@ -268,6 +270,8 @@ private slots:
     void nothingIsDeletedBeforeTheListIsIn();
 
 private:
+    /// The first group of the window a plan of these delete lines opens (refused then).
+    QVariantMap planGroup(const QList<QStringList> &lines);
     /// A second server holding the same torrents; its id in the list.
     QString addOther(FakeServer &other, Qbt &others);
     void start(const omaseed::core::StorageReader &reader = nullptr, int count = 3);
@@ -690,6 +694,75 @@ void TestAppAgentDelete::anUnseenFolderIsSaid()
     QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
     QCOMPARE(object.value(QLatin1String("foldersUnchecked")).toBool(), true);
     QCOMPARE(m_qbt.deleteFiles, QStringList{QStringLiteral("true")});
+}
+
+QVariantMap TestAppAgentDelete::planGroup(const QList<QStringList> &lines)
+{
+    QJsonArray plan;
+    for (const QStringList &hashes : lines)
+        plan.append(QJsonObject{{QStringLiteral("action"), QStringLiteral("delete")},
+                                {QStringLiteral("torrents"), QJsonArray::fromStringList(hashes)}});
+    const QByteArray text =
+        QJsonDocument(QJsonObject{{QStringLiteral("v"), 1}, {QStringLiteral("lines"), plan}})
+            .toJson(QJsonDocument::Compact);
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending =
+        begin(*m_service,
+              QString::fromUtf8(
+                  QJsonDocument(QJsonObject{{QStringLiteral("plan"), QString::fromUtf8(text)}})
+                      .toJson()));
+    [&]() { QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000); }();
+    const QVariantList groups = ask->request().value(QStringLiteral("groups")).toList();
+    ask->refuse();
+    finish(pending);
+    return groups.value(0).toMap();
+}
+
+// #390: the same delete as a plan's line: its window says it too, once for all its lines.
+void TestAppAgentDelete::aPlansAskSaysAFolderIsUnseen()
+{
+    start([](const QString &) {
+        omaseed::core::StorageReading reading;
+        reading.valid = true;
+        reading.exists = true;
+        reading.bytesFree = 1;
+        reading.bytesTotal = 2;
+        return reading;
+    });
+    QVERIFY(!m_app->freeSpaceProbe().seesServerDisks());
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QString checks = QStringLiteral("checks");
+    QCOMPARE(planGroup({{kSingle}}).value(checks).toStringList(),
+             QStringList{QStringLiteral("omaseed can't check its folder for other files: anything "
+                                        "else in it goes too.")});
+    const QStringList both{
+        QStringLiteral("omaseed can't check 3 of their folders for other files: anything else in "
+                       "them goes too.")};
+    QCOMPARE(planGroup({{kSingle, kPack, kTwin}}).value(checks).toStringList(), both);
+    QCOMPARE(planGroup({{kSingle}, {kPack, kTwin}}).value(checks).toStringList(), both);
+}
+
+void TestAppAgentDelete::aPlansAskNamesTheFilesThatStay()
+{
+    write(m_qbt.savePath + QStringLiteral("/Single.bin"), 50000);
+    for (const auto &[name, size] : m_qbt.items.value(kPack).files)
+        write(m_qbt.savePath + QLatin1Char('/') + name, size);
+    write(m_qbt.savePath + QStringLiteral("/Unicode Pack/extra.srt"), 300);
+    start();
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QVariantMap group = planGroup({{kSingle}, {kPack, kTwin}});
+    QVERIFY(group.value(QStringLiteral("checks")).toStringList().isEmpty());
+    const QVariantList rows = group.value(QStringLiteral("rows")).toList();
+    QCOMPARE(rows.size(), 3);
+    const QString kept =
+        QStringLiteral("also in its folder: 1 file not in any torrent (extra.srt, %1): kept")
+            .arg(Format::size(300));
+    for (const QVariant &row : rows)
+        QCOMPARE(row.toMap().value(QStringLiteral("kept")).toString(),
+                 row.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Single.bin")
+                     ? QString()
+                     : kept);
 }
 
 // #397: with a pool or a network mount among the save folders each torrent's own list is read, one

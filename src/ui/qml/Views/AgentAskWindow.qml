@@ -571,7 +571,8 @@ Window {
 
                                         Accessible.checkable: true
                                         Accessible.checked: tickRow.ticked
-                                        Accessible.description: tickRow.modelData.line ?? ""
+                                        Accessible.description: [tickRow.modelData.line ?? "", tickRow.modelData.kept ?? ""].filter(
+                                                                    said => said.length > 0).join(" · ")
                                         Accessible.name: tickRow.modelData.name
                                         Accessible.role: Accessible.CheckBox
                                         Accessible.onPressAction: root.toggle(tickRow.modelData.key)
@@ -658,6 +659,21 @@ Window {
                                                     size: "caption"
                                                     text: tickRow.modelData.line ?? ""
                                                     visible: text.length > 0
+                                                }
+
+                                                // C56 RF2: the files in its folder no torrent has.
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    dim: true
+                                                    ink: Ink {
+                                                        animated: false
+                                                        ground: Theme.on.idle
+                                                    }
+                                                    objectName: "askTickKept"
+                                                    size: "caption"
+                                                    text: tickRow.modelData.kept ?? ""
+                                                    visible: text.length > 0
+                                                    wrapMode: Text.Wrap
                                                 }
                                             }
                                         }

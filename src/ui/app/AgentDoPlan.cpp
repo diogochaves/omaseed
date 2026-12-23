@@ -850,6 +850,7 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
         QVariantList rows;
         QStringList wheres;
         QStringList checks;
+        int unchecked = 0; // C56 RF2: a delete's folders this machine can't check
         // DECISIONS C61 FT7: a move's copies already there, a group of their own after it.
         QVariantList copyRows;
         QJsonArray copies;
@@ -880,6 +881,8 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
             for (const QVariant &check : request.value(QStringLiteral("checks")).toList())
                 if (!checks.contains(check.toString()))
                     checks << check.toString();
+            unchecked += request.value(QStringLiteral("unchecked")).toInt();
+            const QVariantMap kept = request.value(QStringLiteral("kept")).toMap();
             if (torrents.isEmpty() || line.action == QLatin1String("move-back")) {
                 // A line with no torrents of its own (a move back, pause, resume): one box.
                 QStringList said;
@@ -929,9 +932,12 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
                 rows.append(
                     QVariantMap{{QStringLiteral("key"), QStringLiteral("%1:%2").arg(i).arg(hash)},
                                 {QStringLiteral("name"), name},
-                                {QStringLiteral("line"), said.join(QStringLiteral(" · "))}});
+                                {QStringLiteral("line"), said.join(QStringLiteral(" · "))},
+                                {QStringLiteral("kept"), kept.value(hash).toString()}});
             }
         }
+        if (unchecked > 0)
+            checks << core::DeleteKeeps::uncheckedText(unchecked, count);
 
         QString head;
         if (group.action == QLatin1String("queueing"))
