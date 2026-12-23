@@ -9,6 +9,7 @@ before it will tag a release.
 
 ### Fixed
 
+- **The weekly recap of a Deluge says the ratio its console shows.** It left it out. (#396)
 - **Pointing a saved server at another one adds no false traffic to its history.** The difference between the
   two servers' totals was counted as given that day. (#396)
 - **A qBittorrent added just as it starts doesn't count its whole past as today's.** Its first answer says 0

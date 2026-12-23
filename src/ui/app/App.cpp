@@ -2035,13 +2035,14 @@ void App::checkWeeklyRecap()
     for (int i = 0; i < torrents->count(); ++i)
         library.append(&torrents->torrentAt(i));
     const GlobalState *state = m_engine->globalState();
+    // The console's all time: an engine that keeps none has what the ledger booked (#396).
+    const SeedLedger::Totals own =
+        m_features.allTimeTotals
+            ? SeedLedger::Totals{state->allTimeUpload(), state->allTimeDownload()}
+            : m_ledger->totals();
     // What is still buffered counts too: the ledger's queries add it.
-    const WeeklyRecap recap = WeeklyRecap::compute(*m_ledger,
-                                                   library,
-                                                   now.date(),
-                                                   state->allTimeUpload(),
-                                                   state->allTimeDownload(),
-                                                   m_console->rareSeeds());
+    const WeeklyRecap recap = WeeklyRecap::compute(
+        *m_ledger, library, now.date(), own.up, own.down, m_console->rareSeeds());
     if (forced) {
         m_recapForced = true;
     } else {

@@ -26,6 +26,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -195,6 +196,7 @@ private slots:
     void theDemoHasAWholeLog();
     void theWeeklyRecapIsOffByDefault();
     void theWeeklyRecapComesOnceASundayEveningAndOpensTheConsole();
+    void theWeeklyRecapsRatioOnDelugeIsTheConsoles();
 
 private:
     FakeNotificationBus m_bus;
@@ -1104,6 +1106,42 @@ void TestAppNotifications::theWeeklyRecapComesOnceASundayEveningAndOpensTheConso
     now = now.addDays(7);
     app.checkWeeklyRecap();
     QCOMPARE(m_bus.server()->calls.size(), 1);
+}
+
+// #396: a Deluge keeps no all-time totals; the console's ratio is of what the ledger booked, and
+// the notice left it out.
+void TestAppNotifications::theWeeklyRecapsRatioOnDelugeIsTheConsoles()
+{
+    using omaseed::core::SeedLedger;
+    qputenv("OMASEED_SERVER_URL", "http://127.0.0.1:1"); // nobody answers there
+    qputenv("OMASEED_SERVER_ENGINE", "deluge");
+    const auto unset = qScopeGuard([] {
+        qunsetenv("OMASEED_SERVER_URL");
+        qunsetenv("OMASEED_SERVER_ENGINE");
+    });
+    App app;
+    Notifier notifier(m_bus.connection());
+    app.attachNotifier(&notifier);
+    app.start();
+    app.engine()->stop();
+    app.setRecapClock([] { return QDateTime(QDate(2026, 10, 18), QTime(19, 0)); });
+    app.setNotificationEnabled(QStringLiteral("weekly"), true);
+    const qint64 thursday = QDateTime(QDate(2026, 10, 15), QTime(12, 0)).toSecsSinceEpoch();
+    const auto totals = [](qint64 up, qint64 down) {
+        return QList<SeedLedger::TorrentTotals>{{QStringLiteral("a"), up, down, 1}};
+    };
+    app.ledger()->observe(thursday - 2, 0, 0, totals(0, 0));
+    app.ledger()->observe(thursday, 4 * kGiB, 2 * kGiB, totals(4 * kGiB, 2 * kGiB));
+    app.console()->refresh();
+    QCOMPARE(app.console()->totals().value(QStringLiteral("ratioText")).toString(),
+             QStringLiteral("2.00"));
+
+    m_bus.server()->calls.clear();
+    app.checkWeeklyRecap();
+    QCOMPARE(m_bus.server()->calls.size(), 1);
+    QCOMPARE(m_bus.server()->calls.first().body,
+             QStringLiteral("%1 given this week · ratio 2.00\nbest day Thursday")
+                 .arg(omaseed::core::Format::size(4 * kGiB)));
 }
 
 QTEST_GUILESS_MAIN(TestAppNotifications)
