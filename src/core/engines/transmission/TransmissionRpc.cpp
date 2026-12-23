@@ -379,9 +379,12 @@ void TransmissionRpc::onFinished(const JobPtr &job)
             m_rpcVersionHeader = QString::fromLatin1(rpcVersion);
         if (!id.isEmpty() && !job->sessionRetried) {
             // rpc-spec §2.2.1: keep the new id and send the same request again, once.
+            const bool replaced = !m_sessionId.isEmpty() && m_sessionId != id;
             m_sessionId = id;
             job->sessionRetried = true;
             send(job);
+            if (replaced)
+                Q_EMIT sessionReplaced();
             return;
         }
         error = ApiError(ApiError::Kind::Conflict,

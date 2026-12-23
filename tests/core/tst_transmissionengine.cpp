@@ -92,6 +92,7 @@ private Q_SLOTS:
     void firstPollIsFullThenRecentlyActive();
     void aGapOverFiftySecondsAsksForEverything();
     void timeAsleepCountsAsAGap();
+    void aRestartedDaemonIsListedWhole();
     void aRenamedTorrentsNameComesInTheNextPoll();
     void aCursorNotHandedOutIsFull();
     void anotherServerStartsOver();
@@ -476,6 +477,47 @@ void TestTransmissionEngine::timeAsleepCountsAsAGap()
     QVERIFY(wait(m_engine->sync(first.value().cursor.value_or(-1))).isValid());
     QCOMPARE(m_daemon->calls.first().method, QStringLiteral("torrent_get"));
     QVERIFY(!m_daemon->calls.first().params.contains(QStringLiteral("ids")));
+}
+
+void TestTransmissionEngine::aRestartedDaemonIsListedWhole()
+{
+    PollAnswers answers;
+    m_daemon->answer = [&answers](const QString &m, const QJsonObject &p) {
+        return answers.answer(m, p);
+    };
+    Result<SyncDelta> delta = wait(m_engine->sync(0));
+    QVERIFY(delta.isValid());
+    const qsizetype all = delta.value().torrents.size();
+
+    // As 4.1.4 does (measured): one is removed and the daemon started again between two polls.
+    // It numbers the rest anew, lists them all as recently active, and no longer knows what
+    // it removed before.
+    const qint64 itsNumber = answers.byHash(kSingle).value(QStringLiteral("id")).toInteger();
+    answers.torrents.removeIf([](const QJsonObject &t) {
+        return t.value(QStringLiteral("hash_string")).toString() == kPack;
+    });
+    for (qsizetype i = 0; i < answers.torrents.size(); ++i)
+        answers.torrents[i].insert(QStringLiteral("id"), 100 + i);
+    // Another client then added and removed one that had kSingle's old number.
+    answers.removed = QJsonArray{itsNumber};
+    m_daemon->sessionId = "after-the-restart";
+    delta = wait(m_engine->sync(delta.value().cursor.value_or(-1)));
+    QVERIFY(delta.isValid());
+    QVERIFY(delta.value().removedTorrents.isEmpty());
+
+    // The next poll lists everything, so the removed one goes; then it is as before.
+    answers.removed = {};
+    m_daemon->calls.clear();
+    delta = wait(m_engine->sync(delta.value().cursor.value_or(-1)));
+    QVERIFY(delta.isValid());
+    QVERIFY(!m_daemon->calls.first().params.contains(QStringLiteral("ids")));
+    QCOMPARE(delta.value().removedTorrents, QStringList({kPack}));
+    QVERIFY(!delta.value().full);
+    m_daemon->calls.clear();
+    QVERIFY(wait(m_engine->sync(delta.value().cursor.value_or(-1))).isValid());
+    QCOMPARE(m_daemon->calls.first().params.value(QStringLiteral("ids")).toString(),
+             QStringLiteral("recently_active"));
+    QCOMPARE(answers.torrents.size(), all - 1);
 }
 
 // #249: a torrent renamed on the daemon (by omaseed or anyone) is in recently_active at once

@@ -106,6 +106,12 @@ public:
     /// One answer object as a result or an error (`method` names it).
     static Result<QJsonObject> answerOf(const QString &method, const QJsonObject &answer);
 
+Q_SIGNALS:
+    /// The daemon handed out another session id than the one it took so far: it was started
+    /// again, or its id ran out (it makes a new one now and then). The request that found out is
+    /// on its way again.
+    void sessionReplaced();
+
 private:
     struct Job;
     using JobPtr = std::shared_ptr<Job>;

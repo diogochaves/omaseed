@@ -95,7 +95,14 @@ TransmissionEngine::TransmissionEngine(QObject *parent)
     : EngineClient(parent)
     , m_rpc(new TransmissionRpc(this))
     , m_now(msSinceBoot)
-{}
+{
+    connect(m_rpc, &TransmissionRpc::sessionReplaced, this, [this]() {
+        // Maybe a daemon started again: it numbers its torrents anew and has forgotten which it
+        // removed before (seen on 4.1.4), so neither can be read against what came before.
+        m_hashOf.clear();
+        m_listAll = true;
+    });
+}
 
 TransmissionEngine::~TransmissionEngine() = default;
 
@@ -111,6 +118,7 @@ void TransmissionEngine::forget()
     m_hashOf.clear();
     m_cursor = 0;
     m_lastPollAt.reset();
+    m_listAll = false;
     m_session = {};
     m_downloadDir.clear();
 }
@@ -375,9 +383,11 @@ Reply<SyncDelta> *TransmissionEngine::sync(int cursor)
 {
     const qint64 askedAt = m_now();
     // A cursor this engine didn't hand out last (0, or the models of another server): all
-    // of it, as a full delta. A gap past what recently_active covers: all of it, diffed.
+    // of it, as a full delta. A gap past what recently_active covers, or another session of the
+    // daemon's: all of it, diffed.
     const bool full = cursor <= 0 || cursor != m_cursor;
-    const bool everything = full || !m_lastPollAt || askedAt - *m_lastPollAt > kFullListGapMs;
+    const bool everything =
+        full || m_listAll || !m_lastPollAt || askedAt - *m_lastPollAt > kFullListGapMs;
 
     QJsonObject get{{QStringLiteral("fields"), fieldsOf(TT::listFields())},
                     {QStringLiteral("format"), QStringLiteral("table")}};
@@ -408,6 +418,7 @@ Reply<SyncDelta> *TransmissionEngine::sync(int cursor)
             const QList<SnapshotDiffer::Entry> listed = entries(TT::rows(got));
             SyncDelta delta;
             if (everything) {
+                m_listAll = false;
                 delta = m_differ.everything(listed, full);
                 // The ids of torrents no longer listed are gone for good.
                 const QStringList known = m_differ.hashes();

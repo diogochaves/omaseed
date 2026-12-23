@@ -197,6 +197,7 @@ private:
     QHash<qint64, QString> m_hashOf; ///< Transmission's id → hash, for `removed`
     int m_cursor = 0;
     std::optional<qint64> m_lastPollAt; ///< when the last answered poll was asked (ms)
+    bool m_listAll = false; ///< the daemon may have started again: the next poll lists everything
     std::function<qint64()> m_now;
     EditQueue m_labelEdits; ///< labels are read and written whole: one edit at a time
     /// K22: the moves sent and not answered, by serial, oldest first.

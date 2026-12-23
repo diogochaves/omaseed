@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **A Transmission started again between two polls is listed anew.** A torrent removed just before stayed in
+  the list, and one removed after could take another out of it, as Transmission numbers its torrents
+  afresh at each start. (#392)
 - **What a Transmission did while this machine slept is seen on waking.** A torrent removed meanwhile stayed in
   the list, and one that finished went on as downloading, when the first poll after it got through. (#392)
 - **A search let go at once leaves nothing running on the server.** Cleared, replaced or asked again before

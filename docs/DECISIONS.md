@@ -4695,3 +4695,6 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
   again (measured on 5.3.1; 5.0 and 5.1, by their source, don't).
 - **TR1.** The gap between two polls of a Transmission counts the time asleep (`CLOCK_BOOTTIME`), as a burst's
   end does (C76 BU4). A clock that is set doesn't move it.
+- **TR2.** A new session id of Transmission's makes the next poll list everything: it is the one sign of a
+  daemon started again that a proxy in front of it lets through. It also changes with no restart, now
+  and then, which costs one full list.
