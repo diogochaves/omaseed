@@ -8455,7 +8455,7 @@
                         "ambiguous": false,
                         "cause": "no access",
                         "causeKey": "noAccess",
-                        "count": 2,
+                        "count": 1,
                         "destination": "",
                         "detail": "Permission denied, opening unwritable-fixture.bin",
                         "engine": "",
