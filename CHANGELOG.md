@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **An import taken up again after a restart of the server checks its torrents again.** Transmission forgets
+  a check it was asked and then says 100 %, so torrents that were never read were started as
+  complete. Deluge went on checking, then downloaded the short ones instead of leaving them stopped. (#393)
 - **A Transmission started again between two polls is listed anew.** A torrent removed just before stayed in
   the list, and one removed after could take another out of it, as Transmission numbers its torrents
   afresh at each start. (#392)

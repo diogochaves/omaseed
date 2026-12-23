@@ -224,6 +224,9 @@ private:
     void track(const Item &item);
     void readLinks();
     void moveQueue();
+    /// The checks an earlier run asked of `hashes`: again for those that aren't there; with
+    /// "leave them stopped", those left running are paused instead.
+    void askLostChecks(const QStringList &hashes, std::function<void()> then);
     void startCheck();
     void poll();
     void done();
@@ -254,7 +257,8 @@ private:
     QHash<QString, Tracked> m_byHash;
     QStringList m_checking; ///< ids the check waits for
     QSet<QString> m_seenChecking;
-    QSet<QString> m_labels; ///< the daemon's labels, and those made here
+    QSet<QString> m_resumed; ///< those whose check an earlier run asked
+    QSet<QString> m_labels;  ///< the daemon's labels, and those made here
     QTimer m_pollTimer;
     int m_step = 0;
     int m_next = 0;

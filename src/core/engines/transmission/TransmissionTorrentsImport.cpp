@@ -335,6 +335,8 @@ TransmissionTorrentsImport::TransmissionTorrentsImport(TransmissionEngine *engin
 {
     m_pollTimer.setSingleShot(true);
     connect(&m_pollTimer, &QTimer::timeout, this, &TransmissionTorrentsImport::poll);
+    if (!m_rpc.isNull())
+        connect(m_rpc, &TransmissionRpc::sessionReplaced, this, [this] { m_checksLost = true; });
 }
 
 TransmissionTorrentsImport::~TransmissionTorrentsImport() = default;
@@ -358,6 +360,7 @@ void TransmissionTorrentsImport::begin(const Options &options)
     m_seenChecking.clear();
     m_runHashes.clear();
     m_settling.clear();
+    m_checksLost = false;
     m_file.reset();
     m_quietPolls = 0;
     m_checkTotal = 0;
@@ -657,8 +660,10 @@ void TransmissionTorrentsImport::next()
         return confirmSent();
     case 3: {
         // Those an earlier run added: their steps again (each starts from what the daemon
-        // has now), or straight to the check.
+        // has now), or straight to the check, asked again when it isn't running: Transmission
+        // forgets it at a restart, and its 100 % is then the add's, unread (C65, #393).
         m_items.clear();
+        QStringList asked;
         for (const int i : std::as_const(m_plan.finish)) {
             Item item = itemFor(i);
             const QString id = item.record.id;
@@ -678,13 +683,15 @@ void TransmissionTorrentsImport::next()
             } else if (m_options.check) {
                 track(item);
                 m_checking.append(item.hash);
+                asked.append(item.hash);
             } else {
+                asked.append(item.hash);
                 m_journal.stages.remove(id);
                 if (m_holding)
                     m_settling.append(item.hash); // C64: its check ends before it goes back on
             }
         }
-        followUps(0);
+        askLostChecks(asked, [this] { followUps(0); });
         return;
     }
     case 4:
@@ -1126,6 +1133,7 @@ void TransmissionTorrentsImport::readLinks()
             QHash<QString, QJsonObject> rows;
             for (const QJsonObject &row : TT::rows(x.value()))
                 rows.insert(text(row, "hash_string").toLower(), row);
+            QStringList asked;
             const QStringList ids = m_journal.links.keys();
             for (const QString &id : ids) {
                 const QJsonObject entry = m_journal.links.value(id);
@@ -1150,6 +1158,7 @@ void TransmissionTorrentsImport::readLinks()
                     if (m_options.check) {
                         track(item);
                         m_checking.append(hash);
+                        asked.append(hash);
                     } else {
                         m_journal.links.remove(id);
                         ++m_outcome.leftStopped;
@@ -1165,7 +1174,7 @@ void TransmissionTorrentsImport::readLinks()
                 m_items.append(item);
             }
             m_step = 5; // then the check
-            followUps(0);
+            askLostChecks(asked, [this] { followUps(0); });
         });
 }
 
@@ -1208,6 +1217,54 @@ void TransmissionTorrentsImport::moveQueue()
         });
 }
 
+void TransmissionTorrentsImport::askLostChecks(const QStringList &hashes,
+                                               std::function<void()> then)
+{
+    if (hashes.isEmpty())
+        return then();
+    const int generation = m_generation;
+    const QStringList fields{QStringLiteral("hash_string"), QStringLiteral("status")};
+    m_rpc->call(QStringLiteral("torrent_get"), torrentGet(hashes, fields), Retry::OnTransient)
+        ->then(this, [this, then, generation](const Result<QJsonObject> &x) {
+            if (!live(generation))
+                return;
+            if (x.isError())
+                return fail(x.error().toString());
+            QStringList lost;
+            for (const QJsonObject &row : TT::rows(x.value())) {
+                const QString hash = text(row, "hash_string").toLower();
+                if (isChecking(row)) {
+                    m_seenChecking.insert(hash);
+                } else {
+                    m_seenChecking.remove(hash);
+                    lost.append(hash);
+                }
+            }
+            if (lost.isEmpty())
+                return then();
+            m_rpc
+                ->call(QStringLiteral("torrent_verify"),
+                       {{QStringLiteral("ids"), QJsonArray::fromStringList(lost)}})
+                ->then(this, [this, then, generation](const Result<QJsonObject> &y) {
+                    if (!live(generation))
+                        return;
+                    if (y.isError())
+                        return fail(QStringLiteral("check: %1").arg(y.error().toString()));
+                    then();
+                });
+        });
+}
+
+bool TransmissionTorrentsImport::checksLost(const QStringList &hashes)
+{
+    if (!m_checksLost)
+        return false;
+    m_checksLost = false;
+    m_quietPolls = 0;
+    askLostChecks(hashes, [this] { m_pollTimer.start(m_options.pollMs); });
+    return true;
+}
+
 void TransmissionTorrentsImport::startCheck()
 {
     // 4. C40 X6, C65: every torrent was asked to check once its names were right; what is
@@ -1237,6 +1294,8 @@ void TransmissionTorrentsImport::poll()
                 return;
             if (x.isError())
                 return fail(x.error().toString());
+            if (checksLost(m_checking))
+                return;
             const QList<QJsonObject> polled = TT::rows(x.value());
             // Transmission checks one torrent at a time; the others wait (status 1). One
             // never seen checking and not complete settles only after kQuietPolls polls in a
@@ -1333,6 +1392,8 @@ void TransmissionTorrentsImport::settle()
                 return;
             if (x.isError())
                 return fail(x.error().toString());
+            if (checksLost(m_settling))
+                return;
             const QList<QJsonObject> polled = TT::rows(x.value());
             const bool anyChecking = std::any_of(polled.cbegin(), polled.cend(), isChecking);
             m_quietPolls = anyChecking ? 0 : m_quietPolls + 1;

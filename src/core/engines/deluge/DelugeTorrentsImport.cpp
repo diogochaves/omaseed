@@ -256,6 +256,7 @@ void DelugeTorrentsImport::begin(const Options &options)
     m_queued.clear();
     m_checking.clear();
     m_seenChecking.clear();
+    m_resumed.clear();
     m_labels.clear();
     m_file.reset();
     m_quietPolls = 0;
@@ -443,8 +444,9 @@ void DelugeTorrentsImport::next()
         return confirmSent();
     case 3: {
         // Those an earlier run added: their steps again (each starts from what the daemon
-        // has now), or straight to the check, which that run asked for.
+        // has now), or straight to the check, which that run asked for: again when it isn't there.
         m_items.clear();
+        QStringList asked;
         for (const int i : std::as_const(m_plan.finish)) {
             Item item = itemFor(i);
             const QString id = item.record.id;
@@ -456,11 +458,13 @@ void DelugeTorrentsImport::next()
             } else if (m_options.check) {
                 track(item);
                 m_checking.append(item.hash);
+                asked.append(item.hash);
             } else {
+                asked.append(item.hash);
                 m_journal.stages.remove(id);
             }
         }
-        followUps(0);
+        askLostChecks(asked, [this] { followUps(0); });
         return;
     }
     case 4:
@@ -959,6 +963,7 @@ void DelugeTorrentsImport::readLinks()
             QHash<QString, QJsonObject> rows;
             for (const QJsonObject &row : DT::rows(x.value()))
                 rows.insert(text(row, "hash").toLower(), row);
+            QStringList asked;
             const QStringList ids = m_journal.links.keys();
             for (const QString &id : ids) {
                 const QJsonObject entry = m_journal.links.value(id);
@@ -980,6 +985,7 @@ void DelugeTorrentsImport::readLinks()
                     // An earlier finishLinks got as far as its check.
                     item.keepStopped = stage == kStageHold;
                     ++m_outcome.finished;
+                    asked.append(hash);
                     if (m_options.check) {
                         track(item);
                         m_checking.append(hash);
@@ -1006,7 +1012,7 @@ void DelugeTorrentsImport::readLinks()
                 m_items.append(item);
             }
             m_step = 5; // then the check
-            followUps(0);
+            askLostChecks(asked, [this] { followUps(0); });
         });
 }
 
@@ -1054,6 +1060,49 @@ void DelugeTorrentsImport::moveQueue()
         });
 }
 
+void DelugeTorrentsImport::askLostChecks(const QStringList &hashes, std::function<void()> then)
+{
+    if (hashes.isEmpty())
+        return then();
+    m_resumed = QSet<QString>(hashes.cbegin(), hashes.cend());
+    const int generation = m_generation;
+    const QStringList keys{QStringLiteral("state"), QStringLiteral("is_finished")};
+    m_rpc
+        ->call(
+            QStringLiteral("core.get_torrents_status"), statusOf(hashes, keys), Retry::OnTransient)
+        ->then(this, [this, then, generation](const Result<QJsonValue> &x) {
+            if (!live(generation))
+                return;
+            if (x.isError())
+                return fail(x.error().toString());
+            QStringList lost;
+            QStringList running;
+            for (const QJsonObject &row : DT::rows(x.value())) {
+                const QString hash = text(row, "hash").toLower();
+                if (text(row, "state") != QLatin1String("Paused"))
+                    running.append(hash);
+                else if (!isComplete(row))
+                    lost.append(hash);
+            }
+            // What it says is what its check found (research/393-cut-import-check), so only one
+            // that isn't complete may have lost it. "Leave them stopped" asks no check.
+            const QStringList &ids = m_options.check ? lost : running;
+            if (ids.isEmpty())
+                return then();
+            m_rpc
+                ->call(m_options.check ? QStringLiteral("core.force_recheck")
+                                       : QStringLiteral("core.pause_torrents"),
+                       {QJsonValue(QJsonArray::fromStringList(ids))})
+                ->then(this, [this, then, generation](const Result<QJsonValue> &y) {
+                    if (!live(generation))
+                        return;
+                    if (y.isError())
+                        return fail(y.error().toString());
+                    then();
+                });
+        });
+}
+
 void DelugeTorrentsImport::startCheck()
 {
     // 4. C40 X6: each torrent's check was asked once its names were right; what is left is
@@ -1089,6 +1138,7 @@ void DelugeTorrentsImport::poll()
             m_quietPolls = anyChecking ? 0 : m_quietPolls + 1;
             QSet<QString> seen;
             QStringList toStart;
+            QStringList toPause;
             const auto forget = [this](const QString &hash) {
                 const Tracked tracked = m_byHash.value(hash);
                 if (tracked.link)
@@ -1119,6 +1169,11 @@ void DelugeTorrentsImport::poll()
                 // "Complete ones start", if they were started (DECISIONS C9, C40 X6).
                 if (complete && tracked.started && !tracked.keepStopped) {
                     toStart.append(hash); // the journal has it until its start is answered
+                } else if (m_resumed.contains(hash) &&
+                           text(t, "state") != QLatin1String("Paused")) {
+                    // #393: Deluge runs a torrent to check it, and one restarted meanwhile no
+                    // longer knows to pause it after.
+                    toPause.append(hash);
                 } else {
                     forget(hash);
                     ++m_outcome.leftStopped;
@@ -1142,28 +1197,43 @@ void DelugeTorrentsImport::poll()
                     return done();
                 m_pollTimer.start(m_options.pollMs);
             };
-            if (toStart.isEmpty())
-                return onward();
+            QList<Step> steps;
+            const auto ask = [&](const QString &method,
+                                 const QString &what,
+                                 const QStringList &ids,
+                                 int Outcome::*count) {
+                if (ids.isEmpty())
+                    return;
+                steps.append(
+                    [this, generation, method, what, ids, count, forget](std::function<void()> go) {
+                        m_rpc->call(method, {QJsonValue(QJsonArray::fromStringList(ids))})
+                            ->then(this, [=, this](const Result<QJsonValue> &y) {
+                                if (!live(generation))
+                                    return;
+                                if (y.isError()) {
+                                    if (failed(y.error(), what))
+                                        return;
+                                    m_outcome.leftStopped += int(ids.size());
+                                    return go();
+                                }
+                                m_outcome.*count += int(ids.size());
+                                for (const QString &hash : ids)
+                                    forget(hash);
+                                saveJournal();
+                                go();
+                            });
+                    });
+            };
+            ask(QStringLiteral("core.pause_torrents"),
+                QStringLiteral("stop"),
+                toPause,
+                &Outcome::leftStopped);
             // A check leaves a torrent paused, as it was added.
-            m_rpc
-                ->call(QStringLiteral("core.resume_torrents"),
-                       {QJsonValue(QJsonArray::fromStringList(toStart))})
-                ->then(this,
-                       [this, onward, generation, toStart, forget](const Result<QJsonValue> &y) {
-                           if (!live(generation))
-                               return;
-                           if (y.isError()) {
-                               if (failed(y.error(), QStringLiteral("start")))
-                                   return;
-                               m_outcome.leftStopped += int(toStart.size());
-                               return onward();
-                           }
-                           m_outcome.started += int(toStart.size());
-                           for (const QString &hash : toStart)
-                               forget(hash);
-                           saveJournal();
-                           onward();
-                       });
+            ask(QStringLiteral("core.resume_torrents"),
+                QStringLiteral("start"),
+                toStart,
+                &Outcome::started);
+            runSteps(steps, onward);
         });
 }
 

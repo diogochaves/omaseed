@@ -190,6 +190,8 @@ private Q_SLOTS:
     void aTorrentAddedByHandIsNotTheImports();
     void aStartNeverTakenIsAskedAgain_data();
     void aStartNeverTakenIsAskedAgain();
+    void aCheckTheDaemonCutLeavesItAsTheFileSays_data();
+    void aCheckTheDaemonCutLeavesItAsTheFileSays();
     void anEarlierRunsLateAddIsFinished_data();
     void anEarlierRunsLateAddIsFinished();
     void anAddNotSentAgainKeepsTheEarlierOnes();
@@ -366,7 +368,8 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
                 row.insert(QStringLiteral("state"),
                            checking      ? QStringLiteral("Checking")
                            : held.paused ? QStringLiteral("Paused")
-                                         : QStringLiteral("Seeding"));
+                           : finished    ? QStringLiteral("Seeding")
+                                         : QStringLiteral("Downloading"));
             }
             if (keys.contains(QStringLiteral("is_finished")))
                 row.insert(QStringLiteral("is_finished"), finished);
@@ -400,6 +403,8 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
             held.checked = true;
         } else if (method == QLatin1String("core.resume_torrents")) {
             held.paused = false;
+        } else if (method == QLatin1String("core.pause_torrents")) {
+            held.paused = true;
         } else if (method == QLatin1String("core.set_torrent_options")) {
             const QJsonObject set = params.at(1).toObject();
             if (set.contains(QStringLiteral("file_priorities")))
@@ -1523,6 +1528,53 @@ void TestDelugeTorrentsImport::aStartNeverTakenIsAskedAgain()
     QVERIFY2(again.complete && again.errors.isEmpty(), qPrintable(again.errors.join(u"; ")));
     QCOMPARE(again.started, 1);
     QVERIFY(!(m_held.value(single.infohashV1).paused));
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// #393: a Deluge restarted while it checks for an import goes on with the check and then lets the
+// torrent run, short or not (research/393-cut-import-check); killed, it may have forgotten it.
+void TestDelugeTorrentsImport::aCheckTheDaemonCutLeavesItAsTheFileSays_data()
+{
+    QTest::addColumn<bool>("running"); // the daemon went on and let it run
+    QTest::addColumn<bool>("complete");
+    QTest::addColumn<bool>("wanted"); // started at export
+    QTest::newRow("short, running") << true << false << true;
+    QTest::newRow("complete, running, stopped at export") << true << true << false;
+    QTest::newRow("complete, running") << true << true << true;
+    QTest::newRow("never checked") << false << true << true;
+}
+
+void TestDelugeTorrentsImport::aCheckTheDaemonCutLeavesItAsTheFileSays()
+{
+    QFETCH(bool, running);
+    QFETCH(bool, complete);
+    QFETCH(bool, wanted);
+    TorrentRecord single = recordOf(kSingle);
+    if (!wanted)
+        single.state = QStringLiteral("stopped");
+    const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+    const Import::Options o = options();
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.stages.insert(single.id, QStringLiteral("check"));
+    QVERIFY(journal.save(o.journalPath));
+    Held held;
+    held.files = namesOf(kSingle);
+    held.paused = !running;
+    held.checked = running;
+    held.complete = complete;
+    m_held.insert(single.infohashV1, held);
+    m_order.append(single.infohashV1);
+
+    Import::Here here;
+    here.ids = {single.infohashV1};
+    const Import::Outcome outcome = run(contents, Import::plan(contents, here, journal), o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    const bool starts = complete && wanted;
+    QCOMPARE(outcome.started, starts ? 1 : 0);
+    QCOMPARE(outcome.leftStopped, starts ? 0 : 1);
+    QCOMPARE(m_held.value(single.infohashV1).paused, !starts);
+    QCOMPARE(methodsFor(single.infohashV1).count(QStringLiteral("core.force_recheck")),
+             running ? 0 : 1);
     QVERIFY(!QFile::exists(o.journalPath));
 }
 

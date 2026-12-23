@@ -255,6 +255,8 @@ private Q_SLOTS:
     void aTorrentAddedByHandIsNotTheImports();
     void aStartNeverTakenIsAskedAgain_data();
     void aStartNeverTakenIsAskedAgain();
+    void aCheckTheDaemonLostIsAskedAgain_data();
+    void aCheckTheDaemonLostIsAskedAgain();
     void anEarlierRunsLateAddIsFinished_data();
     void anEarlierRunsLateAddIsFinished();
 
@@ -1619,6 +1621,77 @@ void TestTransmissionTorrentsImport::aStartNeverTakenIsAskedAgain()
     QVERIFY2(again.complete && again.errors.isEmpty(), qPrintable(again.errors.join(u"; ")));
     QCOMPARE(again.started, 1);
     QVERIFY(!(!m_held.value(single.infohashV1).running));
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// #393: a check asked of Transmission is gone with its restart, and the torrent then reads the
+// 100 % its add gave it, unread (research/379-cut-verify).
+void TestTransmissionTorrentsImport::aCheckTheDaemonLostIsAskedAgain_data()
+{
+    QTest::addColumn<QString>("when");
+    QTest::newRow("before the import is run again") << QStringLiteral("between");
+    QTest::newRow("the same, left stopped") << QStringLiteral("stopped");
+    QTest::newRow("before a link is finished again") << QStringLiteral("link");
+    QTest::newRow("between two polls") << QStringLiteral("polls");
+}
+
+void TestTransmissionTorrentsImport::aCheckTheDaemonLostIsAskedAgain()
+{
+    QFETCH(QString, when);
+    TorrentRecord single = recordOf(kSingle);
+    const QString hash = single.infohashV1;
+    Import::Options o = options();
+    Import::Outcome outcome;
+    const auto lost = [this, hash] { // verified no more, and 100 % again
+        m_held[hash].checks = 0;
+        m_held[hash].verified = false;
+        m_held[hash].left = 500; // what a check that ends finds
+    };
+    if (when == QLatin1String("polls")) {
+        const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+        m_checksOnVerify = 1000;
+        outcome =
+            run(contents, Import::plan(contents, {}), o, [&](Import &, const QString &phase, int) {
+                if (phase == QLatin1String("checking") && m_checksOnVerify == 1000) {
+                    m_checksOnVerify = 1;
+                    lost();
+                    m_daemon->expireNext = 1; // a daemon started again has another session id
+                }
+            });
+    } else {
+        Held held;
+        held.files = namesOf(kSingle);
+        m_held.insert(hash, held);
+        m_order.append(hash);
+        lost();
+        Import::Journal journal;
+        if (when == QLatin1String("link")) {
+            single.magnet = QStringLiteral("magnet:?xt=urn:btih:") + hash;
+            TorrentRecord kept = single;
+            kept.magnet.clear();
+            journal.links.insert(single.id,
+                                 {{QStringLiteral("stage"), QStringLiteral("check")},
+                                  {QStringLiteral("hash"), hash},
+                                  {QStringLiteral("savePath"), single.savePath},
+                                  {QStringLiteral("record"), kept.toJson()}});
+            QVERIFY(journal.save(o.journalPath));
+            outcome = finishLinks(o);
+        } else {
+            const TorrentsBackup::Contents contents = write({single}, {{single.id, kSingle}});
+            journal.key = Import::Journal::keyFor(contents.manifest);
+            journal.stages.insert(single.id, QStringLiteral("check"));
+            QVERIFY(journal.save(o.journalPath));
+            Import::Here here;
+            here.ids = {hash};
+            o.check = when != QLatin1String("stopped");
+            outcome = run(contents, Import::plan(contents, here, journal), o);
+        }
+    }
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(methodsFor(hash).count(QStringLiteral("torrent_verify")),
+             when == QLatin1String("polls") ? 2 : 1);
+    QCOMPARE(outcome.started, 0);
+    QVERIFY(!m_held.value(hash).running);
     QVERIFY(!QFile::exists(o.journalPath));
 }
 

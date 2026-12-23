@@ -24,6 +24,7 @@ issue, with a README saying what it reproduces, how to run it and what it printe
 | [271-temp-folder](271-temp-folder/) | Board 64: how does each engine take a per-torrent temp folder at an add, what does a qBittorrent category say about its own, and whose free space does `free_space_on_disk` report? | #271 |
 | [294-locate](294-locate/) | Can each engine re-point a torrent at a folder that already holds its files, moving, replacing and deleting nothing, and where does it stand before the recheck? | #294 |
 | [379-cut-verify](379-cut-verify/) | What does Transmission say about a torrent whose verify was cut short by a stop, a restart or a kill? | #379 |
+| [393-cut-import-check](393-cut-import-check/) | What does Deluge do with a torrent whose check, asked by an import, was cut by a restart? | #393 |
 
 They talk only to throwaway qBittorrents (the playground on `:8081`, or a profile made with
 `scripts/dev/test-server.sh`), the other engines' test servers (`--transmission` on `:8085`,

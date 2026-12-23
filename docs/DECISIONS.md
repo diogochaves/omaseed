@@ -4565,6 +4565,15 @@ length and drops any other without a word.
 - **IM3** (#387, #393). A torrent whose check is over stays in the journal until automatic management
   and its start are answered. A server lost there ends the run, as anywhere else; refused, the
   torrent is counted as left stopped, and stays in the journal for the next import to ask again.
+- **IM4** (completes C9 §7, C65 VC3; C61 FT5's idea; #393). A check an earlier run asked is asked again
+  unless it is running: Transmission forgets it at a restart and then reads the unread 100 % of its add
+  (research/379-cut-verify), and nothing it says tells that from a check that passed. The cost is one more
+  read of a torrent whose check had ended. The same within a run when the daemon's session id changes.
+  Deluge goes on with a cut check by itself, says the truth, and then lets the torrent run
+  (research/393-cut-import-check): only one paused short of 100 % is asked again, and one the import
+  leaves stopped is paused. qBittorrent was always asked again. The check's pace (FT5) isn't
+  read here: a check stopped by hand in Transmission during a run still counts as passed, as an
+  import deletes nothing.
 ## C75 — What a move still owes when it ends (#388; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16 L12.

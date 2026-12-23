@@ -251,6 +251,11 @@ private:
     void track(const Item &item);
     void readLinks();
     void moveQueue();
+    /// Asks `hashes`' checks again, those not running now.
+    void askLostChecks(const QStringList &hashes, std::function<void()> then);
+    /// The daemon may have started again since the last poll: `hashes`' checks are asked again,
+    /// and what this poll read is not taken (true).
+    bool checksLost(const QStringList &hashes);
     void startCheck();
     void poll();
     /// C64: "leave them stopped" with the setting held: waits for `m_settling`'s checks.
@@ -288,8 +293,9 @@ private:
     QHash<QString, Tracked> m_byHash;
     QStringList m_checking; ///< hashes the check waits for
     QSet<QString> m_seenChecking;
-    QStringList m_runHashes; ///< every torrent this run added or finished (not links)
-    QStringList m_settling;  ///< C64: unchecked ones whose own check is waited for
+    QStringList m_runHashes;   ///< every torrent this run added or finished (not links)
+    QStringList m_settling;    ///< C64: unchecked ones whose own check is waited for
+    bool m_checksLost = false; ///< the daemon has another session id: a restart, maybe
     QTimer m_pollTimer;
     qint64 m_speedBytes = 1000;
     int m_step = 0;
