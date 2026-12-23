@@ -474,8 +474,13 @@ QStringList match(const ProblemLine &line, const QList<Torrent> &candidates, boo
         }
         if (byPrefix.size() == 1)
             return {byPrefix.first()->hash};
-        // None: a 2.0 name that happens to be six hex characters. Several: 24 bits clashed.
-        if (!byPrefix.isEmpty())
+        // None: a 2.0 name that happens to be six hex characters; or the line is another
+        // torrent's, a namesake here or not (#396). Several: 24 bits clashed.
+        if (byPrefix.isEmpty())
+            pool.removeIf([&line](const Torrent *torrent) {
+                return torrent->name.compare(line.hashPrefix, Qt::CaseInsensitive) != 0;
+            });
+        else
             pool = byPrefix;
     }
 

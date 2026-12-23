@@ -55,6 +55,7 @@ private slots:
     void parsesTheEnglishTorrentErroredLine();
     void ignoresOtherWarnings();
     void matchesByHashPrefixOverTheName();
+    void aPrefixNobodyHasIsNotANamesakes();
     void prefixUsesV2WhenThereIsOne();
     void matchesByNameWithoutAPrefix();
     void twinsAreToldApartByTheFilePath();
@@ -172,6 +173,26 @@ void TestTorrentProblem::matchesByHashPrefixOverTheName()
     QCOMPARE(ProblemMatch::match(ProblemLine::parse(kFileError), torrents, &ambiguous),
              QStringList{QStringLiteral("ad91d5aa00")});
     QVERIFY(!ambiguous);
+}
+
+// #396: the line's own torrent isn't in error any more, or is gone. Its namesake got its error, and
+// its folder and buttons with it.
+void TestTorrentProblem::aPrefixNobodyHasIsNotANamesakes()
+{
+    const ProblemLine line = ProblemLine::parse(kFileError);
+    QCOMPARE(line.hashPrefix, QStringLiteral("ad91d5"));
+    const QList<Torrent> twin{torrent(QStringLiteral("ffffff0000"),
+                                      QStringLiteral("unwritable-fixture.bin"),
+                                      QStringLiteral("/b"))};
+    QCOMPARE(ProblemMatch::match(line, twin, nullptr), QStringList());
+
+    // libtorrent 2.0 prints a name there, which may be six hex characters.
+    const ProblemLine named = ProblemLine::parse(
+        QStringLiteral("File error alert. Torrent: \"facade\". File: \"/x/facade\". "
+                       "Reason: \"facade file_open (/x/facade) error: Permission denied\""));
+    const QList<Torrent> facade{
+        torrent(QStringLiteral("1"), QStringLiteral("facade"), QStringLiteral("/x"))};
+    QCOMPARE(ProblemMatch::match(named, facade, nullptr), QStringList{QStringLiteral("1")});
 }
 
 void TestTorrentProblem::prefixUsesV2WhenThereIsOne()

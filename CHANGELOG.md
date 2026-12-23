@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **A torrent's error is never told as its namesake's.** Of two with one name (a cross-seed), the one still
+  in error took the other's later line from qBittorrent's log, with its cause, folder and buttons; a
+  move that failed for one since removed showed on the other. (#396)
 - **Transmission's "Add .part to unfinished files" never stays off by itself.** An import or an export
   stopped, or that lost Transmission's answer, just as it turned the setting off left it off for good
   and said nothing. (#393)
