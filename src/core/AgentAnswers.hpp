@@ -306,9 +306,9 @@ private:
 /// qBittorrent's level for its word (normal 1, info 2, warning 4, critical 8); 0 unknown.
 int levelOf(const QString &name);
 
-/// The torrent `message` names by C3 D13's rule, as the log face says it (ServerLog): the
-/// first quoted part that is a torrent's name, else the first that starts with one's hash
-/// prefix and a space; "" for none. With two of the same name, the first in `library`.
+/// The torrent `message` names by C3 D13's rule, as the log face says it (ServerLog): the one
+/// whose hash prefix and a space start a quoted part, else the first quoted part that is a
+/// torrent's name; "" for none. With two of the same name and no prefix, the first in `library`.
 QString torrentNamedIn(const QString &message, const QList<LogTorrent> &library);
 
 /// Everything log says (C45 V10, design 13).

@@ -9,6 +9,7 @@ before it will tag a release.
 
 ### Fixed
 
+- **`omaseed log` gives a line to the torrent its hash names,** as the log view does, when two have one name. (#396)
 - **The log view and `omaseed log` know a torrent whose name has a double quote.** Its lines were nobody's: no
   link to it, and none with the log narrowed to it. (#396)
 - **A server that comes back is asked its version again.** Upgraded and restarted while omaseed ran, it was used as

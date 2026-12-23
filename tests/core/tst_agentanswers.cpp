@@ -285,6 +285,7 @@ private slots:
     void logSinceFromId();
     void logSinceBeyondIsRestarted();
     void logTorrentFilter();
+    void logLineOfOneOfTwoOfOneName();
     void logLineWithAQuoteInItsName();
     void logNextAfterNewest();
     void logFromStartAndOldest();
@@ -966,6 +967,21 @@ void TestAgentAnswers::logTorrentFilter()
         QCOMPARE(looked.torrent.hash, walked.torrent.hash);
         QCOMPARE(looked.torrent.name, walked.torrent.name);
     }
+}
+
+// #396: as the log view (ServerLog): two of one name, the hash's head says which.
+void TestAgentAnswers::logLineOfOneOfTwoOfOneName()
+{
+    const QList<Answers::LogTorrent> library{
+        {QStringLiteral("bbbbbb00"), QStringLiteral("Album"), QStringLiteral("bbbbbb")},
+        {QStringLiteral("cccccc00"), QStringLiteral("Album"), QStringLiteral("cccccc")}};
+    const QString line =
+        QStringLiteral("File error alert. Torrent: \"Album\". File: \"/d/Album\". "
+                       "Reason: \"%1 file_open (/d/Album) error: Is a directory\"");
+    QCOMPARE(Answers::torrentNamedIn(line.arg(QStringLiteral("bbbbbb")), library),
+             QStringLiteral("bbbbbb00"));
+    QCOMPARE(Answers::torrentNamedIn(line.arg(QStringLiteral("cccccc")), library),
+             QStringLiteral("cccccc00"));
 }
 
 // #396: a name with a double quote, which qBittorrent writes as it is.

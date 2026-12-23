@@ -530,19 +530,19 @@ int levelOf(const QString &name)
 
 QString torrentNamedIn(const QString &message, const QList<LogTorrent> &library)
 {
-    // ServerLog::torrentNamed's rule (C3 D13), over plain rows instead of the library model.
+    // ServerLog::torrentNamed's rule (C3 D13, #396), over plain rows instead of the library model.
     const QStringList quoted = ProblemMatch::quotedSegments(message);
-    QString byPrefix;
+    QString byName;
     for (const QString &part : quoted) {
+        const bool headed = part.size() > 7 && part.at(6) == QLatin1Char(' ');
         for (const LogTorrent &torrent : library) {
-            if (part == torrent.name)
+            if (headed && !torrent.prefix.isEmpty() && part.startsWith(torrent.prefix))
                 return torrent.hash;
-            if (byPrefix.isEmpty() && !torrent.prefix.isEmpty() && part.size() > 7 &&
-                part.at(6) == QLatin1Char(' ') && part.startsWith(torrent.prefix))
-                byPrefix = torrent.hash;
+            if (byName.isEmpty() && part == torrent.name)
+                byName = torrent.hash;
         }
     }
-    return byPrefix;
+    return byName;
 }
 
 QByteArray log(const LogInput &input)
