@@ -352,6 +352,21 @@ void TestServerLog::aLineLeadsToItsTorrent()
     m_log->applyEntries({entry(6, 4, kNoName)});
     QCOMPARE(m_log->torrentAt(6), kMove); // by its prefix
     QCOMPARE(m_log->torrentAt(99), QString());
+
+    // #396: two of one name: the prefix says which, whichever is first in the list.
+    const QString twin = QStringLiteral("bbbbbb") + QString(34, QLatin1Char('0'));
+    const QString other = QStringLiteral("cccccc") + QString(34, QLatin1Char('0'));
+    qbtfeed::partial(
+        *m_torrents,
+        {{twin, torrent(QStringLiteral("Album"))}, {other, torrent(QStringLiteral("Album"))}},
+        {});
+    const QString line =
+        QStringLiteral("File error alert. Torrent: \"Album\". File: \"/d/Album\". "
+                       "Reason: \"%1 file_open (/d/Album) error: Is a directory\"");
+    m_log->applyEntries({entry(7, 4, line.arg(QStringLiteral("bbbbbb"))),
+                         entry(8, 4, line.arg(QStringLiteral("cccccc")))});
+    QCOMPARE(m_log->torrentAt(7), twin);
+    QCOMPARE(m_log->torrentAt(8), other);
 }
 
 // Board 51 D5 a (DECISIONS C32): the log's rail names the torrents its lines are about, the

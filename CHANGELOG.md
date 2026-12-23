@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A line of the server's log opens its own torrent when two share a name.** It went to the first of that
+  name, which was also counted for both. (#396)
 - **A torrent's error is never told as its namesake's.** Of two with one name (a cross-seed), the one still
   in error took the other's later line from qBittorrent's log, with its cause, folder and buttons; a
   move that failed for one since removed showed on the other. (#396)

@@ -365,19 +365,20 @@ QString ServerLog::torrentNamed(const QString &message) const
     const QStringList quoted = ProblemMatch::quotedSegments(message);
     if (quoted.isEmpty())
         return {};
-    // The first quoted part that is a torrent's name, or starts with one's hash prefix.
-    QString byPrefix;
+    // The first quoted part that is a torrent's name, or, before any name (#396: two may share
+    // one), one that starts with a torrent's hash prefix.
+    QString byName;
     for (const QString &part : quoted) {
+        const bool headed = part.size() > 7 && part.at(6) == QLatin1Char(' ');
         for (int i = 0; i < m_torrents->count(); ++i) {
             const Torrent &torrent = m_torrents->torrentAt(i);
-            if (part == torrent.name)
+            if (headed && part.startsWith(ProblemMatch::hashPrefix(torrent)))
                 return torrent.hash;
-            if (byPrefix.isEmpty() && part.size() > 7 && part.at(6) == QLatin1Char(' ') &&
-                part.startsWith(ProblemMatch::hashPrefix(torrent)))
-                byPrefix = torrent.hash;
+            if (byName.isEmpty() && part == torrent.name)
+                byName = torrent.hash;
         }
     }
-    return byPrefix;
+    return byName;
 }
 
 QVariantMap ServerLog::torrentKey(const QString &hash) const
