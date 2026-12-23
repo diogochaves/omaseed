@@ -1170,6 +1170,41 @@ TestCase {
         compare(view.moveSheet.opened, true, "an empty path was sent");
     }
 
+    // #388: enter right after a keystroke, before the plan follows the field: it reads the plan
+    // for what is typed, and the next enter moves. Never on what the last path's checks said.
+    function test_enter_before_the_checks_of_the_typed_path_only_checks_it() {
+        const sheet = view.moveSheet;
+        sheet.openSelection([hashByName("Big Buck Bunny 4K (CC-BY)")], "/mnt/first");
+        compare(sheet.plan.explain, "it goes into /mnt/first");
+        tryVerify(() => sheet.plan.canMove === true && !sheet.sharedHeld, 2000,
+                  JSON.stringify(sheet.plan));
+        // A demo starts nothing: _start() reading the plan's copies is what tells it ran.
+        let starts = 0;
+        const watched = plan => {
+            const seen = Object.assign({}, plan);
+            Object.defineProperty(seen, "copyHashes", {
+                                      "get": () => {
+                                          ++starts;
+                                          return [];
+                                      }
+                                  });
+            return seen;
+        };
+        sheet.plan = watched(sheet.plan);
+        sheet.pathField.text = "/mnt/second";
+        starts = 0;
+        sheet.triggerPrimary();
+        compare(starts, 0, "the move started on the checks of the path before");
+        compare(sheet.opened, true);
+        compare(sheet.plan.explain, "it goes into /mnt/second");
+        tryVerify(() => sheet.plan.canMove === true, 2000, JSON.stringify(sheet.plan));
+        sheet.plan = watched(sheet.plan);
+        starts = 0;
+        sheet.triggerPrimary();
+        compare(starts, 1, "the second enter did not move");
+        sheet.close();
+    }
+
     // Review RUN-5: one esc in a prefilled field cancels the sheet; it does not wipe the value
     // and leave the sheet up to collect the next keys.
     function test_one_esc_in_a_prefilled_field_closes_the_sheet() {

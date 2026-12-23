@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Enter right after typing a path in the move sheet shows that path's checks first.** Within a quarter of a
+  second it moved there on the checks of the path before. The next enter moves. (#388)
 - **A move doesn't pause over a send with no answer because an earlier torrent had failed.** It said the first
   torrent didn't move, and waited for someone to resume it. (#388)
 - **A copy that wasn't whole still gets back to its old folder when the server is slow to answer.** With no answer

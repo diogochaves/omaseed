@@ -59,6 +59,8 @@ Sheet {
     readonly property var _carryBack: root.mode === "back" ? root.plan.carryBack ?? ({}) : ({})
     /// The plan for the field as it stands.
     property var plan: ({})
+    /// The field's path when `plan` was read.
+    property string _plannedPath: ""
     /// #28: `App.sharedData(hashes)` at `openSelection()`.
     property var _shared: ({})
     /// #41: `App.serverPathForPick()` for the last pick, `{}` once the field is typed over.
@@ -142,7 +144,18 @@ Sheet {
             root._readPlan(); // a replaced file is gone even when the move can't go
     }
 
+    /// The plan is for the path as typed. Within `replan`'s wait it isn't yet: it is read now,
+    /// and shown before anything moves on it (#388).
+    function _planIsCurrent(): bool {
+        if (root.mode === "back" || pathField.text.trim() === root._plannedPath)
+            return true;
+        replan.stop();
+        root._readPlan();
+        return false;
+    }
+
     function _readPlan(): void {
+        root._plannedPath = pathField.text.trim();
         if (root.mode === "back") {
             root.plan = root.backId.length > 0 ? App.move.planBackOf(root.backId, root.backOnly, root.carryBack)
                                                : App.move.planBack(root.carryBack);
@@ -356,7 +369,7 @@ Sheet {
     titleId: "move"
 
     onAccepted: {
-        if (root.plan.canMove !== true)
+        if (root.plan.canMove !== true || !root._planIsCurrent())
             return;
         root._start();
     }
@@ -704,6 +717,8 @@ Sheet {
                     // C28 (#176): an empty file no torrent owns in the way: deleted, then the
                     // move.
                     if ((checkItem.modelData.replace ?? []).length > 0) {
+                        if (!root._planIsCurrent())
+                            return;
                         App.move.replaceNext(checkItem.modelData.replace);
                         root._start();
                     } else {
