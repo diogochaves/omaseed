@@ -64,6 +64,9 @@ public:
     bool withPrivateTorrent = false;
     /// Endpoints that answer 409, as a torrent not loaded yet does.
     QByteArrayList conflicts;
+    /// The torrent's files, when not empty: a rename is listed 200 ms after its OK, and one onto a
+    /// listed name, or of one not listed, is refused, as qBittorrent does (#396).
+    QStringList listed;
     QList<Request> requests;
 
     int count(const QByteArray &endpoint) const
@@ -159,6 +162,20 @@ protected:
                        R"({"index":1,"name":"Public Domain Sampler/sampler.mkv","size":25165824},)"
                        R"({"index":2,"name":"Public Domain Sampler/sampler.srt","size":43008}])";
             }
+            if (!listed.isEmpty() && target.startsWith("/api/v2/torrents/renameFile")) {
+                const QString from =
+                    request.form.queryItemValue(QStringLiteral("oldPath"), QUrl::FullyDecoded);
+                const QString to =
+                    request.form.queryItemValue(QStringLiteral("newPath"), QUrl::FullyDecoded);
+                if (listed.contains(to) || !listed.contains(from)) {
+                    status = "409 Conflict";
+                    body = "The file already exists";
+                } else {
+                    QTimer::singleShot(200, this, [this, from, to]() {
+                        listed.replace(listed.indexOf(from), to);
+                    });
+                }
+            }
             for (const QByteArray &endpoint : std::as_const(conflicts)) {
                 if (target.startsWith("/api/v2/" + endpoint)) {
                     status = "409 Conflict";
@@ -191,6 +208,7 @@ private slots:
     void addStoppedBeforeTheListStopsOnceItIsIn();
     void anUntouchedListIsAPlainAdd();
     void renamesAreReplayedAfterTheAdd();
+    void chainedRenamesWaitForEachName(); // #396
     void aPrivateTrackersMagnetIsNotLookedUp();
     void aMagnetHandedOverBeforeTheFirstSyncWaitsForTheLibrary();
     void anOldServerKeepsTodaysSheet();
@@ -429,6 +447,40 @@ void TestAppMagnet::renamesAreReplayedAfterTheAdd()
              QStringLiteral("Public Domain Sampler/READ ME.txt"));
     QCOMPARE(server.count("torrents/start"), 1);
     QCOMPARE(server.count("torrents/filePrio"), 0);
+    app.engine()->stop();
+}
+
+// #396 (research/396-chained-renames): qBittorrent renames after its OK. A name an earlier rename
+// of the sheet gives up, or gives, is waited for, as in the rename sheet's run.
+void TestAppMagnet::chainedRenamesWaitForEachName()
+{
+    MagnetServer server;
+    server.lookingFor = 0;
+    const QString root = QStringLiteral("Public Domain Sampler/");
+    server.listed = {root + QStringLiteral("README.txt"),
+                     root + QStringLiteral("sampler.mkv"),
+                     root + QStringLiteral("sampler.srt")};
+    App app;
+    QVERIFY(startOn(app, server));
+    QVariantMap request = fetched(app);
+    app.loadAddFiles(request.value(QStringLiteral("token")).toString());
+    auto *files = app.addFiles();
+    const auto rename = [files](const char *from, const char *to) {
+        return files->rename(files->rowOfPath(QString::fromLatin1(from)), QString::fromLatin1(to));
+    };
+    QVERIFY(rename("README.txt", "a.txt"));
+    QVERIFY(rename("sampler.srt", "README.txt"));
+    QVERIFY(rename("README.txt", "b.srt"));
+    request[QStringLiteral("fileRenames")] = files->renameList();
+    request[QStringLiteral("renameAnchor")] = files->renameAnchor();
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.addTorrent(request);
+    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/start") > 0 || failed.count() > 0, 8000);
+    QCOMPARE(failed.count(), 0);
+    QTRY_COMPARE(server.listed,
+                 (QStringList{root + QStringLiteral("a.txt"),
+                              root + QStringLiteral("sampler.mkv"),
+                              root + QStringLiteral("b.srt")}));
     app.engine()->stop();
 }
 

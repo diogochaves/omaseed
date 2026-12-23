@@ -3162,8 +3162,13 @@ void App::sendAddRename(const QString &id,
                         const QString &root,
                         const QVariantList &priorities,
                         bool keepStopped,
-                        const ServerSession &session)
+                        const ServerSession &session,
+                        int waited)
 {
+    if (session.over()) {
+        failAfterAdd(id, AddStep::Names, tr("the server was switched"));
+        return;
+    }
     if (at >= renames.size()) {
         applyAddFilePriorities(id, priorities, keepStopped, session);
         return;
@@ -3176,6 +3181,17 @@ void App::sendAddRename(const QString &id,
                              : m_client->renameFile(id, from, to);
     reply->then(this, [=, this](const Result<Done> &result) {
         if (result.isError()) {
+            QList<std::pair<QString, QString>> moves;
+            for (const QVariant &value : renames) {
+                const QVariantMap move = value.toMap();
+                moves.append({root + move.value(QStringLiteral("from")).toString(),
+                              root + move.value(QStringLiteral("to")).toString()});
+            }
+            const auto again = [=, this](int waitedNow) {
+                sendAddRename(id, renames, at, root, priorities, keepStopped, session, waitedNow);
+            };
+            if (waitForRunsName(result.error(), moves, at, waited, again))
+                return;
             qWarning().noquote() << QStringLiteral("add: rename %1 -> %2 failed: %3")
                                         .arg(from, to, result.error().toString());
             failAfterAdd(id, AddStep::Names, QString(), result.error());
@@ -7075,25 +7091,39 @@ void App::sendFileRename(const QString &serverId,
             sendFileRename(serverId, hash, moves, at + 1, watchId, session);
             return;
         }
-        // #396 (research/396-chained-renames): qBittorrent renames after its OK, and until then
-        // refuses the name an earlier one of the run gives up. It is asked again, for as long as
-        // a watch reads the log (30 s) or until that says an earlier one failed.
-        const bool freedByRun = std::any_of(
-            moves.cbegin(), moves.cbegin() + at, [&target = moves.at(at).second](const auto &move) {
-                return move.first == target;
-            });
+        // Until the log says an earlier one failed (a watch reads it for as long).
         const auto watch = m_renameWatchRuns.constFind(watchId);
         const bool runFailed = watch != m_renameWatchRuns.cend() && watch->failed;
-        if (result.error().kind() == ApiError::Kind::Conflict && freedByRun && !runFailed &&
-            waited < kNameFreeWaitMs) {
-            const int delay = std::clamp(waited, 50, 1000);
-            QTimer::singleShot(delay, this, [=, this]() {
-                sendFileRename(serverId, hash, moves, at, watchId, session, waited + delay);
-            });
+        const auto again = [=, this](int waitedNow) {
+            sendFileRename(serverId, hash, moves, at, watchId, session, waitedNow);
+        };
+        if (!runFailed && waitForRunsName(result.error(), moves, at, waited, again))
             return;
-        }
         stop(result.error().toString());
     });
+}
+
+bool App::waitForRunsName(const ApiError &error,
+                          const QList<std::pair<QString, QString>> &moves,
+                          int at,
+                          int waited,
+                          const std::function<void(int)> &again)
+{
+    // research/396-chained-renames: qBittorrent renames after its OK, and until then lists the name
+    // an earlier one of the run gives up and not the one it gives. Either may be a folder's.
+    if (error.kind() != ApiError::Kind::Conflict || waited >= kNameFreeWaitMs)
+        return false;
+    const auto within = [](const QString &path, const QString &name) {
+        return path == name || path.startsWith(name + QLatin1Char('/'));
+    };
+    const auto &[from, to] = moves.at(at);
+    if (std::none_of(moves.cbegin(), moves.cbegin() + at, [&](const auto &move) {
+            return within(to, move.first) || within(from, move.second);
+        }))
+        return false;
+    const int delay = std::clamp(waited, 50, 1000);
+    QTimer::singleShot(delay, this, [again, waited, delay]() { again(waited + delay); });
+    return true;
 }
 
 // --- end N1 ----------------------------------------------------------------------------------

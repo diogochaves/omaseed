@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Names given in the add sheet that take each other's place all get there.** Such a run could stop with "already
+  exists" after the add, the torrent left stopped. (#390, #396)
 - **What the server refuses in the add window is said there alone.** The main window's footer repeated it. (#390)
 - **A magnet whose lookup omaseed let go of waits for its list too.** With the other add sheet's magnet looked up
   since, or the sheet closed and the magnet added again, it went at once, which can crash qBittorrent 5.3.0. (#390,

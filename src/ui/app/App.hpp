@@ -1567,14 +1567,24 @@ private:
                         int watchId,
                         const omaseed::core::ServerSession &session,
                         int waited = 0);
-    /// Sends `renames[at]` (paths prefixed with `root`) and the rest after it.
+    /// #396 (DECISIONS C83 LF1): `error` refuses `moves[at]` for a name an earlier one of the run
+    /// gives up, or gives, and the server hasn't got to yet: `again` runs in a moment, with how
+    /// long it has waited by then. False, and nothing runs, for any other refusal, and past 30 s.
+    bool waitForRunsName(const omaseed::core::ApiError &error,
+                         const QList<std::pair<QString, QString>> &moves,
+                         int at,
+                         int waited,
+                         const std::function<void(int)> &again);
+    /// Sends `renames[at]` (paths prefixed with `root`) and the rest after it. `waited` is
+    /// sendFileRename's.
     void sendAddRename(const QString &id,
                        const QVariantList &renames,
                        int at,
                        const QString &root,
                        const QVariantList &priorities,
                        bool keepStopped,
-                       const omaseed::core::ServerSession &session);
+                       const omaseed::core::ServerSession &session,
+                       int waited = 0);
 
     /// Makes m_addLookup and wires it to the client, the server's state and the demo.
     void setUpMetadataLookup();
