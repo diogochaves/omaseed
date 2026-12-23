@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Pointing a saved server at another one adds no false traffic to its history.** The difference between the
+  two servers' totals was counted as given that day. (#396)
 - **A qBittorrent added just as it starts doesn't count its whole past as today's.** Its first answer says 0
   for its all-time totals, and the next one's were taken as given since. (#396)
 - **A server's seeding history never takes another's.** With the disk full when you switched servers, what the

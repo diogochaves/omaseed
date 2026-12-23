@@ -4737,3 +4737,7 @@ Assumed while the maintainer was away, to confirm. **Completes** C25 K34.
   poll, when the torrents gained at least the old total more than the difference. The baselines move with
   every poll as before, so nothing is booked twice, and a ledger written before needs no change; what
   it missed is not known any more. A qBittorrent that goes back (its statistics lost) still books nothing.
+- **LG2.** A ledger tells another server under its entry by the library, not by the address: a server that got
+  a new address keeps its history, what it gave meanwhile included. It is another one when none of the
+  torrents of the last poll is there (the same hash, added at the same time) and one is that was added
+  well before that poll. Nothing is then booked for the span, a gap, and what was kept stays.

@@ -221,6 +221,10 @@ private:
     /// poll, while its torrents' are not (#396): the server is not ready. The poll is then dropped,
     /// and the next one must bring the whole list.
     bool notReady(qint64 allTimeUp, qint64 allTimeDown, const QList<TorrentTotals> &torrents);
+    /// #396: a whole list that is not of the server the baselines are of.
+    bool isAnotherServer(const QList<TorrentTotals> &torrents) const;
+    /// The next totals are a baseline again; the span up to `now` is a gap.
+    void beginAgain(qint64 now);
     /// The most that can have moved from `from` to `to` (maxBytesPerSecond).
     static qint64 mostBytes(qint64 from, qint64 to);
     /// Marks every bucket from `from` to `to` a gap, booking nothing.

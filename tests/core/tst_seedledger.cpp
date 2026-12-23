@@ -1116,6 +1116,33 @@ private Q_SLOTS:
             0);
     }
 
+    // #396: the server's address edited to another one's, the ledger is still the entry's: the
+    // difference between two servers' counters is nobody's traffic. The same server at a new
+    // address goes on, what it gave meanwhile included.
+    void anotherServerUnderTheSameEntryIsNoTraffic()
+    {
+        const qint64 t = noon();
+        const QDate day(2026, 10, 3);
+        const auto at = [t](const char *hash, qint64 up, qint64 daysAgo) {
+            return SeedLedger::TorrentTotals{QString::fromLatin1(hash), up, 0, t - daysAgo * 86400};
+        };
+        SeedLedger ledger;
+        ledger.observe(t, 1000, 0, {at("a", 600, 9), at("both", 100, 9)});
+        // "both" is on the two of them, added on another day there.
+        ledger.observe(t + 60, 81000, 0, {at("z", 5000, 7), at("both", 900, 5)});
+        QCOMPARE(ledger.totals().up, 0);
+        QVERIFY(ledger.torrentTotals(day, day).isEmpty());
+        ledger.observe(t + 62, 81050, 0, {at("z", 5050, 7), at("both", 900, 5)});
+        QCOMPARE(ledger.totals().up, 50);
+        // An hour away, one torrent removed and one added: the same server.
+        ledger.observe(t + 3662, 81350, 0, {at("z", 5300, 7), at("new", 50, 0)});
+        QCOMPARE(ledger.totals().up, 350);
+        // All of them removed for new ones: nothing here from before the last poll to say
+        // otherwise.
+        ledger.observe(t + 7262, 81400, 0, {{QStringLiteral("n2"), 50, 0, t + 7000}});
+        QCOMPARE(ledger.totals().up, 400);
+    }
+
     // #396: what one server's file could not take stays out of the next one's, and comes with the
     // first poll back on it: the file's baselines are from before those bytes.
     void unwrittenBytesStayWithTheirServer()

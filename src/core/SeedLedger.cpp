@@ -380,6 +380,8 @@ void SeedLedger::observe(qint64 now,
         m_start = now;
         m_metaDirty = true;
     }
+    if (isAnotherServer(torrents))
+        beginAgain(now);
 
     const bool haveServer = m_lastUp >= 0 && m_lastDown >= 0 && m_lastTime > 0;
 
@@ -498,6 +500,37 @@ void SeedLedger::observeChanges(qint64 now,
         it = m_missing.erase(it);
     }
     finishPoll(now, allTimeUp, allTimeDown, perTorrent, taken);
+}
+
+bool SeedLedger::isAnotherServer(const QList<TorrentTotals> &torrents) const
+{
+    // #396: a saved server's address edited to another one's. An address is no sign (a server
+    // gets new ones), its library is: not one torrent of the last poll's, and one here that was
+    // there well before it (a few minutes, for two clocks).
+    if (m_lastTime <= 0 || m_baselines.isEmpty())
+        return false;
+    bool older = false;
+    for (const TorrentTotals &t : torrents) {
+        const auto it = m_baselines.constFind(t.hash);
+        if (it != m_baselines.constEnd() &&
+            (it->addedOn <= 0 || t.addedOn <= 0 || it->addedOn == t.addedOn))
+            return false;
+        older = older || (t.addedOn > 0 && t.addedOn < m_lastTime - 300);
+    }
+    return older;
+}
+
+void SeedLedger::beginAgain(qint64 now)
+{
+    qInfo("SeedLedger: %s: another server's torrents; counting from here", qPrintable(m_path));
+    markGap(m_lastTime, now, now);
+    for (auto it = m_baselines.cbegin(); it != m_baselines.cend(); ++it)
+        m_baselinesGone.insert(it.key());
+    m_baselines.clear();
+    m_baselinesDirty.clear();
+    m_missing.clear();
+    m_lastUp = -1;
+    m_lastDown = -1;
 }
 
 bool SeedLedger::notReady(qint64 allTimeUp,
