@@ -12,9 +12,11 @@ reads do (ref: library.md): 4 for not-current or first-sync.
   {root, fileSystem, bytes, free, used, torrents, torrentBytes,
   notTorrents}. notTorrents is used less the torrents' bytes on it (files
   two torrents share, once): about what no torrent can download again,
-  their own files (a media library, books). A folder this machine can't
-  see (a remote server, a container's path with no map) is the drive
+  their own files (media, books). A folder this machine can't
+  see (a remote server, a container's unmapped path) is the drive
   "elsewhere", with no line in drives[].
+- note: "reading drives…" if a drive didn't answer: drives[] is as read
+  before, unread folders are "elsewhere". Ask again.
 - groups[]: by --by (drive), the biggest first, each {key, count, bytes,
   onDisk, private, health, then[]}. then[] is the same by --then (tracker;
   drive under --by tracker); --then none leaves it out. A tracker's key
@@ -30,8 +32,7 @@ reads do (ref: library.md): 4 for not-current or first-sync.
   (seconds), ratio, tracker, folder, contentPath, drive, hint}. hint is null, except
   on notCounted: "replaced?" when private, "no count" when public.
 
-Sums carry no torrent names; ask --group only for the group the question
-needs.
+Sums carry no torrent names; ask --group only for the group needed.
 
 The window shows the same: Space groups by folder, drive or tracker (b),
 paints its blocks by state or by health (B), and a group's strip is its
@@ -71,7 +72,7 @@ torrents whose files overlap (one release, two trackers). notOwned: what
 no torrent lists in its folders (subtitles, screenshots, a stray video).
 --under FOLDER: {under, seen, capped, notOwned[]}. seen false: this
 machine can't see the server's disks, so nothing was read. capped: the
-walk stopped at 100,000 files; there may be more.
+walk stopped at 100,000 files.
 Copying or emptying a drive: notOwned is what no torrent brings back.
 
 ## Before suggesting a delete

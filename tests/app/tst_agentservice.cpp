@@ -23,6 +23,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QStorageInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -870,6 +872,24 @@ void TestAgentService::spaceDrivesFromTheReading()
     QTRY_VERIFY_WITH_TIMEOUT(sync, 5000);
     QCOMPARE(reads->loadAcquire(), 2);
     QCOMPARE(onMain->loadAcquire(), 0);
+    QVERIFY(!first.contains(QLatin1String("note")));
+
+    // #396: the drive hangs: what was read before, said as such.
+    auto gate = std::make_shared<QSemaphore>();
+    const auto letGo = qScopeGuard([gate]() { gate->release(1000); });
+    app.spaceDrives()->setReader([gate](const QString &) {
+        gate->acquire();
+        return omaseed::core::StorageReading();
+    });
+    app.spaceDrives()->setWaitLimit(std::chrono::milliseconds(50));
+    now += 60000;
+    QString late;
+    service.space(QStringLiteral("{}"), [&late](const QString &json) { late = json; });
+    QVERIFY(late.isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!late.isEmpty(), 5000);
+    const QJsonObject partial = QJsonDocument::fromJson(late.toUtf8()).object();
+    QCOMPARE(partial.value(QLatin1String("note")).toString(), QStringLiteral("reading drives…"));
+    QCOMPARE(partial.value(QLatin1String("drives")).toArray(), drives);
 }
 
 QTEST_GUILESS_MAIN(TestAgentService)

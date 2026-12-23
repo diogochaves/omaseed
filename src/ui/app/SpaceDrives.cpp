@@ -82,13 +82,18 @@ bool SpaceDrives::isFresh() const
            coversFolders();
 }
 
-void SpaceDrives::whenFresh(std::function<void()> done)
+void SpaceDrives::whenFresh(std::function<void(bool)> done)
 {
     if (isFresh()) {
-        done();
+        done(true);
         return;
     }
-    m_waiting.append(std::move(done));
+    const quint64 wait = ++m_nextWait;
+    m_waiting.insert(wait, std::move(done));
+    QTimer::singleShot(m_waitLimit, this, [this, wait]() { // #396: a drive that hangs
+        if (const std::function<void(bool)> late = m_waiting.take(wait))
+            late(false);
+    });
     if (!m_inFlight)
         readAll();
 }
@@ -98,13 +103,18 @@ void SpaceDrives::serveWaiting(bool landed)
     if (m_waiting.isEmpty())
         return;
     if (landed ? coversFolders() : isFresh()) {
-        const QList<std::function<void()>> waiting = std::exchange(m_waiting, {});
-        for (const std::function<void()> &done : waiting)
-            done();
+        answerWaiting();
         return;
     }
     if (!m_inFlight)
         readAll();
+}
+
+void SpaceDrives::answerWaiting()
+{
+    const QMap<quint64, std::function<void(bool)>> waiting = std::exchange(m_waiting, {});
+    for (const std::function<void(bool)> &done : waiting)
+        done(true);
 }
 
 void SpaceDrives::readAll()
@@ -114,12 +124,10 @@ void SpaceDrives::readAll()
         forget();
         Q_EMIT readDone();
         // No server: nothing to read; the callers answer with what there is (elsewhere).
-        const QList<std::function<void()>> waiting = std::exchange(m_waiting, {});
-        for (const std::function<void()> &done : waiting)
-            done();
+        answerWaiting();
         return;
     }
-    if (m_onDisk) { // another server's, dropped: a mount that hangs never holds two threads
+    if (m_onDisk >= kMostOnDisk) { // other servers', dropped: mounts that hang pile up no more
         m_inFlight = true;
         m_readAfter = true;
         return;
@@ -130,7 +138,7 @@ void SpaceDrives::readAll()
 
 void SpaceDrives::poll()
 {
-    if (!isRunning() || m_inFlight || m_onDisk || !m_hasRead || !m_folders)
+    if (!isRunning() || m_inFlight || m_onDisk >= kMostOnDisk || !m_hasRead || !m_folders)
         return;
     QStringList fresh;
     for (const QString &folder : m_folders()) {
@@ -148,7 +156,7 @@ void SpaceDrives::poll()
 void SpaceDrives::read(const QStringList &folders, bool all, SpaceDrivesInput input)
 {
     m_inFlight = true;
-    m_onDisk = true;
+    ++m_onDisk;
     const quint64 generation = m_generation;
     const qint64 startedAt = m_clock();
     QPointer<SpaceDrives> self(this);
@@ -170,7 +178,7 @@ void SpaceDrives::read(const QStringList &folders, bool all, SpaceDrivesInput in
                 [self, generation, startedAt, all, readings, input]() {
                     if (self.isNull())
                         return;
-                    self->m_onDisk = false;
+                    --self->m_onDisk;
                     // Another server while it read: this answer is stale.
                     if (generation != self->m_generation) {
                         if (std::exchange(self->m_readAfter, false))

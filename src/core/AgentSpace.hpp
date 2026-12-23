@@ -44,6 +44,8 @@ struct SpaceInput
     Server server;
     Options options; ///< by, then, seeders, group, top
     QList<SpaceDrive> drives;
+    /// False: a drive didn't answer in time, and `drives` is what was read before (`note`).
+    bool drivesRead = true;
     QList<SpaceTorrent> torrents;
 };
 

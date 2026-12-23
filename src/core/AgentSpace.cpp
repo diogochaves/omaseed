@@ -150,6 +150,9 @@ QByteArray space(const SpaceInput &input)
         {QStringLiteral("groups"), groupArray},
         {QStringLiteral("group"), group},
     });
+    // The window's words for it (C58 SB8); only then, so the answer is otherwise as it was.
+    if (!input.drivesRead)
+        fields.append({QStringLiteral("note"), QStringLiteral("reading drives…")});
     return AgentWords::orderedJson(fields);
 }
 

@@ -13,6 +13,7 @@
 #include <QTest>
 #include <QThread>
 
+#include <chrono>
 #include <memory>
 
 using omaseed::app::SpaceDrives;
@@ -85,7 +86,9 @@ private slots:
     void pathMapApplied();
     void staleGenerationDropped();
     void aReadingOutlivesAStop();
-    void aHungReadingIsTheOnlyOne();
+    void hungReadingsNeverPileUp();
+    void aHungReadingLeavesTheNextServerItsOwn();
+    void whenFreshGivesUpOnAHungReading();
     void newFolderIsReadAlone();
     void whenFreshAnswersFromTheReading();
     void whenFreshOutlivesAStop();
@@ -239,16 +242,16 @@ void TestSpaceDrives::aReadingOutlivesAStop()
     drives->setRunning(false);
     QVERIFY(!drives->isFresh());
     int answered = 0;
-    drives->whenFresh([&answered]() { ++answered; });
+    drives->whenFresh([&answered](bool) { ++answered; });
     QCOMPARE(answered, 0);
     QVERIFY(done.wait());
     QCOMPARE(answered, 1);
     QVERIFY(drives->isFresh());
 }
 
-// #396: a mount that hangs holds its reading: Space left and opened again, or another server, waits
-// for that one, and starts none beside it.
-void TestSpaceDrives::aHungReadingIsTheOnlyOne()
+// #396: a mount that hangs keeps its reading for good. Space left and opened again adds none
+// beside it; another server's may start, and no more than two are ever on the pool.
+void TestSpaceDrives::hungReadingsNeverPileUp()
 {
     auto drives = make();
     auto gate = std::make_shared<QSemaphore>();
@@ -267,18 +270,89 @@ void TestSpaceDrives::aHungReadingIsTheOnlyOne()
         drives->setRunning(false);
         drives->setRunning(true);
     }
-    drives->forget();
-    drives->readNow();
-    QVERIFY(drives->isReading());
     QTest::qWait(100);
     QCOMPARE(inside->loadAcquire(), 1);
+    for (int i = 0; i < 3; ++i) {
+        drives->forget();
+        drives->readNow();
+        QVERIFY(drives->isReading());
+        QTRY_COMPARE(inside->loadAcquire(), 2);
+    }
+    QTest::qWait(100);
+    QCOMPARE(inside->loadAcquire(), 2);
 
-    // It comes back: its answer was the other server's, so this one is read, once.
+    // They come back: their answers were other servers', so this one is read, once.
     gate->release(1000);
     QVERIFY(done.wait());
     QVERIFY(drives->hasRead());
     QVERIFY(!drives->isReading());
-    QCOMPARE(m_disks->reads.loadAcquire(), 4);
+    QTest::qWait(100);
+    QCOMPARE(done.count(), 1);
+    QCOMPARE(m_disks->reads.loadAcquire(), 6);
+}
+
+// #396: the drives of the next server are read beside a dropped reading that hangs, its new
+// folders at a poll too, and `omaseed space` there has its answer.
+void TestSpaceDrives::aHungReadingLeavesTheNextServerItsOwn()
+{
+    auto drives = make();
+    auto gate = std::make_shared<QSemaphore>();
+    auto hung = std::make_shared<QAtomicInt>();
+    drives->setReader([disks = m_disks, gate, hung](const QString &local) {
+        if (local.startsWith(QLatin1String("/mnt/media"))) {
+            hung->fetchAndAddOrdered(1);
+            gate->acquire();
+        }
+        return disks->read(local);
+    });
+    const auto letGo = qScopeGuard([gate]() { gate->release(1000); });
+    QSignalSpy done(drives.get(), &SpaceDrives::readDone);
+    drives->setRunning(true);
+    QTRY_COMPARE(hung->loadAcquire(), 1);
+
+    m_input.localOf = {{QStringLiteral("/home/me/Torrents"), QStringLiteral("/home/me/Torrents")}};
+    drives->forget();
+    int answered = 0;
+    drives->whenFresh([&answered](bool) { ++answered; });
+    QTRY_COMPARE_WITH_TIMEOUT(answered, 1, 2000);
+    QCOMPARE(drives->driveOf().value(QStringLiteral("/home/me/Torrents")), QStringLiteral("/"));
+    m_input.localOf.insert(QStringLiteral("/home/me/More"), QStringLiteral("/home/me/More"));
+    done.clear();
+    drives->poll();
+    QVERIFY(done.wait(2000));
+    QCOMPARE(drives->driveOf().size(), 2);
+
+    // The hung one comes back: nothing of it lands here.
+    gate->release(1000);
+    QTest::qWait(100);
+    QCOMPARE(drives->driveOf().size(), 2);
+    QVERIFY(!drives->isReading());
+}
+
+// #396: a drive that doesn't answer: whenFresh()'s callers get what there is, and are told so.
+void TestSpaceDrives::whenFreshGivesUpOnAHungReading()
+{
+    auto drives = make();
+    drives->setWaitLimit(std::chrono::milliseconds(50));
+    auto gate = std::make_shared<QSemaphore>();
+    drives->setReader([disks = m_disks, gate](const QString &local) {
+        gate->acquire();
+        return disks->read(local);
+    });
+    const auto letGo = qScopeGuard([gate]() { gate->release(1000); });
+    QSignalSpy done(drives.get(), &SpaceDrives::readDone);
+    QList<bool> answers;
+    const auto answer = [&answers](bool fresh) { answers.append(fresh); };
+    drives->whenFresh(answer);
+    QTRY_COMPARE_WITH_TIMEOUT(answers, QList<bool>{false}, 2000);
+    QVERIFY(!drives->hasRead());
+
+    // In time, it is whole; and nobody is answered twice.
+    drives->setWaitLimit(std::chrono::milliseconds(5000));
+    drives->whenFresh(answer);
+    gate->release(1000);
+    QVERIFY(done.wait());
+    QCOMPARE(answers, (QList<bool>{false, true}));
 }
 
 // A folder new since the reading (a torrent added there) is read at the next poll, alone.
@@ -306,7 +380,7 @@ void TestSpaceDrives::whenFreshAnswersFromTheReading()
     auto drives = make();
     QSignalSpy done(drives.get(), &SpaceDrives::readDone);
     int answered = 0;
-    const auto answer = [&answered]() { ++answered; };
+    const auto answer = [&answered](bool) { ++answered; };
 
     QVERIFY(!drives->isRunning());
     QVERIFY(!drives->isFresh());
@@ -361,7 +435,7 @@ void TestSpaceDrives::whenFreshOutlivesAStop()
     int answered = 0;
     drives->setRunning(true);
     QVERIFY(drives->isReading());
-    drives->whenFresh([&answered]() { ++answered; });
+    drives->whenFresh([&answered](bool) { ++answered; });
     drives->setRunning(false);
     QVERIFY(drives->isReading());
     QVERIFY(done.wait());
@@ -369,7 +443,7 @@ void TestSpaceDrives::whenFreshOutlivesAStop()
     QVERIFY(drives->hasRead());
 
     m_now += 60000;
-    drives->whenFresh([&answered]() { ++answered; });
+    drives->whenFresh([&answered](bool) { ++answered; });
     drives->forget();
     QVERIFY(drives->isReading());
     QVERIFY(done.wait());

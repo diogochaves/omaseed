@@ -4767,6 +4767,9 @@ Assumed while the maintainer was away, to confirm.
 - **LF2** (C38 R3, R6). A failed rename that had folded into an earlier one's line takes back only its own
   part: the earlier one worked, and its line is as it was before the fold, also when the fold had taken
   it away. A failure line is the later run's when both had the file's name, one as new and one as old.
-- **LF3** (C58 SB8, C52 S2). The drives are read by one reading at a time. Leaving Space lets the one on its
-  way go on and land; one of another server is dropped when it ends, and only then is this server's read. A
-  mount that hangs so holds one thread, and the readings after it wait for it, a next server's too.
+- **LF3** (C58 SB8, C52 S2). A server's drives are read by one reading at a time. Leaving Space lets the one on
+  its way go on and land. One of another server is dropped when it ends, and this server's starts beside it,
+  so a mount that hangs on one server doesn't hold the next one's; two at most are out at once, dropped ones
+  included, and a third waits for one to end. `omaseed space` waits 10 s for a reading (a sleeping disk wakes
+  within them), then answers with what was read before and `note`: "reading drives…", the window's words; the
+  answer has that field only then, and a folder not read yet is under `elsewhere`.

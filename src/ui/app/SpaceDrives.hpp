@@ -16,6 +16,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -53,6 +54,12 @@ public:
     using Clock = std::function<qint64()>;
 
     static constexpr std::chrono::milliseconds kEvery{60000}; ///< SB8: at most once a minute
+    /// How long whenFresh() waits for a drive: a sleeping disk wakes within it, and it ends well
+    /// before `omaseed space` stops waiting (AgentWords::kReplyTimeoutMs).
+    static constexpr std::chrono::milliseconds kWaitLimit{10000};
+    /// Readings on the pool at once, dropped ones too: one that hangs leaves the next server its
+    /// own (#396).
+    static constexpr int kMostOnDisk = 2;
 
     SpaceDrives(Gather gather,
                 Folders folders,
@@ -67,6 +74,7 @@ public:
     /// Tests: their own clock and reader.
     void setClock(Clock clock) { m_clock = std::move(clock); }
     void setReader(core::StorageReader reader) { m_reader = std::move(reader); }
+    void setWaitLimit(std::chrono::milliseconds limit) { m_waitLimit = limit; }
 
     /// A poll landed: while running, the folders no reading has seen yet are read, alone.
     void poll();
@@ -80,9 +88,10 @@ public:
     bool isFresh() const;
     /// Calls `done` on this thread once the drives are fresh: at once when they are, else after
     /// a whole reading on the worker, whether or not Space shows by drive (`omaseed space`).
-    void whenFresh(std::function<void()> done);
+    /// `fresh` false: a drive didn't answer in kWaitLimit, and there is only what was read before.
+    void whenFresh(std::function<void(bool fresh)> done);
 
-    /// A reading is on its way, or waits for a forgotten server's to end.
+    /// A reading is on its way, or waits for one of two forgotten servers' to end.
     bool isReading() const { return m_inFlight; }
     /// A reading has landed since the last forget(): before it, Space groups by folder.
     bool hasRead() const { return m_hasRead; }
@@ -111,6 +120,8 @@ private:
     /// Answers whenFresh()'s callers if the drives are fresh (`landed`: a whole reading just
     /// landed, fresh however long it took), else starts a reading for them.
     void serveWaiting(bool landed);
+    /// Answers every one of whenFresh()'s callers.
+    void answerWaiting();
     void land(bool all,
               const QHash<QString, core::StorageReading> &readings,
               const SpaceDrivesInput &input);
@@ -120,9 +131,10 @@ private:
     core::StorageReader m_reader;
     Clock m_clock;
     QTimer m_timer;
+    std::chrono::milliseconds m_waitLimit = kWaitLimit;
     bool m_inFlight = false;
-    bool m_onDisk = false;    ///< the worker has a reading, a dropped one too: one at a time
-    bool m_readAfter = false; ///< a whole reading waits for that one
+    int m_onDisk = 0;         ///< readings on the pool, dropped ones too: kMostOnDisk at most
+    bool m_readAfter = false; ///< a whole reading waits for one of them to end
     bool m_hasRead = false;
     bool m_everRead = false; ///< m_lastAllAt means something
     quint64 m_generation = 0;
@@ -131,7 +143,8 @@ private:
     QHash<QString, QString> m_driveOf;
     QHash<QString, core::StorageReading> m_drives; ///< by mount point
     QVariantList m_drivesList;
-    QList<std::function<void()>> m_waiting; ///< whenFresh()'s callers
+    QMap<quint64, std::function<void(bool)>> m_waiting; ///< whenFresh()'s callers
+    quint64 m_nextWait = 0;
 };
 
 } // namespace omaseed::app

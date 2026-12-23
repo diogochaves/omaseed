@@ -458,12 +458,14 @@ void AgentService::space(const QString &options, Reply reply)
     }
     // C52 S2 as built in #315 step 3: the drives are SpaceDrives' reading, the last one when it
     // is under a minute old, else one made on the worker; the answer waits for it, and no
-    // folder is ever read on this thread.
+    // folder is ever read on this thread. A drive that hangs: what there is, said as such (#396).
     QPointer<AgentService> self(this);
-    m_app->spaceDrives()->whenFresh([self, options = parsed.options, reply]() {
+    m_app->spaceDrives()->whenFresh([self, options = parsed.options, reply](bool fresh) {
         if (self.isNull())
             return;
-        reply(QString::fromUtf8(Answers::space(self->spaceInput(options))));
+        Answers::SpaceInput input = self->spaceInput(options);
+        input.drivesRead = fresh;
+        reply(QString::fromUtf8(Answers::space(input)));
     });
 }
 
