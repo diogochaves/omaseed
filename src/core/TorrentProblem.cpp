@@ -371,7 +371,12 @@ namespace ProblemMatch {
 
 QStringList quotedSegments(const QString &message)
 {
-    return ::omaseed::core::quotedSegments(message);
+    QStringList segments = ::omaseed::core::quotedSegments(message);
+    for (const QString &segment : labelledSegments(message)) {
+        if (!segments.contains(segment))
+            segments << segment;
+    }
+    return segments;
 }
 
 QString hashPrefix(const Torrent &torrent)

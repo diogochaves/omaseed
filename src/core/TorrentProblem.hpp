@@ -165,7 +165,9 @@ struct WebSeedLogLine
 namespace ProblemMatch {
 
 /// Every "…" segment of a log message, in order; a quote left open runs to the end. What
-/// qBittorrent fills in, a torrent's name among it, is always quoted (docs/32 §2).
+/// qBittorrent fills in, a torrent's name among it, is always quoted (docs/32 §2). A name with
+/// a quote of its own splits in the wrong places, so what is left whole between a label and the
+/// next follows (#396).
 QStringList quotedSegments(const QString &message);
 
 /// The 6 lowercase hex characters libtorrent 2.1 starts its text with for `torrent`: of its

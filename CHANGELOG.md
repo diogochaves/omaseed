@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **The log view and `omaseed log` know a torrent whose name has a double quote.** Its lines were nobody's: no
+  link to it, and none with the log narrowed to it. (#396)
 - **A server that comes back is asked its version again.** Upgraded and restarted while omaseed ran, it was used as
   the old one: what the new version adds stayed hidden and "skip checking" could go unheard. (#396)
 - **Data checked after an add is no finished download.** A torrent added over files already there, checked for more

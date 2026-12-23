@@ -367,6 +367,16 @@ void TestServerLog::aLineLeadsToItsTorrent()
                          entry(8, 4, line.arg(QStringLiteral("cccccc")))});
     QCOMPARE(m_log->torrentAt(7), twin);
     QCOMPARE(m_log->torrentAt(8), other);
+
+    // #396: a name with a double quote, which qBittorrent writes as it is.
+    const QString quoted = QStringLiteral("dddddd") + QString(34, QLatin1Char('0'));
+    const QString name = QStringLiteral("12\" Mix");
+    qbtfeed::partial(*m_torrents, {{quoted, torrent(name)}}, {});
+    const QString moved =
+        QStringLiteral("Moved torrent successfully. Torrent: \"12\" Mix\". Destination: \"/d\"");
+    m_log->applyEntries({entry(9, 1, moved)});
+    QCOMPARE(m_log->torrentAt(9), quoted);
+    QVERIFY(ServerLog::names(moved, name, QStringLiteral("dddddd")));
 }
 
 // Board 51 D5 a (DECISIONS C32): the log's rail names the torrents its lines are about, the

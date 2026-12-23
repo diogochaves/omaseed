@@ -285,6 +285,7 @@ private slots:
     void logSinceFromId();
     void logSinceBeyondIsRestarted();
     void logTorrentFilter();
+    void logLineWithAQuoteInItsName();
     void logNextAfterNewest();
     void logFromStartAndOldest();
 
@@ -965,6 +966,17 @@ void TestAgentAnswers::logTorrentFilter()
         QCOMPARE(looked.torrent.hash, walked.torrent.hash);
         QCOMPARE(looked.torrent.name, walked.torrent.name);
     }
+}
+
+// #396: a name with a double quote, which qBittorrent writes as it is.
+void TestAgentAnswers::logLineWithAQuoteInItsName()
+{
+    const QList<Answers::LogTorrent> library{
+        {QStringLiteral("dddddd00"), QStringLiteral("12\" Mix"), QStringLiteral("dddddd")}};
+    QCOMPARE(Answers::torrentNamedIn(QStringLiteral("Moved torrent successfully. Torrent: "
+                                                    "\"12\" Mix\". Destination: \"/d\""),
+                                     library),
+             QStringLiteral("dddddd00"));
 }
 
 void TestAgentAnswers::logNextAfterNewest()
