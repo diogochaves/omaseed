@@ -15,8 +15,8 @@ namespace {
 
 /// qBittorrent's "no estimate" (MAX_ETA, 100 days).
 constexpr qint64 kNoEta = 8640000;
-/// qBittorrent's ratio for "uploaded with nothing downloaded" (MAX_RATIO) in its older versions, and
-/// infinity in the ones since. The Web API sends either as -1.
+/// qBittorrent's ratio for "uploaded with nothing downloaded" (MAX_RATIO) in its older versions,
+/// and infinity in the ones since. The Web API sends either as -1.
 constexpr double kMaxRatio = 9999.0;
 /// Past this, next_announce is a time, not seconds left (older servers send the latter).
 constexpr qint64 kEpochThreshold = 1'000'000'000;
