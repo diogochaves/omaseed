@@ -123,8 +123,6 @@ void SpaceDrives::readAll()
             done();
         return;
     }
-    m_everRead = true;
-    m_lastAllAt = m_clock();
     const QStringList folders = input.localOf.keys();
     read(folders, true, std::move(input));
 }
@@ -150,9 +148,10 @@ void SpaceDrives::read(const QStringList &folders, bool all, SpaceDrivesInput in
 {
     m_inFlight = true;
     const quint64 generation = m_generation;
+    const qint64 startedAt = m_clock();
     QPointer<SpaceDrives> self(this);
     QThreadPool::globalInstance()->start(
-        [self, generation, all, folders, reader = m_reader, input = std::move(input)]() {
+        [self, generation, startedAt, all, folders, reader = m_reader, input = std::move(input)]() {
             QHash<QString, core::StorageReading> readings;
             for (const QString &folder : folders) {
                 const QString local = input.localOf.value(folder);
@@ -166,11 +165,16 @@ void SpaceDrives::read(const QStringList &folders, bool all, SpaceDrivesInput in
                 return;
             QMetaObject::invokeMethod(
                 application,
-                [self, generation, all, readings, input]() {
+                [self, generation, startedAt, all, readings, input]() {
                     // Stopped, or another server, while it read: this answer is stale.
                     if (self.isNull() || generation != self->m_generation)
                         return;
                     self->m_inFlight = false;
+                    // Only one that lands counts for the minute, from its start (#396).
+                    if (all) {
+                        self->m_everRead = true;
+                        self->m_lastAllAt = startedAt;
+                    }
                     self->land(all, readings, input);
                     Q_EMIT self->readDone();
                     if (!self.isNull())

@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Space by drive reads again when it was left before its first reading came in.** It said "reading drives…"
+  for up to a minute with nothing being read, and `omaseed space` could give older figures as new. (#396)
 - **A rename that failed no longer takes the one before it out of the story.** Renamed twice within ten minutes, with
   the second one failed, a file's first rename vanished from it too. (#396)
 - **Shifting names in the rename sheet goes to the end.** "Ep 2" to "Ep 3" and "Ep 1" to "Ep 2" could stop

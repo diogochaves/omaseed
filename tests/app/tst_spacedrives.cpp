@@ -82,6 +82,7 @@ private slots:
     void missingFolderIsElsewhere();
     void pathMapApplied();
     void staleGenerationDropped();
+    void aDroppedReadingIsNoReading();
     void newFolderIsReadAlone();
     void whenFreshAnswersFromTheReading();
     void whenFreshOutlivesAStop();
@@ -212,6 +213,33 @@ void TestSpaceDrives::staleGenerationDropped()
     QVERIFY(!drives->hasRead());
     QCOMPARE(changed.count(), 0);
     QVERIFY(drives->driveOf().isEmpty());
+}
+
+// #396: a reading dropped on its way counts for nothing: Space opened again reads at once, and
+// the older one it had isn't fresh again.
+void TestSpaceDrives::aDroppedReadingIsNoReading()
+{
+    auto drives = make();
+    QSignalSpy done(drives.get(), &SpaceDrives::readDone);
+    drives->setRunning(true);
+    drives->setRunning(false);
+    drives->setRunning(true);
+    QVERIFY(drives->isReading());
+    QVERIFY(done.wait());
+    QVERIFY(drives->hasRead());
+
+    drives->setRunning(false);
+    m_now += 10 * 60000;
+    drives->setRunning(true);
+    QVERIFY(drives->isReading());
+    drives->setRunning(false);
+    QVERIFY(!drives->isFresh());
+    int answered = 0;
+    drives->whenFresh([&answered]() { ++answered; });
+    QCOMPARE(answered, 0);
+    QVERIFY(done.wait());
+    QCOMPARE(answered, 1);
+    QVERIFY(drives->isFresh());
 }
 
 // A folder new since the reading (a torrent added there) is read at the next poll, alone.
