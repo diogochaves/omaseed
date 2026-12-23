@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 
 #include <algorithm>
+#include <utility>
 
 namespace omaseed::core {
 
@@ -456,6 +457,7 @@ void TransmissionTorrentsExport::start(const QString &path,
     m_holding = false;
     m_holdAll = false;
     m_closing = false;
+    m_turningOff = false;
     if (m_nameBack)
         return prepareNames();
     readSession();
@@ -487,19 +489,27 @@ void TransmissionTorrentsExport::prepareNames()
                 }
                 return verify();
             }
+            // Said before it is sent (#393), so a run cut off anywhere puts it back, whether the
+            // daemon took it or not.
+            holdInJournal();
+            m_holding = true;
+            m_turningOff = true;
             m_rpc->call(QStringLiteral("session_set"), {{PN::kSetting, false}})
                 ->then(this, [this, generation](const Result<QJsonObject> &y) {
+                    m_turningOff = false;
+                    if (m_closing) // stopped meanwhile: finish() waits for this answer
+                        return putHoldBack();
                     if (!m_busy || generation != m_generation)
                         return;
                     if (y.isError()) {
                         // C64 PN3 in C66 PB4's result: the checks go on, the names may stay.
                         m_outcome.partialNames = PartialNames::NotTurnedOff;
                         m_outcome.partialNamesWhy = y.error().toString();
-                        return verify();
+                        if (!y.error().leavesUnknown()) {
+                            releaseJournal();
+                            m_holding = false;
+                        }
                     }
-                    // Said before the first check, so a run cut off anywhere puts it back.
-                    holdInJournal();
-                    m_holding = true;
                     verify();
                 });
         });
@@ -639,6 +649,13 @@ void TransmissionTorrentsExport::finish(Outcome outcome)
     m_pollTimer.stop();
     ++m_generation; // the run's answers still on their way are dropped
     m_closing = true;
+    m_closingWith = std::move(outcome);
+    if (!m_turningOff) // else once that is answered: read before it, the setting says on
+        putHoldBack();
+}
+
+void TransmissionTorrentsExport::putHoldBack()
+{
     const int generation = m_generation;
     PN::putBack(
         m_rpc.data(),
@@ -646,7 +663,8 @@ void TransmissionTorrentsExport::finish(Outcome outcome)
         m_checkHashes,
         m_holdAll,
         [this, generation] { return m_closing && generation == m_generation; },
-        [this, outcome](PartialNames result) mutable {
+        [this](PartialNames result) {
+            Outcome outcome = std::exchange(m_closingWith, Outcome());
             outcome.partialNames = result;
             if (result != PartialNames::StillOff)
                 releaseJournal();

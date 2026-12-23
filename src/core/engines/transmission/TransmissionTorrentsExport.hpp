@@ -219,6 +219,8 @@ private:
     void fail(const QString &error);
     /// The end: with the setting held off, put back first when none of the checks runs.
     void finish(Outcome outcome);
+    /// The held setting back on, if it can be; the run then ends with `m_closingWith`.
+    void putHoldBack();
     void finishNow(Outcome outcome);
 
     QPointer<TransmissionRpc> m_rpc;
@@ -232,9 +234,11 @@ private:
     QSet<QString> m_seenChecking; ///< seen in a check
     int m_quietPolls = 0;         ///< polls in a row with none of them checking
     QTimer m_pollTimer;
-    bool m_holding = false; ///< the journal holds the setting off for this run
-    bool m_holdAll = false; ///< an earlier import's hold: waits for every torrent on the daemon
-    bool m_closing = false; ///< putting the setting back at the end
+    bool m_holding = false;    ///< the journal holds the setting off for this run
+    bool m_holdAll = false;    ///< an earlier import's hold: waits for every torrent on the daemon
+    bool m_turningOff = false; ///< the hold's session_set isn't answered yet
+    bool m_closing = false;    ///< putting the setting back at the end
+    Outcome m_closingWith;
     TorrentsManifest m_manifest;
     qint64 m_speedBytes = 1000;
     QStringList m_hashes;        ///< every torrent, in the daemon's order

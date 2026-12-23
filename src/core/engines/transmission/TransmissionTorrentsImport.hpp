@@ -265,6 +265,8 @@ private:
     using PartialNames = TorrentsImportPlan::PartialNames;
     /// C64: `hashes` (or every torrent, with `all`) not checking, then the setting back on.
     void putBack(const QStringList &hashes, bool all, std::function<void(PartialNames)> then);
+    /// The same for this run's own hold; the run then ends.
+    void putHoldBack();
     bool closing(int generation) const { return m_closing && generation == m_generation; }
     void done();
     void fail(const QString &error);
@@ -309,6 +311,7 @@ private:
     bool m_linksOnly = false;  ///< a finishLinks() run
     bool m_holding = false;    ///< C64: the journal holds the setting off, this run puts it back
     bool m_holdAll = false;    ///< an earlier run's hold: waits for every torrent on the daemon
+    bool m_turningOff = false; ///< the hold's session_set isn't answered yet
     bool m_settleOnly = false; ///< the poll timer runs settle()
     bool m_closing = false;    ///< putting the setting back, the run's own steps over
 };

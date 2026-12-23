@@ -369,6 +369,7 @@ void TransmissionTorrentsImport::begin(const Options &options)
     m_linksOnly = false;
     m_holding = false;
     m_holdAll = false;
+    m_turningOff = false;
     m_settleOnly = false;
     m_step = 0;
     m_next = 0;
@@ -495,6 +496,12 @@ void TransmissionTorrentsImport::finish()
     ++m_generation;
     m_busy = false;
     m_closing = true;
+    if (!m_turningOff) // else once that is answered: read before it, the setting says on
+        putHoldBack();
+}
+
+void TransmissionTorrentsImport::putHoldBack()
+{
     putBack(m_runHashes, m_holdAll, [this](PartialNames result) {
         m_outcome.partialNames = result;
         if (result != PartialNames::StillOff)
@@ -607,41 +614,53 @@ void TransmissionTorrentsImport::next()
     case 0: {
         // 1. The unit the daemon's speed limits are in, and "Add .part to unfinished files".
         QJsonArray fields{QStringLiteral("units")};
-        if (m_options.keepNames)
+        const bool heldBefore = m_journal.partialNamesOff.isValid();
+        if (m_options.keepNames || heldBefore)
             fields.append(kPartialNames);
         const QJsonObject params{{QStringLiteral("fields"), fields}};
         m_rpc->call(QStringLiteral("session_get"), params, Retry::OnTransient)
-            ->then(this, [this, generation](const Result<QJsonObject> &r) {
+            ->then(this, [this, generation, heldBefore](const Result<QJsonObject> &r) {
                 if (!live(generation))
                     return;
                 if (r.isError())
                     return fail(r.error().toString());
                 m_speedBytes = TT::session(r.value()).speedBytes;
-                if (m_journal.partialNamesOff.isValid()) {
+                const bool on = r.value().value(kPartialNames).toBool();
+                if (heldBefore && !on) {
                     // C64: an earlier run held it off and was cut off: kept as it is (the
                     // daemon says off; the journal knows it was on), put back at this end.
                     m_holding = true;
                     m_holdAll = true;
                     return next();
                 }
-                if (!m_options.keepNames || !r.value().value(kPartialNames).toBool())
+                if (!m_options.keepNames || !on)
                     return next();
+                // Said before it is sent (#393): cut off from here on, whether the daemon took it
+                // or not, it is put back at this end or at a later look.
+                m_journal.partialNamesOff = QDateTime::currentDateTimeUtc();
+                saveJournal();
+                m_holding = true;
+                m_holdAll = heldBefore;
+                m_turningOff = true;
                 m_rpc->call(QStringLiteral("session_set"), {{kPartialNames, false}})
                     ->then(this, [this, generation](const Result<QJsonObject> &y) {
+                        m_turningOff = false;
+                        if (m_closing) // stopped meanwhile: finish() waits for this answer
+                            return putHoldBack();
                         if (!live(generation))
                             return;
                         if (y.isError()) {
+                            if (y.error().leavesUnknown())
+                                return fail(y.error().toString());
+                            m_holding = false;
+                            m_journal.partialNamesOff = QDateTime();
+                            saveJournal();
                             if (gone(y.error()))
                                 return fail(y.error().toString());
                             // C64: the import goes on; the result says the names may change.
                             m_outcome.partialNames = PartialNames::NotTurnedOff;
                             m_outcome.partialNamesWhy = y.error().toString();
-                            return next();
                         }
-                        // Said before the first add, so a run cut off anywhere puts it back.
-                        m_journal.partialNamesOff = QDateTime::currentDateTimeUtc();
-                        saveJournal();
-                        m_holding = true;
                         next();
                     });
             });

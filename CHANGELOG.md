@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **Transmission's "Add .part to unfinished files" never stays off by itself.** An import or an export
+  stopped, or that lost Transmission's answer, just as it turned the setting off left it off for good
+  and said nothing. (#393)
 - **Links from a Transmission or a Deluge keep their file choices and renames on qBittorrent.** Without their
   .torrent files they were started at once with neither: every skipped file was downloaded, and a renamed
   one again beside the good copy. They now stop at their details, are set, checked and started. (#393)

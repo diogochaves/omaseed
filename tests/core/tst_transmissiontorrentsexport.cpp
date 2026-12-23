@@ -92,6 +92,8 @@ private Q_SLOTS:
     void theSettingOffChecksOnly();
     void seenDisksCheckOnlyThoseWithAPartFile();
     void aRefusedSettingStillChecks();
+    void theHoldIsSaidBeforeItIsSent_data();
+    void theHoldIsSaidBeforeItIsSent();
     void turnedOnMeanwhileIsLeftOn();
     void stoppedWhileCheckingLeavesItOff();
     void anEarlierImportsHoldIsPutBack();
@@ -1127,6 +1129,43 @@ void TestTransmissionTorrentsExport::aRefusedSettingStillChecks()
     QCOMPARE(outcome.namedBack, 1);
     QCOMPARE(settingsSet(), QList<bool>{false}); // asked once, never put back
     QVERIFY(!m_heldAtVerify);
+    QVERIFY(!QFile::exists(journalPath()));
+}
+
+// #393: cut off with the session_set on its way, or its answer lost, the setting stayed off for
+// good.
+void TestTransmissionTorrentsExport::theHoldIsSaidBeforeItIsSent_data()
+{
+    QTest::addColumn<bool>("stopped");
+    QTest::newRow("stopped") << true;
+    QTest::newRow("the answer lost") << false;
+}
+
+void TestTransmissionTorrentsExport::theHoldIsSaidBeforeItIsSent()
+{
+    QFETCH(bool, stopped);
+    shortOnly({m_single});
+    Export exporter(m_engine.get());
+    bool held = false;
+    bool once = false;
+    const FakeServer::Handler daemon = m_daemon->handler();
+    m_server->setHandler([&](const Recorded &request, int n) {
+        const QByteArray said = daemon(request, n);
+        if (once || !request.body.contains("\"session_set\"") || !said.startsWith("HTTP/1.1 200"))
+            return said;
+        once = true;
+        held = TorrentsImportPlan::Journal::load(journalPath()).partialNamesOff.isValid();
+        if (!stopped)
+            return httpResponse(500, "Internal Server Error", "lost");
+        exporter.cancel();
+        return said;
+    });
+    const Export::Outcome outcome = runNamesBack({}, &exporter);
+    QVERIFY(once);
+    QVERIFY(held); // killed here, the next look would still know
+    QCOMPARE(outcome.cancelled, stopped);
+    QCOMPARE(outcome.ok, !stopped);
+    QCOMPARE(settingsSet(), (QList<bool>{false, true}));
     QVERIFY(!QFile::exists(journalPath()));
 }
 

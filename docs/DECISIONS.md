@@ -4585,6 +4585,11 @@ length and drops any other without a word.
   complete and was started. One exported stopped, or an import that leaves all stopped, is added
   stopped: it asks no peer for its details until the person starts it, and its choices are set within a
   minute of their coming (research/393-link-choices). A link with neither starts as it was exported.
+- **IM7** (C64 PN2, C66 PB2; #393). The setting held off is said in the journal before it is sent, by an
+  import and an export alike, and taken out only when Transmission refuses it. One lost on its way is
+  put back by the end of the run or a later look, which leaves it when it reads on. A run stopped
+  while it is on its way waits for its answer first. A hold in the journal with the setting on (the send
+  never got there) no longer has the next import go on without turning it off.
 ## C75 — What a move still owes when it ends (#388; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16 L12.

@@ -281,6 +281,9 @@ private Q_SLOTS:
     void aResumedRunKeepsTheJournalsWas();
     void turnedOnMeanwhileIsLeftAndSaid();
     void aRefusedSessionSetGoesOn();
+    void theHoldIsSaidBeforeItIsSent_data();
+    void theHoldIsSaidBeforeItIsSent();
+    void aHoldNeverTakenIsSentAgain();
     void putBackLaterOnceNothingChecks();
 
 private:
@@ -2205,6 +2208,76 @@ void TestTransmissionTorrentsImport::aRefusedSessionSetGoesOn()
     QCOMPARE(outcome.added, 2);
     QCOMPARE(outcome.shortNamed, 1);
     QCOMPARE(m_heldAtAdd, QList<bool>({false, false}));
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// #393: cut off with the session_set on its way, the setting stayed off for good and nothing said
+// so.
+void TestTransmissionTorrentsImport::theHoldIsSaidBeforeItIsSent_data()
+{
+    QTest::addColumn<bool>("stopped");
+    QTest::newRow("stopped") << true;
+    QTest::newRow("the answer lost") << false;
+}
+
+void TestTransmissionTorrentsImport::theHoldIsSaidBeforeItIsSent()
+{
+    QFETCH(bool, stopped);
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    Import::Options o = options();
+    o.keepNames = true;
+    bool held = false;
+    Import import(m_engine.get());
+    QSignalSpy finished(&import, &Import::finished);
+    m_daemon->answer = [&](const QString &method, const QJsonObject &params) {
+        const QJsonObject said = answer(method, params);
+        if (method == QLatin1String("session_set") && !m_partial) {
+            held = Import::holdsPartialNames(o.journalPath);
+            if (stopped)
+                import.cancel();
+            else
+                m_down = true;
+        }
+        return said;
+    };
+    import.start(contents, Import::plan(contents, {}), o);
+    QVERIFY(finished.count() == 1 || finished.wait(20000));
+    QVERIFY(held); // killed here, the next look would still know
+    QCOMPARE(finished.at(0).at(0).value<Import::Outcome>().added, 0);
+    if (stopped) {
+        QVERIFY(m_partial);
+        QVERIFY(!QFile::exists(o.journalPath));
+        return;
+    }
+    QVERIFY(!m_partial);
+    QVERIFY(Import::holdsPartialNames(o.journalPath));
+    m_down = false;
+    const std::optional<Import::Outcome> said = putBackLater(o.journalPath);
+    QVERIFY(said.has_value());
+    QVERIFY(m_partial);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+// The journal says it before it is sent, so it may never have got there: the daemon's word counts.
+void TestTransmissionTorrentsImport::aHoldNeverTakenIsSentAgain()
+{
+    TorrentRecord shortOne;
+    TorrentRecord whole;
+    const TorrentsBackup::Contents contents = crossing(&shortOne, &whole);
+    m_partial = true;
+    Import::Options o = options();
+    o.keepNames = true;
+    Import::Journal journal{Import::Journal::keyFor(contents.manifest), {}};
+    journal.partialNamesOff = QDateTime::currentDateTimeUtc();
+    QVERIFY(journal.save(o.journalPath));
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}, journal), o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.partialNames, TorrentsImportPlan::PartialNames::OffAndBack);
+    QCOMPARE(sessionAndAdds().value(1), QStringLiteral("session_set false"));
     QVERIFY(m_partial);
     QVERIFY(!QFile::exists(o.journalPath));
 }
