@@ -1398,6 +1398,46 @@ private slots:
         QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
     }
 
+    void aWayBackWithNoAnswerIsFollowed_data()
+    {
+        QTest::addColumn<ApiError::Kind>("kind");
+        QTest::newRow("timeout") << ApiError::Kind::Timeout;
+        QTest::newRow("network") << ApiError::Kind::Network;
+        QTest::newRow("cancelled") << ApiError::Kind::Cancelled;
+        QTest::newRow("server") << ApiError::Kind::Server;
+    }
+    void aWayBackWithNoAnswerIsFollowed()
+    {
+        // #388: no answer to the re-point home isn't a refusal. Taken after all: rechecked at
+        // home and started, as any short copy.
+        QFETCH(ApiError::Kind, kind);
+        shortCopy();
+        m_job->onPointResult({hashOf(1)}, ApiError(kind, QStringLiteral("t")));
+        QCOMPARE(m_job->state(), MoveJob::State::Running);
+        m_library.land(1, kRoot);
+        stoppedPoll(1);
+        QCOMPARE(m_rechecked.size(), 2);
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        for (int i = 0; i < 4; ++i)
+            poll();
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+        QVERIFY(m_job->entry(hashOf(1))->line.isEmpty());
+
+        // Lost: sent again.
+        cleanup();
+        init();
+        shortCopy();
+        const int pointed = m_pointed.size();
+        m_job->onPointResult({hashOf(1)}, ApiError(kind, QStringLiteral("t")));
+        for (int i = 0; i < 2; ++i) {
+            wait(11);
+            poll();
+        }
+        QCOMPARE(m_pointed.size(), pointed + 1);
+        QCOMPARE(m_pointed.last(), qMakePair(QStringList({hashOf(1)}), kRoot));
+    }
+
     void aWayBackThatFailsDoesNotHoldTheJobForGood()
     {
         // #378: every way it can stop ends the wait. Removed on the way:

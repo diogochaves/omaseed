@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A copy that wasn't whole still gets back to its old folder when the server is slow to answer.** With no answer
+  to that request the move gave up on it, and the torrent stayed stopped. (#388)
 - **The weekly recap of a Deluge says the ratio its console shows.** It left it out. (#396)
 - **Pointing a saved server at another one adds no false traffic to its history.** The difference between the
   two servers' totals was counted as given that day. (#396)

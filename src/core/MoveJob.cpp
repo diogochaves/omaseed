@@ -1219,6 +1219,12 @@ void MoveJob::onPointResult(const QStringList &hashes, const ApiError &error)
         if (entry == nullptr || !entry->useCopy)
             continue;
         if (entry->step == Step::Short && entry->backStage == 1) {
+            // No answer is no refusal (#388): it may have been taken. The polls tell, and
+            // followCopy() sends it again when it wasn't.
+            if (error.kind() == ApiError::Kind::Network ||
+                error.kind() == ApiError::Kind::Timeout ||
+                error.kind() == ApiError::Kind::Cancelled || error.kind() == ApiError::Kind::Server)
+                continue;
             // DECISIONS C61 FT5: it stays at the target, short; its block says why.
             entry->backStage = 0;
             entry->line = tr("couldn't point it back at %1: %2").arg(entry->from, error.message());
