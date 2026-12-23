@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **An error on a torrent or a file with a double quote in its name says its cause.** It read "qBittorrent
+  didn't log a reason", and a move that failed wasn't told from the log. (#396)
 - **An error is no longer explained by an older one.** A torrent in an error qBittorrent doesn't log, such as a
   hybrid's after a recheck, took the reason of one fixed long before, or of the torrent it was before it was
   deleted and added again. (#396)

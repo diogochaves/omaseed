@@ -37,6 +37,18 @@ QStringList quotedSegments(const QString &message)
     return segments;
 }
 
+/// The same for a message whose names have quotes of their own (#396), told by what is around a
+/// segment: `: "` before it, and after it the end or `. Next: "`.
+QStringList labelledSegments(const QString &message)
+{
+    static const QRegularExpression re(QStringLiteral(": \"(.*?)\"(?=\\.?$|\\. [^\"]*: \")"),
+                                       QRegularExpression::DotMatchesEverythingOption);
+    QStringList segments;
+    for (auto it = re.globalMatch(message); it.hasNext();)
+        segments << it.next().captured(1);
+    return segments;
+}
+
 /// libtorrent's head: 6 hex characters on 2.1, the torrent's name on 2.0.
 void takeHead(const QString &head, ProblemLine &line)
 {
@@ -211,6 +223,20 @@ void parseByShape(const QString &message, const QStringList &segments, ProblemLi
     }
 }
 
+void parseSegments(const QString &message, const QStringList &segments, ProblemLine &line)
+{
+    if (segments.size() < 2)
+        return;
+    const QString &reason = segments.last();
+    if (parseFileError(reason, line) || parseRestoreFailed(reason, line)) {
+        line.quoted = segments.mid(0, segments.size() - 1);
+        return;
+    }
+    if (parseMoveFailed(segments, line) || parseUrlSeedConnection(segments, line))
+        return;
+    parseByShape(message, segments, line);
+}
+
 QString baseName(const QString &path)
 {
     const QString p = SharedData::normalize(path);
@@ -282,18 +308,9 @@ ProblemLine ProblemLine::parse(const QString &message)
     ProblemLine line;
     if (parseTorrentErrored(message, line))
         return line;
-
-    const QStringList segments = quotedSegments(message);
-    if (segments.size() < 2)
-        return line;
-    const QString &reason = segments.last();
-    if (parseFileError(reason, line) || parseRestoreFailed(reason, line)) {
-        line.quoted = segments.mid(0, segments.size() - 1);
-        return line;
-    }
-    if (parseMoveFailed(segments, line) || parseUrlSeedConnection(segments, line))
-        return line;
-    parseByShape(message, segments, line);
+    parseSegments(message, quotedSegments(message), line);
+    if (line.kind == Kind::Unknown)
+        parseSegments(message, labelledSegments(message), line);
     return line;
 }
 

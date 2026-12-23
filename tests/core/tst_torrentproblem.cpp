@@ -51,6 +51,7 @@ private slots:
     void parsesAFileError();
     void parsesARestoreFailure();
     void parsesATranslatedLine();
+    void parsesNamesWithQuotes();
     void parsesLibtorrent20sNameHead();
     void parsesTheEnglishTorrentErroredLine();
     void ignoresOtherWarnings();
@@ -117,6 +118,33 @@ void TestTorrentProblem::parsesATranslatedLine()
     QCOMPARE(line.file, QStringLiteral("/m/Film (2026)/a.mkv"));
     QCOMPARE(line.systemMessage, QStringLiteral("No space left on device"));
     QVERIFY(line.quoted.contains(QStringLiteral("Film (2026)")));
+}
+
+// #396: qBittorrent writes names as they are, their quotes too.
+void TestTorrentProblem::parsesNamesWithQuotes()
+{
+    for (const QString &name : {QStringLiteral("say \"hi\".txt"),
+                                QStringLiteral("12\" Mix"),
+                                QStringLiteral("a \"b\""),
+                                QStringLiteral("\"b\". c")}) {
+        const ProblemLine file = ProblemLine::parse(
+            QStringLiteral("File error alert. Torrent: \"%1\". File: \"/d/%1\". Reason: "
+                           "\"ad91d5 file_open (/d/%1) error: Invalid argument\"")
+                .arg(name));
+        QCOMPARE(file.kind, ProblemLine::Kind::FileError);
+        QCOMPARE(file.file, QStringLiteral("/d/") + name);
+        QCOMPARE(file.systemMessage, QStringLiteral("Invalid argument"));
+        QCOMPARE(file.quoted, QStringList({name, QStringLiteral("/d/") + name}));
+
+        const ProblemLine move = ProblemLine::parse(
+            QStringLiteral("Failed to move torrent. Torrent: \"%1\". Source: \"/d/%1\". "
+                           "Destination: \"/e\". Reason: \"ad91d5 storage move failed. file_rename "
+                           "(/d/%1/x): Permission denied\"")
+                .arg(name));
+        QCOMPARE(move.kind, ProblemLine::Kind::MoveFailed);
+        QCOMPARE(move.source, QStringLiteral("/d/") + name);
+        QCOMPARE(move.destination, QStringLiteral("/e"));
+    }
 }
 
 void TestTorrentProblem::parsesLibtorrent20sNameHead()
