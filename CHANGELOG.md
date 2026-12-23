@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A move doesn't pause over a send with no answer because an earlier torrent had failed.** It said the first
+  torrent didn't move, and waited for someone to resume it. (#388)
 - **A copy that wasn't whole still gets back to its old folder when the server is slow to answer.** With no answer
   to that request the move gave up on it, and the torrent stayed stopped. (#388)
 - **The weekly recap of a Deluge says the ratio its console shows.** It left it out. (#396)

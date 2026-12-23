@@ -709,6 +709,30 @@ private slots:
         QCOMPARE(m_sent.size(), 2);
     }
 
+    void anUnansweredSendAfterAFailureGoesOn()
+    {
+        // #388: the first torrent's files are gone, so it fails before any
+        // send. The next one's send with no answer fails nothing: the polls tell.
+        for (int i = 1; i <= 3; ++i)
+            m_library.add(i, i * kMiB);
+        poll();
+        m_job->setSourceProbe([](const QString &hash, const QString &) {
+            return hash == hashOf(1) ? QStringLiteral("its files are gone") : QString();
+        });
+        QSignalSpy paused(m_job, &MoveJob::pausedItself);
+        m_job->start(plan(), QStringLiteral("home"));
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Failed);
+        QCOMPARE(sentHashes(), QStringList({hashOf(2)}));
+        m_job->onSendResult({hashOf(2)}, ApiError(ApiError::Kind::Timeout, QStringLiteral("t")));
+        QCOMPARE(m_job->state(), MoveJob::State::Running);
+        QCOMPARE(paused.count(), 0);
+        QVERIFY(m_job->entry(hashOf(2))->unsure);
+        // It was taken: the job goes on with the rest.
+        m_library.land(2);
+        poll();
+        QCOMPARE(sentHashes(), QStringList({hashOf(2), hashOf(3)}));
+    }
+
     void aRefusedSendPauses()
     {
         for (int i = 1; i <= 3; ++i)

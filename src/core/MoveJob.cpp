@@ -1319,7 +1319,8 @@ void MoveJob::onSendResult(const QStringList &hashes, const ApiError &error)
     if (!error.isError())
         return;
     bool refused = false;
-    bool wasProbe = !m_probeDone;
+    bool failedNow = false; // by this answer: one that failed before says nothing of it (#388)
+    const bool wasProbe = !m_probeDone;
     for (const QString &hash : hashes) {
         Entry *entry = find(hash);
         if (entry == nullptr || !::omaseed::core::withServer(entry->step))
@@ -1342,6 +1343,7 @@ void MoveJob::onSendResult(const QStringList &hashes, const ApiError &error)
                 error.kind() == ApiError::Kind::Conflict    ? QStringLiteral("cantCreate")
                 : error.kind() == ApiError::Kind::Forbidden ? QStringLiteral("noAccess")
                                                             : QStringLiteral("refused");
+            failedNow = true;
             refused = refused || error.kind() == ApiError::Kind::Conflict ||
                       error.kind() == ApiError::Kind::Forbidden;
             break;
@@ -1349,7 +1351,7 @@ void MoveJob::onSendResult(const QStringList &hashes, const ApiError &error)
     }
     // Nothing left to send: there is nothing to hold back, so the job just ends (C16: a quick
     // move's failure is told in its line).
-    if ((refused || (wasProbe && failed() > 0)) && m_state == State::Running && waiting() > 0) {
+    if ((refused || (wasProbe && failedNow)) && m_state == State::Running && waiting() > 0) {
         const PauseReason reason = wasProbe ? PauseReason::FirstFailed : PauseReason::Refused;
         pause(reason);
         Q_EMIT pausedItself(reason);
