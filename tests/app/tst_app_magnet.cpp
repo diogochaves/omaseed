@@ -199,6 +199,8 @@ private slots:
     void anAddBeforeTheListWaitsForIt();            // #193
     void aClosedSheetsWaitingAddStillGoes();        // #193
     void twoAddsWaitingForOneListAreBothAnswered(); // #390
+    void anAddWaitsForALookupLetGo_data();          // #193, #408
+    void anAddWaitsForALookupLetGo();               // #193, #408
     void aWaitingAddEndsWithItsServer_data();       // #385
     void aWaitingAddEndsWithItsServer();            // #385
     void anAddsRetriesEndWithTheirServer_data();    // #385
@@ -674,6 +676,76 @@ void TestAppMagnet::twoAddsWaitingForOneListAreBothAnswered()
     QCOMPARE(answered, (QSet<int>{1, 2}));
     QCOMPARE(server.count("torrents/add"), 2); // the server says what it makes of the second
     QVERIFY(!app.addWaitsForList());
+    app.engine()->stop();
+}
+
+void TestAppMagnet::anAddWaitsForALookupLetGo_data()
+{
+    QTest::addColumn<bool>("other");  // the other sheet's lookup took over; or the sheet closed
+    QTest::addColumn<bool>("listed"); // and its list is in
+    QTest::newRow("another magnet looked up since") << true << false;
+    QTest::newRow("another magnet's list in since") << true << true;
+    QTest::newRow("nothing looked up since") << false << false;
+}
+
+// #193, #408: qBittorrent can't end a lookup, so one omaseed let go of may still run when its
+// magnet is added. That add waits as one of the lookup on show does, and no other lookup takes its
+// place; the one a sheet shows comes after.
+void TestAppMagnet::anAddWaitsForALookupLetGo()
+{
+    QFETCH(bool, other);
+    QFETCH(bool, listed);
+    MagnetServer server;
+    server.lookingFor = 1000;
+    App app;
+    QVERIFY(startOn(app, server));
+    const QVariantMap first = app.parseAddable(samplerMagnet());
+    const QVariantMap second = app.parseAddable(
+        QStringLiteral("magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next"));
+    app.lookUpMetadata(first);
+    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > 0, 3000);
+    QSignalSpy finished(&app, &App::addFinished);
+    QSignalSpy lists(&app, &App::metadataFetched);
+    if (listed)
+        server.lookingFor = 0;
+    if (other)
+        app.lookUpMetadata(second);
+    else
+        app.stopMetadataLookup();
+    if (listed) {
+        QVERIFY(lists.wait(3000));
+        server.lookingFor = 1000;
+    }
+    app.addTorrent(first);
+    QVERIFY(app.addWaitsForList());
+    if (other && !listed) { // typed on in the other sheet
+        app.stopMetadataLookup();
+        app.lookUpMetadata(second);
+    }
+    QCOMPARE(app.addLookup()->source(), samplerMagnet());
+    QTest::qWait(300);
+    QCOMPARE(server.count("torrents/add"), 0);
+
+    server.lookingFor = 0;
+    QVERIFY(finished.wait(6000));
+    QVERIFY(finished.first().at(0).toBool());
+    QVERIFY(!app.addWaitsForList());
+    if (other) {
+        QTRY_COMPARE_WITH_TIMEOUT(lists.count(), 1, 3000);
+        QCOMPARE(lists.first().first().toMap().value(QStringLiteral("value")),
+                 second.value(QStringLiteral("value")));
+        const qsizetype add = positions(server, "torrents/add").first();
+        // The list it had, with the choices made in it, is left as it is.
+        QCOMPARE(positions(server, "torrents/fetchMetadata").last() > add, !listed);
+    } else {
+        QCOMPARE(lists.count(), 0);
+        QCOMPARE(app.addLookup()->phase(), MetadataLookup::Phase::Idle);
+    }
+    // Answered: nothing of it runs there any more.
+    finished.clear();
+    app.addTorrent(first);
+    QVERIFY(!app.addWaitsForList());
+    QVERIFY(finished.wait(5000));
     app.engine()->stop();
 }
 

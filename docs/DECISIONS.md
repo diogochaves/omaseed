@@ -4692,8 +4692,10 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
   when a sheet there holds another torrent by then.
 - **AD2.** The main window's sheet and the add window's each have their own files, with their choices and
   new names. Tree or flat stays one choice for both (C47 I6). The metadata lookup is still one: the
-  sheet that asked last has it, and the other's magnet, its list not in yet, is added as one with no
-  lookup is.
+  sheet that asked last has it. An add of a magnet omaseed let go of waits for its list as #193's does, for
+  qBittorrent may still look it up and 5.3.0 crashes on such an add (#408): the lookup goes back to it, for a
+  minute at most, and then to the sheet's own, whose Files row shows that wait meanwhile. A batch's
+  magnets don't wait, as before; nor does one looked up by another client.
   Two adds of one magnet that wait for its list go one after the other once it is in, and the server says
   what it makes of the second.
 - **AD3.** A `.torrent` an open sheet shows is kept until that sheet lets it go, however many it shows, with

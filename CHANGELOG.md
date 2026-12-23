@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **A magnet whose lookup omaseed let go of waits for its list too.** With the other add sheet's magnet looked up
+  since, or the sheet closed and the magnet added again, it went at once, which can crash qBittorrent 5.3.0. (#390,
+  #408)
 - **A magnet added from the main window and the add window at once no longer leaves one of them on "adding…".**
   Pressed before its file list was in, the second add took the first one's place. (#390)
 - **A removed torrent's log line no longer opens another of its name.** Nor is it shown with the log narrowed to

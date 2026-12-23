@@ -3587,21 +3587,23 @@ void App::lookUpMetadata(const QVariantMap &addable)
     if (!addable.value(QStringLiteral("token")).toString().isEmpty())
         return;
     const QString value = addable.value(QStringLiteral("value")).toString();
-    const QString key =
-        kind == QLatin1String("magnet")
-            ? TorrentFile::torrentIdFor(addable.value(QStringLiteral("infoHashV1")).toString(),
-                                        addable.value(QStringLiteral("infoHashV2")).toString())
-            : value;
+    const QString key = lookupKeyOf(addable);
+    if (key != lookupKeyOf(m_lookupAddable))
+        m_lookupToken.clear();
     m_lookupAddable = addable;
+    // #408: an add waits on the lookup of another magnet: this one's turn comes when it is out.
+    if (!m_addsAfterLookup.isEmpty() && key != m_addLookup->key())
+        return;
     // The same magnet, its list already in (the field was read again, say, after a keystroke
     // past the hash): the same files under the same token, so the choices made stay.
-    if (key == m_addLookup->key() && m_addLookup->phase() == MetadataLookup::Phase::Done &&
-        !m_lookupToken.isEmpty()) {
+    if (key == m_addLookup->key() && m_addLookup->phase() == MetadataLookup::Phase::Done) {
         QMetaObject::invokeMethod(this, &App::takeFetchedMetadata, Qt::QueuedConnection);
         return;
     }
-    if (key != m_addLookup->key())
+    if (key != m_addLookup->key()) {
         m_lookupToken.clear();
+        noteLookupLetGo();
+    }
     // C26 SR9: a search result's link goes through its plugin.
     m_lookupDownloader = kind == QLatin1String("url")
                              ? addable.value(QStringLiteral("downloader")).toString()
@@ -3626,6 +3628,7 @@ void App::stopMetadataLookup()
     // as an add already out does (DECISIONS C20): the polls go on until it can go.
     if (!m_addsAfterLookup.isEmpty())
         return;
+    noteLookupLetGo();
     m_addLookup->stop();
 }
 
@@ -3641,42 +3644,72 @@ bool lookupAsking(MetadataLookup::Phase phase)
 
 } // namespace
 
+QString App::lookupKeyOf(const QVariantMap &addable)
+{
+    if (addable.value(QStringLiteral("kind")).toString() != QLatin1String("magnet"))
+        return addable.value(QStringLiteral("value")).toString();
+    return TorrentFile::torrentIdFor(addable.value(QStringLiteral("infoHashV1")).toString(),
+                                     addable.value(QStringLiteral("infoHashV2")).toString());
+}
+
+void App::noteLookupLetGo()
+{
+    // F4's minute: past it a lookup is one of a magnet nobody seeds, which never answers.
+    if (m_addLookup->kind() == QLatin1String("magnet") && lookupAsking(m_addLookup->phase()))
+        m_lookupsLetGo.insert(m_addLookup->key(), QDeadlineTimer(std::chrono::minutes(1)));
+}
+
+void App::lookUpForHeldAdd(const QVariantMap &request)
+{
+    noteLookupLetGo();
+    m_lookupDownloader.clear();
+    m_addLookup->start(lookupKeyOf(request),
+                       request.value(QStringLiteral("value")).toString(),
+                       QStringLiteral("magnet"));
+}
+
 bool App::holdAddForLookup(const QVariantMap &request)
 {
     if (request.value(QStringLiteral("kind")).toString() != QLatin1String("magnet"))
         return false;
-    const QString key =
-        TorrentFile::torrentIdFor(request.value(QStringLiteral("infoHashV1")).toString(),
-                                  request.value(QStringLiteral("infoHashV2")).toString());
-    if (key.isEmpty() || key != m_addLookup->key() || !lookupAsking(m_addLookup->phase()))
+    const QString key = lookupKeyOf(request);
+    if (key.isEmpty())
+        return false;
+    const bool onShow = key == m_addLookup->key();
+    if (onShow ? !lookupAsking(m_addLookup->phase())
+               : m_lookupsLetGo.value(key, QDeadlineTimer(0)).hasExpired())
         return false;
     qInfo().noquote() << QStringLiteral("add: %1 waits for its file list first (#193)").arg(key);
     m_addsAfterLookup.append(request);
     Q_EMIT addWaitsForListChanged();
+    if (m_addsAfterLookup.size() == 1 && !onShow)
+        lookUpForHeldAdd(request);
     return true;
 }
 
 void App::releaseHeldAdds()
 {
+    const QString lookedUp = m_addLookup->key();
+    const MetadataLookup::Phase phase = m_addLookup->phase();
+    if (phase == MetadataLookup::Phase::Done)
+        m_lookupsLetGo.remove(lookedUp);
     if (m_addsAfterLookup.isEmpty())
         return;
-    const QVariantMap &first = m_addsAfterLookup.constFirst();
-    const QString key =
-        TorrentFile::torrentIdFor(first.value(QStringLiteral("infoHashV1")).toString(),
-                                  first.value(QStringLiteral("infoHashV2")).toString());
-    const MetadataLookup::Phase phase = m_addLookup->phase();
-    const bool sameMagnet = key == m_addLookup->key();
+    const QString key = lookupKeyOf(m_addsAfterLookup.constFirst());
+    const bool sameMagnet = key == lookedUp;
     if (sameMagnet && lookupAsking(phase))
         return;
-    QList<QVariantMap> requests = std::exchange(m_addsAfterLookup, {});
+    m_lookupsLetGo.remove(key); // no add of it waits twice
+    QList<QVariantMap> requests;
+    QList<QVariantMap> others;
+    for (const QVariantMap &request : std::as_const(m_addsAfterLookup))
+        (lookupKeyOf(request) == key ? requests : others).append(request);
+    m_addsAfterLookup = others;
     Q_EMIT addWaitsForListChanged();
     qInfo().noquote() << QStringLiteral("add: %1 goes now, its lookup %2")
                              .arg(key,
                                   sameMagnet ? m_addLookup->phaseName()
                                              : QStringLiteral("let go of it"));
-    // The sheet closed meanwhile: nothing else wants the lookup.
-    if (m_lookupAddable.isEmpty() && sameMagnet)
-        m_addLookup->stop();
     for (QVariantMap &request : requests) {
         // D5's stop condition is for a list that is not in yet. It is in now: "add stopped" is a
         // plain stopped add.
@@ -3684,18 +3717,40 @@ void App::releaseHeldAdds()
             request[QStringLiteral("untilMetadata")] = false;
         addTorrent(request);
     }
+    // The next one that waits, then the magnet a sheet shows without its list; with neither,
+    // nothing wants it.
+    if (!m_addsAfterLookup.isEmpty())
+        lookUpForHeldAdd(m_addsAfterLookup.constFirst());
+    else if (!sameMagnet)
+        return;
+    else if (m_lookupAddable.isEmpty())
+        m_addLookup->stop();
+    else if (lookupKeyOf(m_lookupAddable) != key && m_lookupToken.isEmpty())
+        lookUpMetadata(QVariantMap(m_lookupAddable));
 }
 
 void App::endHeldAdds()
 {
+    m_lookupsLetGo.clear();
     if (m_addsAfterLookup.isEmpty())
         return;
     const QList<QVariantMap> requests = std::exchange(m_addsAfterLookup, {});
     Q_EMIT addWaitsForListChanged();
     // The sheet closed meanwhile: nothing else wants the lookup. An open one follows the switch
     // (docs/33 D14), and so does its lookup.
-    if (m_lookupAddable.isEmpty())
+    if (m_lookupAddable.isEmpty()) {
         m_addLookup->stop();
+    } else if (lookupKeyOf(m_lookupAddable) != m_addLookup->key()) {
+        m_addLookup->stop();
+        // Once the next server is in place.
+        QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                if (!m_lookupAddable.isEmpty() && m_lookupToken.isEmpty())
+                    lookUpMetadata(QVariantMap(m_lookupAddable));
+            },
+            Qt::QueuedConnection);
+    }
     for (const QVariantMap &request : requests)
         failAddLeft(request);
 }
@@ -3725,7 +3780,8 @@ QString App::demoMagnet() const
 
 void App::takeFetchedMetadata()
 {
-    if (m_addLookup->phase() != MetadataLookup::Phase::Done || m_lookupAddable.isEmpty())
+    if (m_addLookup->phase() != MetadataLookup::Phase::Done || m_lookupAddable.isEmpty() ||
+        lookupKeyOf(m_lookupAddable) != m_addLookup->key()) // a held add's (#408)
         return;
     const MetadataLookup::Metadata &metadata = m_addLookup->metadata();
     if (m_lookupToken.isEmpty() || !m_pendingTorrentFiles.contains(m_lookupToken)) {

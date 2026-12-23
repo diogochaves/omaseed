@@ -2530,7 +2530,7 @@ Sheet {
                             id: fetchLine
 
                             Layout.fillWidth: true
-                            addWaiting: App.addWaitsForList
+                            addWaiting: App.addWaitsForList && sheet._adding
                             engineName: sheet.engineName
                             // C57 AX10 known now: the link's own name (the parse names a
                             // nameless magnet by its hash), its trackers, C5's duplicate check

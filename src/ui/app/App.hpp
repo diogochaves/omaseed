@@ -1609,13 +1609,23 @@ private:
     /// `m_addsAfterLookup` for its answer. F4's minute is the way out its words already give
     /// ("enter adds every file"): a magnet nobody seeds never answers, and never crashes it.
     /// Kept for every version until a fixed qBittorrent ships. True when it held `request`.
+    /// #408: so does an add of a magnet whose lookup was let go of within the last minute and may
+    /// still run there: the lookup goes back to it, and the one a sheet shows comes after.
     bool holdAddForLookup(const QVariantMap &request);
+    /// What the lookup knows `addable` by: a magnet's torrent id, a link's URL.
+    static QString lookupKeyOf(const QVariantMap &addable);
+    /// The lookup leaves its magnet unanswered: `m_lookupsLetGo` has it.
+    void noteLookupLetGo();
+    /// Puts the lookup on `request`'s magnet, for the add held on it.
+    void lookUpForHeldAdd(const QVariantMap &request);
     /// The held adds go once the lookup has answered, reached F4, or let go of their magnet.
     void releaseHeldAdds();
     /// #385 (DECISIONS C70): their server was left: they end, said as failed.
     void endHeldAdds();
     /// In the order they were pressed: each of the two add surfaces may have one (#390).
     QList<QVariantMap> m_addsAfterLookup;
+    /// #408: this server's lookups let go of while it was asking, and until when each counts.
+    QHash<QString, QDeadlineTimer> m_lookupsLetGo;
     omaseed::core::MetadataLookup *m_addLookup = nullptr;
     /// C26 SR9: the search plugin that fetches the lookup's link (`downloader`), or "".
     QString m_lookupDownloader;
