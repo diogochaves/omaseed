@@ -402,8 +402,9 @@ void SyncEngine::enterLostState(const ApiError &error)
     m_globalState->setConnected(false);
     m_globalState->setSyncing(false);
     // The next successful poll must rebuild everything: a server that came back may have
-    // forgotten our rid entirely.
+    // forgotten our rid entirely. It may be a newer one too: its version is asked again (#396).
     m_rid = 0;
+    m_probed = false;
 
     const bool firstLoss = !m_lost;
     m_lost = true;

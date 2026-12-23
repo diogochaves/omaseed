@@ -74,6 +74,7 @@ public:
     void setStatus(int status) { m_status = status; }
     void setDelayMs(int delay) { m_delayMs = delay; }
 
+    QByteArray apiVersion = "2.15.1";
     QList<int> seenRids;
     int mainDataRequests = 0;
     int maxConcurrentMainData = 0;
@@ -100,7 +101,7 @@ protected:
             if (target.startsWith("/api/v2/app/version")) {
                 response = httpResponse(200, "OK", "v5.2.3");
             } else if (target.startsWith("/api/v2/app/webapiVersion")) {
-                response = httpResponse(200, "OK", "2.15.1");
+                response = httpResponse(200, "OK", apiVersion);
             } else if (target.startsWith("/api/v2/sync/maindata")) {
                 isMainData = true;
                 ++m_inFlight;
@@ -185,6 +186,7 @@ private slots:
     void diskAlmostFullFiresOncePerCrossing();
     void serverLostOnceThenBackWithAFullUpdate();
     void aRestartedServerIsSeenWithinASecond();
+    void aServerThatComesBackIsAskedItsVersionAgain();
     void aLongLocalOutageIsStillSeenSoon();
     void lostRetriesBackOffToTheSteadyOne();
     void aTimeoutCountsTheSilence();
@@ -811,6 +813,39 @@ void TestSyncEngineFixtures::aRestartedServerIsSeenWithinASecond()
     QVERIFY2(since.elapsed() < 1500, qPrintable(QString::number(since.elapsed())));
     QCOMPARE(engine.globalState()->connected(), true);
     QCOMPARE(engine.globalState()->retryInSeconds(), 0);
+    engine.stop();
+}
+
+// #396: a server lost and back may be a newer one: what it can do is read again, before its list.
+void TestSyncEngineFixtures::aServerThatComesBackIsAskedItsVersionAgain()
+{
+    auto server = std::make_unique<FixtureServer>();
+    QVERIFY(server->start());
+    const quint16 port = server->serverPort();
+    server->setMainData({m_full});
+    QbtEngine client;
+    client.setBaseUrl(server->url());
+    SyncEngine engine;
+    engine.setClient(&client);
+    engine.setIntervals(std::chrono::milliseconds(10),
+                        std::chrono::milliseconds(10),
+                        std::chrono::milliseconds(10),
+                        std::chrono::milliseconds(10));
+    QSignalSpy lost(&engine, &SyncEngine::serverLost);
+    QSignalSpy back(&engine, &SyncEngine::serverBack);
+    engine.start();
+    QVERIFY(waitFor([&] { return server->mainDataRequests >= 1; }));
+    QCOMPARE(engine.globalState()->apiVersion(), QStringLiteral("2.15.1"));
+
+    server.reset();
+    QVERIFY(waitFor([&] { return lost.count() == 1; }));
+    server = std::make_unique<FixtureServer>();
+    server->apiVersion = "2.16.0";
+    server->setMainData({m_full});
+    QVERIFY(server->start(port));
+    QVERIFY(waitFor([&] { return back.count() == 1; }));
+    QCOMPARE(engine.globalState()->apiVersion(), QStringLiteral("2.16.0"));
+    QCOMPARE(server->seenRids.value(0), 0);
     engine.stop();
 }
 
