@@ -263,8 +263,10 @@ void TestAppMagnet::aMagnetsFilesArriveAsATorrentsWould()
     for (const Request &request : server.requests) {
         if (request.target.startsWith("/api/v2/torrents/fetchMetadata")) {
             QCOMPARE(request.cookie, QByteArrayLiteral("QBT_SID_8081=session-one"));
-            QCOMPARE(request.form.queryItemValue(QStringLiteral("source"), QUrl::FullyDecoded),
-                     samplerMagnet());
+            // This 5.2.3 decodes it once more after the form (C81 QB1, #391).
+            const QString source =
+                request.form.queryItemValue(QStringLiteral("source"), QUrl::FullyDecoded);
+            QCOMPARE(QUrl::fromPercentEncoding(source.toUtf8()), samplerMagnet());
         }
     }
     QCOMPARE(map.value(QStringLiteral("kind")).toString(), QStringLiteral("magnet"));
