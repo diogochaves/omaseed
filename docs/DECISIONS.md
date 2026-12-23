@@ -4570,8 +4570,10 @@ length and drops any other without a word.
   (research/379-cut-verify), and nothing it says tells that from a check that passed. The cost is one more
   read of a torrent whose check had ended. The same within a run when the daemon's session id changes.
   Deluge goes on with a cut check by itself, says the truth, and then lets the torrent run
-  (research/393-cut-import-check): only one paused short of 100 % is asked again, and one the import
-  leaves stopped is paused. qBittorrent was always asked again. The check's pace (FT5) isn't
+  (research/393-cut-import-check): only one paused short of 100 % is asked again. One this run finds
+  checking, that the import leaves stopped, is paused once its check is over. One already running as the
+  run begins is left running, as IM2 reads it: taken in hand. Nothing tells it from one whose check a
+  restart let run on, so that one runs on too; it isn't counted as left stopped. qBittorrent was always asked again. The check's pace (FT5) isn't
   read here: a check stopped by hand in Transmission during a run still counts as passed, as an
   import deletes nothing.
 - **IM5** (completes C40 X4, C66; #393). A Transmission says its incomplete folder once, for the session. An export

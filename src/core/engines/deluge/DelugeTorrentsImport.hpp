@@ -257,7 +257,8 @@ private:
     QHash<QString, Tracked> m_byHash;
     QStringList m_checking; ///< ids the check waits for
     QSet<QString> m_seenChecking;
-    QSet<QString> m_resumed; ///< those whose check an earlier run asked
+    QSet<QString> m_resumed; ///< an earlier run's, checking or paused as this one began
+    QSet<QString> m_running; ///< an earlier run's, running as this one began: the person's
     QSet<QString> m_labels;  ///< the daemon's labels, and those made here
     QTimer m_pollTimer;
     int m_step = 0;

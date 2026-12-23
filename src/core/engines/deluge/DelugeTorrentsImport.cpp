@@ -257,6 +257,7 @@ void DelugeTorrentsImport::begin(const Options &options)
     m_checking.clear();
     m_seenChecking.clear();
     m_resumed.clear();
+    m_running.clear();
     m_labels.clear();
     m_file.reset();
     m_quietPolls = 0;
@@ -1064,7 +1065,6 @@ void DelugeTorrentsImport::askLostChecks(const QStringList &hashes, std::functio
 {
     if (hashes.isEmpty())
         return then();
-    m_resumed = QSet<QString>(hashes.cbegin(), hashes.cend());
     const int generation = m_generation;
     const QStringList keys{QStringLiteral("state"), QStringLiteral("is_finished")};
     m_rpc
@@ -1076,17 +1076,22 @@ void DelugeTorrentsImport::askLostChecks(const QStringList &hashes, std::functio
             if (x.isError())
                 return fail(x.error().toString());
             QStringList lost;
-            QStringList running;
+            QStringList checking;
             for (const QJsonObject &row : DT::rows(x.value())) {
                 const QString hash = text(row, "hash").toLower();
-                if (text(row, "state") != QLatin1String("Paused"))
-                    running.append(hash);
-                else if (!isComplete(row))
+                if (isChecking(row)) {
+                    m_resumed.insert(hash);
+                    checking.append(hash);
+                } else if (text(row, "state") != QLatin1String("Paused")) {
+                    m_running.insert(hash);
+                } else if (!isComplete(row)) {
+                    m_resumed.insert(hash);
                     lost.append(hash);
+                }
             }
             // What it says is what its check found (research/393-cut-import-check), so only one
             // that isn't complete may have lost it. "Leave them stopped" asks no check.
-            const QStringList &ids = m_options.check ? lost : running;
+            const QStringList &ids = m_options.check ? lost : checking;
             if (ids.isEmpty())
                 return then();
             m_rpc
@@ -1172,11 +1177,12 @@ void DelugeTorrentsImport::poll()
                 } else if (m_resumed.contains(hash) &&
                            text(t, "state") != QLatin1String("Paused")) {
                     // #393: Deluge runs a torrent to check it, and one restarted meanwhile no
-                    // longer knows to pause it after.
+                    // longer knows to pause it after. One that ran before this run is left so.
                     toPause.append(hash);
                 } else {
                     forget(hash);
-                    ++m_outcome.leftStopped;
+                    if (!m_running.contains(hash))
+                        ++m_outcome.leftStopped;
                 }
             }
             // A torrent removed while it was checked: nothing to start.
