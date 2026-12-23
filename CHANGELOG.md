@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A search let go at once leaves nothing running on the server.** Cleared, replaced or asked again before
+  qBittorrent had answered its start, it kept a place among the five searches qBittorrent runs at a time. (#391)
 - **A torrent made on qBittorrent keeps its trackers' and HTTP sources' escapes.** `%2B` in a tracker's
   address was written as `+`, which is another passkey, and `%20` in a source as a space. (#391)
 - **A magnet's tracker keeps its passkey on qBittorrent 5.2 to 5.3.0.** One after another value in the

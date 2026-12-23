@@ -341,15 +341,20 @@ void SearchSession::startJob(int index)
     Job &job = m_jobs[index];
     job.state = QStringLiteral("asking");
     job.startedMs = now();
-    const quint64 generation = m_generation;
+    job.ask = ++m_asks;
+    const quint64 ask = job.ask;
     const QString name = job.plugin.name;
+    const QPointer<QbtClient> client = m_client;
     m_client->searchStart(m_pattern, m_category, {name})
-        ->then(this, [this, generation, name](const Result<int> &result) {
-            if (generation != m_generation)
-                return;
+        ->then(this, [this, ask, name, client](const Result<int> &result) {
             Job *job = jobFor(name);
-            if (job == nullptr)
+            if (job == nullptr || job->ask != ask) {
+                // Let go of while it started (cleared, replaced, asked again): its id comes only
+                // now, and nothing else would delete it (SR12).
+                if (result.isValid() && !client.isNull())
+                    client->searchDelete(result.value());
                 return;
+            }
             if (result.isError()) {
                 const ApiError &error = result.error();
                 if (error.kind() == ApiError::Kind::Conflict &&

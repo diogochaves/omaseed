@@ -145,7 +145,8 @@ private:
     {
         Plugin plugin;
         int id = -1;
-        QString state; // see the header
+        quint64 ask = 0; ///< which search/start its id comes from (m_asks)
+        QString state;   // see the header
         int offset = 0;
         int count = 0;
         qint64 startedMs = -1;
@@ -179,6 +180,7 @@ private:
     int m_deadlineMs = 30000;
     int m_maxRunning = 4;
     quint64 m_generation = 0;
+    quint64 m_asks = 0;
 
     QString m_pattern;
     QString m_category = QStringLiteral("all");

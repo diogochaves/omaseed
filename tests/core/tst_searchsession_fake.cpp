@@ -186,6 +186,7 @@ private slots:
     void noPythonOnTheServer();
     void replacedAndShutDownJobsAreDeleted();
     void clearStopsAndForgets();
+    void aJobStartedTooLateIsDeleted();
     void askAgainReplacesItsRows();
     void failureFromLogReadsTheLastLine();
     void aSnapshotComesBackDone();
@@ -400,6 +401,36 @@ void TestSearchSessionFake::clearStopsAndForgets()
     QTRY_COMPARE(qbt.deleted.size(), 2);
     for (const int id : jobs)
         QVERIFY(qbt.deleted.contains(id));
+}
+
+// #391: a search let go before the server said its job's id has that job deleted too.
+void TestSearchSessionFake::aJobStartedTooLateIsDeleted()
+{
+    FakeServer server;
+    FakeQbt qbt(server);
+    qbt.plugins.insert(QStringLiteral("p_a"), Behaviour{1, 60000});
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    SearchSession session;
+    session.setEngine(&client);
+    session.setTimings(20, 5000, 4);
+    const auto ask = [&session](const QString &pattern) {
+        session.start(pattern, QStringLiteral("all"), pluginsNamed({QStringLiteral("p_a")}));
+    };
+
+    ask(QStringLiteral("one"));
+    session.clear();
+    QTRY_COMPARE(qbt.deleted, QList<int>({100}));
+
+    // Replaced at once, and asked again at once: only the last one's job is left.
+    ask(QStringLiteral("two"));
+    ask(QStringLiteral("three"));
+    session.askAgain(QStringLiteral("p_a"));
+    QTRY_COMPARE(session.jobIds().size(), 1);
+    QTRY_COMPARE(qbt.deleted.size(), 3);
+    QVERIFY(!qbt.deleted.contains(session.jobIds().constFirst()));
+    QCOMPARE(qbt.running(), 1);
+    QCOMPARE(session.state(), SearchSession::State::Asking);
 }
 
 void TestSearchSessionFake::askAgainReplacesItsRows()
