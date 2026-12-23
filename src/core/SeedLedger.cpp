@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 namespace omaseed::core {
 
@@ -370,6 +371,7 @@ void SeedLedger::observe(qint64 now,
     // Per torrent: the difference since its own baseline. A torrent seen for the first time,
     // or whose totals went down, only takes a baseline.
     QHash<QString, qint64> perTorrent;
+    qint64 taken = 0;
     QHash<QString, Baseline> next;
     next.reserve(torrents.size());
     for (const TorrentTotals &t : torrents) {
@@ -387,6 +389,7 @@ void SeedLedger::observe(qint64 now,
         const qint64 delta = again ? t.uploaded : t.uploaded - it->uploaded;
         if (delta > 0)
             perTorrent.insert(t.hash, delta);
+        taken += std::max<qint64>(0, again ? t.downloaded : t.downloaded - it->downloaded);
     }
     m_missing.clear();
     for (auto it = m_baselines.cbegin(); it != m_baselines.cend(); ++it) {
@@ -406,7 +409,7 @@ void SeedLedger::observe(qint64 now,
     }
     m_baselines = next;
     m_wholeSeen = true;
-    finishPoll(now, allTimeUp, allTimeDown, perTorrent);
+    finishPoll(now, allTimeUp, allTimeDown, perTorrent, taken);
 }
 
 void SeedLedger::observeChanges(qint64 now,
@@ -441,6 +444,7 @@ void SeedLedger::observeChanges(qint64 now,
 
     // The same per-torrent rule as observe(), only for the torrents that moved.
     QHash<QString, qint64> perTorrent;
+    qint64 taken = 0;
     for (const TorrentTotals &t : changed) {
         const auto it = m_baselines.constFind(t.hash);
         const bool known = it != m_baselines.constEnd();
@@ -454,6 +458,7 @@ void SeedLedger::observeChanges(qint64 now,
             const qint64 delta = again ? t.uploaded : t.uploaded - it->uploaded;
             if (delta > 0)
                 perTorrent.insert(t.hash, delta);
+            taken += std::max<qint64>(0, again ? t.downloaded : t.downloaded - it->downloaded);
         }
         m_baselines.insert(t.hash, {t.uploaded, t.downloaded, t.addedOn, now});
         m_missing.remove(t.hash);
@@ -477,7 +482,7 @@ void SeedLedger::observeChanges(qint64 now,
         m_baselines.erase(baseline);
         it = m_missing.erase(it);
     }
-    finishPoll(now, allTimeUp, allTimeDown, perTorrent);
+    finishPoll(now, allTimeUp, allTimeDown, perTorrent, taken);
 }
 
 bool SeedLedger::notReady(qint64 allTimeUp, qint64 allTimeDown)
@@ -520,14 +525,31 @@ void SeedLedger::markGap(qint64 from, qint64 to, qint64 now)
 void SeedLedger::finishPoll(qint64 now,
                             qint64 allTimeUp,
                             qint64 allTimeDown,
-                            const QHash<QString, qint64> &perTorrent)
+                            const QHash<QString, qint64> &perTorrent,
+                            qint64 taken)
 {
     const bool haveServer = m_lastUp >= 0 && m_lastDown >= 0 && m_lastTime > 0;
     const bool backwards = haveServer && (allTimeUp < m_lastUp || allTimeDown < m_lastDown);
     const qint64 from = m_lastTime;
-    if (haveServer && !backwards) {
-        const qint64 up = allTimeUp - m_lastUp;
-        const qint64 down = allTimeDown - m_lastDown;
+    if (haveServer && (!backwards || m_sessionTotals)) {
+        qint64 up = allTimeUp - m_lastUp;
+        qint64 down = allTimeDown - m_lastDown;
+        if (m_sessionTotals) {
+            const qint64 given = std::accumulate(perTorrent.cbegin(), perTorrent.cend(), qint64(0));
+            // #396: another session than the last poll's. It went back; or, over a span not
+            // watched, it has passed the old total, and the torrents then say at least that
+            // total more than the difference (the two are read a moment apart, never so far).
+            const auto passed = [](qint64 sum, qint64 difference, qint64 last) {
+                return last > 0 && sum - difference >= last;
+            };
+            if (backwards || (now - from > gapSeconds &&
+                              (passed(given, up, m_lastUp) || passed(taken, down, m_lastDown)))) {
+                // All of the new session, and what the torrents gave before it began. A torrent
+                // removed meanwhile is only in the first.
+                up = std::max(allTimeUp, given);
+                down = std::max(allTimeDown, taken);
+            }
+        }
         // #256, the backstop: more than the span could carry is a wrong reference, whatever
         // made it so. Nothing of it is booked; the span is a gap and the baseline starts again
         // below. Each torrent has its own baseline, so what it gave still counts, held to the

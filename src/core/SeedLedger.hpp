@@ -18,6 +18,10 @@
 // - The first observation ever only sets the baseline; nothing is counted until the next.
 // - A step backwards (qBittorrent reinstalled, its statistics lost, a crash that lost its
 //   last minutes) starts a new baseline instead of counting as a loss.
+// - Session totals (setSessionTotals()) go back at each start of the daemon. That poll books the
+//   whole of the new session, or what the torrents' own totals gained if that is more: what was
+//   given before the restart is only in those. The same when the new session has passed the old
+//   total over a span omaseed did not see (#396).
 // - Totals of 0 and 0 after totals that were not are no step backwards but a server that is
 //   not ready: qBittorrent answers so between its start and its first statistics refresh.
 //   That poll is left out whole, its torrents too, and the next one counts from the last
@@ -124,6 +128,9 @@ public:
     /// `~/.local/share/omaseed/ledger/<serverId>.sqlite` ($XDG_DATA_HOME honoured).
     static QString defaultPath(const QString &serverId);
 
+    /// The totals observe() is given began with the server's session (a Deluge's), not when it was
+    /// installed: they start from 0 at each start of its daemon, each torrent's own do not.
+    void setSessionTotals(bool on) { m_sessionTotals = on; }
     /// One poll: the server's all-time totals and every torrent's totals (the whole list:
     /// a torrent missing from it loses its baseline, so a later re-add starts afresh).
     void
@@ -196,11 +203,13 @@ private:
         bool gap = false;
     };
 
-    /// The server's totals of a poll, after its torrents: books what moved and moves on.
+    /// The server's totals of a poll, after its torrents: books what moved and moves on. `taken`
+    /// is what all of them downloaded since their baselines.
     void finishPoll(qint64 now,
                     qint64 allTimeUp,
                     qint64 allTimeDown,
-                    const QHash<QString, qint64> &perTorrent);
+                    const QHash<QString, qint64> &perTorrent,
+                    qint64 taken);
     void book(qint64 from,
               qint64 to,
               qint64 up,
@@ -269,6 +278,7 @@ private:
     QMap<QDate, Bucket> m_pendingDays;
     QHash<QPair<QDate, QString>, qint64> m_pendingTorrentDays;
     bool m_metaDirty = false;
+    bool m_sessionTotals = false;
 
     struct Speed
     {

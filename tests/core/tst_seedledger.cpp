@@ -166,6 +166,62 @@ private Q_SLOTS:
         QCOMPARE(ledger.days(QDate(2026, 10, 3), QDate(2026, 10, 3)).first().up, 60);
     }
 
+    // #396: a Deluge's totals are its session's. Its daemon started again while omaseed was away,
+    // so they say less than what was given: the torrents' own totals say the rest.
+    void aSessionThatBeganAgainLosesNothing_data()
+    {
+        QTest::addColumn<qint64>("session"); // 5000 at the last poll
+        QTest::addColumn<qint64>("torrent"); // 9000 then
+        QTest::addColumn<qint64>("given");
+        // 200 given before the restart and 3000 after.
+        QTest::newRow("less than before") << qint64(3000) << qint64(12200) << qint64(3200);
+        QTest::newRow("already past it") << qint64(6000) << qint64(15200) << qint64(6200);
+        // One removed meanwhile took its own total with it: the session still counts it.
+        QTest::newRow("more than the torrents") << qint64(3000) << qint64(11000) << qint64(3000);
+        // No restart: the session's own difference, whatever the torrents' answer was ahead by.
+        QTest::newRow("no restart") << qint64(6000) << qint64(10003) << qint64(1000);
+    }
+
+    void aSessionThatBeganAgainLosesNothing()
+    {
+        QFETCH(qint64, session);
+        QFETCH(qint64, torrent);
+        QFETCH(qint64, given);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("l.sqlite"));
+        const qint64 t = noon();
+        const QDate day(2026, 10, 3);
+        const auto one = [](qint64 total) {
+            return QList<SeedLedger::TorrentTotals>{{QStringLiteral("a"), total, total / 2, 1}};
+        };
+        {
+            SeedLedger ledger;
+            ledger.setSessionTotals(true);
+            QVERIFY(ledger.open(path));
+            ledger.observe(t, 5000, 2500, one(9000));
+        }
+        SeedLedger ledger;
+        ledger.setSessionTotals(true);
+        QVERIFY(ledger.open(path));
+        const qint64 back = t + 6 * 3600;
+        ledger.observe(back, session, session / 2, one(torrent));
+        QCOMPARE(ledger.totals().up, given);
+        QCOMPARE(ledger.totals().down, given / 2);
+        QCOMPARE(ledger.torrentTotals(day, day).value(QStringLiteral("a")), torrent - 9000);
+        QVERIFY(ledger.series(back, 3600, 3).at(1).gap);
+
+        // From there on each poll counts once, and a restart seen while polling too.
+        ledger.observe(back + 2, session + 100, session / 2, one(torrent + 100));
+        QCOMPARE(ledger.totals().up, given + 100);
+        ledger.observe(back + 4, 40, 0, one(torrent + 150)); // 10 before it, 40 after
+        QCOMPARE(ledger.totals().up, given + 150);
+        ledger.observe(back + 6, 60, 0, one(torrent + 170));
+        QCOMPARE(ledger.totals().up, given + 170);
+        ledger.close();
+        QVERIFY(ledger.open(path));
+        QCOMPARE(ledger.totals().up, given + 170);
+    }
+
     // #256: a qBittorrent that has just started answers sync/maindata before its first
     // statistics refresh, with alltime_ul and alltime_dl at 0. That read is not a new
     // baseline: the next poll's real totals must not be booked whole.

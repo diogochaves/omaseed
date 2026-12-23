@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **What a Deluge gave while omaseed was closed counts, though its daemon was restarted meanwhile.** Its
+  totals begin again with each start, and that whole stretch was left out of the day, the year, the
+  streak, and the all-time total and ratio omaseed keeps for it. (#396)
 - **An error on a torrent or a file with a double quote in its name says its cause.** It read "qBittorrent
   didn't log a reason", and a move that failed wasn't told from the log. (#396)
 - **An error is no longer explained by an older one.** A torrent in an error qBittorrent doesn't log, such as a

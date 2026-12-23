@@ -4723,3 +4723,17 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
 - **TR2.** A new session id of Transmission's makes the next poll list everything: it is the one sign of a
   daemon started again that a proxy in front of it lets through. It also changes with no restart, now
   and then, which costs one full list.
+
+## C82 — A history kept from a server's totals (#396; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm. **Completes** C25 K34.
+
+- **LG1.** Deluge's totals are its session's and begin again at each start of its daemon; each torrent's own
+  stay (research/396-session-totals). On the first poll of a session that began since the last one, the
+  ledger books all of that session's totals, or what the torrents gained since their baselines when that
+  is more, over the span and marked a gap as any span not seen. More, because what was given before the
+  restart is only in those; the session's, because a torrent removed meanwhile is only there. A total
+  that went back says so. One that has passed the old total says so too, over more than 90 s without a
+  poll, when the torrents gained at least the old total more than the difference. The baselines move with
+  every poll as before, so nothing is booked twice, and a ledger written before needs no change; what
+  it missed is not known any more. A qBittorrent that goes back (its statistics lost) still books nothing.

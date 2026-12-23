@@ -7249,9 +7249,10 @@ void App::feedLedger()
                                          t.downloaded,
                                          t.addedOn.isValid() ? t.addedOn.toSecsSinceEpoch() : 0};
     };
-    // C25 K34: an engine with no all-time totals (Deluge) gives the ledger its session's; a
-    // daemon restart reads as a step back, which starts a new baseline and loses nothing.
+    // C25 K34: an engine with no all-time totals (Deluge) gives the ledger its session's; what a
+    // daemon restart takes from those, the torrents' own totals say (#396).
     const bool ownTotals = !m_features.allTimeTotals;
+    m_ledger->setSessionTotals(ownTotals);
     const qint64 allUp = ownTotals ? state->upInfoData() : state->allTimeUpload();
     const qint64 allDown = ownTotals ? state->dlInfoData() : state->allTimeDownload();
     // #36: an idle poll changes nothing and costs nothing; a busy one, the rows it touched.
