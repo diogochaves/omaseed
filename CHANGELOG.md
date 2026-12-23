@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A server's seeding history never takes another's.** With the disk full when you switched servers, what the
+  first gave and couldn't be written went into the second's history, and was counted again on the way back. (#396)
 - **What a Deluge gave while omaseed was closed counts, though its daemon was restarted meanwhile.** Its
   totals begin again with each start, and that whole stretch was left out of the day, the year, the
   streak, and the all-time total and ratio omaseed keeps for it. (#396)

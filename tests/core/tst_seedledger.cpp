@@ -1095,6 +1095,43 @@ private Q_SLOTS:
             0);
     }
 
+    // #396: what one server's file could not take stays out of the next one's, and comes with the
+    // first poll back on it: the file's baselines are from before those bytes.
+    void unwrittenBytesStayWithTheirServer()
+    {
+        QTemporaryDir dir;
+        const QString home = dir.filePath(QStringLiteral("home.sqlite"));
+        const QString box = dir.filePath(QStringLiteral("box.sqlite"));
+        const QDate day(2026, 10, 3);
+        const qint64 t = noon();
+        SeedLedger ledger;
+        QVERIFY(ledger.open(home));
+        ledger.observe(t, 1000, 0, totals({{"a", 1000}}));
+        ledger.flush(t);
+        ledger.observe(t + 2, 1100, 0, totals({{"a", 1100}}));
+        QSqlQuery lock(QSqlDatabase::database(ledger.connectionName()));
+        QVERIFY(lock.exec(QStringLiteral("PRAGMA query_only = 1")));
+        lock.clear();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("cannot write")));
+        QVERIFY(ledger.open(box)); // the switch, with the disk full
+        QCOMPARE(ledger.totals().up, 0);
+        QVERIFY(ledger.torrentTotals(day, day).isEmpty());
+        ledger.observe(t + 4, 500, 0, totals({{"z", 500}}));
+        QVERIFY(ledger.open(home));
+        ledger.observe(t + 6, 1150, 0, totals({{"a", 1150}}));
+        QCOMPARE(ledger.totals().up, 150);
+        QCOMPARE(ledger.torrentTotals(day, day).value(QStringLiteral("a")), 150);
+
+        // The same file opened again (a restore) counts them once too.
+        ledger.flush(t + 6);
+        ledger.observe(t + 8, 1200, 0, totals({{"a", 1200}}));
+        QVERIFY(QSqlQuery(QSqlDatabase::database(ledger.connectionName()))
+                    .exec(QStringLiteral("PRAGMA query_only = 1")));
+        QVERIFY(ledger.open(home));
+        ledger.observe(t + 10, 1200, 0, totals({{"a", 1200}}));
+        QCOMPARE(ledger.totals().up, 200);
+    }
+
     // A ledger written before baselines kept added_on opens, gains the column, and counts on.
     void anOlderLedgerFileOpens()
     {

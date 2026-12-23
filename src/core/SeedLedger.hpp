@@ -231,6 +231,8 @@ private:
     /// Drops what the minutes and hours keep no longer from what is still buffered, so a
     /// ledger that cannot write (memory only, a full disk) stays small.
     void prunePending(qint64 now);
+    /// Forgets what is buffered: written, or another file's.
+    void dropPending();
     /// Opens the connection and the schema; `broken` when the file is not a ledger.
     bool openFile(const QString &path, bool *broken);
     /// #256: mends the file's hours and minutes that hold what no hour could. A row is wrong

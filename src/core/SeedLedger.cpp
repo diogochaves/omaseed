@@ -69,6 +69,8 @@ QString SeedLedger::defaultPath(const QString &serverId)
 bool SeedLedger::open(const QString &path)
 {
     close();
+    if (path != m_path)
+        dropPending(); // #396: what the last file couldn't take is that server's
     m_path = path;
     m_start = 0;
     m_lastTime = 0;
@@ -105,7 +107,19 @@ bool SeedLedger::open(const QString &path)
     repair();
     m_open = true;
     loadState();
+    // What its last flush couldn't write is still to come from the baselines just read (#396).
+    if (m_lastTime > 0)
+        dropPending();
     return true;
+}
+
+void SeedLedger::dropPending()
+{
+    m_pendingMinutes.clear();
+    m_pendingHours.clear();
+    m_pendingDays.clear();
+    m_pendingTorrentDays.clear();
+    m_metaDirty = false;
 }
 
 int SeedLedger::repair()
@@ -792,13 +806,9 @@ void SeedLedger::flush(qint64 now)
     if (m_flushFailed)
         qInfo("SeedLedger: writing %s again", qPrintable(m_path));
     m_flushFailed = false;
-    m_pendingMinutes.clear();
-    m_pendingHours.clear();
-    m_pendingDays.clear();
-    m_pendingTorrentDays.clear();
+    dropPending();
     m_baselinesDirty.clear();
     m_baselinesGone.clear();
-    m_metaDirty = false;
     prune(now);
 }
 
