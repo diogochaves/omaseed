@@ -219,6 +219,8 @@ private slots:
     void twoAddsWaitingForOneListAreBothAnswered(); // #390
     void anAddWaitsForALookupLetGo_data();          // #193, #408
     void anAddWaitsForALookupLetGo();               // #193, #408
+    void aClosingSheetLeavesTheOthersLookup_data(); // #408
+    void aClosingSheetLeavesTheOthersLookup();      // #408
     void aWaitingAddEndsWithItsServer_data();       // #385
     void aWaitingAddEndsWithItsServer();            // #385
     void anAddsRetriesEndWithTheirServer_data();    // #385
@@ -798,6 +800,50 @@ void TestAppMagnet::anAddWaitsForALookupLetGo()
     app.addTorrent(first);
     QVERIFY(!app.addWaitsForList());
     QVERIFY(finished.wait(5000));
+    app.engine()->stop();
+}
+
+void TestAppMagnet::aClosingSheetLeavesTheOthersLookup_data()
+{
+    QTest::addColumn<bool>("cancelled");
+    QTest::newRow("closed by its add's answer") << false;
+    QTest::newRow("cancelled while its add waits") << true;
+}
+
+// #408: one sheet's magnet is on show, the other's add waits for its list. The sheet of that add
+// closes, and the magnet still on show is looked up all the same.
+void TestAppMagnet::aClosingSheetLeavesTheOthersLookup()
+{
+    QFETCH(bool, cancelled);
+    MagnetServer server;
+    server.lookingFor = 1000;
+    App app;
+    QVERIFY(startOn(app, server));
+    const QVariantMap first = app.parseAddable(samplerMagnet());
+    const QVariantMap second = app.parseAddable(
+        QStringLiteral("magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next"));
+    app.lookUpMetadata(first);
+    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > 0, 3000);
+    app.addTorrent(first);
+    QVERIFY(app.addWaitsForList());
+    app.lookUpMetadata(second);
+    QSignalSpy finished(&app, &App::addFinished);
+    QSignalSpy lists(&app, &App::metadataFetched);
+    if (cancelled)
+        app.stopMetadataLookup(first);
+    else
+        connect(&app, &App::addFinished, &app, [&app, first]() { app.stopMetadataLookup(first); });
+
+    server.lookingFor = 0;
+    QVERIFY(finished.wait(6000));
+    QTRY_COMPARE_WITH_TIMEOUT(
+        app.addLookup()->source(), second.value(QStringLiteral("value")).toString(), 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(lists.count(), 1, 3000);
+    QCOMPARE(lists.first().first().toMap().value(QStringLiteral("value")),
+             second.value(QStringLiteral("value")));
+    // Its own sheet closing ends it.
+    app.stopMetadataLookup(second);
+    QCOMPARE(app.addLookup()->phase(), MetadataLookup::Phase::Idle);
     app.engine()->stop();
 }
 

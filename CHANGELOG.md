@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Closing one add sheet leaves the other one's magnet looked up.** The main window's sheet and the add window's
+  share the lookup, and either one ended it when it closed: the other's file list never came. (#408)
 - **Space by drive holds one reading at a time.** With a mount that hangs, each time Space was opened again another
   one began and never ended. (#396)
 - **A search plugin stopped just after the search began is stopped on the server too.** It ran on there, or came

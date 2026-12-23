@@ -3636,8 +3636,11 @@ void App::lookUpMetadata(const QVariantMap &addable)
     updateLookupServer();
 }
 
-void App::stopMetadataLookup()
+void App::stopMetadataLookup(const QVariantMap &addable)
 {
+    // #408: the two add sheets share the lookup, and it is the other one's now.
+    if (!addable.isEmpty() && lookupKeyOf(addable) != lookupKeyOf(m_lookupAddable))
+        return;
     m_lookupToken.clear();
     m_lookupAddable.clear();
     // #193: an add pressed before the list waits on this lookup, and goes on after a close

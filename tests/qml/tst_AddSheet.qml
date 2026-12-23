@@ -1663,6 +1663,35 @@ TestCase {
         compare(App.addLookup.phase, "idle");
     }
 
+    // #408: the main window's sheet and the add window's: one that closes, or lets its source go,
+    // leaves the lookup of the other's magnet running.
+    function test_a_closing_sheet_leaves_the_others_lookup() {
+        testCase.lookupAt(0);
+        const other = "magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next";
+        const first = createTemporaryObject(addSheetComponent, testCase);
+        first.openWith(testCase.freshMagnet, "clipboard");
+        const second = createTemporaryObject(addSheetComponent, testCase);
+        second.openWith(other, "clipboard");
+        compare(App.addLookup.source, other);
+        first.sourceField.text = "";
+        compare(App.addLookup.phase, "quiet");
+        compare(App.addLookup.source, other);
+
+        // The first one's add goes out, the second one shows its magnet, the answer comes.
+        first.sourceField.text = testCase.freshMagnet;
+        compare(App.addLookup.source, testCase.freshMagnet);
+        first.submit(false);
+        second.sourceField.text = "";
+        second.sourceField.text = other;
+        compare(App.addLookup.source, other);
+        first.finish(true, "");
+        compare(first.opened, false);
+        compare(App.addLookup.phase, "quiet");
+        compare(App.addLookup.source, other);
+        second.dismiss();
+        compare(App.addLookup.phase, "idle");
+    }
+
     // #241: a magnet typed key by key is valid from its hash on, before its trackers are in;
     // qBittorrent keeps the trackers of its first ask, so the ask waits for the typing to stop
     // and carries the whole link. A paste is asked at once (D1).

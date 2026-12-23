@@ -1248,8 +1248,9 @@ public:
     /// A magnet whose trackers the library's private torrents announce to is not asked
     /// about (D7, F5). The same magnet again changes nothing. On the 200, `metadataFetched`.
     Q_INVOKABLE void lookUpMetadata(const QVariantMap &addable);
-    /// The sheet let go of the source: polling stops, qBittorrent goes on (D6 a).
-    Q_INVOKABLE void stopMetadataLookup();
+    /// The sheet let go of the source: polling stops, qBittorrent goes on (D6 a). `addable` is
+    /// what that sheet had looked up: the other sheet's lookup goes on (#408). Empty: whichever.
+    Q_INVOKABLE void stopMetadataLookup(const QVariantMap &addable = {});
     /// A test seam: `ms` >= 0 freezes the lookup's clock there (and lets it read it), < 0
     /// gives it the real clock back. The QML tests walk the board's timings with it.
     Q_INVOKABLE void setLookupTestClock(double ms);

@@ -559,6 +559,8 @@ Sheet {
     /// #390: the last add sent from here (App.newAddAsk), 0 after a reset: `App.addFinished` says
     /// whose answer it brings, and another's changes nothing here.
     property int _ask: 0
+    /// #408: what this sheet last had App look up, as it was asked; null once let go of.
+    property var _lookedUp: null
     /// The add has been out long enough to say so: the primary button reads "adding…".
     property bool _addingShown: false
     property bool _savePathEdited: false
@@ -1399,14 +1401,23 @@ Sheet {
                     const addable = sheet.addable;
                     if (sheet.batchMode || !addable || addable.valid !== true || addable.pending === true
                             || (addable.kind !== "magnet" && addable.kind !== "url") || sheet._duplicateOf(addable)) {
-                        App.stopMetadataLookup();
+                        sheet._stopLookUp();
                         return;
                     }
                     if (wait) {
                         lookUpTimer.restart();
                         return;
                     }
+                    if (!addable.token)
+                        sheet._lookedUp = addable;
                     App.lookUpMetadata(addable);
+                }
+
+                /// Lets go of this sheet's own lookup; the other sheet's goes on.
+                function _stopLookUp(): void {
+                    if (sheet._lookedUp)
+                        App.stopMetadataLookup(sheet._lookedUp);
+                    sheet._lookedUp = null;
                 }
 
                 /// The category's own save path, so `Save to` follows the chips until it is typed into.
@@ -1530,7 +1541,7 @@ Sheet {
                         // D6 a: closing leaves a lookup that has not answered running on the
                         // server (F4 says so); only the polling stops.
                         lookUpTimer.stop();
-                        App.stopMetadataLookup();
+                        sheet._stopLookUp();
                         noteTimer.stop();
                         sheet.note = "";
                     }
