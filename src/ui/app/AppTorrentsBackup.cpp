@@ -1356,6 +1356,8 @@ void App::applyTorrentsImport(const QVariantMap &choice)
         m_linksFinisher->cancel();
     if (m_delugeLinksFinisher)
         m_delugeLinksFinisher->cancel();
+    if (m_qbtLinksFinisher)
+        m_qbtLinksFinisher->cancel();
     TorrentsImport::Options options;
     options.rows = torrentsRows(choice.value(QStringLiteral("rows")).toList());
     options.check = choice.value(QStringLiteral("check"), true).toBool();
@@ -1429,12 +1431,12 @@ void App::applyTorrentsImport(const QVariantMap &choice)
 void App::finishImportedLinks()
 {
     TransmissionEngine *transmission = transmissionEngine();
-    DelugeEngine *deluge = delugeEngine();
-    if ((transmission == nullptr && deluge == nullptr) || m_demoMode || !m_hasServer ||
-        !m_engine->globalState()->connected())
+    if ((transmission == nullptr && delugeEngine() == nullptr && qbtEngine() == nullptr) ||
+        m_demoMode || !m_hasServer || !m_engine->globalState()->connected())
         return;
     // Never beside an export or an import, nor a look still on its way; and calmly.
-    if (!m_torrentsRunning.isEmpty() || m_linksFinisher || m_delugeLinksFinisher)
+    if (!m_torrentsRunning.isEmpty() || m_linksFinisher || m_delugeLinksFinisher ||
+        m_qbtLinksFinisher)
         return;
     if (m_linksAsked.isValid() && m_linksAsked.durationElapsed() < m_linksInterval)
         return;
@@ -1477,9 +1479,9 @@ void App::finishLinksIn(const QString &journal)
 {
     TransmissionEngine *transmission = transmissionEngine();
     DelugeEngine *deluge = delugeEngine();
-    if (transmission == nullptr && deluge == nullptr)
+    if (transmission == nullptr && deluge == nullptr && qbtEngine() == nullptr)
         return;
-    // The journal's shape is one (TorrentsImportPlan), so either engine's count reads it.
+    // The journal's shape is one (TorrentsImportPlan), so any engine's count reads it.
     if (TransmissionTorrentsImport::linksWaiting(journal) == 0)
         return;
     TorrentsImport::Options options;
@@ -1514,8 +1516,10 @@ void App::finishLinksIn(const QString &journal)
     };
     if (transmission != nullptr)
         run(new TransmissionTorrentsImport(transmission, this), &m_linksFinisher);
-    else
+    else if (deluge != nullptr)
         run(new DelugeTorrentsImport(deluge, this), &m_delugeLinksFinisher);
+    else
+        run(new TorrentsImport(qbtEngine(), this), &m_qbtLinksFinisher);
 }
 
 // --- C50 GT6 (#295): the removed folder ---------------------------------------------------------
@@ -1649,6 +1653,8 @@ void App::addBackRemoved(const QString &id, const std::function<void(const QStri
             m_linksFinisher->cancel();
         if (m_delugeLinksFinisher)
             m_delugeLinksFinisher->cancel();
+        if (m_qbtLinksFinisher)
+            m_qbtLinksFinisher->cancel();
         // C50 GT6: paused (take() stopped the record, and nothing is checked), at the save
         // path it had: no rows.
         TorrentsImport::Options options;

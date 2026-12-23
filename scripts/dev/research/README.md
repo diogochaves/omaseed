@@ -26,6 +26,7 @@ issue, with a README saying what it reproduces, how to run it and what it printe
 | [379-cut-verify](379-cut-verify/) | What does Transmission say about a torrent whose verify was cut short by a stop, a restart or a kill? | #379 |
 | [393-cut-import-check](393-cut-import-check/) | What does Deluge do with a torrent whose check, asked by an import, was cut by a restart? | #393 |
 | [393-incomplete-folder](393-incomplete-folder/) | Given a save path and an incomplete folder, where does a qBittorrent's check find an unfinished torrent's files? | #393 |
+| [393-link-choices](393-link-choices/) | Can a link added to a qBittorrent wait for its details, so its file choices and renames are set before it downloads? | #393 |
 
 They talk only to throwaway qBittorrents (the playground on `:8081`, or a profile made with
 `scripts/dev/test-server.sh`), the other engines' test servers (`--transmission` on `:8085`,

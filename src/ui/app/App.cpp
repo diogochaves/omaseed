@@ -682,6 +682,8 @@ void App::applyServer(const Server &server)
             m_linksFinisher->cancel();
         if (m_delugeLinksFinisher)
             m_delugeLinksFinisher->cancel();
+        if (m_qbtLinksFinisher)
+            m_qbtLinksFinisher->cancel();
         m_linksAsked.invalidate();
     }
     m_server = server;

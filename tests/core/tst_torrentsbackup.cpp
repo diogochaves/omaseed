@@ -403,6 +403,12 @@ private:
         if (path.endsWith(u"/torrents/add")) {
             ++adds;
             addFields.append(fields(contentType, body));
+            if (!contentType.startsWith("multipart/")) { // an add of links alone
+                const auto items =
+                    QUrlQuery(QString::fromUtf8(body)).queryItems(QUrl::FullyDecoded);
+                for (const auto &[name, value] : items)
+                    addFields.last().insert(name.toUtf8(), value.toUtf8());
+            }
             bool any = false;
             for (const auto &[name, bytes] : uploads(contentType, body)) {
                 if (!loadsLikeLibtorrent(bytes))
@@ -419,6 +425,21 @@ private:
                      {QStringLiteral("save_path"),
                       QString::fromUtf8(addFields.constLast().value("savepath"))},
                      {QStringLiteral("state"), QStringLiteral("stoppedDL")}});
+                any = true;
+            }
+            const QString urls = QString::fromUtf8(addFields.constLast().value("urls"));
+            for (const QString &link : urls.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QString id = link.section(QStringLiteral("btih:"), 1).left(40);
+                if (added.contains(id))
+                    continue;
+                added.insert(id, {});
+                rows.insert(
+                    id,
+                    {{QStringLiteral("added_on"), QDateTime::currentSecsSinceEpoch() + clockOff},
+                     {QStringLiteral("save_path"),
+                      QString::fromUtf8(addFields.constLast().value("savepath"))},
+                     {QStringLiteral("state"), QStringLiteral("metaDL")},
+                     {QStringLiteral("total_size"), -1}});
                 any = true;
             }
             if (const auto hook = std::exchange(onAdd, {}))
@@ -1787,6 +1808,121 @@ private Q_SLOTS:
         QCOMPARE(sent.size(), 2);
         QCOMPARE(sent.value(QStringLiteral("6")), QStringLiteral("1"));
         QCOMPARE(sent.value(QStringLiteral("0")), QStringLiteral("2"));
+    }
+
+    // #393: a torrent whose .torrent the exporting machine couldn't read comes as a link with its
+    // file choices and renames. Started bare it downloaded every file the person had skipped, and
+    // the renamed one again beside the good copy. It waits for its details, and gets them then.
+    void aLinksChoicesWaitForItsDetails()
+    {
+        QTemporaryDir dir;
+        TorrentRecord chosen = record(hashOf('a'), QStringLiteral("/d"));
+        chosen.magnet = QStringLiteral("magnet:?xt=urn:btih:") + chosen.id;
+        chosen.priorities = {1, 0, 6};
+        chosen.renamed = {{0, QStringLiteral("p/a.bin"), QStringLiteral("p/mine.bin")}};
+        TorrentRecord stopped = chosen; // the person had it stopped: it asks no peer for anything
+        stopped.id = stopped.infohashV1 = hashOf('b');
+        stopped.magnet = QStringLiteral("magnet:?xt=urn:btih:") + stopped.id;
+        stopped.state = QStringLiteral("stopped");
+        TorrentRecord bare = record(hashOf('c'), QStringLiteral("/d")); // as before (C9)
+        bare.magnet = QStringLiteral("magnet:?xt=urn:btih:") + bare.id;
+        TorrentsManifest m = manifest();
+        m.engine = EngineKind::Deluge;
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        QVERIFY(writeExport(path, m, {chosen, stopped, bare}, QByteArray()));
+        const auto contents = TorrentsBackup::read(path);
+        QVERIFY(contents.has_value());
+
+        FakeQbt server;
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsImport::Options options;
+        options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
+        options.pollMs = 10;
+        {
+            TorrentsImport import(&client);
+            QSignalSpy finished(&import, &TorrentsImport::finished);
+            import.start(*contents, TorrentsImport::plan(*contents, {}), options);
+            QVERIFY(finished.wait(20000));
+            const auto outcome =
+                finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+            QVERIFY2(outcome.complete && outcome.errors.isEmpty(),
+                     qPrintable(outcome.errors.join(u"; ")));
+            QCOMPARE(outcome.magnets, 3);
+            QCOMPARE(outcome.started, 1);
+            QCOMPARE(outcome.linksWaiting, 2);
+        }
+        QCOMPARE(server.addFields.size(), 3);
+        for (const auto &sent : std::as_const(server.addFields)) {
+            const QByteArray link = sent.value("urls");
+            const bool waits = !link.contains(bare.id.toLatin1());
+            QCOMPARE(sent.value("stopCondition"),
+                     link.contains(chosen.id.toLatin1()) ? QByteArray("MetadataReceived")
+                                                         : QByteArray());
+            QCOMPARE(sent.value("contentLayout"), waits ? QByteArray("Original") : QByteArray());
+            QCOMPARE(sent.value("stopped"),
+                     QByteArray(link.contains(stopped.id.toLatin1()) ? "true" : "false"));
+        }
+        QCOMPARE(server.started.size() + server.posts.size(), 0);
+
+        // The first one's details are in, and qBittorrent has stopped it.
+        const auto finishLinks = [&] {
+            TorrentsImport import(&client);
+            QSignalSpy finished(&import, &TorrentsImport::finished);
+            import.finishLinks(options);
+            if (!finished.wait(20000))
+                return TorrentsImport::Outcome();
+            return finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+        };
+        server.rows[chosen.id].insert(QStringLiteral("total_size"), 300);
+        server.rows[chosen.id].insert(QStringLiteral("state"), QStringLiteral("stoppedDL"));
+        server.files = {
+            QStringLiteral("p/a.bin"), QStringLiteral("p/b.bin"), QStringLiteral("p/c.bin")};
+        server.checked = [](const QString &, int poll) {
+            return poll < 2 ? QJsonObject{{QStringLiteral("state"), QStringLiteral("checkingDL")}}
+                            : QJsonObject{{QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                                          {QStringLiteral("amount_left"), 0},
+                                          {QStringLiteral("progress"), 1}};
+        };
+        auto outcome = finishLinks();
+        QVERIFY2(outcome.complete && outcome.errors.isEmpty(),
+                 qPrintable(outcome.errors.join(u"; ")));
+        QCOMPARE(outcome.finished, 1);
+        QCOMPARE(outcome.started, 1);
+        QCOMPARE(outcome.linksWaiting, 1);
+        QCOMPARE(server.started, QStringList{chosen.id});
+        QStringList asked;
+        for (const auto &[what, form] : std::as_const(server.posts)) {
+            QString said = what.section(QLatin1Char('/'), 1);
+            for (const char *key : {"newPath", "id", "priority"}) {
+                if (const QString value =
+                        form.queryItemValue(QLatin1String(key), QUrl::FullyDecoded);
+                    !value.isEmpty())
+                    said += QLatin1Char(' ') + value;
+            }
+            asked.append(said);
+        }
+        asked.sort();
+        QCOMPARE(
+            asked,
+            QStringList(
+                {"filePrio 1 0", "filePrio 2 6", "recheck", "renameFile p/mine.bin", "start"}));
+
+        // The other waits on; it is a hybrid, whose id changes with its details.
+        const QString v2 = hashOf('e');
+        server.added.insert(v2, server.added.take(stopped.id));
+        server.rows.insert(v2, server.rows.take(stopped.id));
+        server.rows[v2].insert(QStringLiteral("infohash_v1"), stopped.id);
+        server.rows[v2].insert(QStringLiteral("state"), QStringLiteral("stoppedDL"));
+        QCOMPARE(finishLinks().linksWaiting, 1);
+        server.rows[v2].insert(QStringLiteral("total_size"), 300);
+        server.posts.clear();
+        outcome = finishLinks();
+        QCOMPARE(outcome.finished, 1);
+        QCOMPARE(outcome.leftStopped, 1);
+        QCOMPARE(outcome.linksWaiting, 0);
+        QVERIFY(!server.posts.isEmpty());
+        QVERIFY(!QFile::exists(options.journalPath));
     }
 
     // #383: before it was fixed, an export from a Deluge or a Transmission held renames of a file

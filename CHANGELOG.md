@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **Links from a Transmission or a Deluge keep their file choices and renames on qBittorrent.** Without their
+  .torrent files they were started at once with neither: every skipped file was downloaded, and a renamed
+  one again beside the good copy. They now stop at their details, are set, checked and started. (#393)
 - **Unfinished torrents leaving a Transmission keep their files.** With its incomplete folder on, the export
   named only the folder they would finish in: a qBittorrent found nothing there and downloaded them
   again from nothing. (#393)

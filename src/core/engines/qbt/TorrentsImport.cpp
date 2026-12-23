@@ -43,6 +43,18 @@ QHash<QString, QJsonObject> byHash(const QJsonArray &list)
     return rows;
 }
 
+/// A link that came with file choices or renames: qBittorrent can take neither before its details.
+/// 1 is every file's own, and qBittorrent has no low (2).
+bool hasChoices(const TorrentRecord &record)
+{
+    return record.isMagnet() &&
+           (!record.renamed.isEmpty() || std::any_of(record.priorities.cbegin(),
+                                                     record.priorities.cend(),
+                                                     [](int p) { return p != 1 && p != 2; }));
+}
+
+const QString kStageLink = QStringLiteral("link");
+
 constexpr int kChunk = 100;    ///< hashes per recheck, start or info request
 constexpr int kQuietPolls = 3; ///< polls with nothing checking before an unseen one settles
 
@@ -97,20 +109,16 @@ TorrentsImport::TorrentsImport(QbtEngine *engine, QObject *parent)
 
 TorrentsImport::~TorrentsImport() = default;
 
-void TorrentsImport::start(const TorrentsBackup::Contents &contents,
-                           const Plan &plan,
-                           const Options &options)
+void TorrentsImport::begin(const Options &options)
 {
-    if (m_busy)
-        return;
     m_busy = true;
     ++m_generation;
-    m_contents = contents;
-    m_contents.records.detach(); // fit() edits them in place, and references to them are held
-    m_plan = plan;
+    m_contents = TorrentsBackup::Contents();
+    m_plan = Plan();
     m_options = options;
     m_options.batch = std::max(1, m_options.batch);
     m_outcome = Outcome();
+    m_order.clear();
     m_items.clear();
     m_unproved.clear();
     m_late.clear();
@@ -118,16 +126,35 @@ void TorrentsImport::start(const TorrentsBackup::Contents &contents,
     m_queued.clear();
     m_checking.clear();
     m_seenChecking.clear();
+    m_file.reset();
     m_quietPolls = 0;
     m_checkTotal = 0;
     m_adding = false;
+    m_linksOnly = false;
     m_step = 0;
     m_next = 0;
-
     m_journal = Journal::load(m_options.journalPath);
+}
+
+void TorrentsImport::start(const TorrentsBackup::Contents &contents,
+                           const Plan &plan,
+                           const Options &options)
+{
+    if (m_busy)
+        return;
+    begin(options);
+    m_contents = contents;
+    m_contents.records.detach(); // fit() edits them in place, and references to them are held
+    m_plan = plan;
+
+    // Another file's unfinished torrents are not this run's; the links waiting for their details
+    // stay whatever file they came from (C40 X7).
     const QString key = Journal::keyFor(contents.manifest);
-    if (m_journal.key != key)
-        m_journal = Journal{key, {}};
+    if (m_journal.key != key) {
+        m_journal.key = key;
+        m_journal.stages.clear();
+        m_journal.sending.clear();
+    }
 
     // The exported queue order first (what qBittorrent queues comes back in that order), then
     // the rest as the file lists them.
@@ -146,24 +173,193 @@ void TorrentsImport::start(const TorrentsBackup::Contents &contents,
     next();
 }
 
+int TorrentsImport::linksWaiting(const QString &journalPath)
+{
+    return int(Journal::load(journalPath).links.size());
+}
+
+void TorrentsImport::finishLinks(const Options &options)
+{
+    if (m_busy)
+        return;
+    begin(options);
+    m_linksOnly = true;
+    // Never from inside the call: whoever asked hears `finished` after it returns.
+    const int generation = m_generation;
+    QMetaObject::invokeMethod(
+        this,
+        [this, generation] {
+            if (live(generation))
+                readLinks();
+        },
+        Qt::QueuedConnection);
+}
+
+void TorrentsImport::readLinks()
+{
+    if (m_client.isNull())
+        return fail(QStringLiteral("no server"));
+    if (m_journal.links.isEmpty())
+        return done();
+    const int generation = m_generation;
+    auto rows = std::make_shared<QHash<QString, QJsonObject>>();
+    const auto ask = [this, rows, generation](const TorrentsInfoQuery &query,
+                                              std::function<void()> go) {
+        m_client->torrentsInfo(query)->then(
+            this, [this, rows, go, generation](const Result<QJsonArray> &r) {
+                if (!live(generation))
+                    return;
+                if (r.isError())
+                    return fail(r.error().toString());
+                rows->insert(byHash(r.value()));
+                go();
+            });
+    };
+    QList<std::function<void(std::function<void()>)>> steps;
+    const QStringList ids = m_journal.links.keys();
+    for (int at = 0; at < ids.size(); at += kChunk) {
+        TorrentsInfoQuery query;
+        query.hashes = ids.mid(at, kChunk);
+        steps.append([ask, query](std::function<void()> go) { ask(query, go); });
+    }
+    // A hybrid's link goes by its v1 hash until its details say it has a v2 one: qBittorrent's id
+    // for it is then another. Every torrent is asked for, only when one isn't found by its own.
+    steps.append([this, ask, rows, ids](std::function<void()> go) {
+        if (std::all_of(
+                ids.cbegin(), ids.cend(), [&](const QString &id) { return rows->contains(id); }))
+            return go();
+        ask({}, [this, rows, ids, go] {
+            QHash<QString, QString> byV1;
+            for (auto it = rows->cbegin(); it != rows->cend(); ++it)
+                byV1.insert(it->value(QStringLiteral("infohash_v1")).toString().toLower(),
+                            it.key());
+            for (const QString &id : ids) {
+                if (rows->contains(id))
+                    continue;
+                QJsonObject entry = m_journal.links.take(id);
+                const QString now = byV1.value(id);
+                if (now.isEmpty())
+                    continue; // removed from the server since
+                QJsonObject record = entry.value(QStringLiteral("record")).toObject();
+                record.insert(QStringLiteral("id"), now);
+                entry.insert(QStringLiteral("record"), record);
+                m_journal.links.insert(now, entry);
+            }
+            go();
+        });
+    });
+    runSteps(steps, [this, rows] { takeLinks(*rows); });
+}
+
+void TorrentsImport::takeLinks(const QHash<QString, QJsonObject> &rows)
+{
+    const int generation = m_generation;
+    QList<std::function<void(std::function<void()>)>> steps;
+    const QStringList ids = m_journal.links.keys();
+    for (const QString &id : ids) {
+        const QJsonObject entry = m_journal.links.value(id);
+        const std::optional<TorrentRecord> kept =
+            TorrentRecord::fromJson(entry.value(QStringLiteral("record")).toObject());
+        if (!kept) {
+            m_journal.links.remove(id);
+            continue;
+        }
+        const QString stage = entry.value(QStringLiteral("stage")).toString();
+        if (stage == kStageLink &&
+            rows.value(id).value(QStringLiteral("total_size")).toInteger(-1) < 0)
+            continue; // still waiting
+        Item item;
+        item.index = int(m_contents.records.size());
+        item.savePath = entry.value(QStringLiteral("savePath")).toString();
+        item.downloadPath = entry.value(QStringLiteral("downloadPath")).toString();
+        item.keepStopped = stage == QLatin1String("hold");
+        m_contents.records.append(*kept);
+        m_byId.insert(id, item);
+        ++m_outcome.finished;
+        if (stage != kStageLink) { // an earlier look got as far as its check
+            m_checking.append(id);
+            continue;
+        }
+        m_items.append(item);
+        if (kept->priorities.isEmpty())
+            continue;
+        steps.append([this, id, index = item.index, generation](std::function<void()> go) {
+            m_client->torrentsFiles(id)->then(
+                this, [this, index, go, generation](const Result<QJsonArray> &r) {
+                    if (!live(generation))
+                        return;
+                    if (r.isError())
+                        return fail(r.error().toString());
+                    QStringList names;
+                    for (const QJsonValue &f : r.value())
+                        names.append(f.toObject().value(QStringLiteral("name")).toString());
+                    TorrentRecord &r2 = m_contents.records[index];
+                    r2.priorities =
+                        TorrentsImportPlan::linkPriorities(r2, names, &m_outcome.errors);
+                    go();
+                });
+        });
+    }
+    m_step = 9; // then the check
+    runSteps(steps, [this] { followUps(0); });
+}
+
+QJsonObject TorrentsImport::linkEntry(const Item &item) const
+{
+    // What finishLinks needs once the file is gone. The link itself and its trackers stay out: a
+    // private tracker's announce URL carries a passkey, and qBittorrent has them.
+    TorrentRecord kept = record(item.index);
+    kept.magnet.clear();
+    QJsonObject json = kept.toJson();
+    json.remove(QStringLiteral("trackers"));
+    QJsonObject entry{{QStringLiteral("stage"), kStageLink},
+                      {QStringLiteral("hash"), kept.id},
+                      {QStringLiteral("savePath"), item.savePath},
+                      {QStringLiteral("record"), json}};
+    if (!item.downloadPath.isEmpty())
+        entry.insert(QStringLiteral("downloadPath"), item.downloadPath);
+    return entry;
+}
+
+void TorrentsImport::setStage(const QString &id, const QString &stage)
+{
+    if (!m_linksOnly)
+        m_journal.stages.insert(id, stage);
+    else if (const auto link = m_journal.links.find(id); link != m_journal.links.end())
+        link->insert(QStringLiteral("stage"), stage);
+}
+
+void TorrentsImport::forget(const QString &id)
+{
+    if (m_linksOnly)
+        m_journal.links.remove(id);
+    else
+        m_journal.stages.remove(id);
+}
+
 void TorrentsImport::cancel()
 {
     if (!m_busy)
         return;
     m_outcome.cancelled = true;
-    m_pollTimer.stop();
-    ++m_generation;
-    m_busy = false;
-    saveJournal();
-    Q_EMIT finished(m_outcome);
+    finish();
 }
 
 void TorrentsImport::fail(const QString &error)
 {
     m_outcome.errors.append(error);
+    finish();
+}
+
+void TorrentsImport::finish()
+{
     m_pollTimer.stop();
     ++m_generation;
     m_busy = false;
+    m_outcome.linksWaiting = int(std::count_if(
+        m_journal.links.cbegin(), m_journal.links.cend(), [](const QJsonObject &entry) {
+            return entry.value(QStringLiteral("stage")).toString() == kStageLink;
+        }));
     saveJournal();
     Q_EMIT finished(m_outcome);
 }
@@ -220,8 +416,9 @@ bool TorrentsImport::incompleteFolderHere(const QString &category) const
 TorrentsImport::Managed TorrentsImport::managedHere(const Item &item) const
 {
     const TorrentRecord &r = record(item.index);
-    // A category crossed from a label has no folder to manage by (C40 X4): never turned on.
-    if (!r.autoTmm || crosses(m_contents.manifest))
+    // A category crossed from a label has no folder to manage by (C40 X4): never turned on. A link
+    // was asked for it with its add.
+    if (!r.autoTmm || m_linksOnly || crosses(m_contents.manifest))
         return Managed::No;
     // Automatic management moves files to the category's folder: turned on only where that
     // folder is the one the files are in, and nothing sits in an incomplete folder.
@@ -425,10 +622,14 @@ void TorrentsImport::addBatch()
             o.category = grouping.category;
         o.tags = grouping.tags;
         // Every torrent with metadata comes in stopped, to be checked first (D6 a). A link
-        // can't be checked: it starts as it was exported, unless all stay stopped.
+        // can't be checked: it starts as it was exported, unless all stay stopped. One with file
+        // choices or renames stops again at its details, for finishLinks() to set them (#393).
+        const bool waits = hasChoices(r);
         o.stopped = r.isMagnet() ? !(r.started() && m_options.check) : true;
+        if (waits && !*o.stopped)
+            o.stopCondition = QStringLiteral("MetadataReceived");
         o.autoTMM = false;
-        if (!r.isMagnet()) {
+        if (!r.isMagnet() || waits) {
             o.contentLayout =
                 r.layout == QLatin1String("Subfolder")     ? QbtClient::ContentLayout::Subfolder
                 : r.layout == QLatin1String("NoSubfolder") ? QbtClient::ContentLayout::NoSubfolder
@@ -446,7 +647,9 @@ void TorrentsImport::addBatch()
                                         item.downloadPath,
                                         grouping.category,
                                         grouping.tags.join(QLatin1Char(',')),
-                                        r.isMagnet() ? QStringLiteral("link") : r.layout,
+                                        !r.isMagnet() ? r.layout
+                                        : waits       ? QStringLiteral("waits")
+                                                      : QStringLiteral("link"),
                                         QString::number(*o.stopped),
                                         QString::number(r.upLimit),
                                         QString::number(r.dlLimit),
@@ -835,8 +1038,9 @@ void TorrentsImport::followUps(int at)
         });
     }
     const bool shareLimits =
-        r.ratioLimit != -2 || r.seedingTimeLimit != -2 || r.inactiveSeedingTimeLimit != -2 ||
-        (!r.shareLimitAction.isEmpty() && r.shareLimitAction != QLatin1String("Default"));
+        !m_linksOnly &&
+        (r.ratioLimit != -2 || r.seedingTimeLimit != -2 || r.inactiveSeedingTimeLimit != -2 ||
+         (!r.shareLimitAction.isEmpty() && r.shareLimitAction != QLatin1String("Default")));
     if (shareLimits) {
         steps.append([this, id, generation, &r](std::function<void()> go) {
             std::optional<QbtClient::ShareLimitAction> action;
@@ -873,7 +1077,7 @@ void TorrentsImport::followUps(int at)
         });
         break;
     }
-    if (r.isMagnet() && r.state == QLatin1String("forced") && m_options.check) {
+    if (r.isMagnet() && !hasChoices(r) && r.state == QLatin1String("forced") && m_options.check) {
         steps.append([this, id, generation](std::function<void()> go) {
             m_client->torrentsSetForceStart({id}, true)
                 ->then(this, [this, go, generation](const Result<QByteArray> &x) {
@@ -888,19 +1092,22 @@ void TorrentsImport::followUps(int at)
     }
 
     runSteps(steps, [this, at, id, &r] {
-        if (r.queuePosition > 0 && !r.isMagnet())
+        if (r.queuePosition > 0 && !r.isMagnet() && !m_linksOnly)
             m_queued.append(m_byId.value(id).index);
-        if (r.isMagnet()) {
+        if (hasChoices(r)) {
+            m_journal.stages.remove(id);
+            m_journal.links.insert(id, linkEntry(m_byId.value(id)));
+        } else if (r.isMagnet()) {
             m_journal.stages.remove(id);
             if (r.started() && m_options.check)
                 ++m_outcome.started;
         } else if (m_options.check) {
-            m_journal.stages.insert(id,
-                                    m_byId.value(id).keepStopped ? QStringLiteral("hold")
-                                                                 : QStringLiteral("check"));
+            setStage(id,
+                     m_byId.value(id).keepStopped ? QStringLiteral("hold")
+                                                  : QStringLiteral("check"));
             m_checking.append(id);
         } else {
-            m_journal.stages.remove(id);
+            forget(id);
             ++m_outcome.leftStopped;
         }
         followUps(at + 1);
@@ -1035,7 +1242,7 @@ void TorrentsImport::poll()
         runSteps(steps, [this, toStart, toManage, refused] {
             for (const QString &id : *toManage + *toStart) {
                 if (!refused->contains(id))
-                    m_journal.stages.remove(id);
+                    forget(id);
             }
             saveJournal();
             if (m_checking.isEmpty())
@@ -1088,14 +1295,14 @@ void TorrentsImport::poll()
             } else {
                 ++m_outcome.leftStopped;
                 if (!toManage->contains(id))
-                    m_journal.stages.remove(id);
+                    forget(id);
             }
         }
         // A torrent deleted while it was checked: nothing to start.
         for (const QString &id : QStringList(m_checking)) {
             if (!seen->contains(id)) {
                 m_checking.removeAll(id);
-                m_journal.stages.remove(id);
+                forget(id);
                 ++m_outcome.leftStopped;
             }
         }
@@ -1126,11 +1333,8 @@ void TorrentsImport::poll()
 
 void TorrentsImport::done()
 {
-    m_busy = false;
-    ++m_generation;
     m_outcome.complete = true;
-    saveJournal();
-    Q_EMIT finished(m_outcome);
+    finish();
 }
 
 } // namespace omaseed::core

@@ -43,6 +43,10 @@
 // goes on (#71). Each .torrent is sent with its piece layers put right first
 // (`TorrentFile::repairPieceLayers`).
 //
+// A link (a torrent whose .torrent the exporter couldn't read) starts as it was exported, but one
+// with file choices or renames stops at its details and waits in the journal: `finishLinks` sets
+// them then, checks it and starts it (C40 X7, C74 IM6; #393).
+//
 // A file another engine wrote (docs/57 §5, docs/DECISIONS.md C40 X4; #88) holds labels, not a
 // category and tags: `groupingHere` is each record's grouping as this qBittorrent takes it
 // (LibraryCrossing), and the plan and the run use that. A category made from a label has no
@@ -135,6 +139,14 @@ public:
     ~TorrentsImport() override;
 
     void start(const TorrentsBackup::Contents &contents, const Plan &plan, const Options &options);
+    /// C40 X7: finishes the links an earlier import added with file choices or renames (the journal
+    /// at `options.journalPath`) whose details have arrived since: those, a check, and a start for
+    /// one that is complete and was started. `Outcome::finished` counts them; those still without
+    /// details stay in the journal (`Outcome::linksWaiting`), those no longer there leave it. Uses
+    /// `options`' journalPath, localPathFor and pollMs.
+    void finishLinks(const Options &options);
+    /// How many links `journalPath`'s journal keeps for finishLinks().
+    static int linksWaiting(const QString &journalPath);
     /// Stops after the request on its way. What was added stays; the journal keeps the rest.
     void cancel();
     bool isBusy() const { return m_busy; }
@@ -161,6 +173,15 @@ private:
         KeptManual,   ///< it would move the files
     };
 
+    void begin(const Options &options);
+    void readLinks();
+    /// The links with their details in, by `rows`: their choices, then their steps.
+    void takeLinks(const QHash<QString, QJsonObject> &rows);
+    QJsonObject linkEntry(const Item &item) const;
+    /// Where `id` stands, in the part of the journal this run is about.
+    void setStage(const QString &id, const QString &stage);
+    void forget(const QString &id);
+    void finish();
     void next();
     struct AddGroup;
     void addBatch();
@@ -228,6 +249,7 @@ private:
     int m_generation = 0;
     bool m_busy = false;
     bool m_adding = false;
+    bool m_linksOnly = false; ///< a finishLinks() run
 };
 
 } // namespace omaseed::core

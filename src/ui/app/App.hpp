@@ -2487,6 +2487,7 @@ private:
     QPointer<omaseed::core::TransmissionTorrentsImport> m_linksFinisher;
     QPointer<omaseed::core::DelugeTorrentsImport> m_delugeImport;
     QPointer<omaseed::core::DelugeTorrentsImport> m_delugeLinksFinisher;
+    QPointer<omaseed::core::TorrentsImport> m_qbtLinksFinisher;
     QElapsedTimer m_linksAsked; ///< when the journal's links were last looked at
     std::chrono::milliseconds m_linksInterval = std::chrono::minutes(1);
     std::optional<omaseed::core::TorrentsBackup::Contents> m_torrentsFile;

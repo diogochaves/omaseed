@@ -1,7 +1,8 @@
 // #385 (DECISIONS C70): a switch while a qBittorrent's torrents or settings are imported, on two
 // stand-in qBittorrents. The import ends with its server: nothing of it reaches the other one, its
 // journal stays, and the same file finishes it once back. A sheet read for the first server is
-// not applied to the second. (Transmission's and Deluge's are in their own import tests.)
+// not applied to the second. (Transmission's and Deluge's are in their own import tests.) And
+// the links a qBittorrent waits for the details of, finished on the server they are on (#393).
 
 #include "FakeHttp.hpp"
 
@@ -84,6 +85,7 @@ struct Qbt
              checking ? QStringLiteral("checkingResumeData") : QStringLiteral("stoppedUP")},
             {QStringLiteral("progress"), checking ? 0.0 : 1.0},
             {QStringLiteral("amount_left"), checking ? 1000 : 0},
+            {QStringLiteral("total_size"), 1000},
             {QStringLiteral("added_on"), addedOn},
             {QStringLiteral("save_path"), QStringLiteral("/data")}};
         if (path.startsWith("sync/maindata"))
@@ -135,6 +137,7 @@ private slots:
 
     void aSwitchEndsTheImportAndKeepsItsJournal();
     void aSwitchWithAnAddOnItsWayKeepsIt();
+    void linksAreFinishedOnTheirServer();
     void aSwitchEndsTheSettingsImport();
     void aSheetReadForOneServerIsNotAppliedToAnother();
     void aCopyAskedIntoOneServerIsNotOfferedToAnother();
@@ -304,6 +307,44 @@ void TestAppTransferSwitch::aSwitchWithAnAddOnItsWayKeepsIt()
     QVERIFY(m_first->posts.contains("torrents/recheck"));
     QVERIFY(m_first->posts.contains("torrents/start"));
     QVERIFY(!QFile::exists(journal));
+    app.engine()->stop();
+}
+
+// #393, C40 X7: a link added with its file choices waits in the first server's journal. A look at
+// the second leaves it, and the first finishes it once connected, in the one strip.
+void TestAppTransferSwitch::linksAreFinishedOnTheirServer()
+{
+    using namespace std::chrono_literals;
+    m_first->checking = false;
+    TorrentRecord link;
+    link.id = m_first->hash;
+    link.name = QStringLiteral("Single.bin");
+    link.savePath = QStringLiteral("/data");
+    link.state = QStringLiteral("started");
+    link.priorities = {6};
+    App app;
+    QVERIFY(startOnFirst(app));
+    QVERIFY(switchTo(app, m_secondId));
+    m_first->present = true;
+    const QString path = TorrentsImport::Journal::pathFor(m_firstId);
+    TorrentsImport::Journal journal;
+    journal.links.insert(link.id,
+                         {{QStringLiteral("stage"), QStringLiteral("link")},
+                          {QStringLiteral("hash"), link.id},
+                          {QStringLiteral("savePath"), link.savePath},
+                          {QStringLiteral("record"), link.toJson()}});
+    QVERIFY(journal.save(path));
+    app.setLinksInterval(50ms);
+    QTest::qWait(300);
+    QCOMPARE(TorrentsImport::linksWaiting(path), 1);
+    m_first->posts.clear();
+    QVERIFY(switchTo(app, m_firstId));
+    QTRY_VERIFY_WITH_TIMEOUT(!app.outcomes()->current().isEmpty(), 10000);
+    QCOMPARE(app.outcomes()->current().value(QStringLiteral("headline")).toString(),
+             QStringLiteral("1 imported link got its details and was checked."));
+    QCOMPARE(m_first->posts,
+             QByteArrayList({"torrents/filePrio", "torrents/recheck", "torrents/start"}));
+    QCOMPARE(TorrentsImport::linksWaiting(path), 0);
     app.engine()->stop();
 }
 

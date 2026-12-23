@@ -4579,6 +4579,12 @@ length and drops any other without a word.
   sees the torrent's own folder and a file of it is there (one added before the folder was on). Unseen
   it is given: a qBittorrent finds the files in either (research/393-incomplete-folder). A
   Transmission or a Deluge has no such folder per torrent, and its sheet now says so (C40 X5's line).
+- **IM6** (C40 X7 on qBittorrent; amends C9's "links start as they were"; #393). A link that came with file
+  choices or renames is added so that it stops once its details are in (`stopCondition`), and waits in the
+  journal like a Transmission's or a Deluge's: they are then set, it is checked, and starts if it is
+  complete and was started. One exported stopped, or an import that leaves all stopped, is added
+  stopped: it asks no peer for its details until the person starts it, and its choices are set within a
+  minute of their coming (research/393-link-choices). A link with neither starts as it was exported.
 ## C75 — What a move still owes when it ends (#388; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16 L12.
