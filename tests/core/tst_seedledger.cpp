@@ -339,6 +339,27 @@ private Q_SLOTS:
         QCOMPARE(ledger.totals().down, 5);
     }
 
+    // #396: the same first poll with torrents that gave already is a qBittorrent that has just
+    // started: 0 as the baseline would book its whole all-time total next. A Deluge's session does
+    // begin at 0.
+    void aFirstPollNotReadyIsNoBaseline()
+    {
+        SeedLedger ledger;
+        const qint64 t = noon();
+        ledger.observe(t, 0, 0, totals({{"a", 700}}));
+        QCOMPARE(ledger.start(), 0);
+        ledger.observe(t + 2, 500'000, 9000, totals({{"a", 700}}));
+        ledger.observe(t + 4, 500'070, 9000, totals({{"a", 770}}));
+        QCOMPARE(ledger.totals().up, 70);
+
+        SeedLedger deluge;
+        deluge.setSessionTotals(true);
+        deluge.observe(t, 0, 0, totals({{"a", 700}}));
+        QCOMPARE(deluge.start(), t);
+        deluge.observe(t + 2, 70, 0, totals({{"a", 770}}));
+        QCOMPARE(deluge.totals().up, 70);
+    }
+
     // #256: one total at 0 and the other not is a step backwards, not a not-ready read.
     void oneZeroTotalStillStartsANewBaseline()
     {
@@ -1017,12 +1038,12 @@ private Q_SLOTS:
             SeedLedger ledger;
             QVERIFY(ledger.open(path));
             ledger.observe(t,
-                           0,
+                           2000,
                            0,
                            {{QStringLiteral("a"), 1000, 0, t - 86400},
                             {QStringLiteral("b"), 1000, 0, t - 86400}});
             ledger.observe(t + 2,
-                           0,
+                           2000,
                            0,
                            {{QStringLiteral("a"), 1000, 0, t - 86400},
                             {QStringLiteral("b"), 1000, 0, t - 86400}});
@@ -1033,7 +1054,7 @@ private Q_SLOTS:
         // Both were added again at t + 600: a has given 300 since, b 1500.
         ledger.observe(
             t + 3600,
-            1800,
+            3800,
             0,
             {{QStringLiteral("a"), 300, 0, t + 600}, {QStringLiteral("b"), 1500, 0, t + 600}});
         const auto given = ledger.torrentTotals(QDate(2026, 10, 3), QDate(2026, 10, 3));

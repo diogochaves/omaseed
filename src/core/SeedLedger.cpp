@@ -12,6 +12,7 @@
 #include <QUuid>
 #include <QVariant>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
@@ -373,7 +374,7 @@ void SeedLedger::observe(qint64 now,
                          qint64 allTimeDown,
                          const QList<TorrentTotals> &torrents)
 {
-    if (now <= 0 || notReady(allTimeUp, allTimeDown))
+    if (now <= 0 || notReady(allTimeUp, allTimeDown, torrents))
         return;
     if (m_start == 0) {
         m_start = now;
@@ -432,7 +433,7 @@ void SeedLedger::observeChanges(qint64 now,
                                 const QList<TorrentTotals> &changed,
                                 const QStringList &removed)
 {
-    if (now <= 0 || notReady(allTimeUp, allTimeDown))
+    if (now <= 0 || notReady(allTimeUp, allTimeDown, changed))
         return;
     if (m_start == 0) {
         m_start = now;
@@ -499,15 +500,27 @@ void SeedLedger::observeChanges(qint64 now,
     finishPoll(now, allTimeUp, allTimeDown, perTorrent, taken);
 }
 
-bool SeedLedger::notReady(qint64 allTimeUp, qint64 allTimeDown)
+bool SeedLedger::notReady(qint64 allTimeUp,
+                          qint64 allTimeDown,
+                          const QList<TorrentTotals> &torrents)
 {
     // #256: a qBittorrent that has just started answers with alltime_ul and alltime_dl at 0
     // until its first statistics refresh. Taking that as a step backwards made 0 the
     // reference, and the next poll booked the server's whole all-time total. Lower totals
     // that are not both 0 (statistics lost, a Deluge session starting again) still re-base
-    // in finishPoll(); 0 and 0 with nothing counted yet is an ordinary first poll.
+    // in finishPoll(); 0 and 0 with nothing counted yet is an ordinary first poll, unless a
+    // torrent has moved something, which an all-time total would hold (#396).
+    if (allTimeUp != 0 || allTimeDown != 0)
+        return false;
     const bool haveServer = m_lastUp >= 0 && m_lastDown >= 0 && m_lastTime > 0;
-    if (!haveServer || allTimeUp != 0 || allTimeDown != 0 || (m_lastUp == 0 && m_lastDown == 0))
+    const bool counted =
+        haveServer
+            ? m_lastUp != 0 || m_lastDown != 0
+            : !m_sessionTotals &&
+                  std::any_of(torrents.cbegin(), torrents.cend(), [](const TorrentTotals &t) {
+                      return t.uploaded > 0 || t.downloaded > 0;
+                  });
+    if (!counted)
         return false;
     // Nothing of this poll is taken, its torrents neither: whether a server in that state
     // reports each torrent's own totals right is not known, and a low one taken as a

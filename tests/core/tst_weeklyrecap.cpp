@@ -49,7 +49,7 @@ struct Fixture
 {
     SeedLedger ledger;
     QHash<QString, qint64> totals;
-    qint64 serverUp = 0;
+    qint64 serverUp = 100 * kGB; ///< it moved something before: 0 is one not ready (#396)
 
     QList<SeedLedger::TorrentTotals> rows() const
     {

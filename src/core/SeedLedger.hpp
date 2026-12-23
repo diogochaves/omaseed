@@ -217,9 +217,10 @@ private:
               const QHash<QString, qint64> &perTorrent,
               qint64 now);
     void addTo(QMap<qint64, Bucket> &map, qint64 key, qint64 up, qint64 down, bool gap);
-    /// #256: true for a poll whose totals are both 0 while the ledger's are not: the server
-    /// is not ready. The poll is then dropped, and the next one must bring the whole list.
-    bool notReady(qint64 allTimeUp, qint64 allTimeDown);
+    /// #256: true for a poll whose totals are both 0 while the ledger's are not, or, for a first
+    /// poll, while its torrents' are not (#396): the server is not ready. The poll is then dropped,
+    /// and the next one must bring the whole list.
+    bool notReady(qint64 allTimeUp, qint64 allTimeDown, const QList<TorrentTotals> &torrents);
     /// The most that can have moved from `from` to `to` (maxBytesPerSecond).
     static qint64 mostBytes(qint64 from, qint64 to);
     /// Marks every bucket from `from` to `to` a gap, booking nothing.

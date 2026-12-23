@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A qBittorrent added just as it starts doesn't count its whole past as today's.** Its first answer says 0
+  for its all-time totals, and the next one's were taken as given since. (#396)
 - **A server's seeding history never takes another's.** With the disk full when you switched servers, what the
   first gave and couldn't be written went into the second's history, and was counted again on the way back. (#396)
 - **What a Deluge gave while omaseed was closed counts, though its daemon was restarted meanwhile.** Its
