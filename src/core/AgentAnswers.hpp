@@ -308,7 +308,8 @@ int levelOf(const QString &name);
 
 /// The torrent `message` names by C3 D13's rule, as the log face says it (ServerLog): the one
 /// whose hash prefix and a space start a quoted part, else the first quoted part that is a
-/// torrent's name; "" for none. With two of the same name and no prefix, the first in `library`.
+/// torrent's name; "" for none, and for one whose hash is no torrent's here. With two of the same
+/// name and no prefix, the first in `library`.
 QString torrentNamedIn(const QString &message, const QList<LogTorrent> &library);
 
 /// Everything log says (C45 V10, design 13).

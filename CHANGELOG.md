@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A removed torrent's log line no longer opens another of its name.** Nor is it shown with the log narrowed to
+  that one, nor given to it by `omaseed log`. (#396)
 - **An import with folders mapped sends no incomplete folder of the other machine.** One that no row covers is left
   out, and the sheet says so beside its count of save paths. (#393)
 - **An import run again with "leave them stopped" remembers its torrents until their check is asked.** The server

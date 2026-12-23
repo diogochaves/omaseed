@@ -118,6 +118,9 @@ public:
     /// part is the name, or starts with the prefix (libtorrent 2.1) or the name (2.0) and a
     /// space.
     static bool names(const QString &message, const QString &name, const QString &prefix);
+    /// `message`, which says `name` and the head of no known torrent's hash, says another's: it is
+    /// about a namesake, removed since (#396).
+    static bool namesOnlyANamesake(const QString &message, const QString &name);
 
     /// The level's word, untranslated as qBittorrent's API names it.
     static QString levelName(int level);

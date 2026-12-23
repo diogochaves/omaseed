@@ -978,6 +978,7 @@ void TestAgentAnswers::logLineOfOneOfTwoOfOneName()
     const QString line =
         QStringLiteral("File error alert. Torrent: \"Album\". File: \"/d/Album\". "
                        "Reason: \"%1 file_open (/d/Album) error: Is a directory\"");
+    QCOMPARE(Answers::torrentNamedIn(line.arg(QStringLiteral("eeeeee")), library), QString());
     QCOMPARE(Answers::torrentNamedIn(line.arg(QStringLiteral("bbbbbb")), library),
              QStringLiteral("bbbbbb00"));
     QCOMPARE(Answers::torrentNamedIn(line.arg(QStringLiteral("cccccc")), library),

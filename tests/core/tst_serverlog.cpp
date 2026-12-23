@@ -367,6 +367,13 @@ void TestServerLog::aLineLeadsToItsTorrent()
                          entry(8, 4, line.arg(QStringLiteral("cccccc")))});
     QCOMPARE(m_log->torrentAt(7), twin);
     QCOMPARE(m_log->torrentAt(8), other);
+    // One removed since leaves its line to nobody, a namesake here or not.
+    const QString gone = line.arg(QStringLiteral("eeeeee"));
+    m_log->applyEntries({entry(9, 4, gone)});
+    QCOMPARE(m_log->torrentAt(9), QString());
+    QVERIFY(!ServerLog::names(gone, QStringLiteral("Album"), QStringLiteral("bbbbbb")));
+    // libtorrent 2.0 writes a name there, which may be six such characters.
+    QVERIFY(ServerLog::names(gone, QStringLiteral("eeeeee"), QStringLiteral("bbbbbb")));
 
     // #396: a name with a double quote, which qBittorrent writes as it is.
     const QString quoted = QStringLiteral("dddddd") + QString(34, QLatin1Char('0'));
@@ -374,8 +381,8 @@ void TestServerLog::aLineLeadsToItsTorrent()
     qbtfeed::partial(*m_torrents, {{quoted, torrent(name)}}, {});
     const QString moved =
         QStringLiteral("Moved torrent successfully. Torrent: \"12\" Mix\". Destination: \"/d\"");
-    m_log->applyEntries({entry(9, 1, moved)});
-    QCOMPARE(m_log->torrentAt(9), quoted);
+    m_log->applyEntries({entry(10, 1, moved)});
+    QCOMPARE(m_log->torrentAt(10), quoted);
     QVERIFY(ServerLog::names(moved, name, QStringLiteral("dddddd")));
 }
 

@@ -297,16 +297,25 @@ bool ServerLog::names(const QString &message, const QString &name, const QString
         (prefix.isEmpty() || !message.contains(prefix)))
         return false;
     const QStringList quoted = ProblemMatch::quotedSegments(message);
+    bool byName = false;
     for (const QString &part : quoted) {
-        if (!name.isEmpty() && part == name)
+        const auto headed = [&part](const QString &head) {
+            return !head.isEmpty() && part.size() > head.size() && part.startsWith(head) &&
+                   part.at(head.size()) == QLatin1Char(' ');
+        };
+        if (headed(prefix))
             return true;
-        for (const QString &head : {prefix, name}) {
-            if (!head.isEmpty() && part.size() > head.size() && part.startsWith(head) &&
-                part.at(head.size()) == QLatin1Char(' '))
-                return true;
-        }
+        byName = byName || (!name.isEmpty() && part == name) || headed(name);
     }
-    return false;
+    return byName && !namesOnlyANamesake(message, name);
+}
+
+bool ServerLog::namesOnlyANamesake(const QString &message, const QString &name)
+{
+    // ProblemMatch::match()'s rule: a hash's head decides, unless it is the name libtorrent 2.0
+    // writes in its place.
+    const QString head = ProblemLine::parse(message).hashPrefix;
+    return !head.isEmpty() && name.compare(head, Qt::CaseInsensitive) != 0;
 }
 
 QString ServerLog::torrentAt(int row) const
@@ -366,19 +375,23 @@ QString ServerLog::torrentNamed(const QString &message) const
     if (quoted.isEmpty())
         return {};
     // The first quoted part that is a torrent's name, or, before any name (#396: two may share
-    // one), one that starts with a torrent's hash prefix.
+    // one), one that starts with a torrent's hash prefix. One that starts with another's is
+    // nobody's here.
     QString byName;
+    QString name;
     for (const QString &part : quoted) {
         const bool headed = part.size() > 7 && part.at(6) == QLatin1Char(' ');
         for (int i = 0; i < m_torrents->count(); ++i) {
             const Torrent &torrent = m_torrents->torrentAt(i);
             if (headed && part.startsWith(ProblemMatch::hashPrefix(torrent)))
                 return torrent.hash;
-            if (byName.isEmpty() && part == torrent.name)
+            if (byName.isEmpty() && part == torrent.name) {
                 byName = torrent.hash;
+                name = part;
+            }
         }
     }
-    return byName;
+    return byName.isEmpty() || namesOnlyANamesake(message, name) ? QString() : byName;
 }
 
 QVariantMap ServerLog::torrentKey(const QString &hash) const

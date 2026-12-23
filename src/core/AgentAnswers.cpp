@@ -533,16 +533,19 @@ QString torrentNamedIn(const QString &message, const QList<LogTorrent> &library)
     // ServerLog::torrentNamed's rule (C3 D13, #396), over plain rows instead of the library model.
     const QStringList quoted = ProblemMatch::quotedSegments(message);
     QString byName;
+    QString name;
     for (const QString &part : quoted) {
         const bool headed = part.size() > 7 && part.at(6) == QLatin1Char(' ');
         for (const LogTorrent &torrent : library) {
             if (headed && !torrent.prefix.isEmpty() && part.startsWith(torrent.prefix))
                 return torrent.hash;
-            if (byName.isEmpty() && part == torrent.name)
+            if (byName.isEmpty() && part == torrent.name) {
                 byName = torrent.hash;
+                name = part;
+            }
         }
     }
-    return byName;
+    return byName.isEmpty() || ServerLog::namesOnlyANamesake(message, name) ? QString() : byName;
 }
 
 QByteArray log(const LogInput &input)
