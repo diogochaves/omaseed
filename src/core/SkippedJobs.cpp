@@ -56,7 +56,12 @@ void FreeSkippedJob::start(const Input &input)
         if (switched())
             return;
         if (r.isError()) {
-            finish(tr("couldn't stop it: %1").arg(r.error().toString()));
+            const QString error = tr("couldn't stop it: %1").arg(r.error().toString());
+            // With no answer it may have been stopped all the same.
+            if (r.error().httpStatus() == 0)
+                giveUp(error);
+            else
+                finish(error);
             return;
         }
         waitStopped(0);
@@ -95,7 +100,7 @@ void FreeSkippedJob::waitStopped(int waited)
                 return;
             }
             if (waited >= m_input.stopTimeoutMs) {
-                finish(tr("it didn't stop within %1 s").arg(m_input.stopTimeoutMs / 1000));
+                giveUp(tr("it didn't stop within %1 s").arg(m_input.stopTimeoutMs / 1000));
                 return;
             }
             QTimer::singleShot(
@@ -137,7 +142,7 @@ void FreeSkippedJob::readAndDelete()
         if (switched())
             return;
         if (files.isError()) {
-            finish(tr("couldn't read its files: %1").arg(files.error().toString()));
+            giveUp(tr("couldn't read its files: %1").arg(files.error().toString()));
             return;
         }
         const QList<ContentFile> list = files.value();
@@ -153,7 +158,7 @@ void FreeSkippedJob::readAndDelete()
                                                                    m_input.localPathOf,
                                                                    m_input.reader);
                 if (!reading.seen) {
-                    finish(tr("this machine can't see its files"));
+                    giveUp(tr("this machine can't see its files"));
                     return;
                 }
                 const QSet<QString> paths = reading.holdingPaths();
@@ -240,6 +245,26 @@ void FreeSkippedJob::startAgain()
         m_changed = false;
         log(QStringLiteral("started %1 again").arg(m_input.name));
         recheck();
+    });
+}
+
+void FreeSkippedJob::giveUp(const QString &error)
+{
+    if (!m_input.running) {
+        finish(error);
+        return;
+    }
+    Q_EMIT step(QStringLiteral("starting"));
+    m_client->start({m_input.hash})->then(this, [this, error](const Result<Done> &r) {
+        if (switched())
+            return;
+        if (r.isError()) {
+            finish(tr("%1; couldn't start it again: %2").arg(error, r.error().toString()));
+            return;
+        }
+        m_outcome.started = true;
+        log(QStringLiteral("started %1 again").arg(m_input.name));
+        finish(error);
     });
 }
 

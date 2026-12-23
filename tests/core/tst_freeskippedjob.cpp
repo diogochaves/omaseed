@@ -50,6 +50,8 @@ public:
     QStringList calls;
     std::function<void()> onStop;
     std::function<void(const QString &)> onCall; ///< each server call, as `calls` names it
+    QStringList failing;                         ///< the calls answered with a timeout
+    bool neverStops = false;                     ///< a stop is taken and pauses nothing
 
     QUrl baseUrl() const override { return {}; }
     void setBaseUrl(const QUrl &) override {}
@@ -74,7 +76,7 @@ public:
             calls.append(QStringLiteral("started"));
         }
         TorrentStatus status;
-        status.phase = m_resumed ? TorrentPhase::Downloading : TorrentPhase::Stopped;
+        status.phase = m_resumed || neverStops ? TorrentPhase::Downloading : TorrentPhase::Stopped;
         return later<QList<TorrentPatch>>(this,
                                           QList<TorrentPatch>{TorrentPatch(kHash).set(
                                               &Torrent::status, TorrentField::Status, status)});
@@ -83,6 +85,8 @@ public:
     {
         calls.append(QStringLiteral("files"));
         called();
+        if (failing.contains(calls.constLast()))
+            return later<QList<ContentFile>>(this, timedOut());
         QList<ContentFile> list;
         int index = 0;
         for (const char *name : {"a.bin", "b.bin", "c.bin", "d.bin"}) {
@@ -110,6 +114,8 @@ public:
     {
         calls.append(QStringLiteral("start"));
         called();
+        if (failing.contains(calls.constLast()))
+            return later<Done>(this, timedOut());
         m_startingIn = 3;
         return later<Done>(this, Done{});
     }
@@ -117,6 +123,8 @@ public:
     {
         calls.append(QStringLiteral("stop"));
         called();
+        if (failing.contains(calls.constLast()))
+            return later<Done>(this, timedOut());
         // A stop before libtorrent resumed it pauses nothing: the files stay open.
         if (m_resumed && onStop)
             onStop();
@@ -183,6 +191,8 @@ public:
                  addMany(const QList<AddFile> &, const QStringList &, const AddOptions &))
 
 private:
+    static ApiError timedOut() { return {ApiError::Kind::Timeout, QStringLiteral("timed out")}; }
+
     int m_startingIn = 0; ///< reads left until a start takes effect
     bool m_resumed = false;
 };
@@ -197,6 +207,8 @@ private Q_SLOTS:
     void init();
     void theStopWaitsForTheStartAndTheFilesGo();
     void filesQbittorrentNeverLetsGoStayNamed();
+    void aFailureStartsItAgain_data();
+    void aFailureStartsItAgain();
     void aServerSwitchEndsItAtAnyStep_data();
     void aServerSwitchEndsItAtAnyStep();
     void aFileAnotherPathReachesStays_data();
@@ -305,6 +317,69 @@ void TestFreeSkippedJob::filesQbittorrentNeverLetsGoStayNamed()
     QCOMPARE(outcome.openBy, QStringList(3, QStringLiteral("qbittorrent-nox")));
     QVERIFY(m_removed.isEmpty());
     QCOMPARE(engine.calls.count(QStringLiteral("start")), 1);
+}
+
+void TestFreeSkippedJob::aFailureStartsItAgain_data()
+{
+    QTest::addColumn<bool>("running");
+    QTest::addColumn<QStringList>("failing");
+    QTest::addColumn<bool>("neverStops");
+    QTest::addColumn<bool>("unseen");
+    QTest::addColumn<QStringList>("calls");
+    QTest::addColumn<QString>("error");
+    const QString stop = QStringLiteral("stop");
+    const QString files = QStringLiteral("files");
+    const QString start = QStringLiteral("start");
+    const QString unread = QStringLiteral("couldn't read its files: ");
+    QTest::newRow("its files not read") << true << QStringList{files} << false << false
+                                        << QStringList{stop, files, start} << unread;
+    QTest::newRow("it doesn't stop")
+        << true << QStringList() << true << false << QStringList{stop, start}
+        << QStringLiteral("it didn't stop within 0 s");
+    QTest::newRow("its files unseen")
+        << true << QStringList() << false << true << QStringList{stop, files, start}
+        << QStringLiteral("this machine can't see its files");
+    // The stop's answer never came: it may have been taken all the same.
+    QTest::newRow("the stop unanswered")
+        << true << QStringList{stop} << false << false << QStringList{stop, start}
+        << QStringLiteral("couldn't stop it: ");
+    // Not started by the failure when it wasn't running before.
+    QTest::newRow("stopped before")
+        << false << QStringList{files} << false << false << QStringList{files} << unread;
+    QTest::newRow("not started again either") << true << QStringList{files, start} << false << false
+                                              << QStringList{stop, files, start} << unread;
+}
+
+// #389: a torrent stopped for it is started again when a step after the stop fails.
+void TestFreeSkippedJob::aFailureStartsItAgain()
+{
+    QFETCH(bool, running);
+    QFETCH(QStringList, failing);
+    QFETCH(bool, neverStops);
+    QFETCH(bool, unseen);
+    QFETCH(QStringList, calls);
+    QFETCH(QString, error);
+    FakeEngine engine;
+    engine.failing = failing;
+    engine.neverStops = neverStops;
+    FreeSkippedJob job(&engine);
+    QSignalSpy finished(&job, &FreeSkippedJob::finished);
+    FreeSkippedJob::Input in = input();
+    in.running = running;
+    in.stopTimeoutMs = 50;
+    if (unseen)
+        in.localPathOf = [](const QString &) { return QString(); };
+    job.start(in);
+    QVERIFY(finished.wait(5000));
+    const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
+    QVERIFY(!outcome.ok);
+    QVERIFY2(outcome.error.startsWith(error), qPrintable(outcome.error));
+    QCOMPARE(outcome.error.contains(QStringLiteral("; couldn't start it again: ")),
+             failing.contains(QStringLiteral("start")));
+    QCOMPARE(outcome.started,
+             calls.contains(QStringLiteral("start")) && !failing.contains(QStringLiteral("start")));
+    QCOMPARE(engine.calls, calls);
+    QVERIFY(m_removed.isEmpty());
 }
 
 void TestFreeSkippedJob::aServerSwitchEndsItAtAnyStep_data()

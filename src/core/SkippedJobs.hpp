@@ -86,6 +86,8 @@ private:
     void waitStartedThenStop(int waited);
     void readAndDelete();
     void startAgain();
+    /// Ends it with `error`, the torrent started again if it was stopped for this (#389).
+    void giveUp(const QString &error);
     void recheck();
     void finish(const QString &error = QString());
 
