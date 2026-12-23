@@ -66,6 +66,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     FileOwnership.hpp
     engines/AddOptions.hpp
     engines/DetailsData.hpp
+    engines/EditQueue.cpp
+    engines/EditQueue.hpp
     engines/EngineClient.cpp
     engines/EngineClient.hpp
     engines/EngineKind.cpp

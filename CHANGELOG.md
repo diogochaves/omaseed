@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A label on and another off at once both land on Transmission.** Checked and unchecked in one go in the
+  tag list, or in two quick edits, one of them was lost. (#392)
 - **Free the space starts a torrent again when it fails.** With a step after the stop failing (its files not
   read by a busy server, a stop that took too long), a seeding torrent stayed stopped, unsaid. (#389)
 - **A v2-only `.torrent` is refused before the add on Transmission.** The red line for it never showed: the

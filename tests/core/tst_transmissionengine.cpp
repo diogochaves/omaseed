@@ -89,6 +89,8 @@ private Q_SLOTS:
     void limitsLeaveInKilobytesAndModes();
     void turtleAndGlobalLimits();
     void labelsAreReadChangedAndWrittenWhole();
+    void labelEditsAtOnceDoNotOverwriteEachOther();
+    void waitingLabelEditsNeverReachAnotherServer();
     void renamingReadsTheNameAndStaysInPlace();
     void trackersAreEditedWhole();
     void sequentialIsReadThenSet();
@@ -834,6 +836,75 @@ void TestTransmissionEngine::labelsAreReadChangedAndWrittenWhole()
                 .error()
                 .message()
                 .contains(QStringLiteral("labels cannot contain comma")));
+}
+
+/// A daemon that keeps the labels it is given, as the real one does.
+static void keepLabels(FakeTransmission &daemon, PollAnswers &answers)
+{
+    daemon.answer = [&answers](const QString &m, const QJsonObject &p) {
+        if (m == QLatin1String("torrent_set")) {
+            for (const QJsonValue &id : p.value(QStringLiteral("ids")).toArray())
+                answers.byHash(id.toString())
+                    .insert(QStringLiteral("labels"), p.value(QStringLiteral("labels")));
+            return QJsonObject();
+        }
+        return answers.answer(m, p);
+    };
+}
+
+void TestTransmissionEngine::labelEditsAtOnceDoNotOverwriteEachOther()
+{
+    PollAnswers answers;
+    keepLabels(*m_daemon, answers);
+    const auto labels = [&answers]() {
+        return answers.byHash(kPack).value(QStringLiteral("labels")).toArray();
+    };
+
+    // One edit of the tag palette: a label on and another off, sent in the same turn.
+    Reply<Done> *on = m_engine->addTags({kPack}, {QStringLiteral("keep")});
+    Reply<Done> *off = m_engine->removeTags({kPack}, {QStringLiteral("pack")});
+    QSignalSpy onDone(on, &ReplyBase::finished);
+    QVERIFY(wait(off).isValid());
+    QCOMPARE(onDone.count(), 1);
+    QCOMPARE(labels(), strings({"fixtures", "keep"}));
+
+    // The first refused by the daemon: the next still goes.
+    const auto kept = m_daemon->answer;
+    m_daemon->answer = [kept](const QString &m, const QJsonObject &p) {
+        if (m == QLatin1String("torrent_set") &&
+            p.value(QStringLiteral("labels")).toArray().contains(QStringLiteral("no")))
+            return errorOf("error_comma_label.json");
+        return kept(m, p);
+    };
+    m_engine->addTags({kPack}, {QStringLiteral("no")});
+    // One given up while it waits is never sent.
+    Reply<Done> *dropped = m_engine->addTags({kPack}, {QStringLiteral("dropped")});
+    Reply<Done> *last = m_engine->addTags({kPack}, {QStringLiteral("last")});
+    QSignalSpy droppedDone(dropped, &ReplyBase::finished);
+    dropped->abort();
+    QCOMPARE(droppedDone.count(), 1);
+    QCOMPARE(dropped->error().kind(), ApiError::Kind::Cancelled);
+    QVERIFY(wait(last).isValid());
+    QCOMPARE(labels(), strings({"fixtures", "keep", "last"}));
+}
+
+void TestTransmissionEngine::waitingLabelEditsNeverReachAnotherServer()
+{
+    PollAnswers answers;
+    keepLabels(*m_daemon, answers);
+    FakeServer otherServer;
+    FakeTransmission otherDaemon;
+    otherServer.setHandler(otherDaemon.handler());
+
+    m_engine->addTags({kPack}, {QStringLiteral("one")});
+    Reply<Done> *waiting = m_engine->addTags({kPack}, {QStringLiteral("two")});
+    QSignalSpy finished(waiting, &ReplyBase::finished);
+    m_engine->setBaseUrl(otherServer.url());
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(waiting->error().kind(), ApiError::Kind::Cancelled);
+    // The other server's own edits go as ever, and nothing of the first one's before them.
+    QVERIFY(wait(m_engine->setAltSpeed(false)).isValid());
+    QCOMPARE(otherDaemon.methods(), QStringList({"session_set"}));
 }
 
 void TestTransmissionEngine::renamingReadsTheNameAndStaysInPlace()

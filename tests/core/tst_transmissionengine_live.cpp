@@ -176,7 +176,12 @@ void TestTransmissionEngineLive::pollsAndSeesAnAdd()
 void TestTransmissionEngineLive::actionsReachTheDaemon()
 {
     // Labels, read and written whole.
+    // Two edits in one turn (#392): both land.
+    m_engine->addTags({m_hash}, {QStringLiteral("passing")});
+    ok(m_engine->removeTags({m_hash}, {QStringLiteral("passing")}));
+    m_engine->addTags({m_hash}, {QStringLiteral("passing")});
     ok(m_engine->addTags({m_hash}, {QStringLiteral("second")}));
+    ok(m_engine->removeTags({m_hash}, {QStringLiteral("passing")}));
     QCOMPARE(row().values.tags, QStringList({"omaseed-live", "second"}));
     ok(m_engine->removeTags({m_hash}, {QStringLiteral("omaseed-live")}));
     QCOMPARE(row().values.tags, QStringList({"second"}));

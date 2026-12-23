@@ -4677,3 +4677,9 @@ folders omaseed can't check are counted over all the plan's delete lines and sai
 C25 K25 as C62 measured it: Transmission reads no v2-only torrent, so its file is refused in the add
 sheet as its hash is; Deluge with libtorrent 2 takes the file and still refuses a v2 hash or magnet
 alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile` for a `.torrent`.
+
+## C81 — What an engine reads back wrong (#392, #391; assumed 2026-12-22)
+
+- **RW1.** A list an engine can only write whole (Transmission's labels, Deluge's file priorities) is
+  edited one change at a time, each read after the one before it was written. A change that fails doesn't
+  stop the next; one still waiting when the server is switched is given up, as those on the wire are.

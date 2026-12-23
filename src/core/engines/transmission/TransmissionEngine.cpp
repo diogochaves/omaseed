@@ -216,8 +216,10 @@ QUrl TransmissionEngine::baseUrl() const
 
 void TransmissionEngine::setBaseUrl(const QUrl &baseUrl)
 {
-    if (baseUrl != m_rpc->baseUrl())
+    if (baseUrl != m_rpc->baseUrl()) {
         forget(); // another server: its ids and its snapshot are not this one's
+        m_labelEdits.cancelWaiting();
+    }
     m_rpc->setBaseUrl(baseUrl);
 }
 
@@ -238,6 +240,7 @@ void TransmissionEngine::setCredentials(const QString &username, const QString &
 
 void TransmissionEngine::clearAuth()
 {
+    m_labelEdits.cancelWaiting();
     m_rpc->clearAuth();
     forget();
 }
@@ -269,6 +272,7 @@ void TransmissionEngine::setMaxRetries(int retries)
 
 void TransmissionEngine::cancelAll()
 {
+    m_labelEdits.cancelWaiting();
     m_rpc->cancelAll();
     dropMoves();
 }
@@ -893,36 +897,39 @@ Reply<Done> *TransmissionEngine::removeCategories(const QStringList &)
 Reply<Done> *TransmissionEngine::relabel(const QStringList &hashes,
                                          std::function<QStringList(const QStringList &)> change)
 {
-    return then<QList<QJsonObject>, Done>(
-        torrentRows(hashes, {QStringLiteral("hash_string"), QStringLiteral("labels")}),
-        [this, change](const QList<QJsonObject> &rows) {
-            // labels are replaced whole: one torrent_set per resulting set of labels.
-            QList<QStringList> sets;
-            QList<QStringList> torrentsOf;
-            for (const QJsonObject &row : rows) {
-                const QStringList before = labelsOf(row);
-                const QStringList after = change(before);
-                if (after == before)
-                    continue;
-                const qsizetype at = sets.indexOf(after);
-                const QString hash = row.value(QStringLiteral("hash_string")).toString();
-                if (at < 0) {
-                    sets.append(after);
-                    torrentsOf.append(QStringList{hash});
-                } else {
-                    torrentsOf[at].append(hash);
+    const auto edit = [this, hashes, change]() {
+        return then<QList<QJsonObject>, Done>(
+            torrentRows(hashes, {QStringLiteral("hash_string"), QStringLiteral("labels")}),
+            [this, change](const QList<QJsonObject> &rows) {
+                // labels are replaced whole: one torrent_set per resulting set of labels.
+                QList<QStringList> sets;
+                QList<QStringList> torrentsOf;
+                for (const QJsonObject &row : rows) {
+                    const QStringList before = labelsOf(row);
+                    const QStringList after = change(before);
+                    if (after == before)
+                        continue;
+                    const qsizetype at = sets.indexOf(after);
+                    const QString hash = row.value(QStringLiteral("hash_string")).toString();
+                    if (at < 0) {
+                        sets.append(after);
+                        torrentsOf.append(QStringList{hash});
+                    } else {
+                        torrentsOf[at].append(hash);
+                    }
                 }
-            }
-            if (sets.isEmpty())
-                return doneNow();
-            QList<TransmissionRpc::Call> calls;
-            for (qsizetype i = 0; i < sets.size(); ++i)
-                calls.append(
-                    {QStringLiteral("torrent_set"),
-                     {{QStringLiteral("ids"), idsOf(torrentsOf.at(i))},
-                      {QStringLiteral("labels"), QJsonArray::fromStringList(sets.at(i))}}});
-            return doneAll(m_rpc->batch(calls));
-        });
+                if (sets.isEmpty())
+                    return doneNow();
+                QList<TransmissionRpc::Call> calls;
+                for (qsizetype i = 0; i < sets.size(); ++i)
+                    calls.append(
+                        {QStringLiteral("torrent_set"),
+                         {{QStringLiteral("ids"), idsOf(torrentsOf.at(i))},
+                          {QStringLiteral("labels"), QJsonArray::fromStringList(sets.at(i))}}});
+                return doneAll(m_rpc->batch(calls));
+            });
+    };
+    return m_labelEdits.add(edit, this);
 }
 
 Reply<Done> *TransmissionEngine::addTags(const QStringList &hashes, const QStringList &tags)

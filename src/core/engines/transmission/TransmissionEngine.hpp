@@ -19,6 +19,7 @@
 // feature record (TransmissionTranslate::features) says so beforehand, so the views never
 // offer it (C14 E4).
 
+#include "core/engines/EditQueue.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/SnapshotDiffer.hpp"
 #include "core/engines/transmission/TransmissionFingerprint.hpp"
@@ -175,7 +176,8 @@ private:
     template<class T, class U>
     Reply<U> *then(Reply<T> *first, std::function<Reply<U> *(const T &)> next);
     /// Reads the labels of `hashes` (all torrents when empty), changes each with `change`,
-    /// and writes back those that changed, one torrent_set per resulting set.
+    /// and writes back those that changed, one torrent_set per resulting set. One such edit
+    /// at a time (m_labelEdits).
     Reply<Done> *relabel(const QStringList &hashes,
                          std::function<QStringList(const QStringList &)> change);
     Reply<Done> *renamePath(const QString &hash, const QString &oldPath, const QString &newPath);
@@ -196,6 +198,7 @@ private:
     int m_cursor = 0;
     std::optional<qint64> m_lastPollAt; ///< when the last answered poll was asked (ms)
     std::function<qint64()> m_now;
+    EditQueue m_labelEdits; ///< labels are read and written whole: one edit at a time
     /// K22: the moves sent and not answered, by serial, oldest first.
     QList<QPair<quint64, QStringList>> m_moves;
     quint64 m_moveSerial = 0;
