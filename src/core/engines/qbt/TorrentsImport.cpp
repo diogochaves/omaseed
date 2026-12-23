@@ -265,14 +265,18 @@ void TorrentsImport::takeLinks(const QHash<QString, QJsonObject> &rows)
             continue;
         }
         const QString stage = entry.value(QStringLiteral("stage")).toString();
+        const QJsonObject row = rows.value(id);
+        const QString state = row.value(QStringLiteral("state")).toString();
         if (stage == kStageLink &&
-            rows.value(id).value(QStringLiteral("total_size")).toInteger(-1) < 0)
+            (row.value(QStringLiteral("total_size")).toInteger(-1) < 0 || isChecking(state)))
             continue; // still waiting
         Item item;
         item.index = int(m_contents.records.size());
         item.savePath = entry.value(QStringLiteral("savePath")).toString();
         item.downloadPath = entry.value(QStringLiteral("downloadPath")).toString();
         item.keepStopped = stage == QLatin1String("hold");
+        item.inHand = QbtTranslate::status(state).phase != TorrentPhase::Stopped ||
+                      row.value(QStringLiteral("downloaded")).toInteger() > 0;
         m_contents.records.append(*kept);
         m_byId.insert(id, item);
         ++m_outcome.finished;
@@ -969,14 +973,17 @@ void TorrentsImport::followUps(int at)
         const QString base =
             r.progress < 1 && !item.downloadPath.isEmpty() ? item.downloadPath : item.savePath;
         const QString local = m_options.localPathFor ? m_options.localPathFor(base) : QString();
-        steps.append([this, id, names, local, generation, &r](std::function<void()> go) {
+        // One that has downloaded has a file to put over the person's, and nobody here sees whether
+        // theirs is there (#393).
+        const bool blind = item.inHand && local.isEmpty();
+        steps.append([this, id, names, local, blind, generation, &r](std::function<void()> go) {
             QList<std::function<void(std::function<void()>)>> renames;
             bool refused = false;
             for (const TorrentRecord::Rename &rename : r.renamed) {
                 const QString now = names->value(rename.index);
                 if (now != rename.from)
                     continue; // done already, or not the file it was
-                if (renameWouldReplace(local, rename.from, rename.to)) {
+                if (blind || renameWouldReplace(local, rename.from, rename.to)) {
                     refused = true;
                     continue;
                 }

@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **An imported link you started yourself never has its file put over one of yours.** Its renames came once it was
+  downloading; on a server whose disks omaseed doesn't see they are now left out, and said. (#393)
 - **`omaseed log` gives a line to the torrent its hash names,** as the log view does, when two have one name. (#396)
 - **The log view and `omaseed log` know a torrent whose name has a double quote.** Its lines were nobody's: no
   link to it, and none with the log narrowed to it. (#396)

@@ -1913,15 +1913,24 @@ private Q_SLOTS:
         server.added.insert(v2, server.added.take(stopped.id));
         server.rows.insert(v2, server.rows.take(stopped.id));
         server.rows[v2].insert(QStringLiteral("infohash_v1"), stopped.id);
-        server.rows[v2].insert(QStringLiteral("state"), QStringLiteral("stoppedDL"));
         QCOMPARE(finishLinks().linksWaiting, 1);
+        // The person started it, so it doesn't stop at its details (research/393-link-choices): it
+        // downloads p/a.bin, and a rename would put that over a p/mine.bin nobody here can see.
         server.rows[v2].insert(QStringLiteral("total_size"), 300);
+        server.rows[v2].insert(QStringLiteral("state"), QStringLiteral("downloading"));
+        server.checked = {};
         server.posts.clear();
         outcome = finishLinks();
         QCOMPARE(outcome.finished, 1);
         QCOMPARE(outcome.leftStopped, 1);
         QCOMPARE(outcome.linksWaiting, 0);
-        QVERIFY(!server.posts.isEmpty());
+        QStringList sent;
+        for (const auto &post : std::as_const(server.posts))
+            sent.append(post.first);
+        QVERIFY(sent.contains(QStringLiteral("torrents/filePrio")));
+        QVERIFY2(!sent.contains(QStringLiteral("torrents/renameFile")),
+                 qPrintable(sent.join(u' ')));
+        QCOMPARE(outcome.refused, QStringList{stopped.name});
         QVERIFY(!QFile::exists(options.journalPath));
     }
 

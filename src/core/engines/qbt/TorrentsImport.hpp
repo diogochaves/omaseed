@@ -164,6 +164,7 @@ private:
         QString downloadPath;
         QStringList extraTrackers;
         bool keepStopped = false;
+        bool inHand = false; ///< a link the person started before its choices were set
     };
     /// When a torrent exported under automatic management goes under it here.
     enum class Managed {

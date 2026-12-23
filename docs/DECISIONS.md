@@ -4585,6 +4585,9 @@ length and drops any other without a word.
   complete and was started. One exported stopped, or an import that leaves all stopped, is added
   stopped: it asks no peer for its details until the person starts it, and its choices are set within a
   minute of their coming (research/393-link-choices). A link with neither starts as it was exported.
+  One the person started doesn't stop at its details: by then it runs or has downloaded, and a rename would
+  put its file over one of that name. Where this machine doesn't see the server's disks its renames
+  aren't sent, and the strip says so; where it does, C9's guard reads them.
 - **IM7** (C64 PN2, C66 PB2; #393). The setting held off is said in the journal before it is sent, by an
   import and an export alike, and taken out only when Transmission refuses it. One lost on its way is
   put back by the end of the run or a later look, which leaves it when it reads on. A run stopped

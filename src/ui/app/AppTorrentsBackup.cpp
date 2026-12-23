@@ -1507,9 +1507,18 @@ void App::finishLinksIn(const QString &journal)
                               "1 imported link got its details and was checked.",
                               "%1 imported links got their details and were checked.");
                     qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
-                    m_outcomes->reportWords({{QStringLiteral("kind"), QStringLiteral("done")},
-                                             {QStringLiteral("mark"), QStringLiteral("✓")},
-                                             {QStringLiteral("headline"), text}});
+                    QVariantMap words{{QStringLiteral("kind"), QStringLiteral("done")},
+                                      {QStringLiteral("mark"), QStringLiteral("✓")},
+                                      {QStringLiteral("headline"), text}};
+                    if (!o.refused.isEmpty()) {
+                        words[QStringLiteral("kind")] = QStringLiteral("mixed");
+                        words[QStringLiteral("mark")] = QStringLiteral("!");
+                        words[QStringLiteral("line")] =
+                            tr("Files not renamed: the rename could replace a file already on "
+                               "disk (%1).")
+                                .arg(o.refused.join(QStringLiteral(", ")));
+                    }
+                    m_outcomes->reportWords(words);
                 });
         endWithServer(finisher);
         finisher->finishLinks(options);

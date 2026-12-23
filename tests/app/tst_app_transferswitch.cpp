@@ -52,6 +52,7 @@ struct Qbt
     bool checking = true;
     bool holdAdds = false; ///< an add is taken and never answered
     qint64 addedOn = 0;
+    qint64 downloaded = 0;
     QByteArrayList posts; ///< every POST's path past /api/v2/, in order
     QJsonObject preferences{{QStringLiteral("save_path"), QStringLiteral("/data")},
                             {QStringLiteral("max_uploads"), 5}};
@@ -87,6 +88,7 @@ struct Qbt
             {QStringLiteral("amount_left"), checking ? 1000 : 0},
             {QStringLiteral("total_size"), 1000},
             {QStringLiteral("added_on"), addedOn},
+            {QStringLiteral("downloaded"), downloaded},
             {QStringLiteral("save_path"), QStringLiteral("/data")}};
         if (path.startsWith("sync/maindata"))
             return json(QJsonDocument(QJsonObject{
@@ -345,6 +347,18 @@ void TestAppTransferSwitch::linksAreFinishedOnTheirServer()
     QCOMPARE(m_first->posts,
              QByteArrayList({"torrents/filePrio", "torrents/recheck", "torrents/start"}));
     QCOMPARE(TorrentsImport::linksWaiting(path), 0);
+
+    // A rename that isn't sent is said (this machine doesn't see /data).
+    link.renamed = {{0, QStringLiteral("Single.bin"), QStringLiteral("Mine.bin")}};
+    journal.links[link.id].insert(QStringLiteral("record"), link.toJson());
+    m_first->downloaded = 500;
+    app.outcomes()->dismiss();
+    QVERIFY(journal.save(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!app.outcomes()->current().isEmpty(), 10000);
+    QCOMPARE(app.outcomes()->current().value(QStringLiteral("line")).toString(),
+             QStringLiteral("Files not renamed: the rename could replace a file already on disk "
+                            "(Single.bin)."));
+    QVERIFY(!m_first->posts.contains("torrents/renameFile"));
     app.engine()->stop();
 }
 
