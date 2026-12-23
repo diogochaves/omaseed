@@ -5,7 +5,21 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
-## Unreleased
+## v0.30.2 — 2026-12-23
+
+A review of everything omaseed does to your files, torrents and servers, and the fixes for what it
+found. The ones that matter most:
+
+- a redirect can no longer send a server's login to another address;
+- a delete or a move no longer takes files another torrent of the same server uses, even when it
+  reaches them by another path;
+- a check that was cut short no longer lets a move delete the old copy;
+- "add it again" and an agent's `do remove` keep a way back when something fails;
+- nothing begun on one server carries on against another after a switch;
+- on Transmission and Deluge, the file you untick is the file skipped.
+
+**One thing to change:** a server saved as `http://` that redirects to `https://` now shows an error
+naming the address to save.
 
 ### Security
 
@@ -260,12 +274,6 @@ before it will tag a release.
 - **A torrent a delete leaves alone keeps its files.** One that omaseed can't delete safely isn't
   removed, but another of the same delete that shares its files was, files and all. That one now
   stays too, or loses only what no other torrent has. (#376)
-- **The check before a big delete is quick again.** Looking up where each file really is for every
-  pair of torrents took about half a minute for 1,000 torrents of 3,500; it takes a moment. (#397)
-- **An agent can delete, remove or move more than about 40 torrents beside a pool or a network
-  mount.** With one among the save folders every torrent's file list is read first, and each answer
-  counted as a try out of 40, so a longer list always ended in `failed`. The wait now goes on while
-  lists come in, and ends about 20 s after the last one. (#397)
 - **A delete can't land on the server you switched to.** With files, it first checks the torrents'
   folders. Switching servers in that moment sent the delete to the other server, unchecked, where
   the same torrent and its files went. It now stops, and nothing is deleted. (#389)
