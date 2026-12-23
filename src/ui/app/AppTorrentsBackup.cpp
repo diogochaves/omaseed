@@ -1157,14 +1157,24 @@ QString App::torrentsImportPathsNote(const QVariantList &rows) const
     if (froms.isEmpty())
         return tr("save paths are kept as they are in the file");
     const int n = TorrentsImport::uncovered(*m_torrentsFile, m_torrentsPlan, list);
-    if (n == 0)
-        return QString();
-    if (froms.size() == 1)
-        return tr("%n save paths don't start with %1 and are kept as they are", nullptr, n)
-            .arg(froms.constFirst());
-    return count(n,
-                 "1 save path no row covers is kept as it is",
-                 "%1 save paths no row covers are kept as they are");
+    QStringList said;
+    if (n > 0 && froms.size() == 1)
+        said.append(tr("%n save paths don't start with %1 and are kept as they are", nullptr, n)
+                        .arg(froms.constFirst()));
+    else if (n > 0)
+        said.append(count(n,
+                          "1 save path no row covers is kept as it is",
+                          "%1 save paths no row covers are kept as they are"));
+    // Only a qBittorrent has an incomplete folder per torrent; the others' line says none is kept.
+    const int left =
+        qbtEngine() == nullptr
+            ? 0
+            : TorrentsImportPlan::incompleteFoldersLeftOut(*m_torrentsFile, m_torrentsPlan, list);
+    if (left > 0)
+        said.append(count(left,
+                          "1 incomplete folder no row covers is left out",
+                          "%1 incomplete folders no row covers are left out"));
+    return said.join(QStringLiteral(" · "));
 }
 
 QString App::torrentsImportResult(const TorrentsImport::Outcome &o,

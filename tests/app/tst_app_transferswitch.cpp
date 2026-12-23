@@ -140,6 +140,7 @@ private slots:
     void aSwitchEndsTheImportAndKeepsItsJournal();
     void aSwitchWithAnAddOnItsWayKeepsIt();
     void linksAreFinishedOnTheirServer();
+    void anIncompleteFolderNoRowCoversIsLeftOut();
     void aSwitchEndsTheSettingsImport();
     void aSheetReadForOneServerIsNotAppliedToAnother();
     void aCopyAskedIntoOneServerIsNotOfferedToAnother();
@@ -151,7 +152,7 @@ private:
     bool startOnFirst(App &app);
     bool switchTo(App &app, const QString &id);
     /// The file "attic" exported: the one torrent, complete and started.
-    QString write();
+    QString write(const QString &incomplete = QString());
     QVariantMap read(App &app, const QString &path);
 
     std::unique_ptr<QTemporaryDir> m_home;
@@ -198,7 +199,7 @@ bool TestAppTransferSwitch::switchTo(App &app, const QString &id)
            QTest::qWaitFor([&app]() { return app.engine()->globalState()->connected(); }, 5000);
 }
 
-QString TestAppTransferSwitch::write()
+QString TestAppTransferSwitch::write(const QString &incomplete)
 {
     const TorrentFile parsed = TorrentFile::parse(torrentBytes());
     TorrentRecord record;
@@ -208,6 +209,7 @@ QString TestAppTransferSwitch::write()
     record.size = parsed.totalSize;
     record.progress = 1;
     record.savePath = QStringLiteral("/data");
+    record.downloadPath = incomplete;
     record.state = QStringLiteral("started");
     TorrentsManifest manifest;
     manifest.created = QDateTime::currentDateTimeUtc();
@@ -309,6 +311,40 @@ void TestAppTransferSwitch::aSwitchWithAnAddOnItsWayKeepsIt()
     QVERIFY(m_first->posts.contains("torrents/recheck"));
     QVERIFY(m_first->posts.contains("torrents/start"));
     QVERIFY(!QFile::exists(journal));
+    app.engine()->stop();
+}
+
+// #393: with folders mapped, an incomplete folder no row covers is the other machine's: it isn't
+// sent, and the sheet's note says so.
+void TestAppTransferSwitch::anIncompleteFolderNoRowCoversIsLeftOut()
+{
+    m_first->checking = false;
+    const QString path = write(QStringLiteral("/old/incomplete"));
+    App app;
+    QVERIFY(startOnFirst(app));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    const auto row = [](const char *from, const char *to) {
+        return QVariantMap{{QStringLiteral("from"), QString::fromLatin1(from)},
+                           {QStringLiteral("to"), QString::fromLatin1(to)}};
+    };
+    QCOMPARE(app.torrentsImportPathsNote({}),
+             QStringLiteral("save paths are kept as they are in the file"));
+    QCOMPARE(app.torrentsImportPathsNote({row("/data", "/srv"), row("/old", "/new")}), QString());
+    QCOMPARE(app.torrentsImportPathsNote({row("/data", "/srv")}),
+             QStringLiteral("1 incomplete folder no row covers is left out"));
+    QCOMPARE(app.torrentsImportPathsNote({row("/other", "/srv")}),
+             QStringLiteral("1 save paths don't start with /other and are kept as they are · "
+                            "1 incomplete folder no row covers is left out"));
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    app.applyTorrentsImport({{QStringLiteral("rows"), QVariantList{row("/data", "/srv")}}});
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15000);
+    QByteArray add;
+    for (const Recorded &request : std::as_const(m_first->server.requests)) {
+        if (request.target.endsWith("torrents/add"))
+            add = request.body;
+    }
+    QVERIFY(add.contains("/srv"));
+    QVERIFY(!add.contains("/old/incomplete"));
     app.engine()->stop();
 }
 

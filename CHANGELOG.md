@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **An import with folders mapped sends no incomplete folder of the other machine.** One that no row covers is left
+  out, and the sheet says so beside its count of save paths. (#393)
 - **An import run again with "leave them stopped" remembers its torrents until their check is asked.** The server
   lost at that moment, the next run took them for yours and never checked them. (#393)
 - **An import run again on a Deluge doesn't stop a torrent you started since.** (#393)

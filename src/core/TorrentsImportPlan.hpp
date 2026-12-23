@@ -164,6 +164,13 @@ public:
     static int uncovered(const TorrentsBackup::Contents &contents,
                          const Plan &plan,
                          const QList<PathRow> &rows);
+    /// `record`'s incomplete folder as this server takes it: "" for none, and for one no row covers
+    /// while some row maps (the other machine's folder; #393, DECISIONS C74 IM8).
+    static QString incompleteFolder(const TorrentRecord &record, const QList<PathRow> &rows);
+    /// How many of the torrents the plan sends lose their incomplete folder that way.
+    static int incompleteFoldersLeftOut(const TorrentsBackup::Contents &contents,
+                                        const Plan &plan,
+                                        const QList<PathRow> &rows);
 
     /// A rename from `from` to `to` (relative to `localBase`, the torrent's folder as this
     /// machine sees it) would replace a file that is there: both names are on disk. An empty

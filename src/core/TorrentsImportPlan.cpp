@@ -334,6 +334,28 @@ int TorrentsImportPlan::uncovered(const TorrentsBackup::Contents &contents,
     return n;
 }
 
+QString TorrentsImportPlan::incompleteFolder(const TorrentRecord &record,
+                                             const QList<PathRow> &rows)
+{
+    if (record.downloadPath.isEmpty() || covers(rows, record.downloadPath))
+        return record.downloadPath.isEmpty() ? QString() : mapPath(record.downloadPath, rows);
+    const bool maps = std::any_of(rows.cbegin(), rows.cend(), [](const PathRow &row) {
+        return !cleanFolder(row.from).isEmpty() && !cleanFolder(row.to).isEmpty();
+    });
+    return maps ? QString() : record.downloadPath;
+}
+
+int TorrentsImportPlan::incompleteFoldersLeftOut(const TorrentsBackup::Contents &contents,
+                                                 const Plan &plan,
+                                                 const QList<PathRow> &rows)
+{
+    const QList<int> sent = plan.add + plan.magnets;
+    return int(std::count_if(sent.cbegin(), sent.cend(), [&](int i) {
+        const TorrentRecord &r = contents.records.at(i);
+        return !r.downloadPath.isEmpty() && incompleteFolder(r, rows).isEmpty();
+    }));
+}
+
 bool TorrentsImportPlan::renameWouldReplace(const QString &localBase,
                                             const QString &from,
                                             const QString &to)

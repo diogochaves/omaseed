@@ -4595,6 +4595,9 @@ length and drops any other without a word.
   put back by the end of the run or a later look, which leaves it when it reads on. A run stopped
   while it is on its way waits for its answer first. A hold in the journal with the setting on (the send
   never got there) no longer has the next import go on without turning it off.
+- **IM8** (completes C9's path rows; #393). With folders mapped, an incomplete folder no row covers is the
+  other machine's, and isn't sent: the torrent downloads in its save path, and the sheet's note counts
+  it. One both machines have takes a row to itself. With no row in use it is kept, as the save paths are.
 ## C75 — What a move still owes when it ends (#388; assumed 2026-12-22)
 
 Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16 L12.
