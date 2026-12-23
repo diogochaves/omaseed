@@ -1687,6 +1687,19 @@ void TestTransmissionTorrentsImport::aCheckTheDaemonLostIsAskedAgain()
             Import::Here here;
             here.ids = {hash};
             o.check = when != QLatin1String("stopped");
+            if (!o.check) { // the daemon lost as it is asked: the next run asks again
+                m_daemon->answer = [this](const QString &method, const QJsonObject &params) {
+                    m_down = m_down || method == QLatin1String("torrent_verify");
+                    return m_down ? QJsonObject() : answer(method, params);
+                };
+                QVERIFY(!run(contents, Import::plan(contents, here, journal), o).complete);
+                QCOMPARE(Import::Journal::load(o.journalPath).stages, journal.stages);
+                m_down = false;
+                m_daemon->answer = [this](const QString &method, const QJsonObject &params) {
+                    return answer(method, params);
+                };
+                m_daemon->calls.clear();
+            }
             outcome = run(contents, Import::plan(contents, here, journal), o);
         }
     }

@@ -1579,6 +1579,19 @@ void TestDelugeTorrentsImport::aCheckTheDaemonCutLeavesItAsTheFileSays()
 
     Import::Here here;
     here.ids = {single.infohashV1};
+    if (!check && !runs) { // the daemon lost as it is asked: the next run asks again
+        m_held[single.infohashV1].checks = 10;
+        m_daemon->answer = [this](const QString &method, const QJsonArray &params) {
+            m_down = m_down || method == QLatin1String("core.pause_torrents");
+            return m_down ? QJsonValue() : answer(method, params);
+        };
+        QVERIFY(!run(contents, Import::plan(contents, here, journal), o).complete);
+        QCOMPARE(Import::Journal::load(o.journalPath).stages, journal.stages);
+        m_down = false;
+        m_daemon->answer = [this](const QString &method, const QJsonArray &params) {
+            return answer(method, params);
+        };
+    }
     const Import::Outcome outcome = run(contents, Import::plan(contents, here, journal), o);
     QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
     QCOMPARE(m_held.value(single.infohashV1).paused, !runs);

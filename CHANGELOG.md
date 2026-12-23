@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **An import run again with "leave them stopped" remembers its torrents until their check is asked.** The server
+  lost at that moment, the next run took them for yours and never checked them. (#393)
 - **An import run again on a Deluge doesn't stop a torrent you started since.** (#393)
 - **An imported link you started yourself never has its file put over one of yours.** Its renames came once it was
   downloading; on a server whose disks omaseed doesn't see they are now left out, and said. (#393)

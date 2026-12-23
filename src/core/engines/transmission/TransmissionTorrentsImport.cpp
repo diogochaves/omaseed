@@ -683,6 +683,7 @@ void TransmissionTorrentsImport::next()
         // forgets it at a restart, and its 100 % is then the add's, unread (C65, #393).
         m_items.clear();
         QStringList asked;
+        QStringList left; // "leave them stopped": over once what they are asked is answered
         for (const int i : std::as_const(m_plan.finish)) {
             Item item = itemFor(i);
             const QString id = item.record.id;
@@ -705,12 +706,16 @@ void TransmissionTorrentsImport::next()
                 asked.append(item.hash);
             } else {
                 asked.append(item.hash);
-                m_journal.stages.remove(id);
+                left.append(id);
                 if (m_holding)
                     m_settling.append(item.hash); // C64: its check ends before it goes back on
             }
         }
-        askLostChecks(asked, [this] { followUps(0); });
+        askLostChecks(asked, [this, left] {
+            for (const QString &id : left)
+                m_journal.stages.remove(id);
+            followUps(0);
+        });
         return;
     }
     case 4:
