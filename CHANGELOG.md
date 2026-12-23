@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Shifting names in the rename sheet goes to the end.** "Ep 2" to "Ep 3" and "Ep 1" to "Ep 2" could stop
+  halfway with "already exists", nearly always while the torrent was being checked. (#396)
 - **Enter right after typing a path in the move sheet shows that path's checks first.** Within a quarter of a
   second it moved there on the checks of the path before. The next enter moves. (#388)
 - **A move doesn't pause over a send with no answer because an earlier torrent had failed.** It said the first

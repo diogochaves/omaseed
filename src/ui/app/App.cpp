@@ -91,6 +91,8 @@ App *s_defaultInstance = nullptr;
 
 /// docs/30 D7: how many commands the command palette lists first with nothing typed.
 constexpr qsizetype kRecentCommands = 5;
+/// How long a chained rename waits for the name an earlier one of its run gives up (#396).
+constexpr int kNameFreeWaitMs = 30 * 1000;
 
 /// The portal places a chooser as a dialog of the window that asked only when it is told
 /// which window that is; without it Hyprland tiles the chooser beside us (Strata's does).
@@ -6972,14 +6974,16 @@ void App::renameTorrentFiles(const QString &hash,
     // docs/32 D2: each file's rename happens after its answer; failures are in the log.
     const int watchId = m_engine->problems()->watchRename(hash, int(moves.size()));
     noteRenameWatch(watchId, hash, moves, false);
-    sendFileRename(storyServerId(), hash, moves, 0, watchId);
+    sendFileRename(storyServerId(), hash, moves, 0, watchId, m_sessions.current());
 }
 
 void App::sendFileRename(const QString &serverId,
                          const QString &hash,
                          const QList<std::pair<QString, QString>> &moves,
                          int at,
-                         int watchId)
+                         int watchId,
+                         const ServerSession &session,
+                         int waited)
 {
     if (at >= moves.size()) {
         m_details->refreshNow();
@@ -6989,17 +6993,40 @@ void App::sendFileRename(const QString &serverId,
         Q_EMIT torrentFilesRenamed(hash, at, int(moves.size()), QString(), QString());
         return;
     }
+    const auto stop = [this, serverId, hash, moves, at, watchId](const QString &reason) {
+        m_details->refreshNow();
+        // R3: what went before the refusal still went (none: no line).
+        settleRenameWatch(watchId, recordFileRun(serverId, hash, moves, at));
+        Q_EMIT torrentFilesRenamed(hash, at, int(moves.size()), moves.at(at).first, reason);
+    };
+    if (session.over()) {
+        stop(tr("the server was switched"));
+        return;
+    }
     auto *reply = m_client->renameFile(hash, moves.at(at).first, moves.at(at).second);
-    reply->then(this, [this, serverId, hash, moves, at, watchId](const Result<Done> &result) {
-        if (result.isError()) {
-            m_details->refreshNow();
-            // R3: what went before the refusal still went (none: no line).
-            settleRenameWatch(watchId, recordFileRun(serverId, hash, moves, at));
-            Q_EMIT torrentFilesRenamed(
-                hash, at, int(moves.size()), moves.at(at).first, result.error().toString());
+    reply->then(this, [=, this](const Result<Done> &result) {
+        if (!result.isError()) {
+            sendFileRename(serverId, hash, moves, at + 1, watchId, session);
             return;
         }
-        sendFileRename(serverId, hash, moves, at + 1, watchId);
+        // #396 (research/396-chained-renames): qBittorrent renames after its OK, and until then
+        // refuses the name an earlier one of the run gives up. It is asked again, for as long as
+        // a watch reads the log (30 s) or until that says an earlier one failed.
+        const bool freedByRun = std::any_of(
+            moves.cbegin(), moves.cbegin() + at, [&target = moves.at(at).second](const auto &move) {
+                return move.first == target;
+            });
+        const auto watch = m_renameWatchRuns.constFind(watchId);
+        const bool runFailed = watch != m_renameWatchRuns.cend() && watch->failed;
+        if (result.error().kind() == ApiError::Kind::Conflict && freedByRun && !runFailed &&
+            waited < kNameFreeWaitMs) {
+            const int delay = std::clamp(waited, 50, 1000);
+            QTimer::singleShot(delay, this, [=, this]() {
+                sendFileRename(serverId, hash, moves, at, watchId, session, waited + delay);
+            });
+            return;
+        }
+        stop(result.error().toString());
     });
 }
 

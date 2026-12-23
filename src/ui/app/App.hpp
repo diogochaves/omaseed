@@ -1558,11 +1558,15 @@ private:
     /// Sends `moves[at]` of a renameTorrentFiles() run and the rest after it. `serverId` is
     /// the server it was sent to, whose rename record takes the run (DECISIONS C38 R3).
     /// `watchId` is the run's rename watch (ProblemLog::watchRename), for C38 R3's take-back.
+    /// It ends with `session` (DECISIONS C70). `waited`: how long, in ms, `moves[at]` has waited
+    /// for a name an earlier one gives up (#396).
     void sendFileRename(const QString &serverId,
                         const QString &hash,
                         const QList<std::pair<QString, QString>> &moves,
                         int at,
-                        int watchId);
+                        int watchId,
+                        const omaseed::core::ServerSession &session,
+                        int waited = 0);
     /// Sends `renames[at]` (paths prefixed with `root`) and the rest after it.
     void sendAddRename(const QString &id,
                        const QVariantList &renames,

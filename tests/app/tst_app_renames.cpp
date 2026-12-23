@@ -51,6 +51,11 @@ public:
     QJsonArray logLines;
     int renameAnswerDelayMs = 0;
     int renameLandsAfterMs = 0;
+    /// The Pack's files. A file rename onto a listed name is refused as qBittorrent does, and
+    /// one taken is listed `fileLandsAfterMs` after its OK (-1: never, its disk says no).
+    QStringList files = packFiles();
+    int fileLandsAfterMs = 0;
+    int fileRefusals = 0;
     int fileAnswerDelayMs = 0; ///< renameFile's and renameFolder's OK held back
     int polls = 0;
 
@@ -147,16 +152,15 @@ private:
             body = json(QJsonObject{{QStringLiteral("save_path"), QStringLiteral("/srv/nowhere")},
                                     {QStringLiteral("total_size"), 4096}});
         } else if (path == QLatin1String("torrents/files")) {
-            QJsonArray files;
-            const QStringList names = packFiles();
-            for (int index = 0; index < names.size(); ++index)
-                files.append(QJsonObject{{QStringLiteral("index"), index},
-                                         {QStringLiteral("name"), names.at(index)},
-                                         {QStringLiteral("size"), 1024},
-                                         {QStringLiteral("progress"), 1.0},
-                                         {QStringLiteral("priority"), 1},
-                                         {QStringLiteral("availability"), 1.0}});
-            body = json(files);
+            QJsonArray list;
+            for (int index = 0; index < files.size(); ++index)
+                list.append(QJsonObject{{QStringLiteral("index"), index},
+                                        {QStringLiteral("name"), files.at(index)},
+                                        {QStringLiteral("size"), 1024},
+                                        {QStringLiteral("progress"), 1.0},
+                                        {QStringLiteral("priority"), 1},
+                                        {QStringLiteral("availability"), 1.0}});
+            body = json(list);
         } else if (path == QLatin1String("sync/torrentPeers")) {
             body = "{}";
         } else if (path == QLatin1String("torrents/info")) {
@@ -180,6 +184,20 @@ private:
                 else
                     names.insert(hash, name);
                 delayMs = renameAnswerDelayMs;
+            } else if (path == QLatin1String("torrents/renameFile") && fileLandsAfterMs != 0) {
+                const QString from =
+                    form.queryItemValue(QStringLiteral("oldPath"), QUrl::FullyDecoded);
+                const QString to =
+                    form.queryItemValue(QStringLiteral("newPath"), QUrl::FullyDecoded);
+                if (files.contains(to)) {
+                    ++fileRefusals;
+                    status = "409 Conflict";
+                    body = "The file already exists: '" + to.toUtf8() + "'.";
+                } else if (fileLandsAfterMs > 0) {
+                    QTimer::singleShot(fileLandsAfterMs, this, [this, from, to]() {
+                        files.replace(files.indexOf(from), to);
+                    });
+                }
             } else {
                 delayMs = fileAnswerDelayMs;
             }
@@ -240,6 +258,9 @@ private slots:
     void omaseedsOwnRenameSeenAfterItsOkIsOneLine();
     void aFileRenameLoggedFailedTakesItsLineBack();
     void aRunLoggedFailedBeforeItsOkLeavesNoLine();
+    void aChainedRunWaitsForEachNameToBeFree();
+    void aChainedRunWhoseNameNeverFreesStops();
+    void aChainedRunEndsWithItsServer();
 
 private:
     bool startOn(App &app, RenameServer &server);
@@ -286,8 +307,8 @@ bool TestAppRenames::openFiles(App &app, RenameServer &server)
     app.selectTorrent(server.pack);
     app.details()->setVisible(true);
     return QTest::qWaitFor(
-        [&app]() {
-            return app.details()->files()->fileCount() == int(RenameServer::packFiles().size());
+        [&app, &server]() {
+            return app.details()->files()->fileCount() == int(server.files.size());
         },
         5000);
 }
@@ -648,6 +669,98 @@ void TestAppRenames::aRunLoggedFailedBeforeItsOkLeavesNoLine()
     QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 5000);
     QCOMPARE(done.at(0).at(1).toInt(), 4);
     QVERIFY(recordsOf(app, server.pack).isEmpty());
+    app.engine()->stop();
+}
+
+namespace {
+
+/// "1", "11" and "111" with a 1 put before each: every target is the name of the file before.
+QStringList chainedFiles()
+{
+    return {QStringLiteral("Pack/1"), QStringLiteral("Pack/11"), QStringLiteral("Pack/111")};
+}
+
+QVariantMap shiftNames()
+{
+    return {{QStringLiteral("find"), QStringLiteral("^")},
+            {QStringLiteral("replace"), QStringLiteral("1")},
+            {QStringLiteral("regex"), true}};
+}
+
+} // namespace
+
+// #396 (research/396-chained-renames): qBittorrent renames after its OK and refuses a target it
+// still lists, the name the rename before it gave up included. The run waits for it.
+void TestAppRenames::aChainedRunWaitsForEachNameToBeFree()
+{
+    RenameServer server;
+    server.files = chainedFiles();
+    server.fileLandsAfterMs = 300;
+    App app;
+    QVERIFY(startOn(app, server));
+    QVERIFY(openFiles(app, server));
+    QSignalSpy done(&app, &App::torrentFilesRenamed);
+    app.renameTorrentFiles(server.pack, chainedFiles(), shiftNames());
+    QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 10000);
+    QCOMPARE(done.at(0).at(4).toString(), QString());
+    QCOMPARE(done.at(0).at(1).toInt(), 3);
+    QVERIFY(server.fileRefusals > 0);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        server.files,
+        QStringList(
+            {QStringLiteral("Pack/11"), QStringLiteral("Pack/111"), QStringLiteral("Pack/1111")}),
+        3000);
+    QCOMPARE(recordsOf(app, server.pack).size(), 1);
+    QCOMPARE(recordsOf(app, server.pack).constFirst().count, 3);
+    app.engine()->stop();
+}
+
+// The first rename fails on disk: its name is never free, and its log line ends the wait.
+void TestAppRenames::aChainedRunWhoseNameNeverFreesStops()
+{
+    RenameServer server;
+    server.files = chainedFiles();
+    server.fileLandsAfterMs = -1;
+    App app;
+    QVERIFY(startOn(app, server));
+    QVERIFY(openFiles(app, server));
+    QSignalSpy done(&app, &App::torrentFilesRenamed);
+    app.renameTorrentFiles(server.pack, chainedFiles(), shiftNames());
+    QTRY_VERIFY_WITH_TIMEOUT(server.fileRefusals > 1, 3000);
+    QCOMPARE(done.count(), 0);
+    server.logRenameFailure(QStringLiteral("Pack"), QStringLiteral("Pack/111"));
+    QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 5000);
+    QCOMPARE(done.at(0).at(1).toInt(), 1);
+    QCOMPARE(done.at(0).at(3).toString(), QStringLiteral("Pack/11"));
+    QVERIFY(recordsOf(app, server.pack).isEmpty());
+    app.engine()->stop();
+}
+
+// DECISIONS C70: a run waiting for a name ends with its server; nothing goes to the next one.
+void TestAppRenames::aChainedRunEndsWithItsServer()
+{
+    RenameServer server;
+    server.files = chainedFiles();
+    server.fileLandsAfterMs = -1;
+    RenameServer other;
+    QVERIFY(other.listen(QHostAddress::LocalHost));
+    App app;
+    QVERIFY(startOn(app, server));
+    QVERIFY(openFiles(app, server));
+    QSignalSpy done(&app, &App::torrentFilesRenamed);
+    app.renameTorrentFiles(server.pack, chainedFiles(), shiftNames());
+    QTRY_VERIFY_WITH_TIMEOUT(server.fileRefusals > 1, 3000);
+    const QString id = app.addServer(
+        {{QStringLiteral("name"), QStringLiteral("other")},
+         {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(other.serverPort())},
+         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    QVERIFY(!id.isEmpty());
+    QVERIFY(app.setDefaultServer(id));
+    QTRY_VERIFY_WITH_TIMEOUT(app.engine()->globalState()->connected(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 5000);
+    QCOMPARE(done.at(0).at(1).toInt(), 1);
+    QTest::qWait(1200);
+    QVERIFY(!other.posts.contains(QStringLiteral("torrents/renameFile")));
     app.engine()->stop();
 }
 

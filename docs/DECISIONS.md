@@ -4741,3 +4741,12 @@ Assumed while the maintainer was away, to confirm. **Completes** C25 K34.
   a new address keeps its history, what it gave meanwhile included. It is another one when none of the
   torrents of the last poll is there (the same hash, added at the same time) and one is that was added
   well before that poll. Nothing is then booked for the span, a gap, and what was kept stays.
+
+## C83 — The last smaller faults of the core review (#396; assumed 2026-12-22)
+
+Assumed while the maintainer was away, to confirm.
+
+- **LF1** (completes C38 R3). qBittorrent answers a file rename before it does it, and refuses a name it still
+  lists (research/396-chained-renames). In a run of the rename sheet, a name an earlier rename of the same
+  run gives up is asked for again until it is free, for 30 s at most, as long as a rename's log is read;
+  a failure of the run read there ends the wait. Any other refusal ends the run at once, as before.
