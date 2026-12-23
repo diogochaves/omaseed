@@ -241,6 +241,7 @@ void TestApp::featuresFollowTheServersVersion()
                             "autoManagement",
                             "addOptions",
                             "v2Only",
+                            "v2OnlyFile",
                             "peerControl",
                             "editWebSeeds",
                             "seedingTimeLimit",

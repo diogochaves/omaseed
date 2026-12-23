@@ -116,13 +116,14 @@ Sheet {
                                                && (sheet.batchMode ? sheet.batch.some(entry => entry.map.bareHash === true)
                                                                    : sheet.addable !== null && sheet.addable.bareHash === true)
     /// C25 K25 (#147): the server's engine finds torrents by their v1 hash, so a torrent known
-    /// only by its v2 one (a 64-character hash, a btmh-only magnet, a v2-only .torrent) can't
-    /// be added there: a red line says so and the add is off. In a batch, the rows that are.
+    /// only by its v2 one (a 64-character hash, a btmh-only magnet; on Transmission a v2-only
+    /// .torrent too) can't be added there: a red line says so and the add is off. In a batch, the rows that are.
     readonly property var _v2OnlyRefused: {
-        if (sheet._can.v2Only !== false)
-            return [];
+        // A .torrent goes by itself (#390): Deluge takes a v2-only one, though not its hash (C62).
         const v2Only = map => map !== null && map !== undefined && map.valid === true
-                       && (map.infoHashV1 || "").length === 0 && (map.infoHashV2 || "").length > 0;
+                       && (map.kind === "file" ? sheet._can.v2OnlyFile === false && map.v2Only === true
+                                               : sheet._can.v2Only === false && (map.infoHashV1 || "").length === 0
+                                                 && (map.infoHashV2 || "").length > 0);
         if (sheet.batchMode)
             return sheet.batch.filter(entry => v2Only(entry.map)).map(entry => entry.map);
         return v2Only(sheet.addable) ? [sheet.addable] : [];

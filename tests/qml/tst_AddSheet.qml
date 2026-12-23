@@ -440,6 +440,52 @@ TestCase {
         verify(!block.visible);
     }
 
+    // #390: a v2-only .torrent has a v1-style hash of its own that names nothing. Transmission
+    // refuses the file; Deluge takes it (C62), though not a v2 hash alone.
+    function test_a_v2_only_torrent_file_is_refused_by_transmission_alone() {
+        const file = testCase.fixturesFolder() + "/v2_stub.torrent";
+        const can = {
+            "v2Only": false,
+            "v2OnlyFile": false,
+            "fetchMetadata": false
+        };
+        const sheet = createTemporaryObject(addSheetComponent, testCase, {
+                                                "_can": can,
+                                                "engineName": "Transmission"
+                                            });
+        const added = createTemporaryObject(addSpy, testCase, {
+                                                "target": sheet
+                                            });
+        sheet.openWith(file, "drop");
+        tryVerify(() => sheet.addable !== null && sheet.addable.valid === true);
+        verify(sheet.v2OnlyRefused);
+        compare(findChild(sheet, "addV2OnlyLine").text,
+                App.serverName + " (Transmission) can't add a v2-only torrent");
+        compare(findChild(sheet, "addV2OnlyWhy").text,
+                "Transmission finds torrents by their v1 hash, and this .torrent has none: a hybrid torrent's has both.");
+        sheet.triggerPrimary();
+        compare(added.count, 0);
+
+        sheet.openWith(testCase.freshMagnet, "drop");
+        compare(sheet.batchMode, true);
+        tryVerify(() => sheet.batchRows.every(row => row.state === "ok"));
+        verify(sheet.v2OnlyRefused);
+        compare(findChild(sheet, "addV2OnlyLine").text, App.serverName
+                + " (Transmission) can't add 1 of these: it is known only by its v2 hash");
+        sheet.dismiss();
+
+        const deluge = createTemporaryObject(addSheetComponent, testCase, {
+                                                 "_can": {
+                                                     "v2Only": false,
+                                                     "v2OnlyFile": true
+                                                 },
+                                                 "engineName": "Deluge"
+                                             });
+        deluge.openWith(file, "drop");
+        tryVerify(() => deluge.addable !== null && deluge.addable.valid === true);
+        verify(!deluge.v2OnlyRefused);
+    }
+
     // qBittorrent takes a v2 hash (#147): no line.
     function test_a_v2_only_hash_goes_to_qbittorrent() {
         const sheet = createTemporaryObject(addSheetComponent, testCase);

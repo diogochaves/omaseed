@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **A v2-only `.torrent` is refused before the add on Transmission.** The red line for it never showed: the
+  add was sent, and Transmission's refusal came back for the whole batch. Deluge takes such a file, so
+  nothing changes there. (#390)
 - **An agent's plan warns about a delete as a single one does.** Its window left out that omaseed can't
   check a torrent's folder for other files, which go too, and the files in it no torrent has, which
   stay. Both are now there, in the same words. (#390)

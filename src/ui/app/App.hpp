@@ -1289,6 +1289,7 @@ public:
     ///   trackers     a `.torrent`'s announce URLs, or a magnet's `tr=`, deduplicated
     ///   isPrivate    a `.torrent` carries the private flag (always false for a magnet)
     ///   infoHashV1 / infoHashV2   lowercase hex, empty when unknown
+    ///   v2Only       a `.torrent` with no v1 metadata; its infoHashV1 names nothing
     ///   value        what goes to the server (the magnet, the URL, the file path)
     ///   token        the key `addTorrent` uses to find a picked file's bytes again
     ///   fileCount    a `.torrent`'s number of files (0 for a magnet or a URL)

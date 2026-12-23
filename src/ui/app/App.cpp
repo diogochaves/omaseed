@@ -2528,6 +2528,8 @@ QVariantMap App::torrentFileMap(const QString &token,
     map[QStringLiteral("isPrivate")] = parsed.isPrivate;
     map[QStringLiteral("infoHashV1")] = parsed.infoHashV1;
     map[QStringLiteral("infoHashV2")] = parsed.infoHashV2;
+    // Its v1 hash above is only the info's SHA-1, which finds nothing.
+    map[QStringLiteral("v2Only")] = parsed.isV2Only();
     map[QStringLiteral("fileCount")] = int(parsed.files.size());
     // DECISIONS C57 AX11: a batch row marks "a program inside" when AX2 would speak, every
     // file ticked as the add window opens them (AX4).
@@ -6586,6 +6588,7 @@ QVariantMap App::featuresMap() const
         {QStringLiteral("fetchMetadata"), f.fetchMetadata},
         {QStringLiteral("addOptions"), f.addOptions},
         {QStringLiteral("v2Only"), f.v2Only},
+        {QStringLiteral("v2OnlyFile"), f.v2OnlyFile},
         {QStringLiteral("addContentLayout"), f.addContentLayout},
         {QStringLiteral("tempFolderPerAdd"), f.tempFolderPerAdd},
         {QStringLiteral("peerControl"), f.peerControl},

@@ -4671,3 +4671,9 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
 
 Completes C56 RF2. The files that stay are named on their torrent's row, under its folder and size; the
 folders omaseed can't check are counted over all the plan's delete lines and said once, under them.
+
+## C80 — A v2-only .torrent, by engine (#390; assumed 2026-12-22)
+
+C25 K25 as C62 measured it: Transmission reads no v2-only torrent, so its file is refused in the add
+sheet as its hash is; Deluge with libtorrent 2 takes the file and still refuses a v2 hash or magnet
+alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile` for a `.torrent`.

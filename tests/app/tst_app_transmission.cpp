@@ -763,6 +763,7 @@ void TestAppTransmission::whatTransmissionLacksIsNotOffered()
                             "fetchMetadata",
                             "addOptions",
                             "v2Only",
+                            "v2OnlyFile",
                             "peerControl",
                             "editWebSeeds",
                             "seedingTimeLimit",

@@ -794,6 +794,7 @@ void TestTransmissionTranslate::featuresFollowBoard47()
                            f.fetchMetadata,
                            f.addOptions,
                            f.v2Only,
+                           f.v2OnlyFile,
                            f.peerControl,
                            f.editWebSeeds,
                            f.engineLog,
