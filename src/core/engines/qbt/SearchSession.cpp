@@ -366,6 +366,8 @@ void SearchSession::startJob(int index)
                     for (Job &each : m_jobs)
                         if (each.state != QLatin1String("skipped"))
                             each.state = QStringLiteral("stopped");
+                } else if (!runs(job->state)) {
+                    // Stopped while it started (#391): refused, it stays so.
                 } else if (error.kind() == ApiError::Kind::Conflict) {
                     // Five searches run on the server already (other clients'): wait for a slot.
                     job->state = QStringLiteral("queued");
@@ -388,6 +390,8 @@ void SearchSession::startJob(int index)
                 return;
             }
             job->id = result.value();
+            if (!runs(job->state) && !client.isNull()) // stopped before it had one (#391)
+                client->searchStop(job->id);
             Q_EMIT changed();
         });
 }

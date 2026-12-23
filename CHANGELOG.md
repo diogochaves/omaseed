@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A search plugin stopped just after the search began is stopped on the server too.** It ran on there, or came
+  back as queued when the server had no room for it. (#391)
 - **Names given in the add sheet that take each other's place all get there.** Such a run could stop with "already
   exists" after the add, the torrent left stopped. (#390, #396)
 - **What the server refuses in the add window is said there alone.** The main window's footer repeated it. (#390)

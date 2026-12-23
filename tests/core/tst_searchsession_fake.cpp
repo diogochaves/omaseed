@@ -182,6 +182,7 @@ private slots:
     void answeredFailedAndNothingFound();
     void slowPastTheDeadlineIsStillHeard();
     void stopAskingStopsItsJob();
+    void stoppedBeforeItsIdItIsStoppedAllTheSame(); // #391
     void aTypeAPluginLacksIsSkipped();
     void noPythonOnTheServer();
     void replacedAndShutDownJobsAreDeleted();
@@ -300,6 +301,34 @@ void TestSearchSessionFake::stopAskingStopsItsJob()
     session.stopAsking(QStringLiteral("p_d"));
     QCOMPARE(stateOf(session, QStringLiteral("p_d")), QStringLiteral("stopped"));
     QTRY_COMPARE(qbt.stopped.size(), 1);
+    QCOMPARE(session.state(), SearchSession::State::Done);
+}
+
+// #391: stopped before the server says its id, it is stopped once it does; refused for a slot, it
+// doesn't go back in the queue.
+void TestSearchSessionFake::stoppedBeforeItsIdItIsStoppedAllTheSame()
+{
+    FakeServer server;
+    FakeQbt qbt(server);
+    const QString plugin = QStringLiteral("p_d");
+    qbt.plugins.insert(plugin, Behaviour{2, 60000});
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    SearchSession session;
+    session.setEngine(&client);
+    session.setTimings(20, 5000, 4);
+    session.start(QStringLiteral("x"), QStringLiteral("all"), pluginsNamed({plugin}));
+    session.stopAsking(plugin);
+    QTRY_COMPARE(qbt.stopped, QList<int>({100}));
+    QCOMPARE(stateOf(session, plugin), QStringLiteral("stopped"));
+
+    qbt.startAnswer = httpResponse(409, "Conflict", "Unable to create more than 5 searches.");
+    const qsizetype before = server.requests.size();
+    session.start(QStringLiteral("y"), QStringLiteral("all"), pluginsNamed({plugin}));
+    session.stopAsking(plugin);
+    QTRY_VERIFY(server.requests.size() > before);
+    QTest::qWait(150);
+    QCOMPARE(stateOf(session, plugin), QStringLiteral("stopped"));
     QCOMPARE(session.state(), SearchSession::State::Done);
 }
 
