@@ -60,7 +60,7 @@ public:
                 QObject *parent = nullptr);
 
     /// Reads now unless a reading is under a minute old, then every minute, while `running`.
-    /// Stopping keeps what was read, and drops a reading on its way.
+    /// Stopping keeps what was read, and lets a reading on its way land.
     void setRunning(bool running);
     bool isRunning() const { return m_timer.isActive(); }
 
@@ -73,7 +73,7 @@ public:
     /// Every folder read again now, if the last whole reading is a minute old (the timer's
     /// tick); skipped while a reading is on its way.
     void readNow();
-    /// Forgets every drive (another server).
+    /// Forgets every drive (another server), and drops a reading on its way.
     void forget();
 
     /// The drives are under a minute old and every save folder now has been read.
@@ -82,7 +82,7 @@ public:
     /// a whole reading on the worker, whether or not Space shows by drive (`omaseed space`).
     void whenFresh(std::function<void()> done);
 
-    /// A reading is on its way.
+    /// A reading is on its way, or waits for a forgotten server's to end.
     bool isReading() const { return m_inFlight; }
     /// A reading has landed since the last forget(): before it, Space groups by folder.
     bool hasRead() const { return m_hasRead; }
@@ -121,6 +121,8 @@ private:
     Clock m_clock;
     QTimer m_timer;
     bool m_inFlight = false;
+    bool m_onDisk = false;    ///< the worker has a reading, a dropped one too: one at a time
+    bool m_readAfter = false; ///< a whole reading waits for that one
     bool m_hasRead = false;
     bool m_everRead = false; ///< m_lastAllAt means something
     quint64 m_generation = 0;

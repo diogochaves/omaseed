@@ -53,12 +53,8 @@ void SpaceDrives::setRunning(bool running)
         readNow();
         return;
     }
+    // A reading on its way goes on, and lands: opened again meanwhile, Space waits for it (#396).
     m_timer.stop();
-    if (m_inFlight) {
-        ++m_generation; // the reading on its way lands nowhere
-        m_inFlight = false;
-        serveWaiting(false); // an agent still waits: read for it
-    }
 }
 
 void SpaceDrives::readNow()
@@ -123,13 +119,18 @@ void SpaceDrives::readAll()
             done();
         return;
     }
+    if (m_onDisk) { // another server's, dropped: a mount that hangs never holds two threads
+        m_inFlight = true;
+        m_readAfter = true;
+        return;
+    }
     const QStringList folders = input.localOf.keys();
     read(folders, true, std::move(input));
 }
 
 void SpaceDrives::poll()
 {
-    if (!isRunning() || m_inFlight || !m_hasRead || !m_folders)
+    if (!isRunning() || m_inFlight || m_onDisk || !m_hasRead || !m_folders)
         return;
     QStringList fresh;
     for (const QString &folder : m_folders()) {
@@ -147,6 +148,7 @@ void SpaceDrives::poll()
 void SpaceDrives::read(const QStringList &folders, bool all, SpaceDrivesInput input)
 {
     m_inFlight = true;
+    m_onDisk = true;
     const quint64 generation = m_generation;
     const qint64 startedAt = m_clock();
     QPointer<SpaceDrives> self(this);
@@ -166,9 +168,15 @@ void SpaceDrives::read(const QStringList &folders, bool all, SpaceDrivesInput in
             QMetaObject::invokeMethod(
                 application,
                 [self, generation, startedAt, all, readings, input]() {
-                    // Stopped, or another server, while it read: this answer is stale.
-                    if (self.isNull() || generation != self->m_generation)
+                    if (self.isNull())
                         return;
+                    self->m_onDisk = false;
+                    // Another server while it read: this answer is stale.
+                    if (generation != self->m_generation) {
+                        if (std::exchange(self->m_readAfter, false))
+                            self->readAll();
+                        return;
+                    }
                     self->m_inFlight = false;
                     // Only one that lands counts for the minute, from its start (#396).
                     if (all) {
@@ -250,6 +258,7 @@ void SpaceDrives::forget()
 {
     ++m_generation;
     const bool dropped = std::exchange(m_inFlight, false);
+    m_readAfter = false;
     m_everRead = false;
     m_known.clear();
     m_drives.clear();

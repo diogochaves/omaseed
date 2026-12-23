@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **Space by drive holds one reading at a time.** With a mount that hangs, each time Space was opened again another
+  one began and never ended. (#396)
 - **A search plugin stopped just after the search began is stopped on the server too.** It ran on there, or came
   back as queued when the server had no room for it. (#391)
 - **Names given in the add sheet that take each other's place all get there.** Such a run could stop with "already

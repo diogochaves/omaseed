@@ -4767,3 +4767,6 @@ Assumed while the maintainer was away, to confirm.
 - **LF2** (C38 R3, R6). A failed rename that had folded into an earlier one's line takes back only its own
   part: the earlier one worked, and its line is as it was before the fold, also when the fold had taken
   it away. A failure line is the later run's when both had the file's name, one as new and one as old.
+- **LF3** (C58 SB8, C52 S2). The drives are read by one reading at a time. Leaving Space lets the one on its
+  way go on and land; one of another server is dropped when it ends, and only then is this server's read. A
+  mount that hangs so holds one thread, and the readings after it wait for it, a next server's too.

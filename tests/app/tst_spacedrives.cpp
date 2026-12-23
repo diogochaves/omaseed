@@ -7,6 +7,8 @@
 #include <QAtomicInt>
 #include <QCoreApplication>
 #include <QMutex>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
@@ -82,7 +84,8 @@ private slots:
     void missingFolderIsElsewhere();
     void pathMapApplied();
     void staleGenerationDropped();
-    void aDroppedReadingIsNoReading();
+    void aReadingOutlivesAStop();
+    void aHungReadingIsTheOnlyOne();
     void newFolderIsReadAlone();
     void whenFreshAnswersFromTheReading();
     void whenFreshOutlivesAStop();
@@ -199,7 +202,7 @@ void TestSpaceDrives::pathMapApplied()
     QVERIFY(!drives->driveOf().contains(QStringLiteral("/data")));
 }
 
-// Space left (or another server) while a reading was on its way: the answer lands nowhere.
+// Another server while a reading was on its way: the answer lands nowhere.
 void TestSpaceDrives::staleGenerationDropped()
 {
     auto drives = make();
@@ -208,6 +211,7 @@ void TestSpaceDrives::staleGenerationDropped()
     drives->setRunning(true);
     QVERIFY(drives->isReading());
     drives->setRunning(false);
+    drives->forget();
     QVERIFY(!drives->isReading());
     QVERIFY(!done.wait(300));
     QVERIFY(!drives->hasRead());
@@ -215,9 +219,9 @@ void TestSpaceDrives::staleGenerationDropped()
     QVERIFY(drives->driveOf().isEmpty());
 }
 
-// #396: a reading dropped on its way counts for nothing: Space opened again reads at once, and
-// the older one it had isn't fresh again.
-void TestSpaceDrives::aDroppedReadingIsNoReading()
+// #396: Space left before its reading came in: opened again it has that one, and the older one it
+// had isn't fresh meanwhile.
+void TestSpaceDrives::aReadingOutlivesAStop()
 {
     auto drives = make();
     QSignalSpy done(drives.get(), &SpaceDrives::readDone);
@@ -240,6 +244,41 @@ void TestSpaceDrives::aDroppedReadingIsNoReading()
     QVERIFY(done.wait());
     QCOMPARE(answered, 1);
     QVERIFY(drives->isFresh());
+}
+
+// #396: a mount that hangs holds its reading: Space left and opened again, or another server, waits
+// for that one, and starts none beside it.
+void TestSpaceDrives::aHungReadingIsTheOnlyOne()
+{
+    auto drives = make();
+    auto gate = std::make_shared<QSemaphore>();
+    auto inside = std::make_shared<QAtomicInt>();
+    drives->setReader([disks = m_disks, gate, inside](const QString &local) {
+        inside->fetchAndAddOrdered(1);
+        gate->acquire();
+        inside->fetchAndAddOrdered(-1);
+        return disks->read(local);
+    });
+    const auto letGo = qScopeGuard([gate]() { gate->release(1000); });
+    QSignalSpy done(drives.get(), &SpaceDrives::readDone);
+    drives->setRunning(true);
+    QTRY_COMPARE(inside->loadAcquire(), 1);
+    for (int i = 0; i < 3; ++i) {
+        drives->setRunning(false);
+        drives->setRunning(true);
+    }
+    drives->forget();
+    drives->readNow();
+    QVERIFY(drives->isReading());
+    QTest::qWait(100);
+    QCOMPARE(inside->loadAcquire(), 1);
+
+    // It comes back: its answer was the other server's, so this one is read, once.
+    gate->release(1000);
+    QVERIFY(done.wait());
+    QVERIFY(drives->hasRead());
+    QVERIFY(!drives->isReading());
+    QCOMPARE(m_disks->reads.loadAcquire(), 4);
 }
 
 // A folder new since the reading (a torrent added there) is read at the next poll, alone.
