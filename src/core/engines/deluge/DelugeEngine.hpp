@@ -22,6 +22,7 @@
 // record (DelugeTranslate::features) says so beforehand, so the views never offer it (C14 E4).
 
 #include "core/FileNumbers.hpp"
+#include "core/engines/EditQueue.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/SnapshotDiffer.hpp"
 
@@ -265,6 +266,7 @@ private:
     DelugeRpc *m_rpc = nullptr;
     SnapshotDiffer m_differ;
     std::function<qint64()> m_now;
+    EditQueue m_fileEdits; ///< file priorities are read and written whole: one edit at a time
     int m_cursor = 0;
     int m_polls = 0;
     QString m_hostId;

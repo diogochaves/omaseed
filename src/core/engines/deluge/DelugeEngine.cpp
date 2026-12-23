@@ -278,8 +278,10 @@ QUrl DelugeEngine::baseUrl() const
 
 void DelugeEngine::setBaseUrl(const QUrl &baseUrl)
 {
-    if (baseUrl != m_rpc->baseUrl())
+    if (baseUrl != m_rpc->baseUrl()) {
         forget(); // another server: its torrents, labels and lookups are not this one's
+        m_fileEdits.cancelWaiting();
+    }
     m_rpc->setBaseUrl(baseUrl);
 }
 
@@ -300,6 +302,7 @@ void DelugeEngine::setCredentials(const QString &, const QString &password)
 
 void DelugeEngine::clearAuth()
 {
+    m_fileEdits.cancelWaiting();
     m_rpc->clearAuth();
     forget();
 }
@@ -331,6 +334,7 @@ void DelugeEngine::setMaxRetries(int retries)
 
 void DelugeEngine::cancelAll()
 {
+    m_fileEdits.cancelWaiting();
     m_rpc->cancelAll();
 }
 
@@ -1083,20 +1087,24 @@ DelugeEngine::setFilePriority(const QString &hash, const QList<int> &fileIds, Fi
     if (fileIds.isEmpty())
         return doneNow();
     // Deluge takes every file's priority at once: read them, change those given, send all.
-    return then<QJsonObject, Done>(
-        oneTorrent(hash, {QStringLiteral("file_priorities")}),
-        [this, hash, fileIds, priority](const QJsonObject &row) -> Reply<Done> * {
-            QJsonArray priorities = row.value(QStringLiteral("file_priorities")).toArray();
-            for (const int id : fileIds) {
-                if (id < 0 || id >= priorities.size())
-                    return settled<Done>(ApiError(
-                        ApiError::Kind::NotFound,
-                        QStringLiteral("core.set_torrent_file_priorities: no file %1").arg(id)));
-                priorities[id] = DT::delugePriority(priority);
-            }
-            return done(m_rpc->call(QStringLiteral("core.set_torrent_file_priorities"),
-                                    {hash, priorities}));
-        });
+    const auto edit = [this, hash, fileIds, priority]() {
+        return then<QJsonObject, Done>(
+            oneTorrent(hash, {QStringLiteral("file_priorities")}),
+            [this, hash, fileIds, priority](const QJsonObject &row) -> Reply<Done> * {
+                QJsonArray priorities = row.value(QStringLiteral("file_priorities")).toArray();
+                for (const int id : fileIds) {
+                    if (id < 0 || id >= priorities.size())
+                        return settled<Done>(
+                            ApiError(ApiError::Kind::NotFound,
+                                     QStringLiteral("core.set_torrent_file_priorities: no file %1")
+                                         .arg(id)));
+                    priorities[id] = DT::delugePriority(priority);
+                }
+                return done(m_rpc->call(QStringLiteral("core.set_torrent_file_priorities"),
+                                        {hash, priorities}));
+            });
+    };
+    return m_fileEdits.add(edit, this);
 }
 
 Reply<Done> *DelugeEngine::queueUp(const QStringList &hashes)

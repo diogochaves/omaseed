@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **Files brought back or prioritised in groups all get their priority on Deluge.** Bringing back files that
+  had different priorities, or "by shown file order", kept only the last group's change, so the others
+  stayed skipped. (#392)
 - **A label on and another off at once both land on Transmission.** Checked and unchecked in one go in the
   tag list, or in two quick edits, one of them was lost. (#392)
 - **Free the space starts a torrent again when it fails.** With a step after the stop failing (its files not

@@ -97,6 +97,7 @@ private Q_SLOTS:
     void noTorrentsNeverReachTheWire();
     void forceStartTakesItOutOfTheQueue();
     void filePrioritiesAreReadAndSentWhole();
+    void filePrioritiesInGroupsAllLand();
     void renamesFindTheirFileAndForgetTheRoot();
     void aFolderRenameLeavesSiblingsOfItsPrefix();
     void limitsLeaveInKibibytes();
@@ -844,6 +845,37 @@ void TestDelugeEngine::filePrioritiesAreReadAndSentWhole()
     QCOMPARE(sets.at(1).params, QJsonArray({kPack, QJsonArray{7, 1, 7}}));
     QCOMPARE(wait(m_engine->setFilePriority(kPack, {9}, FilePriority::Low)).error().kind(),
              ApiError::Kind::NotFound);
+}
+
+void TestDelugeEngine::filePrioritiesInGroupsAllLand()
+{
+    // A daemon that keeps the list it is given, as the real one does.
+    m_web->answer = [this](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method == QLatin1String("core.set_torrent_file_priorities")) {
+            QJsonObject torrent = m_daemon->torrents.value(params.at(0).toString()).toObject();
+            torrent.insert(QStringLiteral("file_priorities"), params.at(1));
+            m_daemon->torrents.insert(params.at(0).toString(), torrent);
+        }
+        return m_daemon->answer(method, params);
+    };
+    signIn();
+    // Three groups in the same turn, as "by shown file order" sends them (recorded: 7, 1, 0).
+    m_engine->setFilePriority(kPack, {0}, FilePriority::Skip);
+    m_engine->setFilePriority(kPack, {1}, FilePriority::Maximal);
+    QVERIFY(wait(m_engine->setFilePriority(kPack, {2}, FilePriority::Normal)).isValid());
+    QCOMPARE(m_daemon->torrents.value(kPack)
+                 .toObject()
+                 .value(QStringLiteral("file_priorities"))
+                 .toArray(),
+             QJsonArray({0, 7, 4}));
+
+    // One still waiting when the server is switched goes nowhere.
+    m_engine->setFilePriority(kPack, {0}, FilePriority::Normal);
+    Reply<Done> *waiting = m_engine->setFilePriority(kPack, {1}, FilePriority::Normal);
+    QSignalSpy finished(waiting, &ReplyBase::finished);
+    m_engine->setBaseUrl(QUrl(QStringLiteral("http://127.0.0.1:1")));
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(waiting->error().kind(), ApiError::Kind::Cancelled);
 }
 
 void TestDelugeEngine::renamesFindTheirFileAndForgetTheRoot()
