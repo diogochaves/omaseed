@@ -85,6 +85,7 @@ Window {
 
         anchors.fill: parent
         focus: true
+        otherAddSheet: window.addWindow?.addSheet ?? null
 
         onHideRequested: window.hide()
         onQuitRequested: Qt.quit()

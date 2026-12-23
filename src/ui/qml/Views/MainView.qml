@@ -83,6 +83,8 @@ Item {
     readonly property alias addFlow: addFlow
     readonly property alias addSheet: addFlow.addSheet
     readonly property alias duplicateSheet: addFlow.duplicateSheet
+    /// #390: the add window's sheet, once there is one (Main.qml): it says its own refusals.
+    property AddSheet otherAddSheet: null
     readonly property alias settingsModal: settingsModal
     readonly property alias everythingPalette: everythingPalette
     readonly property alias categoryPalette: categoryPalette
@@ -2253,7 +2255,8 @@ Item {
         /// #124 (DECISIONS C20): an add the sheet no longer waits for (cancelled while it was
         /// out) and the server refused: the footer says so, as an action's refusal.
         function onAddFinished(ok: bool, message: string, hash: string, ask: int): void {
-            if (ok || (addFlow.addSheet.opened && addFlow.addSheet.isOwnAnswer(ask)))
+            const waitsIn = sheet => sheet !== null && sheet.opened && sheet.isOwnAnswer(ask);
+            if (ok || waitsIn(addFlow.addSheet) || waitsIn(root.otherAddSheet))
                 return;
             root.flashFooterNote(message);
             const failure = App.addFailure;

@@ -24,6 +24,12 @@ TestCase {
         focus: true
     }
 
+    Component {
+        id: otherSheetComponent
+
+        AddSheet {}
+    }
+
     SignalSpy {
         id: addSpy
 
@@ -674,6 +680,28 @@ TestCase {
         compare(view.addFlow.addSheet.errorText, "");
         view.footerNote = "";
         view.addFlow.addSheet.dismiss();
+    }
+
+    // #390: and one the add window's open sheet waits for is said in it alone.
+    function test_the_add_windows_refusal_is_not_said_here() {
+        const other = otherSheetComponent.createObject(testCase);
+        view.otherAddSheet = other;
+        other.openWith("magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next", "drop");
+        other._ask = App.newAddAsk();
+        const refuse = ask => App.addTorrent({
+            "kind": "none",
+            "ask": ask
+        });
+        view.footerNote = "";
+        refuse(other._ask);
+        compare(other.errorText, "nothing to add");
+        compare(view.footerNote, "");
+        refuse(App.newAddAsk());
+        compare(view.footerNote, "nothing to add");
+        view.footerNote = "";
+        view.otherAddSheet = null;
+        other.dismiss();
+        other.destroy();
     }
 
     function test_comma_asks_for_settings() {
