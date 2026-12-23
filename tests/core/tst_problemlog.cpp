@@ -67,6 +67,8 @@ private slots:
     void anErroredTorrentGetsItsLine();
     void noLineSaysNotLogged();
     void aHybridErroredAfterACheckIsLibtorrentsHybridError();
+    void aLineFromAnEarlierErrorIsNotThisOnes();
+    void aLineFromBeforeATorrentWasAddedIsNotItsReason();
     void leavingErrorDropsTheProblem();
     void repeatedLinesAreCounted();
     void missingFilesGetsTheRestoreLine();
@@ -168,6 +170,50 @@ void TestProblemLog::aHybridErroredAfterACheckIsLibtorrentsHybridError()
     QCOMPARE(problemOf(*m_model, v1).value(QStringLiteral("causeKey")).toString(),
              QStringLiteral("notLogged"));
     // A hybrid that errored with no check before it says nothing new.
+    QCOMPARE(problemOf(*m_model, kA).value(QStringLiteral("causeKey")).toString(),
+             QStringLiteral("notLogged"));
+}
+
+// #396: errored on a full disk, fixed and seeding since; a recheck then ends in libtorrent's hybrid
+// error, which is never logged. The old line said the disk was full.
+void TestProblemLog::aLineFromAnEarlierErrorIsNotThisOnes()
+{
+    const auto state = [this](const QString &now) {
+        QJsonObject h = torrent(QStringLiteral("a.bin"), now);
+        h.insert(QStringLiteral("infohash_v1"), kA);
+        h.insert(QStringLiteral("infohash_v2"), QStringLiteral("ad91d5").leftJustified(64, u'0'));
+        qbtfeed::partial(*m_model, QJsonObject{{kA, h}}, {});
+        m_log->onSynced(false);
+    };
+    const QString full = fileError(QStringLiteral("ad91d5"),
+                                   QStringLiteral("a.bin"),
+                                   QStringLiteral("No space left on device"));
+    qbtfeed::entries(*m_log, {entry(1, full)});
+    QCOMPARE(causeOf(*m_model, kA), QStringLiteral("disk full"));
+    state(QStringLiteral("stalledUP"));
+    state(QStringLiteral("checkingUP"));
+    state(QStringLiteral("error"));
+    qbtfeed::entries(*m_log, {entry(3, QStringLiteral("WebUI: Now listening on IP: 127.0.0.1"))});
+    QCOMPARE(problemOf(*m_model, kA).value(QStringLiteral("causeKey")).toString(),
+             QStringLiteral("hybridRecheck"));
+
+    // The disk is full again: said, and that it isn't the first time.
+    qbtfeed::entries(*m_log, {entry(4, full)});
+    QCOMPARE(causeOf(*m_model, kA), QStringLiteral("disk full"));
+    QCOMPARE(problemOf(*m_model, kA).value(QStringLiteral("count")).toInt(), 2);
+}
+
+void TestProblemLog::aLineFromBeforeATorrentWasAddedIsNotItsReason()
+{
+    QJsonObject again = torrent(QStringLiteral("a.bin"), QStringLiteral("error"));
+    again.insert(QStringLiteral("added_on"), 1791928476); // a second after the line
+    qbtfeed::partial(*m_model, QJsonObject{{kA, again}}, {});
+    m_log->onSynced(false);
+    qbtfeed::entries(*m_log,
+                     {entry(1,
+                            fileError(QStringLiteral("ad91d5"),
+                                      QStringLiteral("a.bin"),
+                                      QStringLiteral("No space left on device")))});
     QCOMPARE(problemOf(*m_model, kA).value(QStringLiteral("causeKey")).toString(),
              QStringLiteral("notLogged"));
 }

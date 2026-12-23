@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **An error is no longer explained by an older one.** A torrent in an error qBittorrent doesn't log, such as a
+  hybrid's after a recheck, took the reason of one fixed long before, or of the torrent it was before it was
+  deleted and added again. (#396)
 - **A line of the server's log opens its own torrent when two share a name.** It went to the first of that
   name, which was also counted for both. (#396)
 - **A torrent's error is never told as its namesake's.** Of two with one name (a cross-seed), the one still

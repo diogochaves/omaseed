@@ -41,6 +41,8 @@ bool isCheckingState(TorrentPhase phase)
 /// How soon after a check an error counts as the check's (C17 D3): a big torrent's check runs
 /// long, and the polls may not see it at all.
 constexpr qint64 kAfterCheckSeconds = 600;
+/// How late a torrent's state may say what its log line did, the two clocks apart by a little too.
+constexpr qint64 kStateLagSeconds = 60;
 
 /// The hash libtorrent prints the prefix of: v2 when there is one, otherwise v1.
 QString printedHash(const Torrent &torrent)
@@ -90,6 +92,7 @@ void ProblemLog::setClient(EngineClient *client)
     m_seenFirstSync = false;
     m_errored.clear();
     m_erroredSince.clear();
+    m_workedUntil.clear();
     m_newlyErrored.clear();
     m_startedIn.clear();
     m_stuck.clear();
@@ -145,6 +148,7 @@ void ProblemLog::reset()
 {
     m_lines.clear();
     m_lastId = -1;
+    m_workedUntil.clear(); // ids that may mean other lines now
     m_readOnce = false;
     m_sinceRead.invalidate();
     // A read still on its way asked for ids that may mean nothing now: it is dropped, and
@@ -167,6 +171,7 @@ void ProblemLog::onSynced(bool fullUpdate, bool mayRead)
         reset();
     }
     updateErrored(fullUpdate);
+    m_polled = {m_lastId, QDateTime::currentDateTimeUtc()};
     if (fullUpdate)
         publishStuck(); // the model dropped them with its rows
     m_seenFirstSync = true;
@@ -251,9 +256,12 @@ void ProblemLog::updateErrored(bool fullUpdate)
             // of a server finds by the dozen.
             if (m_seenFirstSync && !fullUpdate && phase == TorrentPhase::Errored)
                 m_newlyErrored.insert(hash);
+            if (m_seenFirstSync && !fullUpdate)
+                m_workedUntil.insert(hash, m_polled);
         } else if (!errored && m_errored.remove(hash)) {
             changed = true;
             m_erroredSince.remove(hash);
+            m_workedUntil.remove(hash);
             m_erroredAfterCheck.remove(hash);
             m_newlyErrored.remove(hash);
             m_problems.remove(hash);
@@ -412,6 +420,7 @@ void ProblemLog::rematch()
 
     // Oldest first, so the newest line for a torrent is the one kept.
     QHash<QString, TorrentProblem> found;
+    QSet<QString> stale;
     for (const Line &line : std::as_const(m_lines)) {
         // docs/32's failures leave a torrent working: never the reason for an error.
         if (line.parsed.isFailure())
@@ -419,6 +428,18 @@ void ProblemLog::rematch()
         bool ambiguous = false;
         const QStringList hashes = ProblemMatch::match(line.parsed, candidates, &ambiguous);
         for (const QString &hash : hashes) {
+            // One deleted and added again: the line is about the first.
+            const QDateTime added = m_torrents->torrent(hash).addedOn;
+            if (added.isValid() && added > line.at)
+                continue;
+            // #396: read while the torrent still worked, it is an earlier error's. By the clock
+            // too, as the state comes a moment after the line; the server's clock being ahead
+            // only leaves the line in.
+            const Polled until = m_workedUntil.value(hash);
+            if (line.id <= until.lastId && line.at.secsTo(until.at) > kStateLagSeconds)
+                stale.insert(hash);
+            else
+                stale.remove(hash);
             TorrentProblem problem = ProblemMatch::describe(line.parsed);
             problem.loggedAt = line.at;
             problem.line = line.message;
@@ -433,7 +454,8 @@ void ProblemLog::rematch()
     }
 
     for (const Torrent &torrent : std::as_const(candidates)) {
-        TorrentProblem problem = found.value(torrent.hash);
+        TorrentProblem problem =
+            stale.contains(torrent.hash) ? TorrentProblem() : found.value(torrent.hash);
         if (!problem.found) {
             // Board 44 §2: libtorrent's hybrid error is never logged; a hybrid that errored
             // right after a check is that, and only adding it again clears it.

@@ -278,6 +278,15 @@ private:
     QSet<QString> m_newlyErrored; ///< went into error while watched, notice not sent yet
     /// K24: when each errored torrent was first seen in error, the time its block shows.
     QHash<QString, QDateTime> m_erroredSince;
+    /// The last poll: the newest line read by then, and when it was.
+    struct Polled
+    {
+        int lastId = -1;
+        QDateTime at;
+    };
+    Polled m_polled;
+    /// The poll before each errored torrent went into error, for those seen working.
+    QHash<QString, Polled> m_workedUntil;
     QString m_engineName = QStringLiteral("qBittorrent");
     bool m_hasLog = true;
     ProblemMatch::EngineStop m_stop = ProblemMatch::EngineStop::Stops;
