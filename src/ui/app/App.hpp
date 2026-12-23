@@ -3337,11 +3337,17 @@ private:
     /// One rename of omaseed's, answered OK by `serverId` (captured when it was sent, so an
     /// answer that lands after a server switch writes nothing). Returns the id of the line it is
     /// in now (StoryRecord::record), 0 when it left none.
-    int recordRename(const QString &serverId, core::StoryEntry rename);
-    /// C38 R3: a rename the log says failed takes its line back. True when it was there.
-    bool takeBackRename(const QString &hash, int id);
+    /// `folded`: the line it folded into, as it was before (StoryRecord::record).
+    int recordRename(const QString &serverId,
+                     core::StoryEntry rename,
+                     std::optional<core::StoryEntry> *folded = nullptr);
+    /// C38 R3: a rename the log says failed takes its line back, or its part of it: `folded`,
+    /// the line as it was before it, stays (#396). True when there was one.
+    bool takeBackRename(const QString &hash, int id, const std::optional<core::StoryEntry> &folded);
     /// Writes `entry` as it is (its `by` kept): recordRename()'s and recordSeenRename()'s.
-    int writeEntry(const QString &serverId, const core::StoryEntry &entry);
+    int writeEntry(const QString &serverId,
+                   const core::StoryEntry &entry,
+                   std::optional<core::StoryEntry> *folded = nullptr);
     /// C38 R4: SyncEngine::torrentRenamed. Not omaseed's own (its echo, below), it is an
     /// Elsewhere line timed now, with R7's disk on an engine that renames the folder too.
     void recordSeenRename(const QString &hash, const QString &was, const QString &now);
@@ -3417,7 +3423,9 @@ private:
         QList<std::pair<QString, QString>> moves; ///< from → to, paths inside the torrent
         bool folder = false;
         int line = 0;
+        std::optional<core::StoryEntry> folded; ///< the line it folded into, as it was before
         bool failed = false;
+        bool takenBack = false; ///< over; kept to know its names from another run's
         QElapsedTimer age;
     };
     /// A watch began for this run (`watchId` 0: none, nothing kept).
@@ -3425,8 +3433,10 @@ private:
                          const QString &hash,
                          const QList<std::pair<QString, QString>> &moves,
                          bool folder);
-    /// The run of watch `watchId` was recorded into `line` (0: no line).
-    void settleRenameWatch(int watchId, int line);
+    /// The run of watch `watchId` was recorded into `line` (0: no line), folded into `folded`.
+    void settleRenameWatch(int watchId,
+                           int line,
+                           const std::optional<core::StoryEntry> &folded = std::nullopt);
     void onRenameWatchFailed(int watchId, const QString &hash, const QStringList &files);
     QHash<int, RenameWatchRun> m_renameWatchRuns;
     /// R3: a run of file renames (from → to, the paths inside the torrent) is one line: a File
@@ -3434,7 +3444,8 @@ private:
     int recordFileRun(const QString &serverId,
                       const QString &hash,
                       const QList<std::pair<QString, QString>> &moves,
-                      int done);
+                      int done,
+                      std::optional<core::StoryEntry> *folded = nullptr);
     core::StoryRecord m_story;
     QString m_storyServerId;
     int m_storyRevision = 0;

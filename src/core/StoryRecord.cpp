@@ -273,8 +273,10 @@ StoryEntry StoryEntry::fromJson(const QJsonObject &object, bool *ok)
     return entry;
 }
 
-int StoryRecord::record(const StoryEntry &entry)
+int StoryRecord::record(const StoryEntry &entry, std::optional<StoryEntry> *folded)
 {
+    if (folded != nullptr)
+        folded->reset();
     StoryEntry line = entry;
     line.at = entry.at.toUTC();
     if (line.what == What::Tags) {
@@ -286,6 +288,8 @@ int StoryRecord::record(const StoryEntry &entry)
     QList<StoryEntry> &lines = m_byHash[line.hash];
     if (!lines.isEmpty() && folds(lines.constFirst(), line)) {
         StoryEntry &newest = lines.first();
+        if (folded != nullptr)
+            *folded = newest;
         fold(newest, line);
         if (!newest.isNoChange())
             return newest.id;
@@ -299,6 +303,23 @@ int StoryRecord::record(const StoryEntry &entry)
     lines.prepend(line);
     cap(lines, groupOf(line.what));
     return line.id;
+}
+
+void StoryRecord::restore(const StoryEntry &entry)
+{
+    QList<StoryEntry> &lines = m_byHash[entry.hash];
+    const auto same = std::find_if(lines.begin(), lines.end(), [&entry](const StoryEntry &line) {
+        return line.id == entry.id;
+    });
+    if (same != lines.end()) {
+        *same = entry;
+        return;
+    }
+    lines.insert(std::find_if(lines.begin(),
+                              lines.end(),
+                              [&entry](const StoryEntry &line) { return line.at <= entry.at; }),
+                 entry);
+    cap(lines, groupOf(entry.what));
 }
 
 bool StoryRecord::remove(const QString &hash, int id)

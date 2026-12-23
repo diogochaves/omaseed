@@ -18,8 +18,8 @@
 // - Each entry gets an id, unique within the record. record() returns the id of the entry the
 //   edit landed in (new or folded into), 0 when it left no line. A rename that qBittorrent
 //   answers OK and then logs as failed (C2 D2, R3) takes its line back with remove(hash, id).
-//   When that rename had folded into an earlier one, the whole folded line goes: the failure
-//   line tells the story from there (R3).
+//   When that rename had folded into an earlier one, only its part goes: restore() puts the
+//   earlier one's line back as it was (#396).
 // - prune() drops the torrents that left the server (R9); at most kMaxPerKind of each group
 //   (names, filing, places) per torrent, no age (C43 Y10).
 //
@@ -33,6 +33,8 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+
+#include <optional>
 
 namespace omaseed::core {
 
@@ -102,7 +104,11 @@ public:
 
     /// An entry (its `id` is ignored). Returns the id of the entry it is in now, folded or
     /// new; 0 when it leaves no line (no hash, no change, or a fold back to where it began).
-    int record(const StoryEntry &entry);
+    /// `folded`, when given, gets the entry this one folded into, as it was before.
+    int record(const StoryEntry &entry, std::optional<StoryEntry> *folded = nullptr);
+    /// Puts back an entry `folded` gave: in the place of what it became, or where its time puts
+    /// it when the fold took the line away.
+    void restore(const StoryEntry &entry);
     /// Takes `id` back from `hash`'s entries. True when it was there.
     bool remove(const QString &hash, int id);
     /// After a full sync: drops every torrent not in `hashesInLibrary` (R9). True when

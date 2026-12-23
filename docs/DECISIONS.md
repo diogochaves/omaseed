@@ -4750,3 +4750,6 @@ Assumed while the maintainer was away, to confirm.
   lists (research/396-chained-renames). In a run of the rename sheet, a name an earlier rename of the same
   run gives up is asked for again until it is free, for 30 s at most, as long as a rename's log is read;
   a failure of the run read there ends the wait. Any other refusal ends the run at once, as before.
+- **LF2** (C38 R3, R6). A failed rename that had folded into an earlier one's line takes back only its own
+  part: the earlier one worked, and its line is as it was before the fold, also when the fold had taken
+  it away. A failure line is the later run's when both had the file's name, one as new and one as old.

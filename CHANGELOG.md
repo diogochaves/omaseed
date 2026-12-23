@@ -9,6 +9,8 @@ before it will tag a release.
 
 ### Fixed
 
+- **A rename that failed no longer takes the one before it out of the story.** Renamed twice within ten minutes, with
+  the second one failed, a file's first rename vanished from it too. (#396)
 - **Shifting names in the rename sheet goes to the end.** "Ep 2" to "Ep 3" and "Ep 1" to "Ep 2" could stop
   halfway with "already exists", nearly always while the torrent was being checked. (#396)
 - **Enter right after typing a path in the move sheet shows that path's checks first.** Within a quarter of a

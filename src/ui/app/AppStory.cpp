@@ -116,23 +116,25 @@ void App::pruneStory()
     saveStory();
 }
 
-int App::writeEntry(const QString &serverId, const StoryEntry &entry)
+int App::writeEntry(const QString &serverId,
+                    const StoryEntry &entry,
+                    std::optional<StoryEntry> *folded)
 {
     if (serverId.isEmpty() || serverId != m_storyServerId)
         return -1;
     StoryEntry line = entry;
     if (!line.at.isValid())
         line.at = QDateTime::currentDateTimeUtc();
-    const int id = m_story.record(line);
+    const int id = m_story.record(line, folded);
     // A fold back to the name it began with took a line away: saved all the same.
     saveStory();
     return id;
 }
 
-int App::recordRename(const QString &serverId, StoryEntry rename)
+int App::recordRename(const QString &serverId, StoryEntry rename, std::optional<StoryEntry> *folded)
 {
     rename.by = StoryEntry::By::Omaseed;
-    const int id = writeEntry(serverId, rename);
+    const int id = writeEntry(serverId, rename, folded);
     if (id < 0)
         return 0;
     if (id > 0)
@@ -631,53 +633,66 @@ void App::noteRenameWatch(int watchId,
     m_renameWatchRuns.insert(watchId, run);
 }
 
-void App::settleRenameWatch(int watchId, int line)
+void App::settleRenameWatch(int watchId, int line, const std::optional<StoryEntry> &folded)
 {
     const auto found = m_renameWatchRuns.find(watchId);
     if (found == m_renameWatchRuns.end())
         return;
-    if (line <= 0) {
+    if (line <= 0 && !folded) {
         m_renameWatchRuns.erase(found); // no line to take back
         return;
     }
     if (found->failed) {
         // The log was read before the OK landed: the line goes as soon as it is written.
-        const QString hash = found->hash;
-        m_renameWatchRuns.erase(found);
-        takeBackRename(hash, line);
+        found->takenBack = true;
+        takeBackRename(found->hash, line, folded);
         return;
     }
     found->line = line;
+    found->folded = folded;
 }
 
 void App::onRenameWatchFailed(int watchId, const QString &hash, const QStringList &files)
 {
     const auto found = m_renameWatchRuns.find(watchId);
-    if (found == m_renameWatchRuns.end() || found->hash != hash)
+    if (found == m_renameWatchRuns.end() || found->hash != hash || found->takenBack)
         return;
-    // qBittorrent names the file by the path it kept (the old one); either is the run's.
-    const auto isRuns = [&run = *found](const QString &file) {
+    // qBittorrent names the file by the path it kept (the old one); either is the run's, but
+    // the new one only when no later run began from it (#396: that one is what failed).
+    const auto has = [](const RenameWatchRun &run, const QString &file, bool old) {
         return std::any_of(run.moves.cbegin(), run.moves.cend(), [&](const auto &move) {
-            if (file == move.first || file == move.second)
-                return true;
-            return run.folder && (file.startsWith(move.first + QLatin1Char('/')) ||
-                                  file.startsWith(move.second + QLatin1Char('/')));
+            const QString &name = old ? move.first : move.second;
+            return file == name || (run.folder && file.startsWith(name + QLatin1Char('/')));
         });
+    };
+    const auto isRuns = [&](const QString &file) {
+        if (has(*found, file, true))
+            return true;
+        return has(*found, file, false) && std::none_of(m_renameWatchRuns.cbegin(),
+                                                        m_renameWatchRuns.cend(),
+                                                        [&](const RenameWatchRun &run) {
+                                                            return run.hash == hash &&
+                                                                   has(run, file, true);
+                                                        });
     };
     if (!files.isEmpty() && std::none_of(files.cbegin(), files.cend(), isRuns))
         return; // another run's failure on the same torrent
-    if (found->line <= 0) {
+    if (found->line <= 0 && !found->folded) {
         found->failed = true; // its OK hasn't landed yet
         return;
     }
-    const QString runHash = found->hash;
-    const int line = found->line;
-    m_renameWatchRuns.erase(found);
-    takeBackRename(runHash, line);
+    found->takenBack = true;
+    takeBackRename(found->hash, found->line, found->folded);
 }
 
-bool App::takeBackRename(const QString &hash, int id)
+bool App::takeBackRename(const QString &hash, int id, const std::optional<StoryEntry> &folded)
 {
+    if (folded) {
+        m_story.restore(*folded);
+        m_renameLineOf.insert(hash, folded->id);
+        saveStory();
+        return true;
+    }
     if (id <= 0 || !m_story.remove(hash, id))
         return false;
     if (m_renameLineOf.value(hash) == id)
@@ -689,7 +704,8 @@ bool App::takeBackRename(const QString &hash, int id)
 int App::recordFileRun(const QString &serverId,
                        const QString &hash,
                        const QList<std::pair<QString, QString>> &moves,
-                       int done)
+                       int done,
+                       std::optional<StoryEntry> *folded)
 {
     done = std::min(done, int(moves.size()));
     if (done <= 0)
@@ -709,7 +725,7 @@ int App::recordFileRun(const QString &serverId,
     rename.count = done;
     rename.in = folders.size() == 1 ? folders.constFirst() : QString();
     rename.folders = int(folders.size());
-    return recordRename(serverId, rename);
+    return recordRename(serverId, rename, folded);
 }
 
 } // namespace omaseed::app

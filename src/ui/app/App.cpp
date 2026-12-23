@@ -6758,6 +6758,8 @@ void App::renameTorrentFile(const QString &hash,
                     }
                     m_details->refreshNow();
                     // DECISIONS C38 R3: one file or one folder is a line of the story.
+                    std::optional<StoryEntry> folded;
+                    int line = 0;
                     if (folder) {
                         StoryEntry rename;
                         rename.hash = hash;
@@ -6766,11 +6768,11 @@ void App::renameTorrentFile(const QString &hash,
                         rename.now = newPath.mid(newPath.lastIndexOf(QLatin1Char('/')) + 1);
                         const qsizetype slash = oldPath.lastIndexOf(QLatin1Char('/'));
                         rename.in = slash < 0 ? QString() : oldPath.left(slash);
-                        settleRenameWatch(watchId, recordRename(serverId, rename));
+                        line = recordRename(serverId, rename, &folded);
                     } else {
-                        settleRenameWatch(watchId,
-                                          recordFileRun(serverId, hash, {{oldPath, newPath}}, 1));
+                        line = recordFileRun(serverId, hash, {{oldPath, newPath}}, 1, &folded);
                     }
+                    settleRenameWatch(watchId, line, folded);
                 });
 }
 
@@ -6989,14 +6991,18 @@ void App::sendFileRename(const QString &serverId,
         m_details->refreshNow();
         // DECISIONS C38 R3: the run is one line of the story; a failure its watch reads in the
         // log takes it back.
-        settleRenameWatch(watchId, recordFileRun(serverId, hash, moves, at));
+        std::optional<StoryEntry> folded;
+        const int line = recordFileRun(serverId, hash, moves, at, &folded);
+        settleRenameWatch(watchId, line, folded);
         Q_EMIT torrentFilesRenamed(hash, at, int(moves.size()), QString(), QString());
         return;
     }
     const auto stop = [this, serverId, hash, moves, at, watchId](const QString &reason) {
         m_details->refreshNow();
         // R3: what went before the refusal still went (none: no line).
-        settleRenameWatch(watchId, recordFileRun(serverId, hash, moves, at));
+        std::optional<StoryEntry> folded;
+        const int line = recordFileRun(serverId, hash, moves, at, &folded);
+        settleRenameWatch(watchId, line, folded);
         Q_EMIT torrentFilesRenamed(hash, at, int(moves.size()), moves.at(at).first, reason);
     };
     if (session.over()) {

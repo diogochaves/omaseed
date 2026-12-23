@@ -257,6 +257,8 @@ private slots:
     void omaseedsOwnRenameSeenBeforeItsOkIsOneLine();
     void omaseedsOwnRenameSeenAfterItsOkIsOneLine();
     void aFileRenameLoggedFailedTakesItsLineBack();
+    void aFailedSecondRenameKeepsTheFirstOnesLine_data();
+    void aFailedSecondRenameKeepsTheFirstOnesLine();
     void aRunLoggedFailedBeforeItsOkLeavesNoLine();
     void aChainedRunWaitsForEachNameToBeFree();
     void aChainedRunWhoseNameNeverFreesStops();
@@ -644,6 +646,43 @@ void TestAppRenames::aFileRenameLoggedFailedTakesItsLineBack()
     QVERIFY(changed.count() >= 1);
     QCOMPARE(recordsOf(app, server.pack).constFirst().what, StoryEntry::What::Folder);
     QVERIFY(recordsOf(app, server.pack).constFirst().id != fileLine);
+    app.engine()->stop();
+}
+
+void TestAppRenames::aFailedSecondRenameKeepsTheFirstOnesLine_data()
+{
+    QTest::addColumn<QString>("second");
+    QTest::newRow("to a third name") << QStringLiteral("e.mkv");   // folds into the first's line
+    QTest::newRow("back to the first") << QStringLiteral("c.mkv"); // takes the line away
+}
+
+// #396: two renames of a file within 10 minutes are one line (C38 R6). The second logged as
+// failed takes back only its own part: the first one worked, and the file has that name.
+void TestAppRenames::aFailedSecondRenameKeepsTheFirstOnesLine()
+{
+    QFETCH(QString, second);
+    RenameServer server;
+    App app;
+    QVERIFY(startOn(app, server));
+    QVERIFY(openFiles(app, server));
+    app.renameTorrentFile(
+        server.pack, QStringLiteral("Pack/Disc 2/c.mkv"), QStringLiteral("d.mkv"), false);
+    QTRY_COMPARE_WITH_TIMEOUT(recordsOf(app, server.pack).size(), 1, 3000);
+    const StoryEntry first = recordsOf(app, server.pack).constFirst();
+    app.renameTorrentFile(server.pack, QStringLiteral("Pack/Disc 2/d.mkv"), second, false);
+    QTRY_VERIFY_WITH_TIMEOUT(recordsOf(app, server.pack).isEmpty() ||
+                                 recordsOf(app, server.pack).constFirst().now == second,
+                             3000);
+    server.logRenameFailure(QStringLiteral("Pack"), QStringLiteral("Pack/Disc 2/d.mkv"));
+    QTRY_VERIFY_WITH_TIMEOUT(!recordsOf(app, server.pack).isEmpty() &&
+                                 recordsOf(app, server.pack).constFirst().now ==
+                                     QStringLiteral("d.mkv"),
+                             5000);
+    const QList<StoryEntry> lines = recordsOf(app, server.pack);
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines.constFirst().was, QStringLiteral("c.mkv"));
+    QCOMPARE(lines.constFirst().id, first.id);
+    QCOMPARE(lines.constFirst().at, first.at);
     app.engine()->stop();
 }
 
