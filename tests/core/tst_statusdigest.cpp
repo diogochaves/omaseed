@@ -6,6 +6,8 @@
 #include <QJsonObject>
 #include <QTest>
 
+#include <limits>
+
 using namespace omaseed::core;
 namespace digest = omaseed::core::StatusDigest;
 
@@ -35,6 +37,7 @@ private slots:
     void roundsToThreeFigures();
     void milestonesBetweenRatios();
     void milestonesNeedABefore();
+    void aRecheckOfAddedDataPassesNoMilestone();
     void milestonesFromADiffMatchTheWholeList();
     void recentReplacesAndCaps();
 };
@@ -84,6 +87,38 @@ void TestStatusDigest::milestonesNeedABefore()
     QCOMPARE(crossings.size(), 1);
     QCOMPARE(crossings.first().hash, QStringLiteral("a"));
     QCOMPARE(crossings.first().ratio, 1);
+}
+
+void TestStatusDigest::aRecheckOfAddedDataPassesNoMilestone()
+{
+    // Added over files that were there: nothing downloaded, so while a recheck has found none of
+    // them yet the ratio is infinite, and then what it was (#391).
+    constexpr double infinite = std::numeric_limits<double>::infinity();
+    digest::RatioMilestones whole;
+    digest::RatioMilestones diff;
+    Torrent t;
+    t.hash = QStringLiteral("a");
+    const auto passed = [&](double ratio) {
+        t.ratio = ratio;
+        QList<int> marks;
+        for (const auto &crossing : whole.observe({t}))
+            marks.append(crossing.ratio);
+        QList<int> again;
+        for (const auto &crossing : diff.observeChanges({t}, {}))
+            again.append(crossing.ratio);
+        return marks == again ? marks : QList<int>({-1});
+    };
+    QCOMPARE(passed(0.5), QList<int>());
+    QCOMPARE(passed(infinite), QList<int>());
+    QCOMPARE(passed(0.5), QList<int>());
+    // What it had before still counts: one really passed is told.
+    QCOMPARE(passed(infinite), QList<int>());
+    QCOMPARE(passed(1.1), QList<int>({1}));
+
+    // First seen in the middle of one: where it ends is its starting point.
+    t.hash = QStringLiteral("b");
+    QCOMPARE(passed(infinite), QList<int>());
+    QCOMPARE(passed(5.3), QList<int>());
 }
 
 // #36: a poll's diff gives the same crossings as the whole list.

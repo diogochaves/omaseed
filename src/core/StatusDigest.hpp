@@ -28,7 +28,9 @@ qint64 roundSignificant(qint64 value, int figures = 3);
 QList<Torrent> torrentsOf(const TorrentModel &model);
 
 /// I6: a torrent's ratio crossing 1, 2 or 5. A torrent seen for the first time (the first
-/// full sync, a new add) only sets its starting point, so nothing is announced at startup.
+/// full sync, a new add) only sets its starting point, so nothing is announced at startup. An
+/// infinite ratio passes nothing and leaves the one before it: a torrent added over files that were
+/// there has one while a recheck hasn't found them yet (#391).
 class RatioMilestones
 {
 public:

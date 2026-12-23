@@ -278,7 +278,8 @@ void TestQbtTranslate::sentinelsBecomeExplicitValues()
     // ETA: 8640000 is "no estimate".
     QCOMPARE(patch("eta", 8640000).eta, std::optional<qint64>());
     QCOMPARE(patch("eta", 120).eta, std::optional<qint64>(120));
-    // Ratio: 9999 is infinite.
+    // Ratio: uploaded with nothing downloaded is infinite, which the server sends as -1.
+    QVERIFY(std::isinf(patch("ratio", -1).ratio));
     QVERIFY(std::isinf(patch("ratio", 9999).ratio));
     QCOMPARE(patch("ratio", 1.25).ratio, 1.25);
     // Share limits: -2 the server's default, -1 none.

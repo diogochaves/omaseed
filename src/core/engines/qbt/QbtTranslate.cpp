@@ -15,7 +15,8 @@ namespace {
 
 /// qBittorrent's "no estimate" (MAX_ETA, 100 days).
 constexpr qint64 kNoEta = 8640000;
-/// qBittorrent's ratio for "uploaded with nothing downloaded" (MAX_RATIO).
+/// qBittorrent's ratio for "uploaded with nothing downloaded" (MAX_RATIO) in its older versions, and
+/// infinity in the ones since. The Web API sends either as -1.
 constexpr double kMaxRatio = 9999.0;
 /// Past this, next_announce is a time, not seconds left (older servers send the latter).
 constexpr qint64 kEpochThreshold = 1'000'000'000;
@@ -187,7 +188,7 @@ TorrentPatch torrent(const QString &hash, const QJsonObject &json)
     take(json, "num_incomplete", p, &T::numIncomplete, F::NumIncomplete, asInt);
     take(json, "ratio", p, &T::ratio, F::Ratio, [](const QJsonValue &v) {
         const double ratio = v.toDouble(0.0);
-        return ratio >= kMaxRatio ? std::numeric_limits<double>::infinity() : ratio;
+        return ratio < 0.0 || ratio >= kMaxRatio ? std::numeric_limits<double>::infinity() : ratio;
     });
     take(json, "category", p, &T::category, F::Category, asString);
     take(json, "tags", p, &T::tags, F::Tags, splitTags);

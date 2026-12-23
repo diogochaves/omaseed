@@ -54,8 +54,12 @@ QList<RatioMilestones::Crossing> RatioMilestones::observe(const QList<Torrent> &
     QHash<QString, double> next;
     next.reserve(torrents.size());
     for (const Torrent &torrent : torrents) {
-        next.insert(torrent.hash, torrent.ratio);
         const auto it = m_ratios.constFind(torrent.hash);
+        if (it != m_ratios.constEnd() && std::isinf(torrent.ratio)) {
+            next.insert(torrent.hash, it.value()); // nothing to divide by, for now
+            continue;
+        }
+        next.insert(torrent.hash, torrent.ratio);
         if (it == m_ratios.constEnd())
             continue;
         for (const int mark : milestonesBetween(it.value(), torrent.ratio))
@@ -86,6 +90,8 @@ QList<RatioMilestones::Crossing> RatioMilestones::observeChanges(const QList<Tor
             m_ratios.insert(torrent.hash, torrent.ratio);
             continue;
         }
+        if (std::isinf(torrent.ratio))
+            continue; // as in observe()
         for (const int mark : milestonesBetween(it.value(), torrent.ratio))
             crossings.append(Crossing{torrent.hash, mark});
         it.value() = torrent.ratio;

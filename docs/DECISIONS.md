@@ -4687,3 +4687,5 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
   every version that has them), removed trackers (5.0.4 on). Read in its source for the versions not run
   here (5.3.1 is). 5.0.4 has 5.0.3's Web API version, so the trackers go by the app's version, and a
   server not probed yet is taken for a current one. Added trackers are decoded once, and go as they are.
+- **QB2.** An infinite ratio passes no milestone and is not kept as the ratio before: qBittorrent has one only
+  while none of a torrent's data is there or downloaded, so mid-recheck, and it then comes back as it was.

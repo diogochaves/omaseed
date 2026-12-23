@@ -9,6 +9,9 @@ before it will tag a release.
 
 ### Fixed
 
+- **An infinite ratio on qBittorrent reads as one.** A torrent added over files that were there, while it is
+  rechecked, showed 0.00 and sorted last, and could then be told as paid back, at 2× and at 5× though it
+  had passed them long ago. It is shown as ∞, and a recheck announces nothing. (#391)
 - **HTTP sources and trackers with escapes like `%20` can be added and removed on qBittorrent.** A source with
   one was refused as not valid, or added as another address, and one with a space couldn't be removed; a
   tracker with one stayed although omaseed said nothing. (#391)
