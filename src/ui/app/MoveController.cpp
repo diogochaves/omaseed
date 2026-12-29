@@ -434,7 +434,33 @@ void MoveController::onJobChanged()
     // A held summary gives way once the job under it shows.
     if (m_held.has_value() && m_job != nullptr && m_job->wasShown())
         m_held.reset();
+    refreshCopyShorts();
     bump();
+}
+
+void MoveController::refreshCopyShorts()
+{
+    // #399: the words kept for after the summary follow each one's way back.
+    if (m_job == nullptr)
+        return;
+    bool changed = false;
+    for (const MoveJob::Entry &entry : m_job->entries()) {
+        if (!entry.useCopy || entry.step != MoveJob::Step::Short)
+            continue;
+        const auto kept = m_copyShorts.find(m_serverId + QLatin1Char('\n') + entry.hash);
+        if (kept == m_copyShorts.end() || kept->isEmpty()) // none, or dismissed: that wins
+            continue;
+        CopyShort fresh = copyShortFrom(entry);
+        fresh.at = kept->at;
+        if (fresh.back == kept->back && fresh.line == kept->line)
+            continue;
+        *kept = fresh;
+        changed = true;
+    }
+    if (changed) {
+        ++m_historyRevision;
+        Q_EMIT historyChanged();
+    }
 }
 
 void MoveController::onSynced()

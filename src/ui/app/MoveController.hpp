@@ -517,6 +517,7 @@ private:
     /// C61 FT5: copyShortOf()'s, the same way; an empty one is a dismissal.
     QHash<QString, CopyShort> m_copyShorts;
     CopyShort copyShortFrom(const core::MoveJob::Entry &entry) const;
+    void refreshCopyShorts();
     std::unique_ptr<core::MoveJob> m_job;
     std::unique_ptr<core::MoveFeed> m_feed;
     QTimer m_foldersTimer;

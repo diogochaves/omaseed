@@ -2069,7 +2069,9 @@ private slots:
              {QStringLiteral("progress"), 0.5}});
         QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Short);
         QCOMPARE(m_move->stateName(), QStringLiteral("running"));
+        const int said = m_move->historyRevision();
         goHome(QStringLiteral("k1"), QStringLiteral("Single"));
+        QVERIFY(m_move->historyRevision() > said); // #399: the open block is read again
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
         QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
                  QStringLiteral("copies didn't move"));
@@ -2085,6 +2087,9 @@ private slots:
         QCOMPARE(block.value(QStringLiteral("kind")).toString(), QStringLiteral("copy"));
         QCOMPARE(block.value(QStringLiteral("headline")).toString(),
                  QStringLiteral("Its copy in %1 checked 50 %").arg(dst));
+        // #399: it is home since before the close, and says so.
+        QCOMPARE(block.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("Pointed back at %1 and checked there; nothing deleted.").arg(src));
         QCOMPARE(block.value(QStringLiteral("actions")).toStringList(),
                  QStringList({QStringLiteral("copyRest"), QStringLiteral("bothFolders")}));
         QCOMPARE(m_move->copyShortOf(QStringLiteral("k1")).from, src);
@@ -2132,8 +2137,11 @@ private slots:
              {QStringLiteral("progress"), 0.5}});
         QTRY_COMPARE(m_move->job()->entry(QStringLiteral("k1"))->step, MoveJob::Step::Short);
         pass(QStringLiteral("c1"), QStringLiteral("Album"));
+        // #399: dismissed on its way back, it stays so once it is home.
+        m_move->dismissCopyShort(QStringLiteral("k1"));
         goHome(QStringLiteral("k1"), QStringLiteral("Single"));
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QVERIFY(m_move->copyShortBlock(QStringLiteral("k1")).isEmpty());
         QCOMPARE(m_move->band().value(QStringLiteral("headline")).toString(),
                  QStringLiteral("Album moved to %1").arg(dst));
         line = m_move->band().value(QStringLiteral("line")).toString();

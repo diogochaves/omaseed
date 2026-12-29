@@ -17,6 +17,8 @@ before it will tag a release.
   restarted: the old copy is deleted only after a check that is known to have ended.
 - A torrent pointed at a copy already there while the server is still moving another one waits for its
   turn. After about 30 seconds omaseed called it failed, and it could land later without its check.
+- A torrent whose copy checked short no longer says "Being pointed back at" its old folder once it is
+  back there and checked.
 
 ## v0.30.2 — 2026-12-23
 
