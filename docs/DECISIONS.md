@@ -4907,3 +4907,7 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   Deluge's label) is not the add: refused, or never answered, the torrents are in, the sheet is done
   with them, and the footer says it as it says a failed name or start (C20): "NAME was added, but its
   label was not set", or "N torrents were added, but their …", then why. The bar widget's add too.
+- **AN3** (amends C71). A link the engine said went in, or was there already, is left out of the sheet's
+  list by that answer: "in the library · left out". It is never sent again from there, not one by one nor
+  as the last row left. A switch to another server forgets it. On qBittorrent the answer can't tell which
+  link went in, so C71 holds. The one refused is named, a link too.

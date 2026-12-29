@@ -98,8 +98,13 @@ Sheet {
     property var batch: []
     /// docs/27 D10: each batch `.torrent`'s files-on-disk matches, by parse token.
     property var _batchMatches: ({})
+    /// #405: the batch's links the server took of an add it took in part (their `value`): a link has
+    /// no hash to find it by in the library, so it is left out by this.
+    property var _linksIn: []
     /// Test seam: the chooser for several `.torrent` files (App.pickTorrentFiles).
     property var pickTorrents: () => App.pickTorrentFiles()
+    /// Test seam: why the last add failed, in words (App.addFailure).
+    property var addFailure: () => App.addFailure
     /// Test seam: the clipboard's text, as `Xdg.detectClipboardMagnet()` would read it. Non-empty
     /// wins over the real clipboard, which an offscreen test run has no control over; it goes
     /// through the same probe, so a bare info hash here is not offered either (#147).
@@ -267,7 +272,7 @@ Sheet {
                 return row;
             }
             const key = map.infoHashV1 || map.infoHashV2 || map.value;
-            if (sheet._duplicateOf(map)) {
+            if (sheet._duplicateOf(map) || sheet._linksIn.indexOf(map.value) >= 0) {
                 row.flag = qsTr("in the library · left out");
                 row.out = true;
                 row.state = "library";
@@ -722,6 +727,11 @@ Sheet {
     const next = sheet.batch.slice();
     next.splice(index, 1);
     if (next.length === 1) {
+        // The one left went in with an earlier add: the sheet is done with it.
+        if (sheet._linksIn.indexOf(next[0].map.value) >= 0) {
+            sheet.finish(true, "");
+            return;
+        }
         sheet.batch = [];
         sheet.loadText(next[0].text, sheet.source);
         sheet._checkDuplicate();
@@ -732,7 +742,8 @@ Sheet {
 
     /// docs/27 D9: back to today's queue, one sheet each, for per-torrent names and files.
     function oneByOne(): void {
-    const texts = sheet.batchRows.filter(row => row.state !== "twice").map(row => row.text);
+    const texts = sheet.batchRows.filter(row => row.state !== "twice" && sheet._linksIn.indexOf(row.map.value) < 0).map(
+                row => row.text);
     sheet.batch = [];
     if (texts.length === 0)
     return;
@@ -1053,6 +1064,7 @@ Sheet {
             /// D14: the app moved to another server while the sheet is up. What was typed stays;
             /// the chips keep their names until the new server's lists are in.
             function _serverSwitched(): void {
+            sheet._linksIn = []; // the other server's
             sheet.failure = {};
             sheet.movedText = "";
             const category = categoryChips.current;
@@ -1126,9 +1138,10 @@ Sheet {
             if (!ok) {
                 // docs/33 N3: a refusal the API gave comes in ErrorWords' words; anything else
                 // (nothing to add, a name already on disk) is the message itself.
-                const failure = App.addFailure;
+                const failure = sheet.addFailure();
                 if (failure.sentence !== undefined && failure.sentence === message) {
                     sheet.failure = failure;
+                    sheet._linksIn = sheet._linksIn.concat(Array.from(failure.linksIn || []));
                     sheet.errorText = "";
                     return;
                 }
@@ -1176,6 +1189,7 @@ Sheet {
                 sheet.queue = [];
                 sheet.batch = [];
                 sheet._batchMatches = {};
+                sheet._linksIn = [];
                 downloadsList.ticked = [];
                 sheet.errorText = "";
                 sheet.failure = {};

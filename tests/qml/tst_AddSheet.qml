@@ -2479,6 +2479,50 @@ TestCase {
         verify(request.rename === undefined, "a batch carries no name");
     }
 
+    // #405: a link has no hash to find it by in the library, so one the server took of a batch it
+    // took in part is left out by the answer, and never sent again: not by the next add, one by
+    // one, or as the last row left. On another server it is new.
+    function test_a_link_that_went_in_is_left_out_of_the_batch() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase, {
+                                                "addFailure": () => ({
+                                                    "headline": "bad wasn't added",
+                                                    "sentence": "x",
+                                                    "linksIn": ["https://tracker.example/one.torrent"]
+                                                })
+                                            });
+        const added = createTemporaryObject(addSpy, testCase, {
+                                                "target": sheet
+                                            });
+        const links = ["https://tracker.example/one.torrent", "https://tracker.example/bad.torrent"];
+        const refused = () => {
+            sheet.openList(links, "drop");
+            compare(sheet.batchCount, 2);
+            sheet.submit(false);
+            sheet.finish(false, "x");
+            compare(sheet.batchRows.map(row => row.state), ["library", "ok"]);
+        };
+        refused();
+        compare(sheet.batchRows[0].flag, "in the library · left out");
+        added.clear();
+        sheet.submit(false);
+        compare(added.signalArguments[0][0].items.map(item => item.value), [links[1]]);
+        sheet.finish(false, "x");
+        compare(sheet.batchCount, 1);
+        sheet._serverSwitched();
+        compare(sheet.batchCount, 2);
+        sheet.dismiss();
+
+        refused();
+        sheet.oneByOne();
+        compare(sheet.sourceField.text, links[1]);
+        compare(sheet.queue.length, 0);
+        sheet.dismiss();
+
+        refused();
+        sheet.removeFromBatch(1);
+        compare(sheet.opened, false, "nothing is left to add");
+    }
+
     function test_a_paste_of_several_starts_a_batch() {
         const sheet = createTemporaryObject(addSheetComponent, testCase);
         sheet.openWith("", "");

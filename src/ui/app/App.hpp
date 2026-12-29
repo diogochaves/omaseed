@@ -2695,7 +2695,8 @@ public:
     Q_INVOKABLE void loadEmptyDemo();
     /// D15 (docs/33 N3): the last add the server refused or never took, in ErrorWords' words
     /// (`{headline, line, details, kind, sentence}`); its `sentence` is the message
-    /// `addFinished` carried.
+    /// `addFinished` carried. A batch taken in part adds `linksIn`: the links in it, by `value`,
+    /// that went in, where the server says (#405).
     Q_PROPERTY(QVariantMap addFailure READ addFailure NOTIFY addFailureChanged)
     QVariantMap addFailure() const { return m_addFailure; }
     /// docs/35 N8: the last action the server refused, in ErrorWords' words; the footer's

@@ -47,6 +47,9 @@ before it will tag a release.
   "refused: torrent_add: …". The call is in the notice's details.
 - On Transmission and Deluge, an add whose speed limits or label the server refused was shown as a failed
   add, though the torrent was in. It is now an add, and the footer says what wasn't set, and why.
+- On Transmission and Deluge, a link to a `.torrent` that went in with several others, one of them refused,
+  stayed in the add sheet's list and was sent again with the next add. It is now "in the library · left
+  out", and a refused link is named.
 
 ## v0.30.2 — 2026-12-23
 

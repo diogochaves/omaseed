@@ -29,6 +29,7 @@ private slots:
     void init();
     void aBatchAddedInPartSaysSo();
     void aRefusalAmongSeveralComesInTheEnginesWords();
+    void theLinksThatWentInAreNamed();
     void limitsRefusedAfterAnAddLeaveItAdded();
 
 private:
@@ -150,6 +151,53 @@ void TestAppAddBatch::aRefusalAmongSeveralComesInTheEnginesWords()
              QStringLiteral("home refused: unrecognized info. The rest are on home."));
     QCOMPARE(finished.first().at(1).toString(),
              QStringLiteral("Two wasn't added: home refused: unrecognized info"));
+    app.engine()->stop();
+}
+
+// #405: a link has no hash for the sheet to know it by in the library, so a batch taken in part
+// names the links that went in; and the one left out has its name, a link or not.
+void TestAppAddBatch::theLinksThatWentInAreNamed()
+{
+    const faketransmission::PollAnswers poll;
+    faketransmission::FakeTransmission daemon;
+    fakehttp::FakeServer server;
+    server.setHandler(daemon.handler());
+    daemon.answer = [&](const QString &method, const QJsonObject &params) -> QJsonObject {
+        if (method != QLatin1String("torrent_add"))
+            return poll.answer(method, params);
+        const QString link = params.value(QStringLiteral("filename")).toString();
+        if (link.contains(QLatin1String("bad")))
+            return {{QStringLiteral("__error"),
+                     QJsonObject{{QStringLiteral("code"), 7},
+                                 {QStringLiteral("message"), QStringLiteral("gotNotFound")}}}};
+        return {{link.contains(QLatin1String("here")) ? QStringLiteral("torrent_duplicate")
+                                                      : QStringLiteral("torrent_added"),
+                 QJsonObject{{QStringLiteral("hash_string"), QString(40, QLatin1Char('a'))}}}};
+    };
+    qputenv("OMASEED_SERVER_URL", server.url().toString().toUtf8());
+    qputenv("OMASEED_SERVER_NAME", QByteArrayLiteral("home"));
+    qputenv("OMASEED_SERVER_ENGINE", QByteArrayLiteral("transmission"));
+    App app;
+    app.start();
+    QVariantList items;
+    for (const char *name : {"one", "bad", "here"})
+        items.append(app.parseAddable(
+            QStringLiteral("https://tracker.example/%1.torrent").arg(QLatin1String(name))));
+    // A .torrent goes before the links, whatever its place in the list.
+    QSignalSpy parsed(&app, &App::addableParsed);
+    app.parseAddable(QStringLiteral(OMASEED_FIXTURES_DIR "/single_file_v1.torrent"));
+    QVERIFY(parsed.wait(10000));
+    items.append(parsed.first().first());
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent({{QStringLiteral("items"), items}});
+    QVERIFY(finished.wait(10000));
+    QCOMPARE(finished.first().at(0).toBool(), false);
+    QCOMPARE(app.addFailure().value(QStringLiteral("linksIn")).toStringList(),
+             QStringList({QStringLiteral("https://tracker.example/one.torrent"),
+                          QStringLiteral("https://tracker.example/here.torrent")}));
+    QCOMPARE(app.addFailure().value(QStringLiteral("headline")).toString(),
+             items.at(1).toMap().value(QStringLiteral("name")).toString() +
+                 QStringLiteral(" wasn't added"));
     app.engine()->stop();
 }
 

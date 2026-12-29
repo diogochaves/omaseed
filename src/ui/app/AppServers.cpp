@@ -510,15 +510,34 @@ void App::failAddInPart(const AddResult &added, const QVariantMap &request)
 {
     const QVariantList items = request.value(QStringLiteral("items")).toList();
     ErrorWords::Subject subject = errorSubject();
-    // The one left out by name, when the ids tell it from the others (a link has none).
+    // Which item each answer is for: the .torrents are sent before the magnets and links.
+    QList<QVariantMap> sent;
+    for (const bool files : {true, false}) {
+        for (const QVariant &value : items) {
+            const QVariantMap item = value.toMap();
+            const QString kind = item.value(QStringLiteral("kind")).toString();
+            if (files ? kind == QLatin1String("file")
+                      : kind == QLatin1String("magnet") || kind == QLatin1String("url"))
+                sent.append(item);
+        }
+    }
+    const bool oneByOne = added.each.size() == sent.size();
+    // The one left out by name, when the server says which or the ids tell it from the others (a
+    // link has none). And the links that went in, which the sheet has no hash to know by (#405).
     QStringList unseen;
-    for (const QVariant &value : items) {
-        const QVariantMap item = value.toMap();
+    QStringList linksIn;
+    for (qsizetype i = 0; i < sent.size(); ++i) {
+        const QVariantMap &item = sent.at(i);
         const QString id =
             TorrentFile::torrentIdFor(item.value(QStringLiteral("infoHashV1")).toString(),
                                       item.value(QStringLiteral("infoHashV2")).toString());
-        if (id.isEmpty() || !added.addedIds.contains(id, Qt::CaseInsensitive))
+        const AddResult::Took took = oneByOne ? added.each.at(i) : AddResult::Took::Unsaid;
+        if (oneByOne ? took == AddResult::Took::Refused
+                     : id.isEmpty() || !added.addedIds.contains(id, Qt::CaseInsensitive))
             unseen.append(item.value(QStringLiteral("name")).toString());
+        if (id.isEmpty() &&
+            (took == AddResult::Took::Added || took == AddResult::Took::AlreadyThere))
+            linksIn.append(item.value(QStringLiteral("value")).toString());
     }
     if (added.missing == 1 && unseen.size() == 1)
         subject.torrent = unseen.first();
@@ -526,6 +545,7 @@ void App::failAddInPart(const AddResult &added, const QVariantMap &request)
         ErrorWords::forAddedInPart(added.missing, int(items.size()), added.why, subject);
     qWarning().noquote() << QStringLiteral("batch add: %1").arg(words.sentence());
     m_addFailure = words.toMap();
+    m_addFailure[QStringLiteral("linksIn")] = linksIn;
     Q_EMIT addFailureChanged();
     finishAdd(request, false, words.sentence(), QString());
 }
