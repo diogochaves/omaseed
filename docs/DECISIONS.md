@@ -4902,6 +4902,12 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
     pointed, a fraction of a second apart. There the error is what says that it was to run.
 - **PE2** (completes C61 FT2). A copy's torrent in error is stopped before its re-point, on every engine. It
   wasn't running (C20), so it stays stopped after the check.
+- **PE3** (#418). A recheck of a torrent in error or missing its files that nobody stopped goes the same
+  way, from the window or an agent. It starts at 100 %, or whatever it reads when it was downloading before
+  (never complete, or partly read now): what it lacks is its to fill. The recheck of a torrent that runs
+  without an error stays the engine's own: qBittorrent downloads again what a seeding one no longer has. The
+  rechecks after a move, one by one, stop such a torrent first too; one whose check reads nothing new for 30
+  minutes, with no other check reading on, is let go and the next one goes.
 - **SW1** (completes C55 SF2 as amended by #402). Two torrents of one move with the same content and size, from
   one folder to one folder, never go in the same wave: the second waits while the first is with the
   server, and others go in its place. Torrents that share only some files still can: SF2's check would

@@ -3345,6 +3345,55 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    // #418: qBittorrent never ends the check of one in error that isn't stopped, and one that hangs
+    // all the same is let go: the queue goes on.
+    void aRecheckThatNeverEndsDoesntHoldTheOthers()
+    {
+        m_at = QDateTime(QDate(2026, 12, 29), QTime(12, 0), QTimeZone::UTC);
+        make();
+        ActionServer server;
+        QVERIFY(server.isListening());
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        qbtfeed::full(*m_engine->torrents(), library());
+        const auto reads = [this](const char *hash, const char *state, double progress) {
+            qbtfeed::partial(
+                *m_engine->torrents(),
+                QJsonObject{{QLatin1String(hash),
+                             QJsonObject{{QStringLiteral("state"), QLatin1String(state)},
+                                         {QStringLiteral("progress"), progress}}}},
+                {});
+            Q_EMIT m_engine->synced(false);
+        };
+        reads("a1", "error", 0);
+        m_move->recheckListed({QVariantMap{{QStringLiteral("hash"), QStringLiteral("a1")},
+                                           {QStringLiteral("starts"), true}},
+                               QVariantMap{{QStringLiteral("hash"), QStringLiteral("c3")},
+                                           {QStringLiteral("starts"), true}}});
+        QTRY_COMPARE(server.calls,
+                     (QStringList{QStringLiteral("stop a1"), QStringLiteral("recheck a1")}));
+
+        // Behind another check that reads on, it isn't stuck.
+        const QDateTime begun = m_at;
+        for (int i = 1; i <= 4; ++i) {
+            m_at = begun.addSecs(i * 20 * 60);
+            reads("b2", "checkingUP", 0.2 * i);
+            reads("a1", "checkingUP", 0);
+        }
+        QTest::qWait(50);
+        QCOMPARE(m_move->rechecksLeft(), 2);
+        reads("b2", "stoppedUP", 1);
+        reads("a1", "checkingUP", 0);
+        m_at = m_at.addSecs(MoveJob::kCheckStuckSeconds);
+        reads("a1", "checkingUP", 0);
+        QTRY_VERIFY(server.calls.contains(QStringLiteral("recheck c3")));
+        QCOMPARE(m_move->rechecksLeft(), 1);
+        QVERIFY(!server.calls.contains(QStringLiteral("start a1")));
+        QVERIFY(!server.calls.contains(QStringLiteral("stop c3"))); // it seeds: the engine's
+        m_engine->setClient(nullptr);
+    }
+
     // #385 (DECISIONS C70): the rechecks one by one end with their server. After an edit of its
     // address the library may be another machine's, with the same torrents.
     void rechecksOneByOneEndWithTheirServer()

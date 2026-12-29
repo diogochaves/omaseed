@@ -44,6 +44,9 @@ before it will tag a release.
 - On qBittorrent, "download the rest there" on a torrent in error stayed at "checking" for good. It is now
   checked there and runs again. A move that uses a copy already there checks such a torrent too, and leaves
   it stopped.
+- On qBittorrent, the recheck of a torrent in error that nobody had stopped stayed at "checking" for good,
+  and held up the rechecks after a move. It now ends, and the torrent runs again if its files are whole. If
+  they turn out changed, one that was complete stays stopped instead of downloading over them.
 - While an add on Deluge waits for a magnet's file list, the add sheet no longer says that this could crash
   qBittorrent.
 - A refusal from Transmission or Deluge no longer starts with the name of an internal call, as in

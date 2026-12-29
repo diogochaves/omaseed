@@ -1,6 +1,6 @@
 // App's checks: a recheck, and torrents pointed at files found elsewhere (`do locate`, "download
 // the rest there"). One that ran is stopped first and started by CheckedStart, only once its files
-// are read whole (DECISIONS C88 PE1; #415). Kept out of App.cpp so it reads as one piece.
+// are read whole (DECISIONS C88 PE1; #415, #418). Kept out of App.cpp so it reads as one piece.
 #include "ui/app/App.hpp"
 
 #include "core/CheckedStart.hpp"
@@ -24,6 +24,13 @@ bool startsByItself(const Torrent &torrent)
 {
     return torrent.status.phase == TorrentPhase::Errored &&
            torrent.errorMessage.contains(QLatin1String("No data found"), Qt::CaseInsensitive);
+}
+
+/// It was downloading, so what its files lack is its to fill. An error may read 0 % on
+/// qBittorrent, whatever it had, so one that was whole once is taken as whole.
+bool wasDownloading(const Torrent &torrent)
+{
+    return !torrent.completionOn.isValid() || (torrent.progress > 0 && torrent.progress < 1);
 }
 
 /// None for the window's own act (its word is empty).
@@ -215,10 +222,56 @@ bool App::recheck(const QStringList &hashes, const AgentAct &act)
 {
     if (hashes.isEmpty() || demoGuard(QStringLiteral("recheck"), hashes.size()) || !m_hasServer)
         return false;
-    // Board 44 §2: a hybrid that errors after this is libtorrent's hybrid error (C17 D3).
-    m_engine->problems()->noteRechecked(hashes);
-    m_client->recheck(hashes)->then(
-        this, tableAnswer(QStringLiteral("recheck"), hashes, QString(), 1, agentOf(act)));
+    const auto plain = [this](const QStringList &those,
+                              const std::function<void(const Result<Done> &)> &answer) {
+        // Board 44 §2: a hybrid that errors after this is libtorrent's hybrid error (C17 D3).
+        m_engine->problems()->noteRechecked(those);
+        m_client->recheck(those)->then(this, answer);
+    };
+    // #418: in error and not stopped, qBittorrent's check never ends; and one that wasn't
+    // downloading isn't to begin over files that turn out changed. The others are the engine's.
+    QStringList failed;
+    QStringList others;
+    for (const QString &hash : hashes) {
+        const TorrentPhase phase = m_engine->torrents()->torrent(hash).status.phase;
+        (phase == TorrentPhase::Errored || phase == TorrentPhase::Missing ? failed : others)
+            << hash;
+    }
+    const auto answer = tableAnswer(QStringLiteral("recheck"),
+                                    hashes,
+                                    QString(),
+                                    failed.isEmpty() || others.isEmpty() ? 1 : 2,
+                                    agentOf(act));
+    if (!others.isEmpty())
+        plain(others, answer);
+    if (failed.isEmpty())
+        return true;
+    const ServerSession session = m_sessions.current();
+    askWhichRan(failed, [this, session, failed, plain, answer](const Result<Ran> &ran) {
+        if (ran.isError() || session.over()) {
+            answer(ran.isError() ? ran.error() : ApiError(ApiError::Kind::Cancelled, QString()));
+            return;
+        }
+        QStringList stopped = failed;
+        stopped.removeIf([&](const QString &hash) { return ran.value().ran.contains(hash); });
+        if (ran.value().ran.isEmpty()) {
+            plain(stopped, answer);
+            return;
+        }
+        for (const QString &hash : ran.value().ran)
+            m_checkedStart->add(
+                {hash}, QString(), true, wasDownloading(m_engine->torrents()->torrent(hash)));
+        checkStopped(ran.value().ran,
+                     ran.value(),
+                     QString(),
+                     {},
+                     [session, stopped, plain, answer](const Result<Done> &result) {
+                         if (result.isError() || session.over() || stopped.isEmpty())
+                             answer(result);
+                         else
+                             plain(stopped, answer);
+                     });
+    });
     return true;
 }
 

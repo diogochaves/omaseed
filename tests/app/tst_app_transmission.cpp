@@ -209,6 +209,7 @@ private Q_SLOTS:
     void aTransmissionServerIsPolledIntoTheLibrary();
     void whatTransmissionLacksIsNotOffered();
     void theEverydayActionsAreTransmissionsMethods();
+    void oneThatLostItsFilesIsStartedOnlyOnceVerified();
     void aRenameSeenOnTransmissionSaysItsFolderToo();
     void aRenameReadsInTheRowAtItsOk();
     void anAddCarriesItsFolderAndLabels();
@@ -1037,6 +1038,40 @@ void TestAppTransmission::theEverydayActionsAreTransmissionsMethods()
 
 // DECISIONS C38 R4, R7: a name changed on the daemon by someone else is a line, and on
 // Transmission its folder on disk was renamed with it (K28).
+// C88 PE1, PE3: Transmission starts such a torrent by itself after a verify, whatever it read,
+// until it was started and stopped (research/415-point-in-error); and its stop lands late.
+void TestAppTransmission::oneThatLostItsFilesIsStartedOnlyOnceVerified()
+{
+    Daemon daemon;
+    daemon.stopLandsAfterMs = 300;
+    QJsonObject &single = daemon.library.byHash(kSingle);
+    single.insert(QStringLiteral("status"), 0);
+    single.insert(QStringLiteral("error"), 3);
+    single.insert(QStringLiteral("error_string"),
+                  QStringLiteral("No data found! Ensure your drives are connected"));
+    single.insert(QStringLiteral("percent_done"), 1.0);
+    QStringList asked;
+    daemon.wire.answer = [&](const QString &method, const QJsonObject &params) {
+        if (method == QLatin1String("torrent_start") || method == QLatin1String("torrent_stop"))
+            asked << method;
+        if (method == QLatin1String("torrent_start"))
+            daemon.library.byHash(kSingle).insert(QStringLiteral("error"), 0);
+        if (method == QLatin1String("torrent_verify"))
+            asked << method + QStringLiteral(" at %1").arg(daemon.status(kSingle));
+        return daemon.answer(method, params);
+    };
+    App app;
+    QVERIFY(startOn(app, daemon));
+    app.recheck({kSingle});
+    const QStringList words{QStringLiteral("torrent_start"),
+                            QStringLiteral("torrent_stop"),
+                            QStringLiteral("torrent_verify at 0"),
+                            QStringLiteral("torrent_start")};
+    QTRY_COMPARE_WITH_TIMEOUT(asked.size(), words.size(), 8000);
+    QTest::qWait(500);
+    QCOMPARE(asked, words);
+}
+
 void TestAppTransmission::aRenameSeenOnTransmissionSaysItsFolderToo()
 {
     Daemon daemon;

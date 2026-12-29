@@ -32,6 +32,7 @@
 //
 // The sheet's half lives in MoveControllerSheet.cpp; the words both use in MoveWords.hpp.
 
+#include "core/CheckReading.hpp"
 #include "core/DeleteKeeps.hpp"
 #include "core/FolderModel.hpp"
 #include "core/FreeSpace.hpp"
@@ -666,6 +667,7 @@ private:
     QString m_recheckHash;
     bool m_recheckSeenChecking = false;
     int m_recheckPolls = 0;
+    core::CheckReading m_recheckRead; ///< its stuck clock (#418)
 };
 
 } // namespace omaseed::app

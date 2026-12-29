@@ -6,6 +6,7 @@
 // showing the folder and the find; a path map rewriting FOLDER, and a FOLDER it doesn't cover
 // refused; a dry run sending nothing.
 
+#include "core/ActionOutcome.hpp"
 #include "core/GlobalState.hpp"
 #include "core/Server.hpp"
 #include "core/ServerStore.hpp"
@@ -295,6 +296,8 @@ private slots:
     void itRunsOnlyOnceReadWhole_data();
     void itRunsOnlyOnceReadWhole();
     void aQuitBeforeTheStartIsMadeGood();
+    void aRecheckInErrorEnds_data();
+    void aRecheckInErrorEnds();
     void noneFoundIsNotFound();
     void partialFindIsNotFound();
     void unfinishedNamesAreFound();
@@ -569,6 +572,64 @@ void TestAppAgentLocate::aQuitBeforeTheStartIsMadeGood()
     QTRY_COMPARE_WITH_TIMEOUT(m_qbt.items.value(kLantern).state, QStringLiteral("stalledUP"), 8000);
     QCOMPARE(asked().last(), QStringLiteral("start"));
     QCOMPARE(m_qbt.unread, QStringList());
+}
+
+void TestAppAgentLocate::aRecheckInErrorEnds_data()
+{
+    QTest::addColumn<QString>("state");
+    QTest::addColumn<bool>("stopped");
+    QTest::addColumn<bool>("completed");
+    QTest::addColumn<double>("reads");
+    QTest::addColumn<QStringList>("words");
+    QTest::addColumn<QString>("ends");
+    const QStringList plain{QStringLiteral("recheck")};
+    const QStringList halted = QStringList{QStringLiteral("stop")} + plain;
+    const QStringList started = halted + QStringList{QStringLiteral("start")};
+    const QString error = QStringLiteral("error");
+    const QString missing = QStringLiteral("missingFiles");
+    const QString seeds = QStringLiteral("stalledUP");
+    const QString downloads = QStringLiteral("stalledDL");
+    const QString off = QStringLiteral("stoppedUP");
+    const QString cut = QStringLiteral("stoppedDL");
+    QTest::newRow("whole") << error << false << true << 1.0 << started << seeds;
+    QTest::newRow("changed files") << error << false << true << 0.938 << halted << cut;
+    QTest::newRow("was downloading") << error << false << false << 0.6 << started << downloads;
+    QTest::newRow("stopped by a person") << error << true << true << 1.0 << plain << off;
+    QTest::newRow("missing, whole") << missing << false << true << 1.0 << started << seeds;
+    QTest::newRow("missing, changed") << missing << false << true << 0.938 << halted << cut;
+    QTest::newRow("seeding") << seeds << false << true << 1.0 << plain << seeds;
+}
+
+// #418: qBittorrent never ends the recheck of a torrent in error that nobody stopped; and one that
+// wasn't downloading doesn't begin to over files that turn out changed.
+void TestAppAgentLocate::aRecheckInErrorEnds()
+{
+    QFETCH(QString, state);
+    QFETCH(bool, stopped);
+    QFETCH(bool, completed);
+    QFETCH(double, reads);
+    QFETCH(QStringList, words);
+    QFETCH(QString, ends);
+    Item &item = m_qbt.items[kLantern];
+    item.state = state;
+    item.progress = state == QLatin1String("stalledUP") ? 1 : 0; // as qBittorrent says it (#415)
+    item.completed = completed;
+    item.reads = reads;
+    if (stopped)
+        m_qbt.stopped << kLantern;
+    start();
+    QSignalSpy outcomes(m_app->outcomes(), &omaseed::core::ActionOutcomes::currentChanged);
+    m_app->recheck({kLantern});
+    QTRY_COMPARE_WITH_TIMEOUT(asked(), words, 8000);
+    QTRY_COMPARE_WITH_TIMEOUT(m_qbt.items.value(kLantern).state, ends, 8000);
+    QTest::qWait(700);
+    QCOMPARE(asked(), words);
+    if (completed)
+        QCOMPARE(m_qbt.unread, QStringList());
+    QVERIFY(outcomes.count() > 0);
+    QCOMPARE(
+        story().contains(QStringLiteral("Checked 93 % in %1 | stays stopped").arg(m_qbt.savePath)),
+        reads < 1 && completed);
 }
 
 // docs/67 §2: found 0 → not-found (exit 5), found and files on the line, nothing sent.
