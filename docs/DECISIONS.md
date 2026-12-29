@@ -4894,3 +4894,6 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   one folder to one folder, never go in the same wave: the second waits while the first is with the
   server, and others go in its place. Torrents that share only some files still can: SF2's check would
   fail the second, not follow it.
+- **LM1** (completes C56 RF5). A plan's `move-back` lands its torrents as a `move` does, each in its own folder:
+  one of each that meet on a file are refused together, `lands-on-same-file`, in the same words. Two
+  moves back that meet aren't: what may refuse a way back is #417's open question.

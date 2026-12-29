@@ -313,6 +313,8 @@ private slots:
     void aDeleteWaitsToSeeWhereALocatePointed();
     void aFolderSpelledAnotherWayIsSeen_data();
     void aFolderSpelledAnotherWayIsSeen();
+    void aMoveBackAndAMoveMeetOnOneFile_data();
+    void aMoveBackAndAMoveMeetOnOneFile();
     void aMoveBackPointsAtTheFilesToo_data();
     void aMoveBackPointsAtTheFilesToo();
     void aDeleteKnowsWhereAMoveBackWent_data();
@@ -1170,6 +1172,52 @@ void TestAppAgentPlan::startWithALandedMove(const QString &from, QString *id)
     QVERIFY(QFile::copy(old, m_qbt.savePath + QStringLiteral("/Single.bin")));
     QTRY_COMPARE(m_app->engine()->torrents()->torrent(kSingle).savePath, m_qbt.savePath);
     *id = move->history().newest()->id;
+}
+
+void TestAppAgentPlan::aMoveBackAndAMoveMeetOnOneFile_data()
+{
+    QTest::addColumn<bool>("backFirst");
+    QTest::newRow("move back, then move") << true;
+    QTest::newRow("move, then move back") << false;
+}
+
+// #417: a move back lands its torrent's files as a move does. Two of a plan that would land on one
+// file are refused together, whichever line is the move back (C56 RF5).
+void TestAppAgentPlan::aMoveBackAndAMoveMeetOnOneFile()
+{
+    QFETCH(bool, backFirst);
+    const QString other = QString(40, QLatin1Char('d'));
+    const QString there = path(QStringLiteral("other"));
+    const QString before = path(QStringLiteral("before"));
+    Item item = m_qbt.items.value(kSingle);
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = before;
+    m_qbt.items.insert(other, item);
+    QVERIFY(writeFile(before + QStringLiteral("/Single.bin"), 50000));
+    QString id;
+    startWithALandedMove(there, &id);
+    QVERIFY(!id.isEmpty());
+    QVERIFY(QFile::remove(there + QStringLiteral("/Single.bin"))); // nothing there yet
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString back = QStringLiteral(R"({"action":"move-back","move":"%1"})").arg(id);
+    const QString move = QStringLiteral(R"({"action":"move","torrents":["%1"],"to":"%2"})")
+                             .arg(other.left(8), there);
+    const QJsonObject object =
+        run(*m_service,
+            planJson(QStringLiteral(R"({"lines":[%1,%2]})")
+                         .arg(backFirst ? back : move, backFirst ? move : back),
+                     true));
+    QVERIFY2(codeOf(object) == QLatin1String("lands-on-same-file"), qPrintable(messageOf(object)));
+    for (int line : {0, 1}) {
+        const QJsonObject torrent =
+            lineOf(object, line).value(QLatin1String("torrents")).toArray().first().toObject();
+        QCOMPARE(lineOf(object, line).value(QLatin1String("would")).toString(),
+                 QStringLiteral("refused"));
+        QCOMPARE(torrent.value(QLatin1String("code")).toString(),
+                 QStringLiteral("lands-on-same-file"));
+        QCOMPARE(torrent.value(QLatin1String("path")).toString(),
+                 there + QStringLiteral("/Single.bin"));
+    }
 }
 
 void TestAppAgentPlan::aMoveBackPointsAtTheFilesToo_data()

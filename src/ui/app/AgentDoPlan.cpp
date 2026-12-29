@@ -398,22 +398,28 @@ constexpr int kSeenWaitMs = 15000;
 bool AgentDo::planLanded(const std::shared_ptr<PlanRun> &run)
 {
     // C56 RF5 (#341): every move line's torrents where they'd land, across the plan, before
-    // anything is asked: two that meet on one file are refused together, with both lines.
+    // anything is asked: two that meet on one file are refused together, with both lines. A move
+    // back's torrents land too, each in its own folder (#417).
     if (run->landed)
         return true;
+    const auto goesBack = [&run](int line) {
+        return run->plan.lines.at(line).action == QLatin1String("move-back");
+    };
     QList<core::LandingFiles::Landing> landings;
     for (qsizetype i = 0; i < run->plan.lines.size(); ++i) {
         const AgentPlan::Line &line = run->plan.lines.at(i);
         const QJsonObject check = run->checks.value(i);
-        if (line.action != QLatin1String("move") || isFailure(check))
+        if ((line.action != QLatin1String("move") && !goesBack(int(i))) || isFailure(check))
             continue;
-        QStringList hashes;
-        for (const QJsonValue &value : resolved(check))
-            hashes << value.toObject().value(QStringLiteral("hash")).toString();
-        landings << landingsOf(hashes, line.to, int(i));
+        for (const QJsonValue &value : resolved(check)) {
+            const QJsonObject torrent = value.toObject();
+            landings << landingsOf({torrent.value(QStringLiteral("hash")).toString()},
+                                   torrent.value(QStringLiteral("to")).toString(line.to),
+                                   int(i));
+        }
     }
     bool pending = false;
-    const core::LandingFiles::Result found = landingClashes(landings, &pending);
+    core::LandingFiles::Result found = landingClashes(landings, &pending);
     if (pending) {
         planWait(
             run,
@@ -426,6 +432,10 @@ bool AgentDo::planLanded(const std::shared_ptr<PlanRun> &run)
     }
     run->landed = true;
     run->waits = 0;
+    // Only beside a move: whether a way back may be refused for another's files isn't ruled.
+    found.clashes.removeIf([&](const core::LandingFiles::Clash &clash) {
+        return goesBack(landings.at(clash.a).line) && goesBack(landings.at(clash.b).line);
+    });
     if (!found.clashes.isEmpty())
         refuseSameFile(sameFileRefused(landings, found.clashes), &run->checks);
     return true;
@@ -654,12 +664,13 @@ void AgentDo::planRefusals(const std::shared_ptr<PlanRun> &run)
     for (qsizetype i = 0; i < run->plan.lines.size(); ++i) {
         const QJsonObject check = run->checks.value(i);
         const AgentPlan::Line &line = run->plan.lines.at(i);
-        if (!isFailure(check) || codeOf(check) == QLatin1String("not-allowed") ||
-            line.torrents.isEmpty())
+        if (!isFailure(check) || codeOf(check) == QLatin1String("not-allowed"))
             continue;
         const QJsonArray failed = check.value(QStringLiteral("failed")).toArray();
         if (!failed.isEmpty()) {
             run->refused.insert(int(i), failed);
+        } else if (line.torrents.isEmpty()) {
+            continue; // a move back names its move, not its torrents
         } else if (line.torrents.size() == 1) {
             run->refused.insert(
                 int(i),
