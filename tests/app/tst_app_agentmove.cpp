@@ -79,6 +79,8 @@ struct Qbt
     /// #402: both seed, and one whose folder isn't where it points is in error; only the first
     /// poll is a full one, so a recheck isn't taken as cut.
     bool seeding = false;
+    /// A torrent whose files aren't where it points is never pointed elsewhere: no answer.
+    bool holdsRePoint = false;
     /// What its `stopped` filter answers: those a person stopped, in error or not.
     QStringList stopped;
 
@@ -165,6 +167,9 @@ struct Qbt
             for (const QString &hash :
                  form.queryItemValue(QStringLiteral("hashes")).split(QLatin1Char('|'))) {
                 const QString name = nameOf(hash);
+                if (holdsRePoint &&
+                    !QFileInfo::exists(savePath.value(hash) + QLatin1Char('/') + name))
+                    return httpResponse(500, "Internal Server Error", "");
                 QDir().rename(savePath.value(hash) + QLatin1Char('/') + name,
                               location + QLatin1Char('/') + name);
                 savePath.insert(hash, location);
@@ -290,6 +295,7 @@ private slots:
     void aMoveWhoseFilesLeftFails();
     void aSharedPairMovesTogether_data();
     void aSharedPairMovesTogether();
+    void aDeleteCountsWhereAPairsSecondOneGoes();
     void landingOnOneFileIsRefused();
     void aMovePausedForRoomEndedByAnAgent();
     void aCopyAlreadyThereIsUsed();
@@ -991,6 +997,52 @@ void TestAppAgentMove::aSharedPairMovesTogether()
     QCOMPARE(sent("/api/v2/torrents/start"), stopped ? 0 : 1);
     for (const QString &hash : {kLantern, kHarbour})
         QCOMPARE(m_app->engine()->torrents()->torrent(hash).savePath, music);
+    QVERIFY(QFile::exists(music + QStringLiteral("/Lantern Festival/a.flac")));
+}
+
+// #402: the first of a pair landed with the files and the second waits to be pointed at them, its
+// save path still where it was. A delete of the first with its files finds it all the same: the
+// window's confirm, an agent's, and the delete itself, which keeps them.
+void TestAppAgentMove::aDeleteCountsWhereAPairsSecondOneGoes()
+{
+    m_qbt.twins = true;
+    m_qbt.seeding = true;
+    m_qbt.holdsRePoint = true;
+    const QString music = m_home->path() + QStringLiteral("/music");
+    start();
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    omaseed::core::TorrentModel *torrents = m_app->engine()->torrents();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        torrents->torrent(kHarbour).name, QStringLiteral("Lantern Festival"), 5000);
+    QVERIFY(
+        m_app->move()->startSelection({kLantern, kHarbour}, music, QStringLiteral("oneFolder")));
+    const omaseed::core::MoveJob *job = m_app->move()->job();
+    QTRY_COMPARE_WITH_TIMEOUT(job->count(omaseed::core::MoveJob::Step::Pointing), 1, 8000);
+    const bool lanternFirst = m_qbt.savePath.value(kLantern) == music;
+    const QString first = lanternFirst ? kLantern : kHarbour;
+    const QString second = lanternFirst ? kHarbour : kLantern;
+    QCOMPARE(torrents->torrent(first).savePath, music);
+    QCOMPARE(torrents->torrent(second).savePath, m_qbt.lib);
+
+    // The window's confirm.
+    QVariantMap shared = m_app->sharedData({first}, true);
+    QTRY_VERIFY(!(shared = m_app->sharedData({first})).value(QStringLiteral("pending")).toBool());
+    QCOMPARE(shared.value(QStringLiteral("outside")).toStringList(), QStringList{second});
+
+    // An agent's: refused, the other named.
+    const QJsonObject object =
+        run(*m_service,
+            compact(QJsonObject{{QStringLiteral("action"), QStringLiteral("delete")},
+                                {QStringLiteral("torrents"), QJsonArray{first}}}));
+    QCOMPARE(codeOf(object), QStringLiteral("shares-files"));
+
+    // The delete itself, whatever was asked before it.
+    m_app->remove({first}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(sent("/api/v2/torrents/delete"), 1, 5000);
+    for (const Recorded &request : std::as_const(m_server->requests))
+        if (request.target.startsWith("/api/v2/torrents/delete"))
+            QVERIFY2(request.body.contains("deleteFiles=false"), request.body.constData());
+    QTest::qWait(200);
     QVERIFY(QFile::exists(music + QStringLiteral("/Lantern Festival/a.flac")));
 }
 

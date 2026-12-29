@@ -1,5 +1,7 @@
 #include "core/SharedData.hpp"
 
+#include "core/LandingFiles.hpp"
+
 #include <QSet>
 
 #include <algorithm>
@@ -49,6 +51,14 @@ sizeOnce(const QList<qsizetype> &members, const QList<SharedDataRow> &library, G
         total += size;
     return total;
 }
+
+/// Two torrents in one place, with what their paths there say; None isn't kept.
+struct Meeting
+{
+    SharedData::Relation relation;
+    const SharedDataRow *a;
+    const SharedDataRow *b;
+};
 
 QString absolutePath(const SharedDataRow &row, const QString &name)
 {
@@ -178,9 +188,24 @@ SharedData::Result SharedData::find(const QStringList &selected,
     Result result;
 
     QList<SharedDataRow> library = rows;
+    // Each one's other places (alsoAt), as rows of their own.
+    QHash<qsizetype, QList<SharedDataRow>> elsewhere;
+    for (qsizetype i = 0; i < library.size(); ++i) {
+        const SharedDataRow &row = library.at(i);
+        if (normalize(row.contentPath).isEmpty())
+            continue;
+        for (const QString &to : row.alsoAt) {
+            if (normalize(to) == normalize(row.savePath))
+                continue;
+            SharedDataRow there = row;
+            there.contentPath = LandingFiles::contentAt(row.savePath, row.contentPath, to);
+            there.savePath = to;
+            elsewhere[i] << there;
+        }
+    }
     if (placeOf) {
         QHash<QString, QString> places; // many torrents, few save paths
-        for (SharedDataRow &row : library) {
+        const auto place = [&](SharedDataRow &row) {
             const QString save = normalize(row.savePath);
             auto known = places.constFind(save);
             if (known == places.constEnd())
@@ -188,8 +213,41 @@ SharedData::Result SharedData::find(const QStringList &selected,
             row.savePlace = *known;
             row.contentPlace =
                 row.contentPath.isEmpty() ? QString() : placeOf(normalize(row.contentPath));
-        }
+        };
+        for (SharedDataRow &row : library)
+            place(row);
+        for (QList<SharedDataRow> &others : elsewhere)
+            for (SharedDataRow &row : others)
+                place(row);
     }
+    // Every place where the two meet.
+    const auto meetings = [&](qsizetype i, qsizetype j) {
+        QList<Meeting> found;
+        const auto look = [&found](const SharedDataRow &a, const SharedDataRow &b) {
+            if (const Relation relation = relate(a, b); relation != Relation::None)
+                found.append({relation, &a, &b});
+        };
+        look(library.at(i), library.at(j));
+        if (elsewhere.isEmpty())
+            return found;
+        const auto ofI = elsewhere.constFind(i);
+        const auto ofJ = elsewhere.constFind(j);
+        if (ofJ != elsewhere.cend())
+            for (const SharedDataRow &b : *ofJ)
+                look(library.at(i), b);
+        if (ofI != elsewhere.cend()) {
+            for (const SharedDataRow &a : *ofI) {
+                look(a, library.at(j));
+                if (ofJ != elsewhere.cend())
+                    for (const SharedDataRow &b : *ofJ)
+                        look(a, b);
+            }
+        }
+        return found;
+    };
+    const auto byPathAlone = [](const Meeting &one) {
+        return one.relation != Relation::NeedsFiles;
+    };
 
     QHash<QString, qsizetype> indexOf;
     for (qsizetype i = 0; i < library.size(); ++i)
@@ -210,25 +268,22 @@ SharedData::Result SharedData::find(const QStringList &selected,
     QSet<QString> missing;
 
     const auto shares = [&](qsizetype i, qsizetype j) {
-        const SharedDataRow &a = library.at(i);
-        const SharedDataRow &b = library.at(j);
-        switch (relate(a, b)) {
-        case Relation::None:
+        const QList<Meeting> met = meetings(i, j);
+        if (met.isEmpty())
             return false;
-        case Relation::Same:
-        case Relation::Nested:
+        if (std::any_of(met.cbegin(), met.cend(), byPathAlone))
             return true;
-        case Relation::NeedsFiles:
-            break;
-        }
-        const bool haveA = files.contains(a.hash);
-        const bool haveB = files.contains(b.hash);
+        const QString &a = library.at(i).hash;
+        const QString &b = library.at(j).hash;
+        const bool haveA = files.contains(a);
+        const bool haveB = files.contains(b);
         if (!haveA)
-            missing.insert(a.hash);
+            missing.insert(a);
         if (!haveB)
-            missing.insert(b.hash);
-        return haveA && haveB &&
-               filesOverlap(a, files.value(a.hash), b, files.value(b.hash), placeOf);
+            missing.insert(b);
+        return haveA && haveB && std::any_of(met.cbegin(), met.cend(), [&](const Meeting &one) {
+                   return filesOverlap(*one.a, files.value(a), *one.b, files.value(b), placeOf);
+               });
     };
 
     for (const qsizetype i : std::as_const(chosen)) {
@@ -293,12 +348,12 @@ SharedData::Result SharedData::find(const QStringList &selected,
     // C85 RC7: what each outside sharer has of the selection's data, once for those that share it
     // among themselves. A pair whose lists aren't known counts as not sharing, as above.
     const auto sharesNow = [&](qsizetype i, qsizetype j) {
-        const SharedDataRow &a = library.at(i);
-        const SharedDataRow &b = library.at(j);
-        const Relation relation = relate(a, b);
-        return relation == Relation::NeedsFiles
-                   ? filesOverlap(a, files.value(a.hash), b, files.value(b.hash), placeOf)
-                   : relation != Relation::None;
+        const QList<Meeting> met = meetings(i, j);
+        return std::any_of(met.cbegin(), met.cend(), [&](const Meeting &one) {
+            return byPathAlone(one) ||
+                   filesOverlap(
+                       *one.a, files.value(one.a->hash), *one.b, files.value(one.b->hash), placeOf);
+        });
     };
     QList<SharedDataRow> kept = library;
     Groups keptGroups(library.size());
@@ -311,15 +366,15 @@ SharedData::Result SharedData::find(const QStringList &selected,
         qint64 size = 0;
         for (const qsizetype i : std::as_const(chosen)) {
             const SharedDataRow &own = library.at(i);
-            const Relation relation = relate(own, theirs);
-            if (relation == Relation::None)
-                continue;
-            if (relation != Relation::NeedsFiles) {
+            const QList<Meeting> met = meetings(i, j);
+            if (std::any_of(met.cbegin(), met.cend(), byPathAlone)) {
                 size += std::min(own.size, theirs.size);
                 continue;
             }
-            const QList<qsizetype> both = filesOf(
-                theirs, names, pathsOf(own, files.value(own.hash), placeOf), placeOf, false);
+            QList<qsizetype> both;
+            for (const Meeting &one : met)
+                both += filesOf(
+                    *one.b, names, pathsOf(*one.a, files.value(own.hash), placeOf), placeOf, false);
             if (bytes.size() != names.size()) {
                 size += both.isEmpty() ? 0 : std::min(own.size, theirs.size);
                 continue;

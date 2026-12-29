@@ -2559,7 +2559,8 @@ public:
     /// known, and nothing may be deleted or moved on it. `fresh` forgets what was read before.
     Q_INVOKABLE QVariantMap sharedData(const QStringList &hashes, bool fresh = false);
     /// The same as if the torrents of `placed` (hash → save path) were already there: what an
-    /// agent's plan leaves for a later line (#389).
+    /// agent's plan leaves for a later line (#389). A move under way counts by itself, at both its
+    /// ends (filesAlsoAt).
     QVariantMap sharedDataPlaced(const QStringList &hashes,
                                  const QHash<QString, QString> &placed,
                                  bool fresh = false);
@@ -2610,9 +2611,9 @@ Q_SIGNALS:
 private:
     /// Reads where the library's folders are (#397) when they aren't known, or when the files of
     /// `hashes` must be looked for across a pool; true while that is awaited. Their own lists
-    /// that couldn't be read go in `unread`. `placed` as sharedDataPlaced takes it.
+    /// that couldn't be read go in `unread`. `library`: fileUsers(), as sharedDataPlaced places it.
     bool readSharedPlaces(const QStringList &hashes,
-                          const QHash<QString, QString> &placed,
+                          const QList<core::OwnershipTorrent> &library,
                           QStringList *unread);
     core::FilePlaces m_sharedPlaces;
     QSet<QString> m_sharedPlacesFor; ///< the torrents whose files were looked for across a pool
@@ -3548,6 +3549,9 @@ public:
     Q_INVOKABLE void checkDeleteFolders(const QStringList &hashes);
     /// The probe's localPathFor (C14 E11) as it is now, safe to call on a worker.
     core::FileOwnership::LocalFor ownershipLocalFor() const;
+    /// Where torrents' files are besides their save paths, for fileUsers(): the move under way
+    /// (MoveJob::filesAlsoAt).
+    QHash<QString, QStringList> filesAlsoAt() const;
 
 Q_SIGNALS:
     /// checkDeleteFolders' answer: "Also in their folders: 1 file not in any torrent (x.srt,

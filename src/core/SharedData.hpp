@@ -21,6 +21,9 @@ struct SharedDataRow
     /// known: the paths' text alone is compared then. find() fills them from its `placeOf`.
     QString savePlace = {};
     QString contentPlace = {};
+    /// The save paths where its files are too, or are about to be (OwnershipTorrent::alsoAt): it
+    /// shares data with whoever is there as well.
+    QStringList alsoAt = {};
 };
 
 /// Which torrents use the same data on disk (docs/26 §3, #28). qBittorrent does not know two

@@ -5,6 +5,7 @@
 #include "ui/app/App.hpp"
 
 #include "core/Format.hpp"
+#include "core/LandingFiles.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/RemovedKeep.hpp"
 #include "core/SharedData.hpp"
@@ -13,6 +14,7 @@
 #include "core/Version.hpp"
 #include "core/engines/qbt/AddAgainJob.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
+#include "ui/app/OwnershipRead.hpp"
 
 #include <QCoreApplication>
 #include <QSet>
@@ -282,7 +284,7 @@ FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
     input.contentLocal = m_freeSpace.localPathFor(torrent.contentPath);
     // Board 26's guard: what every other torrent of the library uses, and the folders all of
     // it is in, to compare by where they really are (C68, #398).
-    const TorrentModel *torrents = m_engine->torrents();
+    const QList<OwnershipTorrent> users = fileUsers(m_engine->torrents(), filesAlsoAt());
     QSet<QString> seen;
     const auto addFolder = [this, &input, &seen](const QString &serverPath) {
         if (serverPath.isEmpty() || seen.contains(serverPath))
@@ -291,8 +293,7 @@ FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
         if (const QString local = m_freeSpace.localPathFor(serverPath); !local.isEmpty())
             input.folders.append(local);
     };
-    for (int row = 0; row < torrents->count(); ++row) {
-        const Torrent &other = torrents->torrentAt(row);
+    for (const OwnershipTorrent &other : users) {
         addFolder(other.savePath);
         // Content outside the save path (the incomplete folder): the folder it is in.
         const QString content = SharedData::normalize(other.contentPath);
@@ -303,6 +304,13 @@ FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
         const QString local = m_freeSpace.localPathFor(other.contentPath);
         if (!local.isEmpty())
             input.sharedRoots.append(local);
+        for (const QString &also : other.alsoAt) {
+            addFolder(also);
+            const QString there = m_freeSpace.localPathFor(
+                LandingFiles::contentAt(other.savePath, other.contentPath, also));
+            if (!other.contentPath.isEmpty() && !there.isEmpty())
+                input.sharedRoots.append(there);
+        }
     }
     return input;
 }

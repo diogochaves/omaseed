@@ -17,8 +17,10 @@ constexpr int kFilesInFlight = 8;
 
 } // namespace
 
-OwnershipRead::OwnershipRead(const core::TorrentModel *torrents)
+QList<core::OwnershipTorrent> fileUsers(const core::TorrentModel *torrents,
+                                        const QHash<QString, QStringList> &alsoAt)
 {
+    QList<core::OwnershipTorrent> library;
     library.reserve(torrents->count());
     for (int row = 0; row < torrents->count(); ++row) {
         const core::Torrent &torrent = torrents->torrentAt(row);
@@ -28,9 +30,18 @@ OwnershipRead::OwnershipRead(const core::TorrentModel *torrents)
         out.savePath = torrent.savePath;
         out.contentPath = torrent.contentPath;
         out.size = torrent.size;
-        rowOf.insert(out.hash, library.size());
+        out.alsoAt = alsoAt.value(torrent.hash);
         library.append(out);
     }
+    return library;
+}
+
+OwnershipRead::OwnershipRead(const core::TorrentModel *torrents,
+                             const QHash<QString, QStringList> &alsoAt)
+    : library(fileUsers(torrents, alsoAt))
+{
+    for (qsizetype row = 0; row < library.size(); ++row)
+        rowOf.insert(library.at(row).hash, row);
 }
 
 void OwnershipRead::fill(const std::shared_ptr<OwnershipRead> &read,

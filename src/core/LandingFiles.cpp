@@ -8,9 +8,15 @@ namespace omaseed::core {
 
 QString LandingFiles::destinationContent(const Landing &landing)
 {
-    const QString to = SharedData::normalize(landing.to);
-    const QString save = SharedData::normalize(landing.source.savePath);
-    const QString content = SharedData::normalize(landing.source.contentPath);
+    return contentAt(landing.source.savePath, landing.source.contentPath, landing.to);
+}
+
+QString
+LandingFiles::contentAt(const QString &savePath, const QString &contentPath, const QString &folder)
+{
+    const QString to = SharedData::normalize(folder);
+    const QString save = SharedData::normalize(savePath);
+    const QString content = SharedData::normalize(contentPath);
     if (save.isEmpty() || !SharedData::isUnder(content, save) || content == save)
         return to;
     const QString below =

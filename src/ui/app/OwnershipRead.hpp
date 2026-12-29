@@ -21,11 +21,18 @@ class TorrentModel;
 
 namespace omaseed::app {
 
+/// Who may use a file: every torrent of `torrents`, each where its save path says and where its
+/// files are, or are about to be, besides (`alsoAt`, MoveJob::filesAlsoAt). The one library a
+/// delete, a plan and a move's source delete ask, the window's and an agent's; every file list
+/// still unknown.
+QList<core::OwnershipTorrent> fileUsers(const core::TorrentModel *torrents,
+                                        const QHash<QString, QStringList> &alsoAt);
+
 class OwnershipRead
 {
 public:
-    /// The library as `torrents` holds it now, every file list still unknown.
-    explicit OwnershipRead(const core::TorrentModel *torrents);
+    /// fileUsers() now.
+    OwnershipRead(const core::TorrentModel *torrents, const QHash<QString, QStringList> &alsoAt);
 
     QList<core::OwnershipTorrent> library;
     QHash<QString, qsizetype> rowOf; ///< hash → its index in `library`

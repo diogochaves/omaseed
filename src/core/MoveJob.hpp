@@ -402,6 +402,11 @@ public:
     const Entry *entry(const QString &hash) const;
     /// The hashes the job follows (to send, with the server, done): for ProblemLog::watchJob.
     QStringList hashes() const;
+    /// Where the files of its torrents are, or are about to be, besides the save path the server
+    /// says: hash → save paths. One that waits to follow the files another took (`rejoins`) has
+    /// them at its `to` already; one on its way has them at both ends. Whoever asks who uses a
+    /// file counts these too (OwnershipTorrent::alsoAt, DECISIONS C88 SW6).
+    QHash<QString, QStringList> filesAlsoAt() const;
     /// C56 RF7 (#325): what this job and the plans queued behind it still have to write, one
     /// {destination folder, bytes} per torrent not yet landed; a same-drive job writes nothing.
     QList<std::pair<QString, qint64>> promisedMoves() const;

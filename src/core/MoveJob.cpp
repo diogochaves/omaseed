@@ -1772,6 +1772,43 @@ QStringList MoveJob::hashes() const
     return out;
 }
 
+QHash<QString, QStringList> MoveJob::filesAlsoAt() const
+{
+    QHash<QString, QStringList> out;
+    for (const Entry &entry : m_entries) {
+        QStringList at;
+        switch (entry.step) {
+        case Step::Waiting:
+            // Paused, the first of a pair may have landed with nobody having looked yet.
+            if (entry.rejoins || isActive())
+                at << entry.to;
+            break;
+        case Step::Queued:
+        case Step::Moving:
+        case Step::Pointing:
+        case Step::Checking:
+            at << entry.to;
+            // A copy that checks short goes back to the one there (FT5).
+            if (!entry.rejoins)
+                at << entry.from;
+            break;
+        case Step::Short:
+            if (entry.backStage != 0)
+                at << entry.from;
+            break;
+        case Step::Failed:
+            if (entry.rejoins)
+                at << entry.to;
+            break;
+        default:
+            break;
+        }
+        if (!at.isEmpty())
+            out.insert(entry.hash, at);
+    }
+    return out;
+}
+
 int MoveJob::count(Step step) const
 {
     return int(std::count_if(m_entries.cbegin(), m_entries.cend(), [step](const Entry &entry) {

@@ -51,6 +51,8 @@ public:
     /// content path not under the save path (an incomplete download in a temporary folder) is
     /// taken as `to` itself, so its files settle it.
     static QString destinationContent(const Landing &landing);
+    static QString
+    contentAt(const QString &savePath, const QString &contentPath, const QString &to);
     /// Where `file` (a name as torrents/files gives it) lands.
     static QString destinationOf(const Landing &landing, const QString &file);
     /// The pairs of `landings` that land on one file. Two landings of one torrent, and torrents

@@ -24,6 +24,9 @@
 // Paths in and out are the server's, as it writes them ('/' separated, no trailing '/'): a
 // walked file is said under the server folder it was found in. Pure Qt Core.
 //
+// A torrent uses its files wherever they are or are about to be (OwnershipTorrent::alsoAt): asked
+// who uses a file, every such place counts. One owner too many keeps a file; one too few loses it.
+//
 // Paths are compared as text and, once readPlaces() ran, by where they really are (FilePlaces,
 // #397): a file another torrent reaches by another path is owned.
 //
@@ -69,6 +72,10 @@ struct OwnershipTorrent
     qint64 size = 0;     ///< bytes of the selected files (SharedData's sums)
     QList<OwnershipFile> files;
     bool filesKnown = false; ///< `files` is the engine's list (it may be empty)
+    /// The save paths where its files are besides `savePath`, or are about to be: a move under way,
+    /// a torrent still to be pointed at the files another took (MoveJob::filesAlsoAt). A file there
+    /// is used by it. Its own files and roots (filesOf, rootsOf) stay those of `savePath`.
+    QStringList alsoAt;
 };
 
 class FileOwnership
@@ -159,6 +166,9 @@ public:
     /// Whether one of them has files at or under the server path `path`, or may: its list is
     /// unknown and its content path holds `path`.
     bool isOutsideAt(const QString &path, const Outside &outside) const;
+    /// Whether `hash` uses the file at the server path `path`, or may (its list is unknown and
+    /// its content path holds it).
+    bool uses(const QString &hash, const QString &path) const;
     /// Whether the server path `path` is `folder` or under it, by text or by place.
     bool isAt(const QString &path, const QString &folder) const;
 
@@ -219,6 +229,14 @@ public:
 
 private:
     const OwnershipTorrent *find(const QString &hash) const;
+    /// A place where a torrent's files are, or are about to be: its save path first.
+    struct Spot
+    {
+        QString save;
+        QString content;
+    };
+    static QList<Spot> spotsOf(const OwnershipTorrent &torrent);
+    static QList<File> filesAt(const OwnershipTorrent &torrent, const QString &save);
     /// SharedData::find for `hash` alone, with every known file list.
     QStringList sharing(const QString &hash, bool needed) const;
     QString localOf(const QString &serverPath) const;

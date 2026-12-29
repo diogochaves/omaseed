@@ -94,6 +94,8 @@ private slots:
     void aHardLinkOfAnotherTorrentGoes();
     void aLooseFileAnotherTorrentUsesIsKept();
     void aThirdTorrentsFileStaysInAChain();
+    void aTorrentAboutToUseTheFilesKeepsThem_data();
+    void aTorrentAboutToUseTheFilesKeepsThem();
 };
 
 // The film's folder holds a subtitle no torrent has: kept, named; the film, its part file and
@@ -928,6 +930,54 @@ void TestDeleteKeeps::aThirdTorrentsFileStaysInAChain()
     const DeleteKeeps blind = DeleteKeeps::check(unseen, library, both, {});
     QCOMPARE(blind.left(), both);
     QCOMPARE(blind.torrents.last().leftReason(), DeleteKeeps::sharedReason());
+}
+
+// #402: the second of a pair still says /from, and is about to be pointed at the files the first
+// took to /to. A delete of the first keeps them, and so does a move that deletes its source there;
+// with its list unread, it is left alone.
+void TestDeleteKeeps::aTorrentAboutToUseTheFilesKeepsThem_data()
+{
+    QTest::addColumn<bool>("known");
+    QTest::newRow("its list read") << true;
+    QTest::newRow("its list unread") << false;
+}
+
+void TestDeleteKeeps::aTorrentAboutToUseTheFilesKeepsThem()
+{
+    QFETCH(const bool, known);
+    QTemporaryDir dir;
+    const QString to = dir.filePath(QStringLiteral("to"));
+    const QString from = dir.filePath(QStringLiteral("from"));
+    const QString far = dir.filePath(QStringLiteral("far"));
+    const QString song = QStringLiteral("Album/1.flac");
+    write(to + QLatin1Char('/') + song, 100);
+    write(far + QLatin1Char('/') + song, 100);
+    const QList<OwnershipFile> files{{song, 100, 100}};
+    OwnershipTorrent second = torrent(
+        QStringLiteral("b"), QStringLiteral("Album"), from, known ? files : QList<OwnershipFile>());
+    second.filesKnown = known;
+    second.alsoAt = {to};
+    QList<OwnershipTorrent> library{
+        torrent(QStringLiteral("a"), QStringLiteral("Album"), to, files), second};
+    const FileOwnership ownership(library, same());
+    const QStringList first{QStringLiteral("a")};
+    QCOMPARE(ownership.sharesWith(first.constFirst()), QStringList{QStringLiteral("b")});
+    QCOMPARE(ownership.missingFilesForDelete(first),
+             known ? QStringList() : QStringList{QStringLiteral("b")});
+    const DeleteKeeps check = DeleteKeeps::check(ownership, library, first, {});
+    QVERIFY(check.left().isEmpty());
+    QCOMPARE(check.keeping(), first); // never the engine's delete
+    DeleteKeeps::deleteOwn(library, first, same());
+    QVERIFY(QFile::exists(to + QLatin1Char('/') + song));
+
+    // The first used a copy in /far and its source, in /to, would go.
+    library[0].savePath = far;
+    library[0].contentPath = far + QStringLiteral("/Album");
+    const DeleteKeeps::SourceDeleted source =
+        DeleteKeeps::deleteSource(first.constFirst(), to, far, files, library, same(), {}, {}, {});
+    QCOMPARE(source.files, 0);
+    QCOMPARE(source.sharedWith, QStringList{QStringLiteral("Album")});
+    QVERIFY(QFile::exists(to + QLatin1Char('/') + song));
 }
 
 QTEST_GUILESS_MAIN(TestDeleteKeeps)

@@ -79,7 +79,7 @@ void AgentService::files(const QString &options, Reply reply)
         }
     }
 
-    auto read = std::make_shared<OwnershipRead>(m_app->engine()->torrents());
+    auto read = std::make_shared<OwnershipRead>(m_app->engine()->torrents(), m_app->filesAlsoAt());
 
     const QString under = core::SharedData::normalize(parsed.options.under);
     // Where the library's folders really are (DECISIONS C68, #398), once read.

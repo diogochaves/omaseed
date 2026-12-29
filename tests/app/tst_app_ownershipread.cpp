@@ -39,7 +39,7 @@ void TestAppOwnershipRead::aClientGoneMidReadFails()
     server.hold = true; // the lists never come back
     QPointer<QbtEngine> client = new QbtEngine;
     client->setBaseUrl(server.url());
-    auto read = std::make_shared<OwnershipRead>(&model);
+    auto read = std::make_shared<OwnershipRead>(&model, QHash<QString, QStringList>());
     std::optional<bool> answer;
     int answers = 0;
     OwnershipRead::fill(read,
@@ -64,7 +64,7 @@ void TestAppOwnershipRead::noClientFails()
 {
     TorrentModel model;
     model.applyFullUpdate({TorrentPatch(QStringLiteral("aaaa"))});
-    auto read = std::make_shared<OwnershipRead>(&model);
+    auto read = std::make_shared<OwnershipRead>(&model, QHash<QString, QStringList>());
     std::optional<bool> answer;
     OwnershipRead::fill(
         read, nullptr, this, {QStringLiteral("aaaa")}, [&answer](bool ok) { answer = ok; });
@@ -75,7 +75,7 @@ void TestAppOwnershipRead::noClientFails()
 void TestAppOwnershipRead::nothingToReadIsAnswered()
 {
     TorrentModel model;
-    auto read = std::make_shared<OwnershipRead>(&model);
+    auto read = std::make_shared<OwnershipRead>(&model, QHash<QString, QStringList>());
     std::optional<bool> answer;
     OwnershipRead::fill(
         read, nullptr, this, {QStringLiteral("zzzz")}, [&answer](bool ok) { answer = ok; });

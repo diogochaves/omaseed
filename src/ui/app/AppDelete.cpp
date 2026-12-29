@@ -11,6 +11,7 @@
 #include "core/SharedData.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
+#include "ui/app/MoveController.hpp"
 #include "ui/app/OwnershipRead.hpp"
 
 #include <QPointer>
@@ -30,6 +31,12 @@ core::FileOwnership::LocalFor App::ownershipLocalFor() const
         [probe = m_freeSpace](const QString &serverPath) { return probe.localPathFor(serverPath); };
 }
 
+QHash<QString, QStringList> App::filesAlsoAt() const
+{
+    const MoveJob *job = m_move == nullptr ? nullptr : m_move->job();
+    return job == nullptr ? QHash<QString, QStringList>() : job->filesAlsoAt();
+}
+
 void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked done)
 {
     const TorrentModel *model = m_engine->torrents();
@@ -44,7 +51,7 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
             SharedData::normalize(torrent.downloadPath) != SharedData::normalize(torrent.savePath))
             elsewhere.insert(hash);
     }
-    auto read = std::make_shared<OwnershipRead>(model);
+    auto read = std::make_shared<OwnershipRead>(model, filesAlsoAt());
     QPointer<App> self(this);
     QPointer<QObject> guard(context);
     // Their own lists first: their roots come from them. Then where the library's folders really

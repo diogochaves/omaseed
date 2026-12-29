@@ -49,6 +49,7 @@ private slots:
     void findWithNothingSharedIsEmpty();
     void findCountsWhatOutsideSharersKeep();
     void findCountsOnlyTheFilesALoosePackShares();
+    void findMeetsATorrentWhereItsFilesAreAboutToBe();
 };
 
 void TestSharedData::normalizeTrimsAndReadsBackslashes()
@@ -292,6 +293,40 @@ void TestSharedData::findCountsOnlyTheFilesALoosePackShares()
     QCOMPARE(result.keptSize, qint64(200));
     result = SharedData::find(list({"a", "c"}), library, files);
     QCOMPARE(result.keptSize, qint64(300));
+}
+
+// #402: a torrent on its way to another folder shares with whoever is there too, a loose pack by
+// its file list; the sums as if it were there.
+void TestSharedData::findMeetsATorrentWhereItsFilesAreAboutToBe()
+{
+    QList<SharedDataRow> library = {
+        row("a", "/to", "/to/Album", 100),
+        row("b", "/from", "/from/Album", 100),
+        row("c", "/to", "/to", 300),
+        row("d", "/from", "/from", 200),
+        row("e", "/from", "/from/Other", 50),
+    };
+    QHash<QString, QStringList> files;
+    for (const char *one : {"a", "b"})
+        files.insert(QString::fromUtf8(one), list({"Album/1.flac"}));
+    files.insert(QStringLiteral("c"), list({"X.mkv", "Y.mkv"}));
+    files.insert(QStringLiteral("d"), list({"X.mkv"}));
+    files.insert(QStringLiteral("e"), list({"Other/1.flac"}));
+    QVERIFY(SharedData::find(list({"a", "c"}), library, files).outside.isEmpty());
+    for (qsizetype i : {1, 3, 4})
+        library[i].alsoAt = list({"/to"});
+    for (const SharedData::PlaceOf &placeOf :
+         {SharedData::PlaceOf(), SharedData::PlaceOf([](const QString &path) { return path; })}) {
+        const SharedData::Result result =
+            SharedData::find(list({"a", "c"}), library, files, placeOf);
+        QCOMPARE(result.outside, list({"b", "d"}));
+        QCOMPARE(result.outsideOf.value(QStringLiteral("a")), list({"b"}));
+        QCOMPARE(result.outsideOf.value(QStringLiteral("c")), list({"d"}));
+        QCOMPARE(result.diskSizeWithOutside, qint64(400));
+        QCOMPARE(result.keptSize, qint64(300));
+        // And the other way round.
+        QCOMPARE(SharedData::find(list({"b"}), library, files, placeOf).outside, list({"a"}));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestSharedData)

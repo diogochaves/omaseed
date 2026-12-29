@@ -306,19 +306,7 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
     const auto ownersOf = [&](const QString &server) {
         QStringList names;
         for (const OwnershipTorrent &other : library) {
-            if (other.hash == hash)
-                continue;
-            const QList<FileOwnership::File> theirs = ownership.filesOf(other.hash);
-            const bool owns =
-                other.filesKnown
-                    ? std::any_of(theirs.cbegin(),
-                                  theirs.cend(),
-                                  [&](const FileOwnership::File &file) {
-                                      return file.path == server || ownership.placeOf(file.path) ==
-                                                                        ownership.placeOf(server);
-                                  })
-                    : ownership.isAt(server, ownership.contentPath(other.hash));
-            if (owns)
+            if (other.hash != hash && ownership.uses(other.hash, server))
                 names << other.name;
         }
         return names;

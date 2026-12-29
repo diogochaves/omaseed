@@ -313,6 +313,9 @@ class TestMoveJob : public QObject
         m_library.add(1, kMiB);
         poll();
         QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        // Its copy at the source is the one it goes back to; once home, there is nothing more to
+        // say.
+        QCOMPARE(m_job->filesAlsoAt().value(hashOf(1)), (QStringList{kTo, kRoot}));
         pointCopy(1);
         checkingPoll(1, 0.9);
         wait(1);
@@ -321,6 +324,7 @@ class TestMoveJob : public QObject
         poll();
         QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
         QCOMPARE(m_job->entry(hashOf(1))->backStage, 1);
+        QCOMPARE(m_job->filesAlsoAt().value(hashOf(1)), QStringList{kRoot});
     }
 
 private slots:
@@ -862,6 +866,35 @@ private slots:
         QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Pointing);
         QCOMPARE(m_pointed.size(), 1);
         QCOMPARE(m_pointed.constFirst(), qMakePair(QStringList({hashOf(3)}), kTo));
+    }
+
+    void whereTheFilesAreIsSaidAheadOfTheSavePath()
+    {
+        // #402: who uses a file counts a torrent where its files are, or are about to be.
+        using Places = QHash<QString, QStringList>;
+        m_library.add(1, kMiB);
+        m_library.add(2, kMiB);
+        poll();
+        probePair(1);
+        QVERIFY(m_job->filesAlsoAt().isEmpty());
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        QCOMPARE(m_job->filesAlsoAt(), (Places{{hashOf(1), {kTo, kRoot}}, {hashOf(2), {kTo}}}));
+        // The first lands while the job is paused: nobody has looked for the second's files yet.
+        m_job->pause();
+        m_library.land(1);
+        m_library.state(2, QStringLiteral("error"));
+        poll();
+        QVERIFY(!m_job->entry(hashOf(2))->rejoins);
+        QCOMPARE(m_job->filesAlsoAt(), (Places{{hashOf(2), {kTo}}}));
+        m_job->resume();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Pointing);
+        QCOMPARE(m_job->filesAlsoAt(), (Places{{hashOf(2), {kTo}}}));
+        rejoined();
+        QCOMPARE(m_job->filesAlsoAt(), (Places{{hashOf(2), {kTo}}}));
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        QVERIFY(m_job->filesAlsoAt().isEmpty());
     }
 
     void aSharerThatChecksShortStaysThere()

@@ -10,6 +10,7 @@
 #include "core/ErrorWords.hpp"
 #include "core/Format.hpp"
 #include "core/FreeSpace.hpp"
+#include "core/LandingFiles.hpp"
 #include "core/SharedData.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
@@ -391,21 +392,27 @@ QStringList MoveController::ownedLocalPaths() const
     QStringList owned;
     if (m_hooks.probe == nullptr)
         return owned;
+    const QHash<QString, QStringList> alsoAt =
+        m_job == nullptr ? QHash<QString, QStringList>() : m_job->filesAlsoAt();
     for (const core::Torrent &torrent : library()) {
         const QString save = SharedData::normalize(torrent.savePath);
         const QString content = SharedData::normalize(torrent.contentPath);
         if (!content.isEmpty() && content != save) {
-            const QString local = m_hooks.probe->localPathFor(content);
-            if (!local.isEmpty())
-                owned << local;
+            QStringList at{content};
+            for (const QString &to : alsoAt.value(torrent.hash))
+                at << core::LandingFiles::contentAt(save, content, to);
+            for (const QString &path : std::as_const(at))
+                if (const QString local = m_hooks.probe->localPathFor(path); !local.isEmpty())
+                    owned << local;
             continue;
         }
         // One saved elsewhere by its text may be here by another path (#397): scanLoose().
-        for (const QString &file : m_files.value(torrent.hash)) {
-            const QString local = m_hooks.probe->localPathFor(FolderTree::join(save, file));
-            if (!local.isEmpty())
-                owned << local;
-        }
+        for (const QString &at : QStringList{save} + alsoAt.value(torrent.hash))
+            for (const QString &file : m_files.value(torrent.hash)) {
+                const QString local = m_hooks.probe->localPathFor(FolderTree::join(at, file));
+                if (!local.isEmpty())
+                    owned << local;
+            }
     }
     return owned;
 }

@@ -4934,6 +4934,13 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   pair whose first landed, before the end or after it, still goes to their files, and the move is ended
   then. Ended while stuck, it is ended at once; if the first lands later with the summary still open, the
   second follows it.
+- **SW6** (completes C55 SF1, C56 RF2 and C68, with #402). Who uses a file is asked of one library
+  (`fileUsers`): every torrent at its save path, and at each place where a move under way has its files or
+  is taking them (`MoveJob::filesAlsoAt`): at both ends while it goes, at the target alone for the
+  second of a pair, whose files are there before its save path says so. The window's delete confirm, an
+  agent's delete and plan, the delete itself, "Free the space…", a move's loose files and its source
+  delete all ask there. A torrent that hasn't left yet counts at its target too: one owner too many keeps a
+  file for the length of the move, one too few loses it.
 - **LM1** (completes C56 RF5). A plan's `move-back` lands its torrents as a `move` does, each in its own folder:
   one of each that meet on a file are refused together, `lands-on-same-file`, in the same words. Two
   moves back that meet aren't: what may refuse a way back is #417's open question.
