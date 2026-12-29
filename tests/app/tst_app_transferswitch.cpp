@@ -15,6 +15,7 @@
 #include "core/TarArchive.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
+#include "core/engines/qbt/ServerPreferences.hpp"
 #include "core/engines/qbt/TorrentsImport.hpp"
 #include "ui/app/App.hpp"
 #include "ui/app/MoveController.hpp"
@@ -152,6 +153,8 @@ private slots:
     void aMoveWaitingForItsListEndsWithItsServer();
     void aMoveWaitingForItsListEndsWithAnEdit();
     void aServersRemovalSaysTheMoveItEnded();     // #403
+    void aSwitchAnswersAChangeOnItsWay_data();    // #403
+    void aSwitchAnswersAChangeOnItsWay();         // #403
     void anAddBackCutOffSaysWhatToDo();           // #403
     void aNewNameKeepsWhatRuns();                 // C85 RC5
     void aNewNameKeepsAMoveWaitingForItsList();   // C85 RC5
@@ -654,6 +657,44 @@ void TestAppTransferSwitch::aServersRemovalSaysTheMoveItEnded()
     QTRY_VERIFY_WITH_TIMEOUT(app.engine()->globalState()->connected(), 5000);
     QCOMPARE(app.outcomes()->current().value(QStringLiteral("headline")).toString(),
              QStringLiteral("Single.bin didn't move"));
+    app.engine()->stop();
+}
+
+void TestAppTransferSwitch::aSwitchAnswersAChangeOnItsWay_data()
+{
+    QTest::addColumn<bool>("taken"); // the change is in, and only its read-back on its way
+    QTest::newRow("the change") << false;
+    QTest::newRow("its read-back") << true;
+}
+
+// #403: a settings import and an agent's queueing wait for the answer to a change of the server's
+// settings: a switch before it came is one too.
+void TestAppTransferSwitch::aSwitchAnswersAChangeOnItsWay()
+{
+    QFETCH(bool, taken);
+    App app;
+    QVERIFY(startOnFirst(app));
+    QTRY_VERIFY_WITH_TIMEOUT(app.serverPrefs()->isLoaded(), 5000);
+    QSignalSpy posted(app.serverPrefs(), &ServerPreferences::posted);
+    QSignalSpy applied(app.serverPrefs(), &ServerPreferences::applied);
+    QSignalSpy failed(app.serverPrefs(), &ServerPreferences::applyFailed);
+    if (taken)
+        connect(app.serverPrefs(), &ServerPreferences::posted, this, [this]() {
+            m_first->server.hold = true;
+        });
+    else
+        m_first->server.hold = true;
+    m_first->posts.clear();
+    app.serverPrefs()->apply({{QStringLiteral("max_uploads"), 77}});
+    if (taken)
+        QTRY_COMPARE_WITH_TIMEOUT(posted.count(), 1, 5000);
+    else
+        QTRY_VERIFY_WITH_TIMEOUT(m_first->posts.contains("app/setPreferences"), 5000);
+    QTest::qWait(100);
+    QCOMPARE(applied.count() + failed.count(), 0);
+    QVERIFY(switchTo(app, m_secondId));
+    QCOMPARE(applied.count(), taken ? 1 : 0);
+    QCOMPARE(failed.count(), taken ? 0 : 1);
     app.engine()->stop();
 }
 
