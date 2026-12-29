@@ -255,6 +255,8 @@ private slots:
     void bothInOneDeleteAskThenDeleteWithFiles();
     void dryRunSendsNothing();
     void freedBesideTheSize();
+    void anUnfinishedFilesBytesAreCounted_data();
+    void anUnfinishedFilesBytesAreCounted();
     void otherFilesInTheFolderAreKept();
     void anUnseenFolderIsSaid();
     void aPlansAskSaysAFolderIsUnseen();
@@ -569,6 +571,35 @@ void TestAppAgentDelete::freedBesideTheSize()
                  .endsWith(QStringLiteral("with their files, %1 freed (%2 by their size)")
                                .arg(Format::size(held), Format::size(50000 + 4226))),
              qPrintable(object.value(QLatin1String("outcome")).toString()));
+}
+
+void TestAppAgentDelete::anUnfinishedFilesBytesAreCounted_data()
+{
+    QTest::addColumn<QString>("suffix");
+    QTest::newRow("qBittorrent's") << QStringLiteral(".!qB");
+    QTest::newRow("Transmission's") << QStringLiteral(".part");
+}
+
+// #401: an unfinished file is on disk by the name its engine gives it until it is done: its bytes
+// go with the delete, so they are in what it frees.
+void TestAppAgentDelete::anUnfinishedFilesBytesAreCounted()
+{
+    QFETCH(QString, suffix);
+    const QString single = m_qbt.savePath + QStringLiteral("/Single.bin") + suffix;
+    write(single, 20000);
+    const qint64 held = LocateCheck::statSpaceLocal(single)->allocated;
+    QVERIFY(held > 0);
+    start();
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->freeSpaceProbe().seesServerDisks(), 5000);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QJsonObject dry = run(*m_service, deleteJson({kSingle}, true));
+    QVERIFY2(codeOf(dry).isEmpty(), qPrintable(messageOf(dry)));
+    QCOMPARE(dry.value(QLatin1String("freed")).toInteger(), held);
+    QVERIFY2(dry.value(QLatin1String("outcome"))
+                 .toString()
+                 .contains(QStringLiteral("%1 of files deleted for good (%2 by their size)")
+                               .arg(Format::size(held), Format::size(50000))),
+             qPrintable(dry.value(QLatin1String("outcome")).toString()));
 }
 
 // C56 RF2 (#346): a file no torrent has, in the folder of a torrent being deleted (a subtitle

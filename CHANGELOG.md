@@ -28,6 +28,8 @@ before it will tag a release.
   already there may be replaced.
 - An agent's plan that moves a torrent back and then deletes another one could delete the files the first
   had just gone back to. Such a plan is now refused, and the delete looks again when its turn comes.
+- An agent's question to delete a torrent says the bytes its unfinished files hold on disk too. Before, a
+  half done download read as "no file on disk to delete".
 
 ## v0.30.2 — 2026-12-23
 

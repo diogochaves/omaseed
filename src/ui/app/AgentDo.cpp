@@ -3597,15 +3597,21 @@ void AgentDo::deleteMeasured(const QString &json,
             if (local.isEmpty())
                 continue;
             for (const core::ContentFile &file : files.value(hash)) {
-                const QString path = local + QLatin1Char('/') + file.path;
-                if (!allocated.contains(path)) {
-                    const std::optional<core::LocateCheck::Space> space =
-                        core::LocateCheck::statSpaceLocal(path);
-                    if (!space)
-                        continue;
-                    allocated.insert(path, space->allocated);
+                // #401: an unfinished file is there by the name its engine gives it until it is
+                // done, on every engine as `do remove` looks for it (C68 FP11).
+                for (const char *suffix : {"", ".!qB", ".part"}) {
+                    const QString path =
+                        local + QLatin1Char('/') + file.path + QLatin1String(suffix);
+                    if (!allocated.contains(path)) {
+                        const std::optional<core::LocateCheck::Space> space =
+                            core::LocateCheck::statSpaceLocal(path);
+                        if (!space)
+                            continue;
+                        allocated.insert(path, space->allocated);
+                    }
+                    pathsOf[hash] << path;
+                    break;
                 }
-                pathsOf[hash] << path;
             }
         }
     }

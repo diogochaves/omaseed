@@ -4872,3 +4872,5 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **PB2** (completes C68 FP10). At its turn a `delete` or `move` line also counts the moves and moves
   back that ran before it in the plan, by where they go. It doesn't wait for them to land: one may be
   queued behind another or copy for hours, and that line would only have waited to be refused.
+- **SZ1** (completes C56 RF3 with C68 FP11). What `do delete` says it frees counts an unfinished file by
+  its NAME.!qB or NAME.part where NAME isn't there, on every engine.
