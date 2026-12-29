@@ -33,6 +33,8 @@
 # own qBittorrent. On that second box, after the add before the list, the Sampler's .torrent is
 # added from the add window with sampler.mkv unticked (#181): its priority 0 on the server, the
 # file never written, then taken off; OMASEED_MAGNET_WALK_FROM=unticked runs that step alone.
+# Before it, both add sheets at once (#408): the main window's waits for a list nobody has while the
+# add window gets the Sampler's and closes; =both runs that step alone.
 #
 #   scripts/dev/magnet-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                               # OUT_DIR/index.md says what to look for in each
@@ -661,6 +663,46 @@ never_written() {
     omabox run -b "$BOX" -- sh -c '[ ! -e "$1" ] || [ "$(stat -c %b "$1")" = 0 ]' _ "$1"
 }
 box_has_file() { omabox run -b "$BOX" -- test -s "$1"; }
+# #408 (DECISIONS C90): both add sheets open at once, each on its own magnet, on a box with its own
+# qBittorrent. The main window's waits for a list nobody has; the add window opens on workspace 3
+# with the Sampler's, gets its list, and closes. The main sheet's wait goes on to its own "may
+# never come". Nothing is added. The lookup's clock runs 6 times faster.
+BOTH_NAME="omaseed-both"
+both_magnet() {
+    printf 'magnet:?xt=urn:btih:%040d&dn=%s&tr=%s' 6807 "$BOTH_NAME" "$(url_quote "$GUESS_TRACKER" "")"
+}
+# main_shows TEXT: until the main window's tree holds TEXT.
+main_shows() {
+    for _ in $(seq 1 60); do
+        omabox tree -b "$BOX" --window "title:^omaseed\$" --find "$1" >/dev/null 2>&1 && return 0
+        sleep 0.25
+    done
+    return 1
+}
+main_sheet_gone() { ! omabox tree -b "$BOX" --window "title:^omaseed\$" --find "$BOTH_NAME" >/dev/null 2>&1; }
+both_step() {
+    local ws magnet
+    magnet="$(seeder_field "$PUBLIC" magnet_uri)"
+    [ -n "$magnet" ] || { echo "the seeder lacks $PUBLIC: run scripts/dev/swarm.sh seed" >&2; exit 1; }
+    ws="$(win main workspace)"
+    open_in_box "$(both_magnet)"
+    check "two sheets: the main window's read its magnet" main_shows "$BOTH_NAME"
+    check "two sheets: it waits for its list" main_shows "No peer has sent the file list yet"
+    go_to_ws 3
+    sleep 1 # the main window has lost the keyboard: the next add opens where the walk is (C35)
+    open_in_box "$magnet"
+    check "two sheets: the Sampler's opened the add window" add_shows "$PUBLIC"
+    check "two sheets: the add window has its own list" add_shows "sampler.mkv"
+    step "Two sheets at once" "Workspace 3: the add window for $PUBLIC with its list (README.txt, sampler.mkv, sampler.srt). The main window's sheet, on workspace $ws, still waits for $BOTH_NAME's."
+    check "two sheets: the add window closed" cancel_add
+    go_to_ws "$ws"
+    check "two sheets: the main sheet's own wait went on (#408)" main_shows "The file list may never come"
+    step "The main sheet's own wait" "Workspace $ws: the main window's sheet for $BOTH_NAME, Files \"no list after 1 min …\" in yellow: its lookup went on beside the add window's, and after it closed."
+    keys Escape
+    sleep 1
+    check "two sheets: escape closed the main window's" main_sheet_gone
+}
+
 unticked_step() {
     local hash dir
     hash="$(seeder_field "$PUBLIC" hash)"
@@ -722,7 +764,8 @@ finish_walk() {
 cleanup() {
     [ -z "$OUT" ] || "$repo/scripts/dev/look.sh" "$OUT" || true  # copies to Read (#251)
     if [ "${OMASEED_MAGNET_WALK_FROM:-}" = program ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = guess ] ||
-        [ "${OMASEED_MAGNET_WALK_FROM:-}" = wait ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = unticked ]; then
+        [ "${OMASEED_MAGNET_WALK_FROM:-}" = wait ] || [ "${OMASEED_MAGNET_WALK_FROM:-}" = unticked ] ||
+        [ "${OMASEED_MAGNET_WALK_FROM:-}" = both ]; then
         [ "$INTERACTIVE" = 1 ] || omabox down -b "$BOX" >/dev/null 2>&1 || true
         return 0
     fi
@@ -751,9 +794,9 @@ cleanup() {
 trap cleanup EXIT
 
 # OMASEED_MAGNET_WALK_FROM=program|guess|wait: one of board 68's steps alone, on a box with its
-# own qBittorrent; =unticked: #181's .torrent with a file unticked, the same way (app-box.sh --qbt --handlers); the playground is left as it is.
+# own qBittorrent; =both: #408's two sheets at once; =unticked: #181's .torrent with a file unticked, the same way (app-box.sh --qbt --handlers); the playground is left as it is.
 case "${OMASEED_MAGNET_WALK_FROM:-}" in
-program | guess | wait | unticked)
+program | guess | wait | unticked | both)
     BOX="${OMASEED_MAGNET_BOX:-magnet-walk}-qbt"
     omabox down -b "$BOX" >/dev/null 2>&1 || true
     if [ "$INTERACTIVE" = 0 ]; then
@@ -764,7 +807,7 @@ program | guess | wait | unticked)
     fi
     program_args=(up -b "$BOX" --qbt --handlers)
     [ "$INTERACTIVE" = 1 ] && program_args+=(--interactive)
-    if [ "$OMASEED_MAGNET_WALK_FROM" = wait ]; then
+    if [ "$OMASEED_MAGNET_WALK_FROM" = wait ] || [ "$OMASEED_MAGNET_WALK_FROM" = both ]; then
         OMASEED_LOOKUP_CLOCK_SCALE=6 "$repo/scripts/dev/app-box.sh" "${program_args[@]}" >/dev/null
     else
         "$repo/scripts/dev/app-box.sh" "${program_args[@]}" >/dev/null
@@ -776,6 +819,7 @@ program | guess | wait | unticked)
     guess) guess_step ;;
     wait) wait_step ;;
     unticked) unticked_step ;;
+    both) both_step ;;
     esac
     finish_walk
     exit 0
@@ -1162,6 +1206,9 @@ gone_from_app() {
 }
 check "and off the app's list" gone_from_app
 step "An add before the list" "The sheet is gone; Public Domain Sampler was a row, seeding, before the walk took it off again: the table is empty and the app is connected (the server is up)."
+
+# 5b'. #408: both add sheets at once, each on its own magnet.
+both_step
 
 # 5c. #181: the Sampler's .torrent added from the add window with sampler.mkv unticked, then
 # taken off again; the main window back and the Sampler off its list before step 6.

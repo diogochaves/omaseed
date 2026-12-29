@@ -1718,12 +1718,17 @@ TestCase {
         const other = "magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next";
         const first = createTemporaryObject(addSheetComponent, testCase);
         first.openWith(testCase.freshMagnet, "clipboard");
-        const second = createTemporaryObject(addSheetComponent, testCase);
+        const second = createTemporaryObject(addSheetComponent, testCase, {
+                                                 "addFiles": App.windowAddFiles,
+                                                 "lookup": Qt.binding(() => App.windowAddLookup)
+                                             });
         second.openWith(other, "clipboard");
-        compare(App.addLookup.source, other);
+        compare(App.addLookup.source, testCase.freshMagnet);
+        compare(App.windowAddLookup.source, other);
         first.sourceField.text = "";
-        compare(App.addLookup.phase, "quiet");
-        compare(App.addLookup.source, other);
+        compare(App.addLookup.phase, "idle");
+        compare(App.windowAddLookup.phase, "quiet");
+        compare(App.windowAddLookup.source, other);
 
         // The first one's add goes out, the second one shows its magnet, the answer comes.
         first.sourceField.text = testCase.freshMagnet;
@@ -1731,13 +1736,14 @@ TestCase {
         first.submit(false);
         second.sourceField.text = "";
         second.sourceField.text = other;
-        compare(App.addLookup.source, other);
+        compare(App.windowAddLookup.source, other);
         first.finish(true, "");
         compare(first.opened, false);
-        compare(App.addLookup.phase, "quiet");
-        compare(App.addLookup.source, other);
-        second.dismiss();
         compare(App.addLookup.phase, "idle");
+        compare(second.lookup.phase, "quiet");
+        compare(second.lookup.source, other);
+        second.dismiss();
+        compare(App.windowAddLookup.phase, "idle");
     }
 
     // #241: a magnet typed key by key is valid from its hash on, before its trackers are in;
@@ -1758,7 +1764,7 @@ TestCase {
         for (let i = hashEnd + 1; i <= magnet.length; ++i)
             sheet.sourceField.text = magnet.slice(0, i);
         compare(App.addLookup.phase, "idle");
-        tryCompare(App.addLookup, "phase", "quiet", 3000);
+        tryVerify(() => App.addLookup.phase === "quiet", 3000);
         compare(App.addLookup.source, magnet);
 
         // Pasted whole, it is asked at once.

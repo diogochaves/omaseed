@@ -4707,7 +4707,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** Q9 an
   still waits for it. A refusal no open sheet waits for is said in the main window's footer, also
   when a sheet there holds another torrent by then.
 - **AD2.** The main window's sheet and the add window's each have their own files, with their choices and
-  new names. Tree or flat stays one choice for both (C47 I6). The metadata lookup is still one: the
+  new names. Tree or flat stays one choice for both (C47 I6). (C90 gives each its own lookup, in the
+  place of the rest of this item.) The metadata lookup is still one: the
   sheet that asked last has it, and only that sheet ends it when it closes. An
   add of a magnet omaseed let go of waits for its list as #193's does, for qBittorrent may still look it up and 5.3.0 crashes on such an add (#408): the lookup goes back to it, for a
   minute at most, and then to the sheet's own, whose Files row shows that wait meanwhile. A batch's
@@ -5012,3 +5013,18 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **AN5** (#419). The bar widget's add (`AddSources`) reads the same answer: on Transmission and Deluge a torrent
   the server has already is a duplicate and a refused one a failure. qBittorrent's 409 stays a duplicate:
   it says it for both. Every failure is in the sheet's words.
+
+## C90 — Each add sheet its own lookup (#408; assumed 2026-12-29)
+
+- **LK1** (amends C78 AD2). The main window's sheet and the add window's are each on the lookup of the
+  magnet or link they show, and an add that waits for its list is on its magnet's. None takes another's
+  place. There is one lookup per magnet, as on the server: qBittorrent and Deluge answer a second ask of
+  a hash from the first. Two sheets on one magnet share it, its clock too, and each gets the list as its own,
+  with its own choices.
+- **LK2** (keeps C5 D4, #193). The crash is about the magnet, not about who asked: qBittorrent 5.3.0 takes
+  an add of a magnet it is still looking up, and falls when the metadata comes. So an add waits while
+  either sheet, or another add, has its magnet looked up, and for a minute after omaseed let go of one
+  unanswered. F4's minute stays the way out. Lookups of other magnets hold nothing. As in
+  C78 AD2, a batch's magnets don't wait, and two adds of one magnet go one after the other.
+- **LK3** (keeps C5 D6). A sheet that closes ends the asking only when neither the other sheet nor a waiting
+  add uses that lookup. Nothing is added to the server or removed from it for a lookup.

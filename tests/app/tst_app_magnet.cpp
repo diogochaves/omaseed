@@ -29,12 +29,18 @@ namespace {
 
 const char *kHash = "1f85b9e8a0d259478ee98344b2b0816f899e59b8";
 const char *kV1 = "f43d3b0a927b9662dbb640d24793a1726aaa4c61";
+const char *kNext = "0102030405060708090a0b0c0d0e0f1011121314";
 const char *kPrivateHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 QString samplerMagnet(const QString &tracker = QStringLiteral("http://127.0.0.1:26996/announce"))
 {
     return QStringLiteral("magnet:?xt=urn:btih:%1&dn=Public%20Domain%20Sampler&tr=%2")
         .arg(QString::fromLatin1(kV1), QString::fromLatin1(QUrl::toPercentEncoding(tracker)));
+}
+
+QString nextMagnet()
+{
+    return QStringLiteral("magnet:?xt=urn:btih:%1&dn=next").arg(QString::fromLatin1(kNext));
 }
 
 const char *kSampler = R"({"hash":"1f85b9e8a0d259478ee98344b2b0816f899e59b8",
@@ -59,6 +65,8 @@ class MagnetServer : public QTcpServer
 public:
     QString apiVersion = QStringLiteral("2.15.1");
     int lookingFor = 2;
+    /// Hashes whose lookup answers 202 whatever `lookingFor` says.
+    QByteArrayList stillLooking;
     /// The next add that carries filePriorities answers 400, as a replaced session does.
     bool refuseNextPriorities = false;
     bool withPrivateTorrent = false;
@@ -74,6 +82,17 @@ public:
         int n = 0;
         for (const Request &request : requests)
             n += request.target.startsWith("/api/v2/" + endpoint) ? 1 : 0;
+        return n;
+    }
+    /// The polls of the lookup of the magnet with `hash`.
+    int polls(const QByteArray &hash) const
+    {
+        int n = 0;
+        for (const Request &request : requests)
+            n += request.target.startsWith("/api/v2/torrents/fetchMetadata") &&
+                         request.form.toString().toLatin1().contains(hash)
+                     ? 1
+                     : 0;
         return n;
     }
     Request last(const QByteArray &endpoint) const
@@ -139,8 +158,13 @@ protected:
                                                  {QStringLiteral("trackers"), trackers}})
                            .toJson(QJsonDocument::Compact);
             } else if (target.startsWith("/api/v2/torrents/fetchMetadata")) {
-                if (lookingFor > 0) {
-                    --lookingFor;
+                const QByteArray asked = request.form.toString().toLatin1();
+                const bool looking =
+                    std::any_of(stillLooking.cbegin(),
+                                stillLooking.cend(),
+                                [&asked](const QByteArray &hash) { return asked.contains(hash); });
+                if (looking || lookingFor > 0) {
+                    lookingFor -= looking ? 0 : 1;
                     status = "202 Accepted";
                     body = R"({"hash":"1f85b9e8a0d259478ee98344b2b0816f899e59b8"})";
                 } else {
@@ -219,6 +243,9 @@ private slots:
     void twoAddsWaitingForOneListAreBothAnswered(); // #390
     void anAddWaitsForALookupLetGo_data();          // #193, #408
     void anAddWaitsForALookupLetGo();               // #193, #408
+    void bothSheetsGetTheirList_data();             // #408
+    void bothSheetsGetTheirList();                  // #408
+    void anAddWaitsForTheLookupBothShare();         // #193, #408
     void aClosingSheetLeavesTheOthersLookup_data(); // #408
     void aClosingSheetLeavesTheOthersLookup();      // #408
     void aWaitingAddEndsWithItsServer_data();       // #385
@@ -691,7 +718,7 @@ void TestAppMagnet::aClosedSheetsWaitingAddStillGoes()
     app.addTorrent(request);
     QVERIFY(app.addWaitsForList());
     app.stopMetadataLookup(); // the sheet closed
-    QVERIFY(app.addLookup()->isActive());
+    QVERIFY(app.addWaitsForList());
 
     QVERIFY(finished.wait(6000));
     QVERIFY(finished.first().at(0).toBool());
@@ -735,78 +762,146 @@ void TestAppMagnet::twoAddsWaitingForOneListAreBothAnswered()
 
 void TestAppMagnet::anAddWaitsForALookupLetGo_data()
 {
-    QTest::addColumn<bool>("other");  // the other sheet's lookup took over; or the sheet closed
-    QTest::addColumn<bool>("listed"); // and its list is in
-    QTest::addColumn<bool>("typed");  // and its field is typed in while the add waits
-    QTest::newRow("another magnet looked up since") << true << false << true;
-    QTest::newRow("another magnet's list in since") << true << true << false;
-    QTest::newRow("another magnet's list in since, typed in again") << true << true << true;
-    QTest::newRow("nothing looked up since") << false << false << false;
+    QTest::addColumn<bool>("other");  // its sheet shows another magnet since; or it closed
+    QTest::addColumn<bool>("listed"); // and that one's list is in
+    QTest::newRow("another magnet looked up since") << true << false;
+    QTest::newRow("another magnet's list in since") << true << true;
+    QTest::newRow("nothing looked up since") << false << false;
 }
 
 // #193, #408: qBittorrent can't end a lookup, so one omaseed let go of may still run when its
-// magnet is added. That add waits as one of the lookup on show does, and no other lookup takes its
-// place; the one a sheet shows comes after.
+// magnet is added. That add waits as one of the lookup on show does, and the sheet's own goes on.
 void TestAppMagnet::anAddWaitsForALookupLetGo()
 {
     QFETCH(bool, other);
     QFETCH(bool, listed);
-    QFETCH(bool, typed);
     MagnetServer server;
-    server.lookingFor = 1000;
+    server.stillLooking = {kV1, kNext};
     App app;
     QVERIFY(startOn(app, server));
+    server.lookingFor = 0;
     const QVariantMap first = app.parseAddable(samplerMagnet());
-    const QVariantMap second = app.parseAddable(
-        QStringLiteral("magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next"));
+    const QVariantMap second = app.parseAddable(nextMagnet());
     app.lookUpMetadata(first);
-    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > 0, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(server.polls(kV1) > 0, 3000);
     QSignalSpy finished(&app, &App::addFinished);
     QSignalSpy lists(&app, &App::metadataFetched);
     if (listed)
-        server.lookingFor = 0;
+        server.stillLooking.removeOne(kNext);
     if (other)
         app.lookUpMetadata(second);
     else
         app.stopMetadataLookup();
-    if (listed) {
+    if (listed)
         QVERIFY(lists.wait(3000));
-        server.lookingFor = 1000;
-    }
+    const int before = server.polls(kV1);
     app.addTorrent(first);
     QVERIFY(app.addWaitsForList());
-    if (typed) { // the field is read again: its addable has no list any more
-        if (!listed)
-            app.stopMetadataLookup(second);
-        app.lookUpMetadata(second);
-    }
-    QCOMPARE(app.addLookup()->source(), samplerMagnet());
+    QTRY_VERIFY_WITH_TIMEOUT(server.polls(kV1) > before, 3000);
+    QCOMPARE(app.addLookup()->source(), other ? nextMagnet() : QString());
     QTest::qWait(300);
     QCOMPARE(server.count("torrents/add"), 0);
 
-    server.lookingFor = 0;
+    server.stillLooking.clear();
     QVERIFY(finished.wait(6000));
     QVERIFY(finished.first().at(0).toBool());
     QVERIFY(!app.addWaitsForList());
-    if (other) {
-        QTRY_COMPARE_WITH_TIMEOUT(lists.count(), listed && typed ? 2 : 1, 3000);
-        for (const QList<QVariant> &list : std::as_const(lists)) {
-            QCOMPARE(list.first().toMap().value(QStringLiteral("value")),
-                     second.value(QStringLiteral("value")));
-            QVERIFY(!list.first().toMap().value(QStringLiteral("token")).toString().isEmpty());
-        }
-        const qsizetype add = positions(server, "torrents/add").first();
-        // The list it had, with the choices made in it, is left as it is.
-        QCOMPARE(positions(server, "torrents/fetchMetadata").last() > add, typed);
-    } else {
-        QCOMPARE(lists.count(), 0);
-        QCOMPARE(app.addLookup()->phase(), MetadataLookup::Phase::Idle);
-    }
+    QTRY_COMPARE_WITH_TIMEOUT(lists.count(), other ? 1 : 0, 3000);
+    if (other)
+        QCOMPARE(lists.first().first().toMap().value(QStringLiteral("value")).toString(),
+                 nextMagnet());
     // Answered: nothing of it runs there any more.
     finished.clear();
     app.addTorrent(first);
     QVERIFY(!app.addWaitsForList());
     QVERIFY(finished.wait(5000));
+    app.engine()->stop();
+}
+
+void TestAppMagnet::bothSheetsGetTheirList_data()
+{
+    QTest::addColumn<bool>("same");  // both show one magnet
+    QTest::addColumn<int>("closed"); // 0 neither, 1 the main window's, 2 the add window's
+    QTest::newRow("two magnets") << false << 0;
+    QTest::newRow("two magnets, the first closes") << false << 1;
+    QTest::newRow("one magnet") << true << 0;
+    QTest::newRow("one magnet, the first closes") << true << 1;
+    QTest::newRow("one magnet, the second closes") << true << 2;
+}
+
+// #408: the main window's sheet waits for its magnet's list when the add window opens on another,
+// or on the same one. Each gets its list, as its own; one that closes asks no more, and leaves
+// nothing on the server.
+void TestAppMagnet::bothSheetsGetTheirList()
+{
+    QFETCH(bool, same);
+    QFETCH(int, closed);
+    MagnetServer server;
+    server.lookingFor = 0;
+    server.stillLooking = {kV1, kNext};
+    App app;
+    QVERIFY(startOn(app, server));
+    QSignalSpy lists(&app, &App::metadataFetched);
+    app.lookUpMetadata(app.parseAddable(samplerMagnet()), app.addFiles());
+    QTRY_VERIFY_WITH_TIMEOUT(server.polls(kV1) > 0, 3000);
+    const QString windows = same ? samplerMagnet() : nextMagnet();
+    app.lookUpMetadata(app.parseAddable(windows), app.windowAddFiles());
+    if (!same)
+        QTRY_VERIFY_WITH_TIMEOUT(server.polls(kNext) > 0, 3000);
+    if (closed != 0)
+        app.stopMetadataLookup(closed == 1 ? app.addFiles() : app.windowAddFiles());
+    const int before = server.polls(kV1);
+    QTest::qWait(1200); // past the next poll
+    QCOMPARE(server.polls(kV1) > before, same || closed != 1);
+
+    server.stillLooking.clear();
+    QTRY_COMPARE_WITH_TIMEOUT(lists.count(), closed == 0 ? 2 : 1, 3000);
+    QStringList tokens;
+    for (const QList<QVariant> &list : std::as_const(lists)) {
+        const auto *files = list.at(1).value<omaseed::core::AddFilesModel *>();
+        const QVariantMap map = list.first().toMap();
+        QVERIFY(files == (closed == 1 ? app.windowAddFiles() : app.addFiles()) || closed == 0);
+        QCOMPARE(map.value(QStringLiteral("value")).toString(),
+                 files == app.addFiles() ? samplerMagnet() : windows);
+        tokens.append(map.value(QStringLiteral("token")).toString());
+        app.loadAddFiles(tokens.last(), list.at(1).value<omaseed::core::AddFilesModel *>());
+        QCOMPARE(files->fileCount(), 3);
+    }
+    QCOMPARE(tokens.removeDuplicates(), 0); // each its own list, with its own choices
+    QCOMPARE(server.count("torrents/add"), 0);
+    QCOMPARE(server.count("torrents/delete"), 0);
+    app.engine()->stop();
+}
+
+// #193 across both sheets: the add of one waits for the lookup the other shares, and its sheet
+// closing doesn't end it. The other then has its list too.
+void TestAppMagnet::anAddWaitsForTheLookupBothShare()
+{
+    MagnetServer server;
+    server.lookingFor = 0;
+    server.stillLooking = {kV1};
+    App app;
+    QVERIFY(startOn(app, server));
+    const QVariantMap magnet = app.parseAddable(samplerMagnet());
+    app.lookUpMetadata(magnet, app.addFiles());
+    app.lookUpMetadata(magnet, app.windowAddFiles());
+    QTRY_VERIFY_WITH_TIMEOUT(server.polls(kV1) > 0, 3000);
+    QSignalSpy finished(&app, &App::addFinished);
+    QSignalSpy lists(&app, &App::metadataFetched);
+    app.addTorrent(magnet);
+    QVERIFY(app.addWaitsForList());
+    app.stopMetadataLookup(app.addFiles());
+    QTest::qWait(1200);
+    QCOMPARE(server.count("torrents/add"), 0);
+
+    server.stillLooking.clear();
+    QVERIFY(finished.wait(6000));
+    QVERIFY(finished.first().at(0).toBool());
+    QVERIFY(positions(server, "torrents/fetchMetadata").last() <
+            positions(server, "torrents/add").first());
+    QCOMPARE(lists.count(), 1);
+    QCOMPARE(lists.first().at(1).value<omaseed::core::AddFilesModel *>(), app.windowAddFiles());
+    QCOMPARE(app.windowAddLookup()->phase(), MetadataLookup::Phase::Done);
     app.engine()->stop();
 }
 
@@ -823,34 +918,35 @@ void TestAppMagnet::aClosingSheetLeavesTheOthersLookup()
 {
     QFETCH(bool, cancelled);
     MagnetServer server;
-    server.lookingFor = 1000;
+    server.lookingFor = 0;
+    server.stillLooking = {kV1, kNext};
     App app;
     QVERIFY(startOn(app, server));
     const QVariantMap first = app.parseAddable(samplerMagnet());
-    const QVariantMap second = app.parseAddable(
-        QStringLiteral("magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=next"));
     app.lookUpMetadata(first);
-    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > 0, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(server.polls(kV1) > 0, 3000);
     app.addTorrent(first);
     QVERIFY(app.addWaitsForList());
-    app.lookUpMetadata(second);
+    app.lookUpMetadata(app.parseAddable(nextMagnet()), app.windowAddFiles());
     QSignalSpy finished(&app, &App::addFinished);
     QSignalSpy lists(&app, &App::metadataFetched);
     if (cancelled)
-        app.stopMetadataLookup(first);
+        app.stopMetadataLookup();
     else
-        connect(&app, &App::addFinished, &app, [&app, first]() { app.stopMetadataLookup(first); });
+        connect(&app, &App::addFinished, &app, [&app]() { app.stopMetadataLookup(); });
 
-    server.lookingFor = 0;
+    server.stillLooking = {kNext};
     QVERIFY(finished.wait(6000));
-    QTRY_COMPARE_WITH_TIMEOUT(
-        app.addLookup()->source(), second.value(QStringLiteral("value")).toString(), 3000);
-    QTRY_COMPARE_WITH_TIMEOUT(lists.count(), 1, 3000);
-    QCOMPARE(lists.first().first().toMap().value(QStringLiteral("value")),
-             second.value(QStringLiteral("value")));
-    // Its own sheet closing ends it.
-    app.stopMetadataLookup(second);
     QCOMPARE(app.addLookup()->phase(), MetadataLookup::Phase::Idle);
+    QCOMPARE(app.windowAddLookup()->source(), nextMagnet());
+    QVERIFY(app.windowAddLookup()->isActive());
+    lists.clear();
+    server.stillLooking.clear();
+    QTRY_COMPARE_WITH_TIMEOUT(lists.count(), 1, 3000);
+    QCOMPARE(lists.first().first().toMap().value(QStringLiteral("value")).toString(), nextMagnet());
+    // Its own sheet closing ends it.
+    app.stopMetadataLookup(app.windowAddFiles());
+    QCOMPARE(app.windowAddLookup()->phase(), MetadataLookup::Phase::Idle);
     app.engine()->stop();
 }
 

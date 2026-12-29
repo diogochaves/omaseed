@@ -32,7 +32,7 @@ import Omaseed.Kit
 // (`roomWidth`: the screen's work area in the add window, the sheet's own in the main window)
 // falls back to one by itself, and the empty sheet and a batch always keep one.
 // A magnet, or a link to a `.torrent`, has no file list until qBittorrent fetches its
-// metadata: the sheet asks for it as soon as one is in the field (docs/29 D1, `App.addLookup`),
+// metadata: the sheet asks for it as soon as one is in the field (docs/29 D1, `lookup`),
 // the Files row says how the wait goes (`AddFetchLine`, F1-F8), and the 200 brings the same
 // tree, choices and renames as a `.torrent` (D9 a). `add` takes every file (D4 a), but App
 // holds a magnet's add until its lookup answers or reaches F4 (#193: qBittorrent 5.3.0). No
@@ -346,6 +346,9 @@ Sheet {
     /// #390: this sheet's own files and the choices made on them; the add window's sheet has
     /// `App.windowAddFiles`, as both can be open, each on its torrent.
     property AddFilesModel addFiles: App.addFiles
+    /// #408: and its own lookup of the magnet or link it shows; the add window's sheet has
+    /// `App.windowAddLookup`. App tells the two sheets apart by `addFiles`.
+    property MetadataLookup lookup: App.addLookup
 
     /// #390: the parses App keeps for this sheet while it is open: the source's, or every row's.
     readonly property var _heldTokens: {
@@ -383,7 +386,7 @@ Sheet {
     /// D5 a: "add stopped" before the list stops it once the list arrives, while the server
     /// can fetch one (not for a private tracker's magnet, nor below Web API 2.11.9).
     readonly property bool _untilMetadata: sheet._lookable
-                                           && ["waiting", "quiet", "fetching", "slow", "never"].indexOf(App.addLookup.phase) >= 0
+                                           && ["waiting", "quiet", "fetching", "slow", "never"].indexOf(sheet.lookup.phase) >= 0
     /// Bytes the add writes (docs/25 §4): the ticked files of a picked `.torrent`, the whole
     /// size of one file or of a magnet that says (`xl=`), and -1 while nobody knows.
     readonly property real neededBytes: {
@@ -580,8 +583,6 @@ Sheet {
     /// #390: the last add sent from here (App.newAddAsk), 0 after a reset: `App.addFinished` says
     /// whose answer it brings, and another's changes nothing here.
     property int _ask: 0
-    /// #408: what this sheet last had App look up, as it was asked; null once let go of.
-    property var _lookedUp: null
     /// The add has been out long enough to say so: the primary button reads "adding…".
     property bool _addingShown: false
     property bool _savePathEdited: false
@@ -1441,16 +1442,12 @@ Sheet {
                         lookUpTimer.restart();
                         return;
                     }
-                    if (!addable.token)
-                        sheet._lookedUp = addable;
-                    App.lookUpMetadata(addable);
+                    App.lookUpMetadata(addable, sheet.addFiles);
                 }
 
                 /// Lets go of this sheet's own lookup; the other sheet's goes on.
                 function _stopLookUp(): void {
-                    if (sheet._lookedUp)
-                        App.stopMetadataLookup(sheet._lookedUp);
-                    sheet._lookedUp = null;
+                    App.stopMetadataLookup(sheet.addFiles);
                 }
 
                 /// The category's own save path, so `Save to` follows the chips until it is typed into.
@@ -1643,8 +1640,8 @@ Sheet {
 
                     // docs/29 F2: the magnet's (or link's) metadata is in. The keyboard stays where
                     // it is; the tree, the size and the files match follow from the new map.
-                    function onMetadataFetched(result: var): void {
-                    if (!sheet.opened || sheet.batchMode || !sheet.addable || sheet.addable.value !== result.value)
+                    function onMetadataFetched(result: var, files: AddFilesModel): void {
+                    if (files !== sheet.addFiles || !sheet.opened || sheet.batchMode || !sheet.addable || sheet.addable.value !== result.value)
                     return;
                     sheet.addable = result;
                 }
@@ -2590,9 +2587,9 @@ Sheet {
                                 return name === (parsed?.infoHashV1 ?? "") || name === (parsed?.infoHashV2 ?? "") ? "" : name;
                             }
                             objectName: "addFetchLine"
-                            phase: App.addLookup.phase
-                            privateHost: App.addLookup.privateHost
-                            seconds: App.addLookup.seconds
+                            phase: sheet.lookup.phase
+                            privateHost: sheet.lookup.privateHost
+                            seconds: sheet.lookup.seconds
                             serverName: App.serverName
                             trackerCount: sheet.addable && sheet.addable.trackers ? sheet.addable.trackers.length : 0
                             visible: sheet._showFetch

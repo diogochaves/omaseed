@@ -218,6 +218,7 @@ Window {
 
         addSheet.addFiles: App.windowAddFiles
         addSheet.framed: false
+        addSheet.lookup: App.windowAddLookup
         addSheet.roomWidth: root.screenWidth
         categoryPicker: categoryPalette
         // W5 (#219): an add from outside says it went in, from wherever the user is.

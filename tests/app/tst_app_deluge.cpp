@@ -251,7 +251,9 @@ private Q_SLOTS:
     void aMagnetsFilesComeFromThePrefetch();
     void aMagnetsChoicesGoWithItsList();
     void aMagnetsChoicesWithoutTheirListNeverStartIt();
-    void aMagnetsListIsItsHashs(); // #408
+    void aMagnetsListIsItsHashs();          // #408
+    void bothSheetsGetTheirPrefetch_data(); // #408
+    void bothSheetsGetTheirPrefetch();      // #408
     void aMagnetsNewNamesAreApplied();
     void aPaddedMagnetsNumbersAreDeluges();
     void aMoveShowsDelugesOwnPercent();
@@ -1093,6 +1095,73 @@ void TestAppDeluge::aMagnetsListIsItsHashs()
     QVERIFY(add.has_value());
     QCOMPARE(add->params.at(0).toString(), other); // the magnet it is added by names it
     QCOMPARE(daemon.web.callsOf(QStringLiteral("core.prefetch_magnet_metadata")).size(), 1);
+    app.engine()->stop();
+}
+
+void TestAppDeluge::bothSheetsGetTheirPrefetch_data()
+{
+    QTest::addColumn<bool>("same"); // both show one torrent, each its own text of the magnet
+    QTest::addColumn<bool>("closes");
+    QTest::newRow("two magnets") << false << false;
+    QTest::newRow("two magnets, the first closes") << false << true;
+    QTest::newRow("one magnet") << true << false;
+    QTest::newRow("one magnet, the first closes") << true << true;
+}
+
+// #408: the main window's sheet and the add window's wait at once. Each gets its own torrent's
+// list, one that closes asks no more, and nothing is added or removed for either.
+void TestAppDeluge::bothSheetsGetTheirPrefetch()
+{
+    QFETCH(bool, same);
+    QFETCH(bool, closes);
+    Daemon daemon;
+    const QString hash =
+        QString::fromLatin1(QCryptographicHash::hash(kTwoFiles, QCryptographicHash::Sha1).toHex());
+    const QString others = same ? hash : QString(40, QLatin1Char('b'));
+    bool found = false; // until then a call ends empty, as one that timed out
+    const auto answer = daemon.web.answer;
+    daemon.web.answer = [&](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method == QLatin1String("core.prefetch_magnet_metadata")) {
+            const bool first = params.at(0).toString().contains(hash);
+            return QJsonArray{first ? hash : others,
+                              found ? QString::fromLatin1(kTwoFiles.toBase64()) : QString()};
+        }
+        return answer(method, params);
+    };
+    const auto calls = [&daemon](const QString &of) {
+        const QList<Call> all = daemon.web.callsOf(QStringLiteral("core.prefetch_magnet_metadata"));
+        return std::count_if(all.cbegin(), all.cend(), [&of](const Call &call) {
+            return call.params.at(0).toString().contains(of);
+        });
+    };
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy lists(&app, &App::metadataFetched);
+    app.lookUpMetadata(app.parseAddable(QStringLiteral("magnet:?xt=urn:btih:%1&dn=pack").arg(hash)),
+                       app.addFiles());
+    const QString windows = QStringLiteral("magnet:?xt=urn:btih:%1&dn=the%20pack").arg(others);
+    app.lookUpMetadata(app.parseAddable(windows), app.windowAddFiles());
+    QTRY_VERIFY_WITH_TIMEOUT(calls(hash) > 0 && calls(others) > 0, 5000);
+    if (closes)
+        app.stopMetadataLookup(app.addFiles());
+    QTest::qWait(300);
+    const auto before = calls(hash);
+    QTest::qWait(1200); // past the next poll
+    QCOMPARE(calls(hash) > before, same || !closes);
+
+    found = true;
+    QTRY_COMPARE_WITH_TIMEOUT(lists.count(), closes ? 1 : 2, 5000);
+    for (const QString &method : {QStringLiteral("core.add_torrent_magnet"),
+                                  QStringLiteral("core.add_torrent_file"),
+                                  QStringLiteral("core.remove_torrents")})
+        QVERIFY2(!daemon.lastOf(method).has_value(), qPrintable(method));
+    for (const QList<QVariant> &list : std::as_const(lists)) {
+        const QVariantMap map = list.first().toMap();
+        if (list.at(1).value<omaseed::core::AddFilesModel *>() != app.windowAddFiles())
+            continue;
+        QCOMPARE(map.value(QStringLiteral("value")).toString(), windows);
+        QCOMPARE(map.value(QStringLiteral("fileCount")).toInt(), 2);
+    }
     app.engine()->stop();
 }
 

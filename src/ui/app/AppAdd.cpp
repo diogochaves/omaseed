@@ -16,12 +16,12 @@
 #include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/QbtTranslate.hpp"
 #include "integration/Xdg.hpp"
+#include "ui/app/AddLookups.hpp"
 #include "ui/app/AppHelpers.hpp"
 #include "ui/app/DemoData.hpp"
 
 #include <QCoreApplication>
 #include <QDateTime>
-#include <QDeadlineTimer>
 #include <QDebug>
 #include <QFile>
 #include <QFileDialog>
@@ -586,7 +586,7 @@ void App::addTorrent(const QVariantMap &request)
         return;
     }
 
-    if (!isFile && !hasList && holdAddForLookup(request))
+    if (!isFile && !hasList && m_addLookups->hold(request))
         return;
 
     AddOptions options = addOptionsFrom(request);
@@ -1157,10 +1157,10 @@ QJsonObject demoMetadataBody(const TorrentFile &torrent)
 
 void App::setUpMetadataLookup()
 {
-    m_addLookup = new MetadataLookup(this);
-    m_addLookup->setFetch([this](const QString &source) -> Reply<FetchedMetadata> * {
+    const auto fetch = [this](const QString &source,
+                              const QString &downloader) -> Reply<FetchedMetadata> * {
         if (!m_demoMode)
-            return m_client->fetchMetadata(source, m_lookupDownloader);
+            return m_client->fetchMetadata(source, downloader);
         // Demo: the demo .torrent's magnet answers with its files, anything else looks for
         // ever, as a dead magnet does. Nothing leaves the process.
         auto *reply = new Reply<FetchedMetadata>(this);
@@ -1172,14 +1172,29 @@ void App::setUpMetadataLookup()
         }
         QTimer::singleShot(0, reply, [reply, answer]() { reply->complete(answer); });
         return reply;
-    });
+    };
+    m_addLookups = new AddLookups(
+        fetch, [this](const QStringList &trackers) { return privateTrackerOf(trackers); }, this);
     // magnet-walk's test-only clock: F3 and F4 in seconds instead of a minute.
     const double scale = env("OMASEED_LOOKUP_CLOCK_SCALE").toDouble();
     if (scale > 0)
-        m_addLookup->setClockScale(scale);
-    connect(m_addLookup, &MetadataLookup::fetched, this, &App::takeFetchedMetadata);
-    connect(m_addLookup, &MetadataLookup::changed, this, &App::releaseHeldAdds);
-    connect(this, &App::serverLeft, this, &App::endHeldAdds);
+        m_addLookups->setClockScale(scale);
+    connect(m_addLookups, &AddLookups::lookupChanged, this, [this](AddLookups::Sheet sheet) {
+        if (sheet == AddLookups::Main)
+            Q_EMIT addLookupChanged();
+        else
+            Q_EMIT windowAddLookupChanged();
+    });
+    connect(m_addLookups, &AddLookups::listIn, this, [this](AddLookups::Sheet sheet) {
+        takeFetchedMetadata(sheet == AddLookups::Main ? m_addFiles : m_windowAddFiles);
+    });
+    connect(m_addLookups, &AddLookups::holdingChanged, this, &App::addWaitsForListChanged);
+    connect(m_addLookups, &AddLookups::addReady, this, &App::addTorrent);
+    connect(this, &App::serverLeft, this, [this]() {
+        const QList<QVariantMap> ended = m_addLookups->leaveServer();
+        for (const QVariantMap &request : ended)
+            failAddLeft(request);
+    });
     connect(
         m_engine->globalState(), &GlobalState::connectedChanged, this, &App::updateLookupServer);
     connect(
@@ -1190,7 +1205,7 @@ void App::setUpMetadataLookup()
 void App::updateLookupServer()
 {
     if (m_demoMode) {
-        m_addLookup->setServer(true, true);
+        m_addLookups->setServer(true, true);
         return;
     }
     // F7: the version (D11), a signed-in session and the library first: a magnet handed over
@@ -1201,16 +1216,7 @@ void App::updateLookupServer()
     const bool versionKnown =
         !state->apiVersion().isEmpty() || (m_client != m_qbt && !state->serverVersion().isEmpty());
     const bool ready = m_hasServer && state->connected() && versionKnown && m_engine->rid() > 0;
-    if (ready && m_addLookup->phase() == MetadataLookup::Phase::Waiting &&
-        m_addLookup->kind() == QLatin1String("magnet")) {
-        const QString host =
-            privateTrackerOf(m_lookupAddable.value(QStringLiteral("trackers")).toStringList());
-        if (!host.isEmpty()) {
-            m_addLookup->startPrivate(m_addLookup->key(), m_addLookup->source(), host);
-            return;
-        }
-    }
-    m_addLookup->setServer(ready, m_features.fetchMetadata);
+    m_addLookups->setServer(ready, m_features.fetchMetadata);
 }
 
 PrivateTrackers App::libraryPrivateTrackers() const
@@ -1292,203 +1298,40 @@ QString App::privateTrackerOf(const QStringList &trackers) const
     return libraryPrivateTrackers().match(trackers);
 }
 
-void App::lookUpMetadata(const QVariantMap &addable)
+AddLookups::Sheet App::lookupSheet(const AddFilesModel *files) const
 {
-    const QString kind = addable.value(QStringLiteral("kind")).toString();
-    const bool lookable = addable.value(QStringLiteral("valid")).toBool() &&
-                          !addable.value(QStringLiteral("pending")).toBool() &&
-                          (kind == QLatin1String("magnet") || kind == QLatin1String("url"));
-    if (!lookable) {
-        stopMetadataLookup();
-        return;
-    }
-    // Its list is in already: nothing to ask.
-    if (!addable.value(QStringLiteral("token")).toString().isEmpty())
-        return;
-    const QString value = addable.value(QStringLiteral("value")).toString();
-    const QString key = lookupKeyOf(addable);
-    if (key != lookupKeyOf(m_lookupAddable))
-        m_lookupToken.clear();
-    m_lookupAddable = addable;
-    // #408: an add waits on the lookup of another magnet: this one's turn comes when it is out.
-    // Asked without a list, it has none to keep (its field was typed in again).
-    if (!m_addsAfterLookup.isEmpty() && key != m_addLookup->key()) {
-        m_lookupToken.clear();
-        return;
-    }
-    // The same magnet, its list already in (the field was read again, say, after a keystroke
-    // past the hash): the same files under the same token, so the choices made stay.
-    if (key == m_addLookup->key() && m_addLookup->phase() == MetadataLookup::Phase::Done) {
-        QMetaObject::invokeMethod(this, &App::takeFetchedMetadata, Qt::QueuedConnection);
-        return;
-    }
-    if (key != m_addLookup->key()) {
-        m_lookupToken.clear();
-        noteLookupLetGo();
-    }
-    // C26 SR9: a search result's link goes through its plugin.
-    m_lookupDownloader = kind == QLatin1String("url")
-                             ? addable.value(QStringLiteral("downloader")).toString()
-                             : QString();
-    if (kind == QLatin1String("magnet")) {
-        const QString host =
-            privateTrackerOf(addable.value(QStringLiteral("trackers")).toStringList());
-        if (!host.isEmpty()) {
-            m_addLookup->startPrivate(key, value, host);
-            return;
-        }
-    }
-    m_addLookup->start(key, value, kind);
+    return files == m_windowAddFiles ? AddLookups::Window : AddLookups::Main;
+}
+
+MetadataLookup *App::addLookup() const
+{
+    return m_addLookups->of(AddLookups::Main);
+}
+
+MetadataLookup *App::windowAddLookup() const
+{
+    return m_addLookups->of(AddLookups::Window);
+}
+
+bool App::addWaitsForList() const
+{
+    return m_addLookups->holding();
+}
+
+void App::lookUpMetadata(const QVariantMap &addable, AddFilesModel *files)
+{
     updateLookupServer();
+    m_addLookups->lookUp(lookupSheet(files), addable);
 }
 
-void App::stopMetadataLookup(const QVariantMap &addable)
+void App::stopMetadataLookup(AddFilesModel *files)
 {
-    // #408: the two add sheets share the lookup, and it is the other one's now.
-    if (!addable.isEmpty() && lookupKeyOf(addable) != lookupKeyOf(m_lookupAddable))
-        return;
-    m_lookupToken.clear();
-    m_lookupAddable.clear();
-    // #193: an add pressed before the list waits on this lookup, and goes on after a close
-    // as an add already out does (DECISIONS C20): the polls go on until it can go.
-    if (!m_addsAfterLookup.isEmpty())
-        return;
-    noteLookupLetGo();
-    m_addLookup->stop();
-}
-
-namespace {
-
-/// The phases in which qBittorrent is looking the magnet up for us: asked, and not yet at
-/// F4's "may never come".
-bool lookupAsking(MetadataLookup::Phase phase)
-{
-    return phase == MetadataLookup::Phase::Quiet || phase == MetadataLookup::Phase::Fetching ||
-           phase == MetadataLookup::Phase::Slow;
-}
-
-} // namespace
-
-QString App::lookupKeyOf(const QVariantMap &addable)
-{
-    if (addable.value(QStringLiteral("kind")).toString() != QLatin1String("magnet"))
-        return addable.value(QStringLiteral("value")).toString();
-    return TorrentFile::torrentIdFor(addable.value(QStringLiteral("infoHashV1")).toString(),
-                                     addable.value(QStringLiteral("infoHashV2")).toString());
-}
-
-void App::noteLookupLetGo()
-{
-    // F4's minute: past it a lookup is one of a magnet nobody seeds, which never answers.
-    if (m_addLookup->kind() == QLatin1String("magnet") && lookupAsking(m_addLookup->phase()))
-        m_lookupsLetGo.insert(m_addLookup->key(), QDeadlineTimer(std::chrono::minutes(1)));
-}
-
-void App::lookUpForHeldAdd(const QVariantMap &request)
-{
-    noteLookupLetGo();
-    m_lookupDownloader.clear();
-    m_addLookup->start(lookupKeyOf(request),
-                       request.value(QStringLiteral("value")).toString(),
-                       QStringLiteral("magnet"));
-}
-
-bool App::holdAddForLookup(const QVariantMap &request)
-{
-    if (request.value(QStringLiteral("kind")).toString() != QLatin1String("magnet"))
-        return false;
-    const QString key = lookupKeyOf(request);
-    if (key.isEmpty())
-        return false;
-    const bool onShow = key == m_addLookup->key();
-    if (onShow ? !lookupAsking(m_addLookup->phase())
-               : m_lookupsLetGo.value(key, QDeadlineTimer(0)).hasExpired())
-        return false;
-    qInfo().noquote() << QStringLiteral("add: %1 waits for its file list first (#193)").arg(key);
-    m_addsAfterLookup.append(request);
-    Q_EMIT addWaitsForListChanged();
-    if (m_addsAfterLookup.size() == 1 && !onShow)
-        lookUpForHeldAdd(request);
-    return true;
-}
-
-void App::releaseHeldAdds()
-{
-    const QString lookedUp = m_addLookup->key();
-    const MetadataLookup::Phase phase = m_addLookup->phase();
-    if (phase == MetadataLookup::Phase::Done)
-        m_lookupsLetGo.remove(lookedUp);
-    if (m_addsAfterLookup.isEmpty())
-        return;
-    const QString key = lookupKeyOf(m_addsAfterLookup.constFirst());
-    const bool sameMagnet = key == lookedUp;
-    if (sameMagnet && lookupAsking(phase))
-        return;
-    m_lookupsLetGo.remove(key); // no add of it waits twice
-    QList<QVariantMap> requests;
-    QList<QVariantMap> others;
-    for (const QVariantMap &request : std::as_const(m_addsAfterLookup))
-        (lookupKeyOf(request) == key ? requests : others).append(request);
-    m_addsAfterLookup = others;
-    Q_EMIT addWaitsForListChanged();
-    qInfo().noquote() << QStringLiteral("add: %1 goes now, its lookup %2")
-                             .arg(key,
-                                  sameMagnet ? m_addLookup->phaseName()
-                                             : QStringLiteral("let go of it"));
-    for (QVariantMap &request : requests) {
-        // D5's stop condition is for a list that is not in yet. It is in now: "add stopped" is a
-        // plain stopped add.
-        if (sameMagnet && phase == MetadataLookup::Phase::Done)
-            request[QStringLiteral("untilMetadata")] = false;
-        addTorrent(request);
-    }
-    // The next one that waits, then the magnet a sheet shows without its list; with neither,
-    // nothing wants it.
-    if (!m_addsAfterLookup.isEmpty())
-        lookUpForHeldAdd(m_addsAfterLookup.constFirst());
-    else if (!sameMagnet)
-        return;
-    else if (m_lookupAddable.isEmpty())
-        m_addLookup->stop();
-    else if (lookupKeyOf(m_lookupAddable) != key && m_lookupToken.isEmpty())
-        lookUpMetadata(QVariantMap(m_lookupAddable));
-}
-
-void App::endHeldAdds()
-{
-    m_lookupsLetGo.clear();
-    if (m_addsAfterLookup.isEmpty())
-        return;
-    const QList<QVariantMap> requests = std::exchange(m_addsAfterLookup, {});
-    Q_EMIT addWaitsForListChanged();
-    // The sheet closed meanwhile: nothing else wants the lookup. An open one follows the switch
-    // (docs/33 D14), and so does its lookup.
-    if (m_lookupAddable.isEmpty()) {
-        m_addLookup->stop();
-    } else if (lookupKeyOf(m_lookupAddable) != m_addLookup->key()) {
-        m_addLookup->stop();
-        // Once the next server is in place.
-        QMetaObject::invokeMethod(
-            this,
-            [this]() {
-                if (!m_lookupAddable.isEmpty() && m_lookupToken.isEmpty())
-                    lookUpMetadata(QVariantMap(m_lookupAddable));
-            },
-            Qt::QueuedConnection);
-    }
-    for (const QVariantMap &request : requests)
-        failAddLeft(request);
+    m_addLookups->letGo(lookupSheet(files));
 }
 
 void App::setLookupTestClock(double ms)
 {
-    m_lookupTestNow = ms;
-    if (ms < 0) {
-        m_addLookup->setManualClock({});
-        return;
-    }
-    m_addLookup->setManualClock([this]() { return qint64(m_lookupTestNow); });
-    m_addLookup->wake();
+    m_addLookups->setTestClock(ms);
 }
 
 QString App::demoMagnet() const
@@ -1503,15 +1346,15 @@ QString App::demoMagnet() const
         .arg(demo.infoHashV1, QString::fromLatin1(QUrl::toPercentEncoding(demo.name)));
 }
 
-void App::takeFetchedMetadata()
+void App::takeFetchedMetadata(AddFilesModel *files)
 {
-    if (m_addLookup->phase() != MetadataLookup::Phase::Done || m_lookupAddable.isEmpty() ||
-        lookupKeyOf(m_lookupAddable) != m_addLookup->key()) // a held add's (#408)
-        return;
-    const MetadataLookup::Metadata &metadata = m_addLookup->metadata();
-    if (m_lookupToken.isEmpty() || !m_pendingTorrentFiles.contains(m_lookupToken)) {
-        m_lookupToken =
-            QStringLiteral("meta-%1").arg(++m_nextAddableToken, 4, 10, QLatin1Char('0'));
+    const AddLookups::Sheet sheet = lookupSheet(files);
+    const MetadataLookup::Metadata &metadata = m_addLookups->of(sheet)->metadata();
+    // Each sheet has a list of its own, with the choices made in it, though both show one magnet.
+    QString token = m_addLookups->token(sheet);
+    if (token.isEmpty() || !m_pendingTorrentFiles.contains(token)) {
+        token = QStringLiteral("meta-%1").arg(++m_nextAddableToken, 4, 10, QLatin1Char('0'));
+        m_addLookups->setToken(sheet, token);
         PendingTorrentFile file;
         file.fileName = metadata.name;
         file.files = metadata.files;
@@ -1520,10 +1363,10 @@ void App::takeFetchedMetadata()
         file.multiFile = metadata.multiFile;
         file.pieceLength = metadata.pieceLength;
         file.numbers = metadata.numbers;
-        rememberTorrentFile(m_lookupToken, file);
+        rememberTorrentFile(token, file);
     }
-    QVariantMap map = m_lookupAddable;
-    map[QStringLiteral("token")] = m_lookupToken;
+    QVariantMap map = m_addLookups->addable(sheet);
+    map[QStringLiteral("token")] = token;
     map[QStringLiteral("valid")] = true;
     map[QStringLiteral("pending")] = false;
     map[QStringLiteral("name")] = metadata.name;
@@ -1558,7 +1401,7 @@ void App::takeFetchedMetadata()
         m_searchModel->learnLinkHash(map.value(QStringLiteral("value")).toString(),
                                      metadata.infoHashV1,
                                      metadata.infoHashV2);
-    Q_EMIT metadataFetched(map);
+    Q_EMIT metadataFetched(map, files);
 }
 
 void App::afterUrlAdd(const AddResult &added,
@@ -1570,8 +1413,6 @@ void App::afterUrlAdd(const AddResult &added,
     const QString token = request.value(QStringLiteral("token")).toString();
     if (!token.isEmpty())
         forgetTorrentFile(token);
-    if (token == m_lookupToken)
-        m_lookupToken.clear();
     watchForAddedHash(torrentId);
     const QString id = added.addedIds.isEmpty() ? torrentId : added.addedIds.first();
     const bool keepStopped = request.value(QStringLiteral("stopped")).toBool();

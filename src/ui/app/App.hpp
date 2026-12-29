@@ -40,7 +40,6 @@
 #include "core/LibraryDisplays.hpp"
 #include "core/LogFilterModel.hpp"
 #include "core/MadeHere.hpp"
-#include "core/MetadataLookup.hpp"
 #include "core/OmarchyMenuBlock.hpp"
 #include "core/OmarchyMenuFile.hpp"
 #include "core/OmaseedBackup.hpp"
@@ -83,6 +82,7 @@
 #include "integration/BarMenu.hpp"
 #include "integration/BarWidget.hpp"
 #include "integration/Tray.hpp"
+#include "ui/app/AddLookups.hpp"
 #include "ui/app/AddRoute.hpp"
 #include "ui/app/AgentAsk.hpp"
 #include "ui/app/DriveRead.hpp"
@@ -1233,25 +1233,31 @@ private:
     /// #390: the same for the add window's sheet, which can be open beside the main window's.
     Q_PROPERTY(omaseed::core::AddFilesModel *windowAddFiles READ windowAddFiles CONSTANT)
     /// docs/29 (#44): the lookup of the magnet or link the add sheet shows (its Files row).
-    Q_PROPERTY(omaseed::core::MetadataLookup *addLookup READ addLookup CONSTANT)
-    /// #193: an add pressed while `addLookup` was still asking qBittorrent for that magnet's
-    /// files waits for the answer (see holdAddForLookup); the sheet's Files row says so.
+    Q_PROPERTY(omaseed::core::MetadataLookup *addLookup READ addLookup NOTIFY addLookupChanged)
+    /// #408: the same for the add window's sheet: each is on its own torrent's.
+    Q_PROPERTY(omaseed::core::MetadataLookup *windowAddLookup READ windowAddLookup NOTIFY
+                   windowAddLookupChanged)
+    /// #193: an add pressed while the server was still being asked for that magnet's files waits
+    /// for the answer (see AddLookups); the sheet's Files row says so.
     Q_PROPERTY(bool addWaitsForList READ addWaitsForList NOTIFY addWaitsForListChanged)
 
 public:
     omaseed::core::AddFilesModel *addFiles() const { return m_addFiles; }
     omaseed::core::AddFilesModel *windowAddFiles() const { return m_windowAddFiles; }
-    omaseed::core::MetadataLookup *addLookup() const { return m_addLookup; }
-    bool addWaitsForList() const { return !m_addsAfterLookup.isEmpty(); }
+    omaseed::core::MetadataLookup *addLookup() const;
+    omaseed::core::MetadataLookup *windowAddLookup() const;
+    bool addWaitsForList() const;
 
     /// docs/29 D1: asks the current server for the metadata of the magnet or link in
     /// `addable` (parseAddable's map), on its own client so the session keeps the answer.
     /// A magnet whose trackers the library's private torrents announce to is not asked
     /// about (D7, F5). The same magnet again changes nothing. On the 200, `metadataFetched`.
-    Q_INVOKABLE void lookUpMetadata(const QVariantMap &addable);
-    /// The sheet let go of the source: polling stops, qBittorrent goes on (D6 a). `addable` is
-    /// what that sheet had looked up: the other sheet's lookup goes on (#408). Empty: whichever.
-    Q_INVOKABLE void stopMetadataLookup(const QVariantMap &addable = {});
+    /// `files` says which sheet asks, as its own model (`addFiles` when not given).
+    Q_INVOKABLE void lookUpMetadata(const QVariantMap &addable,
+                                    omaseed::core::AddFilesModel *files = nullptr);
+    /// The sheet of `files` let go of the source: polling stops, qBittorrent goes on (D6 a). The
+    /// other sheet's lookup goes on, of the same magnet too (#408).
+    Q_INVOKABLE void stopMetadataLookup(omaseed::core::AddFilesModel *files = nullptr);
     /// A test seam: `ms` >= 0 freezes the lookup's clock there (and lets it read it), < 0
     /// gives it the real clock back. The QML tests walk the board's timings with it.
     Q_INVOKABLE void setLookupTestClock(double ms);
@@ -1474,7 +1480,10 @@ Q_SIGNALS:
     /// docs/29 F2: the lookup's 200, as the addable it completes: `value` is the source the
     /// sheet holds, now with `token` (its files, for loadAddFiles and findFilesMatch, as a
     /// parsed .torrent's), `fileCount`, `totalSize`, `sizeText`, the info-hashes and `name`.
-    void metadataFetched(QVariantMap addable);
+    /// `files` is the model of the sheet it is for (#408).
+    void metadataFetched(QVariantMap addable, omaseed::core::AddFilesModel *files);
+    void addLookupChanged();
+    void windowAddLookupChanged();
     void addWaitsForListChanged();
     void downloadsTorrentsChanged();
     void downloadsFolderChanged();
@@ -1596,11 +1605,12 @@ private:
                        const omaseed::core::ServerSession &session,
                        int waited = 0);
 
-    /// Makes m_addLookup and wires it to the client, the server's state and the demo.
+    /// Makes m_addLookups and wires it to the client, the server's state and the demo.
     void setUpMetadataLookup();
-    /// The lookup's 200: its files kept like a parsed .torrent's, then `metadataFetched`.
-    void takeFetchedMetadata();
-    /// Tells the lookup whether the server is signed in and which Web API it speaks.
+    /// The 200 for the sheet of `files`: kept like a parsed .torrent's, then `metadataFetched`.
+    void takeFetchedMetadata(omaseed::core::AddFilesModel *files);
+    AddLookups::Sheet lookupSheet(const omaseed::core::AddFilesModel *files) const;
+    /// Tells the lookups whether the server is signed in and which Web API it speaks.
     void updateLookupServer();
     /// The library's private tracker hosts, read from the torrents and the tracker model.
     QString privateTrackerOf(const QStringList &trackers) const;
@@ -1622,37 +1632,8 @@ private:
                      const QString &torrentId,
                      const QVariantList &laterPriorities,
                      const omaseed::core::ServerSession &session);
-    /// #193: qBittorrent 5.3.0 crashes on its next sync once the metadata comes in for a
-    /// magnet that `torrents/add` took while a `torrents/fetchMetadata` lookup of the same
-    /// magnet was still running. The API can't end a lookup (docs/29 D6), so an add of the
-    /// magnet the lookup is asking about (quiet, fetching or slow) waits in
-    /// `m_addsAfterLookup` for its answer. F4's minute is the way out its words already give
-    /// ("enter adds every file"): a magnet nobody seeds never answers, and never crashes it.
-    /// Kept for every version until a fixed qBittorrent ships. True when it held `request`.
-    /// #408: so does an add of a magnet whose lookup was let go of within the last minute and may
-    /// still run there: the lookup goes back to it, and the one a sheet shows comes after.
-    bool holdAddForLookup(const QVariantMap &request);
-    /// What the lookup knows `addable` by: a magnet's torrent id, a link's URL.
-    static QString lookupKeyOf(const QVariantMap &addable);
-    /// The lookup leaves its magnet unanswered: `m_lookupsLetGo` has it.
-    void noteLookupLetGo();
-    /// Puts the lookup on `request`'s magnet, for the add held on it.
-    void lookUpForHeldAdd(const QVariantMap &request);
-    /// The held adds go once the lookup has answered, reached F4, or let go of their magnet.
-    void releaseHeldAdds();
-    /// #385 (DECISIONS C70): their server was left: they end, said as failed.
-    void endHeldAdds();
-    /// In the order they were pressed: each of the two add surfaces may have one (#390).
-    QList<QVariantMap> m_addsAfterLookup;
-    /// #408: this server's lookups let go of while it was asking, and until when each counts.
-    QHash<QString, QDeadlineTimer> m_lookupsLetGo;
-    omaseed::core::MetadataLookup *m_addLookup = nullptr;
-    /// C26 SR9: the search plugin that fetches the lookup's link (`downloader`), or "".
-    QString m_lookupDownloader;
-    /// The addable the lookup was started for, and the token its files were kept under.
-    QVariantMap m_lookupAddable;
-    QString m_lookupToken;
-    double m_lookupTestNow = -1;
+    /// docs/29, #193, #408: what each sheet has looked up, and the adds that wait for it.
+    AddLookups *m_addLookups = nullptr;
 
     /// Waits up to 10 s for `hash` to turn up in the model, then asks for the cursor.
     void watchForAddedHash(const QString &hash);

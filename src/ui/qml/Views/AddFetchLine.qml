@@ -5,7 +5,7 @@ import Omaseed.Kit
 
 // The add sheet's Files row while a magnet's file list is not in yet (docs/29 §4, #44): one
 // box where the tree will be, in the Kit Banner's language without its rule: a glyph, a
-// headline, dim lines under it. It draws the lookup's phases (`App.addLookup.phase`):
+// headline, dim lines under it. It draws the lookup's phases (`AddSheet.lookup.phase`):
 //   waiting   F7  the server is not signed in yet; the lookup starts once it is
 //   fetching  F1  from 0.5 s (D2 a); F8 for a link to a .torrent
 //   slow      F3  from 10 s: names the two ways out
@@ -27,7 +27,7 @@ import Omaseed.Kit
 //
 // Hand-formatted (qmlformat rewrites typed function bodies).
 //
-//     AddFetchLine { phase: App.addLookup.phase; seconds: App.addLookup.seconds; kind: "magnet" }
+//     AddFetchLine { phase: sheet.lookup.phase; seconds: sheet.lookup.seconds; kind: "magnet" }
 Rectangle {
     id: root
 

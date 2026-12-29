@@ -686,6 +686,31 @@ TestCase {
         main.dismiss();
     }
 
+    // #408: each sheet has its own magnet looked up. The add window's took the main sheet's place,
+    // whose file list never came.
+    function test_each_sheet_gets_its_own_magnets_list() {
+        const main = createTemporaryObject(mainSheetComponent, testCase);
+        main.openWith(App.demoMagnet(), "clipboard");
+        const window = testCase.makeWindow();
+        window.openList([testCase.freshMagnet], "handoff");
+        tryCompare(main, "showFiles", true, 5000);
+        compare(App.addFiles.fileCount, 8);
+        compare(window.addSheet.showFiles, false);
+        compare(window.addSheet.lookup.source, testCase.freshMagnet);
+
+        // The same magnet in both: each has its list, with its own choices.
+        window.cancel();
+        window.openList([App.demoMagnet()], "handoff");
+        tryCompare(window.addSheet, "showFiles", true, 5000);
+        App.windowAddFiles.toggleWanted(App.windowAddFiles.count - 1);
+        verify(App.windowAddFiles.wantedCount < 8);
+        compare(App.addFiles.wantedCount, 8);
+        main.dismiss();
+        compare(window.addSheet.lookup.phase, "done");
+        window.cancel();
+        compare(App.windowAddLookup.phase, "idle");
+    }
+
     // C47 I6: tree · flat is one choice for the add, wherever it opens.
     function test_tree_or_flat_is_the_same_in_both() {
         const window = testCase.makeWindow();

@@ -99,6 +99,9 @@ before it will tag a release.
   when it went after a minute. It no longer does.
 - On Deluge, a magnet whose file list had come and whose text was then changed (its name, say) went in
   without that list, and names given to its files in the add sheet weren't applied. The list now goes with it.
+- With the main window's add sheet waiting for a magnet's file list, opening the add window took the
+  lookup over, and the main window's sheet never got its list. Each sheet now has its own, also when both
+  show the same magnet.
 
 ## v0.30.2 — 2026-12-23
 

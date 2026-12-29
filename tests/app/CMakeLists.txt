@@ -368,6 +368,12 @@ omaseed_add_test(tst_statusservice_live LIVE
     DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 
+# #408: the lookups of the two add sheets and the adds that wait for one.
+omaseed_add_test(tst_addlookups
+    SOURCES tst_addlookups.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration
+)
+
 # #44 (docs/29): a magnet's files before the add, against a small fake qBittorrent.
 omaseed_add_test(tst_app_magnet
     SOURCES tst_app_magnet.cpp

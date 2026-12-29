@@ -291,14 +291,15 @@ struct AddFilesModelForeign
         "AddFilesModel is App.addFiles or App.windowAddFiles; it is not created from QML.")
 };
 
-/// docs/29 (#44): the lookup of the magnet or link the add sheet shows; `phase`, `seconds`,
+/// docs/29 (#44): the lookup of the magnet or link an add sheet shows; `phase`, `seconds`,
 /// `kind`, `source`, `privateHost`.
 struct MetadataLookupForeign
 {
     Q_GADGET
     QML_FOREIGN(omaseed::core::MetadataLookup)
     QML_NAMED_ELEMENT(MetadataLookup)
-    QML_UNCREATABLE("MetadataLookup is App.addLookup; it is not created from QML.")
+    QML_UNCREATABLE("MetadataLookup is App.addLookup or App.windowAddLookup; it is not created "
+                    "from QML.")
 };
 
 struct TorrentTrackersModelForeign
