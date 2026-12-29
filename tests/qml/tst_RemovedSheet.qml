@@ -47,7 +47,7 @@ TestCase {
         sheet.open();
         verify(sheet.opened);
         compare(sheet.title, "Add back");
-        compare(sheet.subtitle, "2 torrents an agent removed · each kept 30 days");
+        compare(sheet.subtitle, "2 torrents taken off a server, kept 30 days");
         const row = findChild(sheet, "removedRow-20261121-9c40e7a2");
         verify(row !== null);
         compare(findChild(row, "name").text, "Night Market Field Recordings");
@@ -116,7 +116,7 @@ TestCase {
         sheet.open();
         sheet.entries = [entries()[0]];
         verify(sheet.opened);
-        compare(sheet.subtitle, "1 torrent an agent removed · kept 30 days");
+        compare(sheet.subtitle, "1 torrent taken off a server, kept 30 days");
         sheet.entries = [];
         verify(!sheet.opened);
     }

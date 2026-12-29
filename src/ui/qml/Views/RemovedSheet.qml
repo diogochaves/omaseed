@@ -49,7 +49,7 @@ Sheet {
                                        ]
     glyph: Glyphs.backup
     sheetWidth: Theme.space(600)
-    subtitle: qsTr("%n torrents an agent removed · each kept 30 days", "", root.entries.length)
+    subtitle: qsTr("%n torrents taken off a server, kept 30 days", "", root.entries.length)
     title: qsTr("Add back")
 
     onRejected: root.close()

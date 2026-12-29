@@ -117,6 +117,7 @@ before it will tag a release.
 - An import that a switch stopped was told only in Settings › Backup. The strip says it too, with how many
   torrents were in and how to finish it.
 - Settings › Agents' Fixes line now says that it covers stop, start and the queue's order too. It always did.
+- The "Add back" sheet says "N torrents taken off a server, kept 30 days".
 
 ## v0.30.2 — 2026-12-23
 

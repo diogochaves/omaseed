@@ -651,7 +651,7 @@ main_keys comma 1
 check "the Agents row: add back… (1 kept)" main_has "add back… (1 kept)" 10
 omabox click -b "$BOX" --window "$MAIN" --find "add back… (" >/dev/null 2>&1 || true
 check "the Add back sheet lists it" main_has "add $TC_NAME back" 10
-step "Add back" "Over Settings: 'Add back', '1 torrent an agent removed · kept 30 days', $TC_NAME with where it was, its button 'add back' with the cursor."
+step "Add back" "Over Settings: 'Add back', '1 torrent taken off a server, kept 30 days', $TC_NAME with where it was, its button 'add back' with the cursor."
 main_keys Return
 check "added back from the sheet: on the daemon, stopped" tr_until 30 "$TC" 't is not None and t["status"] == 0'
 main_keys Escape Escape

@@ -72,7 +72,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+360"/>
+        <location line="+363"/>
         <source>%n ticked · all already in the library</source>
         <translation>
             <numerusform>%n ticked · already in the library</numerusform>
@@ -80,7 +80,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1004"/>
+        <location line="+998"/>
         <source>%n without a size yet</source>
         <translation>
             <numerusform>%n without a size yet</numerusform>
@@ -187,7 +187,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+616"/>
+        <location line="+618"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
             <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
@@ -243,7 +243,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+5604"/>
+        <location filename="../src/ui/app/App.cpp" line="+5640"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -651,7 +651,7 @@
 <context>
     <name>EngineBackupPane</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/EngineBackupPane.qml" line="+216"/>
+        <location filename="../src/ui/qml/Views/EngineBackupPane.qml" line="+218"/>
         <source>%n have unfinished files named .part: qBittorrent or Deluge would not find them.</source>
         <translation>
             <numerusform>%n has unfinished files named .part: qBittorrent or Deluge would not find them.</numerusform>
@@ -1220,10 +1220,10 @@
     <name>RemovedSheet</name>
     <message numerus="yes">
         <location filename="../src/ui/qml/Views/RemovedSheet.qml" line="+52"/>
-        <source>%n torrents an agent removed · each kept 30 days</source>
+        <source>%n torrents taken off a server, kept 30 days</source>
         <translation>
-            <numerusform>%n torrent an agent removed · kept 30 days</numerusform>
-            <numerusform>%n torrents an agent removed · each kept 30 days</numerusform>
+            <numerusform>%n torrent taken off a server, kept 30 days</numerusform>
+            <numerusform>%n torrents taken off a server, kept 30 days</numerusform>
         </translation>
     </message>
 </context>
@@ -1548,8 +1548,8 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-4693"/>
-        <location line="+1497"/>
+        <location filename="../src/ui/app/App.cpp" line="-4729"/>
+        <location line="+1499"/>
         <location line="+35"/>
         <location line="+33"/>
         <location filename="../src/ui/app/AppServers.cpp" line="+419"/>
@@ -1560,7 +1560,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1048"/>
+        <location line="+1053"/>
         <source>%n files</source>
         <translation>
             <numerusform>%n file</numerusform>
@@ -1568,7 +1568,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1856"/>
+        <location line="+1885"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1584,7 +1584,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppCreate.cpp" line="+186"/>
+        <location filename="../src/ui/app/AppCreate.cpp" line="+195"/>
         <source>%n names</source>
         <translation>
             <numerusform>%n name</numerusform>
@@ -1608,7 +1608,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-963"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-965"/>
         <source>%n torrents with their folders, labels, limits and renames, in one private file.</source>
         <translation>
             <numerusform>%n torrent with its folder, labels, limits and renames, in one private file.</numerusform>
@@ -1632,7 +1632,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+740"/>
+        <location line="+742"/>
         <source>Import %n torrents into %1</source>
         <translation>
             <numerusform>Import %n torrent into %1</numerusform>
