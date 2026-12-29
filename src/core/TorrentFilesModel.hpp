@@ -201,7 +201,12 @@ public:
     /// C17 D5: priorities held back from the server (SelectionHold::targets()): the rows keep
     /// them over the polls until they are sent or undone.
     void setHeldPriorities(const QHash<int, int> &held);
-    /// The last file list, as the engine sent it.
+    /// DECISIONS C85 RC8: whether the rows leave BEP-47 padding out, for an engine that lists it
+    /// (EngineFeatures::countsPadding), as qBittorrent does. Every count, size and tick then
+    /// leaves it out too; each file keeps the engine's own number (C73). From the next
+    /// applyFiles().
+    void setHidesPadding(bool hides) { m_hidesPadding = hides; }
+    /// The last file list, as the engine sent it, its padding included.
     QList<ContentFile> files() const { return m_files; }
     /// The API file ids the head tick covers: every file the typed filter matches (all of
     /// them with no filter), whether hideSkipped shows it or not.
@@ -419,6 +424,9 @@ private:
     static QStringList shapeOf(const QList<ContentFile> &files);
     static void readFile(Node &node, const ContentFile &file);
 
+    /// The files that get a row: without the padding when it is hidden, each with its number.
+    /// A list that is padding alone, by its names, stays whole rather than show nothing.
+    QList<ContentFile> shownOf(const QList<ContentFile> &files) const;
     void rebuild(const QList<ContentFile> &files);
     void updateInPlace(const QList<ContentFile> &files);
     void aggregate(int node);
@@ -462,6 +470,7 @@ private:
     QList<ContentFile> m_files; ///< the last list, for renameLocal()
     QSet<QString> m_folded;     ///< folder paths the user closed
     QSet<QString> m_selected;
+    bool m_hidesPadding = false;
     int m_fileCount = 0;
     int m_matchCount = 0;
     int m_folderCount = 0;

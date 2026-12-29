@@ -1,6 +1,7 @@
 #include "core/TorrentFilesModel.hpp"
 
 #include "core/FileKinds.hpp"
+#include "core/FileNumbers.hpp"
 #include "core/Format.hpp"
 #include "core/SearchWords.hpp"
 
@@ -307,6 +308,22 @@ void TorrentFilesModel::setOnDisk(const QHash<int, qint64> &allocatedByIndex)
     emitAllChanged({OnDiskRole, OnDiskTextRole});
 }
 
+QList<ContentFile> TorrentFilesModel::shownOf(const QList<ContentFile> &files) const
+{
+    if (!m_hidesPadding)
+        return files;
+    QList<ContentFile> shown;
+    shown.reserve(files.size());
+    for (qsizetype at = 0; at < files.size(); ++at) {
+        if (FileNumbers::isPadding(files.at(at).path, files.at(at).size))
+            continue;
+        ContentFile file = files.at(at);
+        file.index = file.index.value_or(int(at)); // its place in the engine's list, not here
+        shown.append(file);
+    }
+    return shown.isEmpty() ? files : shown;
+}
+
 void TorrentFilesModel::rebuild(const QList<ContentFile> &files)
 {
     m_nodes.clear();
@@ -335,7 +352,8 @@ void TorrentFilesModel::rebuild(const QList<ContentFile> &files)
         return at;
     };
 
-    for (const ContentFile &file : files) {
+    const QList<ContentFile> shown = shownOf(files);
+    for (const ContentFile &file : shown) {
         const QString &path = file.path;
         if (path.isEmpty())
             continue;
@@ -421,15 +439,16 @@ void TorrentFilesModel::rebuild(const QList<ContentFile> &files)
 
 void TorrentFilesModel::updateInPlace(const QList<ContentFile> &files)
 {
-    // The shape matched, so the n-th file of the array is the n-th leaf of the tree, in the
-    // order rebuild() appended them.
+    // The shape matched, so the n-th file shown is the n-th leaf of the tree, in the order
+    // rebuild() appended them.
+    const QList<ContentFile> shown = shownOf(files);
     QList<int> leaves;
     leaves.reserve(m_fileCount);
     for (int at = 0; at < int(m_nodes.size()); ++at) {
         if (!m_nodes.at(at).isFolder)
             leaves.append(at);
     }
-    if (leaves.size() != files.size()) {
+    if (leaves.size() != shown.size()) {
         beginResetModel();
         rebuild(files);
         endResetModel();
@@ -439,9 +458,9 @@ void TorrentFilesModel::updateInPlace(const QList<ContentFile> &files)
 
     m_files = files;
     const int matchesBefore = m_matchCount;
-    for (int at = 0; at < files.size(); ++at) {
+    for (int at = 0; at < shown.size(); ++at) {
         Node &leaf = m_nodes[leaves.at(at)];
-        readFile(leaf, files.at(at));
+        readFile(leaf, shown.at(at));
         // C17 D5: a change still held back keeps its rows; the server hasn't heard of it.
         const auto held = m_held.constFind(leaf.fileIndex);
         if (held != m_held.constEnd()) {

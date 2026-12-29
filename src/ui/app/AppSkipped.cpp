@@ -581,7 +581,7 @@ void App::sendHeldSelection()
     if (m_demoMode || !m_hasServer)
         return;
     for (auto it = net.cbegin(); it != net.cend(); ++it)
-        sendFilePriority(hash, it.value(), it.key());
+        sendFilePriority(hash, withPadding(it.value(), m_heldPadding), it.key());
 }
 
 } // namespace omaseed::app

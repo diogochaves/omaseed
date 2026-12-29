@@ -216,6 +216,7 @@ private Q_SLOTS:
     void anAddCarriesItsFolderAndLabels();
     void anUntickedFileIsTheOneSkipped();
     void aTickTakesTheFilesPadding();
+    void theFilesTabHidesPadding();
     void labelsAreLabelledLines();
     void labelsAreNeverGuessed();
     void aLabelLeavingTheListIsNoRemoved();
@@ -1285,6 +1286,64 @@ void TestAppTransmission::aTickTakesTheFilesPadding()
                  ->params.value(QStringLiteral("files_unwanted"))
                  .toArray(),
              QJsonArray({0, 1}));
+    app.engine()->stop();
+}
+
+// DECISIONS C85 RC8 (#404): the Files tab lists no padding, and everything it counts leaves it out,
+// while each file keeps Transmission's number and its padding still goes with it, a change held for
+// its 3 s (C17 D5) and undone included.
+void TestAppTransmission::theFilesTabHidesPadding()
+{
+    Daemon daemon;
+    QJsonObject row = daemon.library.byHash(kPack);
+    const QJsonObject padded = paddedRow();
+    row.insert(QStringLiteral("files"), padded.value(QStringLiteral("files")));
+    row.insert(QStringLiteral("file_stats"), padded.value(QStringLiteral("file_stats")));
+    daemon.library.byHash(kPack) = row;
+    App app;
+    QVERIFY(startOn(app, daemon));
+    app.setSelectionHoldWindow(60000);
+    app.selectTorrent(kPack);
+    app.setDetailsVisible(true);
+    app.setFilesTabActive(true);
+    auto *files = app.details()->files();
+    const QString one = QStringLiteral("Padded Pack/disc/one.bin");
+    const QString notes = QStringLiteral("Padded Pack/notes.txt");
+    QTRY_VERIFY_WITH_TIMEOUT(files->rowOfPath(one) >= 0, 5000);
+    QCOMPARE(files->rowOfPath(QStringLiteral("Padded Pack/.pad")), -1);
+    QCOMPARE(files->fileCount(), 2);
+    QCOMPARE(files->totalSize(), qint64(25000));
+    QCOMPARE(files->fileIndexes(files->rowOfPath(one)), QVariantList({0}));
+    QCOMPARE(files->fileIndexes(files->rowOfPath(notes)), QVariantList({2}));
+
+    // Both skipped, then both wanted: the whole torrent, so it waits. Two files, not three.
+    const auto last = [&daemon](const char *key) {
+        const auto *call = daemon.lastOf(QStringLiteral("torrent_set"));
+        QList<int> ids;
+        for (const QJsonValue &id : call == nullptr
+                                        ? QJsonArray()
+                                        : call->params.value(QString::fromLatin1(key)).toArray())
+            ids.append(id.toInt());
+        std::sort(ids.begin(), ids.end());
+        return ids;
+    };
+    app.setFilesWanted(kPack, {0, 2}, false);
+    QTRY_COMPARE_WITH_TIMEOUT(last("files_unwanted"), QList<int>({0, 1, 2}), 3000);
+    QJsonArray skipped;
+    for (const QJsonValue &value : padded.value(QStringLiteral("file_stats")).toArray()) {
+        QJsonObject stat = value.toObject();
+        stat.insert(QStringLiteral("wanted"), false);
+        skipped.append(stat);
+    }
+    daemon.library.byHash(kPack).insert(QStringLiteral("file_stats"), skipped);
+    QTRY_COMPARE_WITH_TIMEOUT(files->skippedCount(), 2, 3000);
+    app.setFilesWanted(kPack, {0, 2}, true);
+    QVERIFY(app.heldSelectionMap().value(QStringLiteral("waiting")).toBool());
+    QCOMPARE(app.heldSelectionMap().value(QStringLiteral("files")).toInt(), 2);
+    QCOMPARE(app.heldSelectionMap().value(QStringLiteral("bytes")).toLongLong(), qint64(25000));
+    QCOMPARE(app.heldSelectionMap().value(QStringLiteral("changed")).toInt(), 2);
+    app.sendHeldSelection();
+    QTRY_COMPARE_WITH_TIMEOUT(last("files_wanted"), QList<int>({0, 1, 2}), 3000);
     app.engine()->stop();
 }
 

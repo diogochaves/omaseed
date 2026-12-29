@@ -118,14 +118,16 @@ before it will tag a release.
   torrents were in and how to finish it.
 - Settings › Agents' Fixes line now says that it covers stop, start and the queue's order too. It always did.
 - The "Add back" sheet says "N torrents taken off a server, kept 30 days".
-- On Deluge, a v2-only torrent of one file had no content path, so "open" and "free the space…" didn't find
-  its file. The padding Deluge lists beside it no longer counts.
+- On Deluge, omaseed didn't know where a v2-only torrent of one file has that file, and took the folder it is
+  saved in for it. The padding Deluge lists beside the file no longer counts.
 - On Deluge, a torrent with padding between its files always read as having files missing: an agent's `locate`
   refused it, and a move didn't recognise its whole copy at the destination.
 - On Deluge, the details of a hybrid or v2-only torrent showed its v2 hash, cut short, as "Hash v1". They now
   show each hash it has, in full. The table's Hash column is no longer blank for a v2-only torrent.
 - On Deluge, a torrents export that couldn't read a torrent's `.torrent` nor get its link from Deluge made a
   link itself, wrong for a hybrid or v2-only torrent. It now uses Deluge's link or says that it failed.
+- On Transmission and Deluge, the Files tab no longer lists a torrent's padding, invisible filler between its
+  files, nor counts it, as on qBittorrent.
 
 ## v0.30.2 — 2026-12-23
 

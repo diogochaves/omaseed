@@ -1317,11 +1317,10 @@ void App::setWebSeedsTabActive(bool active)
     m_details->setWebSeedsActive(active);
 }
 
-void App::setFilePriority(const QString &hash, const QVariantList &asked, int priority)
+void App::setFilePriority(const QString &hash, const QVariantList &fileIndexes, int priority)
 {
-    if (hash.isEmpty() || asked.isEmpty())
+    if (hash.isEmpty() || fileIndexes.isEmpty())
         return;
-    const QVariantList fileIndexes = m_details->hash() == hash ? withPadding(asked) : asked;
     // DECISIONS C19 T1: what a skipped file was, so ticking it again brings that back.
     if (priority == int(FilePriority::Skip) && m_details->hash() == hash) {
         const QHash<int, int> current = m_details->files()->priorityByFileIndex();
@@ -1369,30 +1368,37 @@ void App::setFilePriority(const QString &hash, const QVariantList &asked, int pr
         m_details->files()->setLocalPriority(fileIndexes, priority);
     if (m_demoMode || !m_hasServer || ids.isEmpty())
         return;
+    const QHash<int, QList<int>> padding = onShow ? paddingAfterFiles() : QHash<int, QList<int>>();
     if (hold) {
+        m_heldPadding = padding;
         m_hold->add(hash, ids, priority, before, sizes);
         return;
     }
-    sendFilePriority(hash, ids, priority);
+    sendFilePriority(hash, withPadding(ids, padding), priority);
 }
 
-QVariantList App::withPadding(const QVariantList &fileIndexes) const
+QHash<int, QList<int>> App::paddingAfterFiles() const
 {
+    QHash<int, QList<int>> padding;
     if (!m_features.countsPadding)
-        return fileIndexes;
-    QSet<int> given;
-    for (const QVariant &value : fileIndexes)
-        given.insert(value.toInt());
-    QVariantList out = fileIndexes;
-    const QList<ContentFile> &files = m_details->files()->files();
-    bool follows = false; // the padding goes with the file before it
+        return padding;
+    const QList<ContentFile> files = m_details->files()->files();
+    int file = -1; // the last one that isn't padding
     for (qsizetype at = 0; at < files.size(); ++at) {
         const int index = files.at(at).index.value_or(int(at));
         if (!FileNumbers::isPadding(files.at(at).path, files.at(at).size))
-            follows = given.contains(index);
-        else if (follows && !given.contains(index))
-            out.append(index);
+            file = index;
+        else if (file >= 0)
+            padding[file].append(index);
     }
+    return padding;
+}
+
+QList<int> App::withPadding(const QList<int> &ids, const QHash<int, QList<int>> &padding)
+{
+    QList<int> out = ids;
+    for (const int id : ids)
+        out.append(padding.value(id));
     return out;
 }
 
@@ -4913,6 +4919,8 @@ void App::updateFeatures()
     m_features = features;
     // C25 K17: the Files tab and the add sheet step through the engine's own priorities.
     m_details->files()->setPrioritySet(features.filePriorities);
+    // C85 RC8: no padding in the Files tab, on an engine that lists it.
+    m_details->files()->setHidesPadding(features.countsPadding);
     m_addFiles->setPrioritySet(features.filePriorities);
     m_windowAddFiles->setPrioritySet(features.filePriorities);
     // C25 K21–K23: moves follow the engine (failures, one at a time, the sheet's checks).

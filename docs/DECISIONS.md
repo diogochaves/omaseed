@@ -4860,6 +4860,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   with the ones deleted, by the file lists where these are needed to tell. An agent's delete says no such
   total: it is refused while a torrent outside it uses any of the files (C53 DF3).
 - **RC8** (#413, #404). The Files tab hides padding files on Transmission and Deluge, as qBittorrent does.
+  Built 2026-12-29: its counts, sizes and ticks leave them out too, a held change's as well. Each file keeps the
+  engine's number and its padding is still sent with it (C73 FN5). A list that is padding alone, by its names,
+  is shown whole rather than an empty tab.
 - **RC9** (#413; amends C50 GT6's words). The add back sheet says "N torrents taken off a server, kept 30 days".
   Built 2026-12-29, one torrent as "1 torrent taken off a server, kept 30 days".
 - **RC10** (#413, #407). A selection's move sheet says that Transmission may replace a file already there when

@@ -99,7 +99,80 @@ private Q_SLOTS:
     void kindFileIndexesIgnoreTheFilter();
     void aPollKeepsKindsAndFlat();
     void programCheckSpeaksAndFollowsTheTick();
+
+    void paddingHasNoRowAndMovesNoNumber(); // C85 RC8, C73
 };
+
+void TestTorrentFilesModel::paddingHasNoRowAndMovesNoNumber()
+{
+    const auto listed = [](const QList<std::pair<QString, qint64>> &entries, bool numbered) {
+        QList<omaseed::core::ContentFile> files;
+        for (const auto &[path, size] : entries) {
+            omaseed::core::ContentFile file;
+            if (numbered)
+                file.index = int(files.size());
+            file.path = path;
+            file.size = size;
+            file.priority = int(FilePriority::Normal);
+            files.append(file);
+        }
+        return files;
+    };
+    const QList<std::pair<QString, qint64>> entries{{QStringLiteral("Pack/a.bin"), 200},
+                                                    {QStringLiteral("Pack/.pad/56"), 56},
+                                                    {QStringLiteral("Pack/b.bin"), 100},
+                                                    {QStringLiteral("Pack/.pad/156"), 156},
+                                                    {QStringLiteral("Pack/c.bin"), 10}};
+    TorrentFilesModel model;
+    QAbstractItemModelTester tester(&model);
+    // qBittorrent hides its own: a file it lists by such a name is one.
+    model.applyFiles(listed(entries, true));
+    QCOMPARE(model.fileCount(), 5);
+
+    model.setHidesPadding(true);
+    for (const bool numbered : {true, false}) {
+        QList<omaseed::core::ContentFile> files = listed(entries, numbered);
+        model.applyFiles(files);
+        QCOMPARE(model.fileCount(), 3);
+        QCOMPARE(model.totalSize(), qint64(310));
+        QCOMPARE(model.rowOfPath(QStringLiteral("Pack/.pad")), -1);
+        QCOMPARE(model.headFileIndexes(), QVariantList({0, 2, 4}));
+        QCOMPARE(model.fileIndexes(model.rowOfPath(QStringLiteral("Pack"))),
+                 QVariantList({0, 2, 4}));
+        QCOMPARE(model.files().size(), 5); // whoever sends a change still sees it
+        // A poll of the same files lands each number on its own row.
+        files[2].priority = int(FilePriority::Skip);
+        files[3].priority = int(FilePriority::Skip);
+        files[4].progress = 0.5;
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        model.applyFiles(files);
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(model.filePriority(2), int(FilePriority::Skip));
+        QCOMPARE(model.filePriority(4), int(FilePriority::Normal));
+        QCOMPARE(model.skippedCount(), 1);
+        QCOMPARE(at(model,
+                    model.rowOfPath(QStringLiteral("Pack/c.bin")),
+                    TorrentFilesModel::ProgressRole)
+                     .toDouble(),
+                 0.5);
+    }
+    // The padding follows a renamed folder, hidden still.
+    model.renameLocal(QStringLiteral("Pack"), QStringLiteral("Box"));
+    QCOMPARE(model.fileCount(), 3);
+    QCOMPARE(model.files().at(1).path, QStringLiteral("Box/.pad/56"));
+
+    // One file and its own padding "below" it, a v2-only torrent on Deluge: one row, no folder.
+    model.applyFiles(
+        listed({{QStringLiteral("one.bin"), 200}, {QStringLiteral("one.bin/.pad/56"), 56}}, true));
+    QCOMPARE(model.count(), 1);
+    QVERIFY(!model.isFolder(0));
+    // Padding alone, by its names: shown rather than an empty tab, and it empties after.
+    model.applyFiles(listed({{QStringLiteral("Odd/.pad/10"), 10}}, true));
+    QCOMPARE(model.fileCount(), 1);
+    model.clear();
+    QCOMPARE(model.count(), 0);
+    QVERIFY(model.files().isEmpty());
+}
 
 void TestTorrentFilesModel::builds_the_tree_from_slash_separated_names()
 {
