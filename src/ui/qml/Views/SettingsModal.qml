@@ -965,7 +965,7 @@ Item {
 
     /// Board 67 §3's `KINDS` (C50 GT8, GT3): [kind, what it covers, objectName stem].
     readonly property var agentGateLines: [["reads", qsTr("status, errors, log, moves. Off: every word says no."), "agentReads"],
-        ["fixes", qsTr("retry, start-here, recheck, reannounce, pause, resume, dismiss, locate"), "agentFixes"],
+        ["fixes", qsTr("retry, start-here, recheck, reannounce, pause, resume, dismiss, locate, stop, start, the queue's order"), "agentFixes"],
         ["moves", qsTr("move to a folder, move back. Never without asking."), "agentMoves"],
         ["remove", qsTr("a torrent whose files are gone; never its files. Never without asking."), "agentRemove"],
         ["delete", qsTr("a torrent and its files, for good; refused while another torrent uses them. Never without asking."), "agentDelete"],

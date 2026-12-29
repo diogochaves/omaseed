@@ -2113,7 +2113,7 @@ TestCase {
         };
         compare(["agentReads", "agentFixes", "agentMoves", "agentRemove", "agentDelete", "agentQueueing"].map(name => line(name).title),
                 ["Reads", "Fixes", "Moves", "Remove", "Delete", "Queueing"]);
-        compare(line("agentFixes").subtitle, "retry, start-here, recheck, reannounce, pause, resume, dismiss, locate");
+        compare(line("agentFixes").subtitle, "retry, start-here, recheck, reannounce, pause, resume, dismiss, locate, stop, start, the queue's order");
         // Under the Skill line.
         verify(line("agentReads").mapToItem(row, 0, 0).y > testCase.childNamed(modal, "agentSkillLine").mapToItem(row, 0, 0).y);
         verify(!testCase.childNamed(modal, "agentLastLine").visible);
