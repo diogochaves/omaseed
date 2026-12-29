@@ -117,6 +117,11 @@ class TestMoveJob : public QObject
     QList<QStringList> m_started;
     QStringList m_autoOn;
     QStringList m_checked;
+    // Whether one runs, asked of the server: stopped only by a person; `m_answers` false, the
+    // test answers.
+    QStringList m_asked;
+    QStringList m_byPerson;
+    bool m_answers = true;
 
     void poll(bool full = false)
     {
@@ -185,6 +190,11 @@ class TestMoveJob : public QObject
                     m_autoOn += h;
             });
         connect(m_job, &MoveJob::copyChecked, m_job, [this](const QString &h) { m_checked << h; });
+        connect(m_job, &MoveJob::ranRequested, m_job, [this](const QString &h) {
+            m_asked << h;
+            if (m_answers)
+                m_job->onRanResult(h, !m_byPerson.contains(h));
+        });
     }
     /// A folder's plan as MoveJob::planJson writes it with `useCopies`: `copies` use the copy
     /// at kTo (one file each, its size noted), `moves` move.
@@ -326,6 +336,9 @@ private slots:
         m_started.clear();
         m_autoOn.clear();
         m_checked.clear();
+        m_asked.clear();
+        m_byPerson.clear();
+        m_answers = true;
         newJob();
     }
     void cleanup()
@@ -873,6 +886,40 @@ private slots:
         QCOMPARE(m_job->summary().copiesShort, 0);
     }
 
+    void aSharerStoppedWhileItWaitsStaysStopped_data()
+    {
+        QTest::addColumn<QString>("state");
+        QTest::newRow("its state says so") << QStringLiteral("stoppedUP");
+        QTest::newRow("in error, the server says so") << QStringLiteral("error");
+    }
+    void aSharerStoppedWhileItWaitsStaysStopped()
+    {
+        // It ran when the move began. A person stops it while it waits behind a copy's check.
+        QFETCH(const QString, state);
+        m_library.add(1, kMiB);
+        m_library.add(2, 3 * kMiB);
+        m_library.add(3, 2 * kMiB);
+        poll();
+        probePair(1);
+        QVERIFY(m_job->startJson(copyPlan({3}, {1, 2}), QStringLiteral("home")));
+        pointCopy(3);
+        m_library.land(1);
+        poll();
+        QVERIFY(m_job->entry(hashOf(2))->rejoins);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Waiting);
+        m_library.state(2, state);
+        m_byPerson << hashOf(2);
+        checkingPoll(3, 0.9);
+        m_started.clear();
+        stoppedPoll(3);
+        m_started.removeAll(QStringList({hashOf(3)}));
+        rejoined();
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Moved);
+        QVERIFY(m_started.isEmpty());
+    }
+
     void anIncompletePairLands_data()
     {
         QTest::addColumn<double>("read");
@@ -912,6 +959,82 @@ private slots:
                  lands ? MoveJob::Step::Moved : MoveJob::Step::Failed);
         QCOMPARE(m_started, lands ? QList<QStringList>({{hashOf(2)}}) : QList<QStringList>());
         QCOMPARE(m_job->state(), MoveJob::State::Done);
+    }
+
+    void aJournalFromBeforeLeavesNoSharerStopped()
+    {
+        // v0.30.2 wrote no word of a waiting one's running, and its pair took the files while
+        // omaseed was closed: in error by now, so the server is asked.
+        m_library.add(1, kMiB);
+        m_library.add(2, kMiB);
+        poll();
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        QJsonObject json = m_job->toJson();
+        QJsonArray entries = json.value(QStringLiteral("entries")).toArray();
+        QJsonObject second = entries.at(1).toObject();
+        QCOMPARE(second.value(QStringLiteral("hash")).toString(), hashOf(2));
+        for (const char *key : {"wasRunning", "had"})
+            second.remove(QLatin1String(key));
+        entries.replace(1, second);
+        json.insert(QStringLiteral("entries"), entries);
+        newJob();
+        probePair(1);
+        QVERIFY(m_job->fromJson(json));
+        m_library.land(1);
+        m_library.state(2, QStringLiteral("error"));
+        m_library.rows[hashOf(2)].progress = 0;
+        poll(true);
+        rejoined();
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Moved);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}}));
+    }
+
+    void aSharersRunningIsAskedAgainWithNoAnswer()
+    {
+        m_answers = false;
+        pairMoved();
+        QCOMPARE(m_asked, QStringList({hashOf(2)}));
+        QVERIFY(m_pointed.isEmpty());
+        QVERIFY(m_stopped.isEmpty()); // stopped, it could no longer be told
+        m_job->onRanResult(
+            hashOf(2), std::nullopt, ApiError(ApiError::Kind::Timeout, QStringLiteral("t")));
+        poll();
+        QCOMPARE(m_asked.size(), 1);
+        wait(11);
+        poll();
+        QCOMPARE(m_asked.size(), 2);
+        // Paused meanwhile, it isn't pointed on the answer; it is asked again on its turn.
+        m_job->pause();
+        m_job->onRanResult(hashOf(2), true);
+        QVERIFY(m_pointed.isEmpty());
+        m_job->resume();
+        QCOMPARE(m_asked.size(), 3);
+        m_job->onRanResult(hashOf(2), false);
+        rejoined();
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QVERIFY(m_started.isEmpty());
+
+        // Never answered, or an engine that can't tell: as it was when the move began.
+        for (bool answered : {false, true}) {
+            cleanup();
+            init();
+            m_answers = false;
+            pairMoved();
+            if (answered)
+                m_job->onRanResult(hashOf(2), std::nullopt);
+            for (int i = 0; i < 3 && m_pointed.isEmpty(); ++i) {
+                wait(11);
+                poll();
+            }
+            QCOMPARE(m_asked.size(), answered ? 1 : 3);
+            rejoined();
+            checkingPoll(2, 0.9);
+            stoppedPoll(2);
+            QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}}));
+        }
     }
 
     void filesTakenByNoneOfThisMoveFail_data()

@@ -886,9 +886,6 @@ bool MoveJob::filesGone(Entry &entry)
         return false;
     if (takenByThisMove(entry)) {
         // #402: pumpCopies() points it at them; no file is its own to delete.
-        // The move may have put it in error already: then as it was at the start (C20).
-        if (!inError(m_torrents->torrent(entry.hash)))
-            entry.wasRunning = isRunningNow(entry.hash);
         entry.rejoins = true;
         entry.useCopy = true;
         entry.keepSource = true;
@@ -925,10 +922,67 @@ void MoveJob::pumpCopies()
 
 void MoveJob::sendCopy(Entry &entry)
 {
-    // C20: whether it ran, as the job first takes it: only those start again (#402: pump() said
-    // it of one whose files this move took).
+    // C20: whether it ran, as the job first takes it: only those start again.
     if (entry.sends == 0 && !entry.rejoins)
         entry.wasRunning = isRunningNow(entry.hash);
+    if (entry.sends == 0 && entry.rejoins) {
+        if (!tellRan(entry))
+            return; // onRanResult() goes on
+    }
+    pointCopy(entry);
+}
+
+bool MoveJob::tellRan(Entry &entry)
+{
+    // An error, a check and a move hide a person's stop (qBittorrent ranks them above it).
+    switch (m_torrents->torrent(entry.hash).status.phase) {
+    case TorrentPhase::Errored:
+    case TorrentPhase::Missing:
+    case TorrentPhase::Checking:
+    case TorrentPhase::Loading:
+    case TorrentPhase::Moving:
+    case TorrentPhase::Unknown:
+        break;
+    default:
+        entry.wasRunning = isRunningNow(entry.hash);
+        entry.ranAskedAt = QDateTime();
+        entry.ranAsks = 0;
+        return true;
+    }
+    const QDateTime at = now();
+    if (entry.ranAskedAt.isValid() && entry.ranAskedAt.secsTo(at) < kLostAfterSeconds)
+        return false;
+    if (entry.ranAsks >= kMaxSends) {
+        // Never answered: as the job knew it.
+        entry.ranAskedAt = QDateTime();
+        entry.ranAsks = 0;
+        return true;
+    }
+    entry.ranAskedAt = at;
+    ++entry.ranAsks;
+    const QString hash = entry.hash;
+    Q_EMIT ranRequested(hash);
+    return false; // answered at once, onRanResult() has gone on already
+}
+
+void MoveJob::onRanResult(const QString &hash, std::optional<bool> ran, const ApiError &error)
+{
+    Entry *entry = find(hash);
+    if (entry == nullptr || !entry->ranAskedAt.isValid() || error.leavesUnknown())
+        return; // no answer: a later poll asks again
+    entry->ranAskedAt = QDateTime();
+    entry->ranAsks = 0;
+    if (ran.has_value())
+        entry->wasRunning = *ran;
+    if (entry->rejoins && entry->step == Step::Waiting && m_connected && copiesBusy() == 0 &&
+        m_state == State::Running) {
+        pointCopy(*entry); // else it is asked again at its turn
+    }
+    touch();
+}
+
+void MoveJob::pointCopy(Entry &entry)
+{
     entry.step = Step::Pointing;
     entry.sentAt = now();
     entry.unsure = false;

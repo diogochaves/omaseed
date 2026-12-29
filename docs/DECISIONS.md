@@ -3565,8 +3565,8 @@ already at the destination; its sharers that stay keep the source copy.*
 
 *Amended by #402 (assumed 2026-12-29): SF2 doesn't fail a torrent whose files went to its own target
 with another torrent of the same move ("move both": the first takes the shared files). It is stopped,
-pointed at them and rechecked there (C61 FT2), and at 100 % counts as moved, started again if it ran when
-the move started. Nothing is deleted: it has no source copy. Below 100 % it fails, says what the check
+pointed at them and rechecked there (C61 FT2), and at 100 % counts as moved, started again if it ran
+(C88 SW3). Nothing is deleted: it has no source copy. Below 100 % it fails, says what the check
 read, and stays at the target, stopped: pointed back, qBittorrent would take the files from the
 torrent that has them. Files anywhere else, or at the target through a torrent outside the move, still
 fail as SF2 says. It is always stopped first: qBittorrent 5.3.1 never ends the check of one pointed
@@ -4918,6 +4918,12 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   half-downloaded pieces, which a check drops (64 MiB, never under 1 % nor over 10 % of it). It then fills
   the rest, as before the move. In error it is no longer taken for one with nothing downloaded, which was
   sent, and landed with no check.
+- **SW3** (amends C55 SF2 as amended by #402). Whether the second one runs again is told at its own turn, just
+  before the job stops it, not when the move began: a person may have stopped it since. Its state says so,
+  or, in error or checking, the server does (`stoppedAmong`): in error with nobody having stopped it, it
+  ran. This isn't C20's "in error wasn't running": the move itself may have put it there. Transmission
+  stops a torrent in error by itself, so there, and with no answer to three asks, it is as it was when the
+  move began. A job saved by v0.30.2 doesn't say that: on Transmission one in error by then stays stopped.
 - **LM1** (completes C56 RF5). A plan's `move-back` lands its torrents as a `move` does, each in its own folder:
   one of each that meet on a file are refused together, `lands-on-same-file`, in the same words. Two
   moves back that meet aren't: what may refuse a way back is #417's open question.

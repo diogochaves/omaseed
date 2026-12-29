@@ -79,6 +79,9 @@ struct Qbt
     /// #402: both seed, and one whose folder isn't where it points is in error; only the first
     /// poll is a full one, so a recheck isn't taken as cut.
     bool seeding = false;
+    /// What its `stopped` filter answers: those a person stopped, in error or not.
+    QStringList stopped;
+
     QString stateOf(const QString &hash, bool complete) const
     {
         if (!complete)
@@ -168,8 +171,14 @@ struct Qbt
             }
             return httpResponse(200, "OK", "");
         }
-        if (target.startsWith("/api/v2/torrents/info"))
-            return httpResponse(200, "OK", "[]");
+        if (target.startsWith("/api/v2/torrents/info")) {
+            QJsonArray rows;
+            for (const QString &hash : std::as_const(stopped)) {
+                if (target.contains("filter=stopped") && target.contains(hash.toUtf8()))
+                    rows.append(QJsonObject{{QStringLiteral("hash"), hash}});
+            }
+            return httpResponse(200, "OK", QJsonDocument(rows).toJson());
+        }
         if (target.startsWith("/api/v2/torrents/categories"))
             return httpResponse(200, "OK", "{}");
         if (target.startsWith("/api/v2/log/") || target.startsWith("/api/v2/torrents/tags"))
@@ -279,6 +288,7 @@ private slots:
     void noRoomOnlyWherePreallocated();
     void aSharedPairSplitIsRefused();
     void aMoveWhoseFilesLeftFails();
+    void aSharedPairMovesTogether_data();
     void aSharedPairMovesTogether();
     void landingOnOneFileIsRefused();
     void aMovePausedForRoomEndedByAnAgent();
@@ -943,9 +953,19 @@ void TestAppAgentMove::aMoveWhoseFilesLeftFails()
 
 // #402 (C55 SF2, amended): both of a pair sharing its files, moved together: the first takes the
 // files, so the second is pointed at them there and rechecked, not failed. It is in error by then,
-// and reads 0 % of what it had.
+// which says nothing of a person's stop: the server is asked, and one stopped isn't started.
+void TestAppAgentMove::aSharedPairMovesTogether_data()
+{
+    QTest::addColumn<bool>("stopped");
+    QTest::newRow("it runs") << false;
+    QTest::newRow("a person stopped the second") << true;
+}
+
 void TestAppAgentMove::aSharedPairMovesTogether()
 {
+    QFETCH(const bool, stopped);
+    if (stopped)
+        m_qbt.stopped << kHarbour;
     m_qbt.twins = true;
     m_qbt.seeding = true;
     const QString music = m_home->path() + QStringLiteral("/music");
@@ -968,7 +988,7 @@ void TestAppAgentMove::aSharedPairMovesTogether()
     QVERIFY(record.usedCopy.isEmpty()); // no copy of its own to delete or keep
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 2);
     QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
-    QCOMPARE(sent("/api/v2/torrents/start"), 1);
+    QCOMPARE(sent("/api/v2/torrents/start"), stopped ? 0 : 1);
     for (const QString &hash : {kLantern, kHarbour})
         QCOMPARE(m_app->engine()->torrents()->torrent(hash).savePath, music);
     QVERIFY(QFile::exists(music + QStringLiteral("/Lantern Festival/a.flac")));

@@ -148,7 +148,8 @@ public:
         bool autoTmm = false; ///< it used automatic management before the move (L11)
         /// It was running (not stopped, errored or missing its files) when the job first sent
         /// it (when the job started, until then): a recheck after the move starts only these
-        /// (DECISIONS C20, #138). Saved with the job, so a pause and quit keeps it.
+        /// (DECISIONS C20, #138). Saved with the job, so a pause and quit keeps it. One that
+        /// `rejoins` is read, or asked of the server, at its own turn (tellRan).
         bool wasRunning = false;
         /// How much of it there was while its files were where it is, 0 to 1; -1 not known. In
         /// error it reads 0 % whatever it has (qBittorrent, research/415-point-in-error).
@@ -172,6 +173,8 @@ public:
         /// It is pointed and rechecked there as a copy (useCopy) until that ends: then it is
         /// Moved, or Failed and left there, never pointed back.
         bool rejoins = false;
+        QDateTime ranAskedAt; ///< whether it runs was asked, no answer yet (not saved)
+        int ranAsks = 0;      ///< asks with no answer (not saved)
         /// The source copy's bytes deleted after it checked (noteSourceDeleted), -1 none yet.
         qint64 deletedBytes = -1;
         /// FT8: when it was first rechecked at `to` (the story's "Checking in TO"). Saved.
@@ -342,6 +345,10 @@ public:
     /// DECISIONS C61: the answer to a pointAtRequested() and to a recheckRequested().
     void onPointResult(const QStringList &hashes, const ApiError &error);
     void onRecheckResult(const QStringList &hashes, const ApiError &error);
+    /// The answer to a ranRequested(): whether `hash` runs, nullopt when the engine can't tell
+    /// (then what the job knew holds).
+    void
+    onRanResult(const QString &hash, std::optional<bool> ran, const ApiError &error = ApiError());
     /// FT3, FT8: `bytes` of `hash`'s source copy were deleted after it checked (the app's
     /// DeleteKeeps::deleteSource, after copyChecked()). Saved: a resume asks no delete again.
     void noteSourceDeleted(const QString &hash, qint64 bytes);
@@ -444,6 +451,9 @@ Q_SIGNALS:
     void pointAtRequested(const QStringList &hashes, const QString &path);
     void recheckRequested(const QStringList &hashes);
     void startRequested(const QStringList &hashes);
+    /// Does `hash` run, or did a person stop it? Its state doesn't say (in error, checking), and
+    /// the job is about to stop it. Answer with onRanResult().
+    void ranRequested(const QString &hash);
     /// #349 (assumed): a Short torrent pointed back at its old folder had automatic
     /// management on there; the re-point turned it off (qBittorrent), so it goes back on.
     void autoManagementRequested(const QStringList &hashes, bool on);
@@ -485,6 +495,11 @@ private:
     /// DECISIONS C61 FT2: the next copy, smallest first, one at a time.
     void pumpCopies();
     void sendCopy(Entry &entry);
+    /// Stopped where it must be, and pointed at its target.
+    void pointCopy(Entry &entry);
+    /// Entry::wasRunning as it is now, before the job stops it: read off its state, or asked of
+    /// the server. False while the answer is awaited.
+    bool tellRan(Entry &entry);
     /// One poll's reading of a copy; true when it changed.
     bool followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at);
     void askRecheck(Entry &entry);

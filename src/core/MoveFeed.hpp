@@ -79,6 +79,8 @@ private:
     /// DECISIONS C61 FT2: a copy already there, re-pointed and rechecked (MoveJob's asks).
     void pointAt(const QStringList &hashes, const QString &path);
     void recheck(const QStringList &hashes);
+    /// MoveJob::ranRequested: the engine's own record of the stop (EngineClient::stoppedAmong).
+    void askRan(const QString &hash);
     void synced(bool fullUpdate);
     void watch();
     /// The torrent source: a send that answered, then the torrent in error, still at home;

@@ -133,6 +133,7 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
     });
     connect(job, &MoveJob::pointAtRequested, this, &MoveFeed::pointAt);
     connect(job, &MoveJob::recheckRequested, this, &MoveFeed::recheck);
+    connect(job, &MoveJob::ranRequested, this, &MoveFeed::askRan);
     job->setRoomProbe([this](const QString &path) { return room(path); });
     job->setSourceProbe(
         [this](const QString &hash, const QString &from) { return filesLeft(hash, from); });
@@ -232,6 +233,34 @@ void MoveFeed::recheck(const QStringList &hashes)
     client->recheck(hashes)->then(this, [job, hashes](const Result<Done> &result) {
         if (!job.isNull())
             job->onRecheckResult(hashes, result.isError() ? result.error() : ApiError());
+    });
+}
+
+void MoveFeed::askRan(const QString &hash)
+{
+    EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client();
+    if (client == nullptr) {
+        m_job->onRanResult(
+            hash,
+            std::nullopt,
+            ApiError(ApiError::Kind::Network, QStringLiteral("no server to send to")));
+        return;
+    }
+    // Transmission and Deluge stop a torrent in error themselves: that it is stopped says
+    // nothing of a person's.
+    if (m_failures == Failures::Torrent &&
+        m_engine->torrents()->torrent(hash).status.phase == TorrentPhase::Errored) {
+        m_job->onRanResult(hash, std::nullopt);
+        return;
+    }
+    QPointer<MoveJob> job = m_job;
+    client->stoppedAmong({hash})->then(this, [job, hash](const Result<QStringList> &stopped) {
+        if (job.isNull())
+            return;
+        if (stopped.isError())
+            job->onRanResult(hash, std::nullopt, stopped.error());
+        else
+            job->onRanResult(hash, !stopped.value().contains(hash));
     });
 }
 
