@@ -4980,3 +4980,6 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **AN4** (completes C70 SS5, SS8). An add sent and not answered when its server is left "may not have been
   added": it may be there. One not sent yet "wasn't added", as before. An open sheet keeps either line
   through that switch, until the next add; the old server's own refusals go with it, as before.
+- **AN5** (#419). The bar widget's add (`AddSources`) reads the same answer: on Transmission and Deluge a torrent
+  the server has already is a duplicate and a refused one a failure. qBittorrent's 409 stays a duplicate:
+  it says it for both. Every failure is in the sheet's words.

@@ -1435,6 +1435,10 @@ public:
     /// label): the footer says it, as a failed step after the add (`failAfterAdd`). Nothing when
     /// all of it was. `request` is the add's, for the torrents' names.
     void sayAddUnset(const omaseed::core::AddResult &added, const QVariantMap &request);
+    /// Why the add of `torrent` ("" when it has no name) failed, in ErrorWords' words; an add cut
+    /// off by a switch may be on the server (#403). The sheet's and the bar widget's (#419).
+    omaseed::core::ErrorWords::Text addFailureWords(const omaseed::core::ApiError &error,
+                                                    const QString &torrent) const;
 
     /// docs/DECISIONS.md C35: the one entry for an add from outside the window (a hand-off,
     /// this process's own URIs, the shared menu's add, the Status bus's OpenAddSheet). Asks

@@ -16,6 +16,7 @@
 #include "core/engines/qbt/TorrentsImport.hpp"
 #include "ui/app/App.hpp"
 #include "ui/app/MoveController.hpp"
+#include "ui/app/StatusService.hpp"
 
 #include <QFile>
 #include <QJsonArray>
@@ -140,6 +141,7 @@ private slots:
     void aSwitchEndsTheImportAndKeepsItsJournal();
     void aSwitchWithAnAddOnItsWayKeepsIt();
     void anAddOnItsWayMayBeThere();
+    void theWidgetsAddOnItsWayMayBeThere();
     void linksAreFinishedOnTheirServer();
     void anIncompleteFolderNoRowCoversIsLeftOut();
     void aSwitchEndsTheSettingsImport();
@@ -337,6 +339,31 @@ void TestAppTransferSwitch::anAddOnItsWayMayBeThere()
     QCOMPARE(finished.first().at(1), app.addFailure().value(QStringLiteral("sentence")));
     QCOMPARE(finished.first().at(3).toInt(), 7);
     QVERIFY(!m_second->posts.contains("torrents/add"));
+    app.engine()->stop();
+}
+
+// #419: the bar widget's add says the same of its own.
+void TestAppTransferSwitch::theWidgetsAddOnItsWayMayBeThere()
+{
+    App app;
+    QVERIFY(startOnFirst(app));
+    m_first->holdAdds = true;
+    omaseed::app::StatusService service(&app);
+    QString json;
+    service.addSources(
+        {QStringLiteral("magnet:?xt=urn:btih:%1&dn=Sampler").arg(QString(40, QLatin1Char('a')))},
+        QString(),
+        false,
+        [&json](const QString &answer) { json = answer; });
+    QTRY_VERIFY_WITH_TIMEOUT(m_first->server.hold, 10000);
+    QVERIFY(switchTo(app, m_secondId));
+    QTRY_VERIFY_WITH_TIMEOUT(!json.isEmpty(), 10000);
+    const QJsonArray failed =
+        QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("failed")).toArray();
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().toObject().value(QStringLiteral("error")).toString(),
+             QStringLiteral("Sampler may not have been added: the server was switched before it "
+                            "answered"));
     app.engine()->stop();
 }
 

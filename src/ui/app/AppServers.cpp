@@ -23,6 +23,19 @@ namespace {
 /// The last-seen figures are written at most this often while the count does not move.
 constexpr int kSeenEverySeconds = 60;
 
+/// The words of an add its server's switch ended, before it was sent or after.
+ErrorWords::Text addLeftWords(const QString &torrent, bool sent)
+{
+    ErrorWords::Text words;
+    words.kind = QStringLiteral("left"); // the sheet keeps it through the switch
+    // An answer that never came says nothing of what the server did (DECISIONS C70 SS5).
+    words.headline =
+        (sent ? App::tr("%1 may not have been added") : App::tr("%1 wasn't added")).arg(torrent);
+    words.line = sent ? App::tr("the server was switched before it answered")
+                      : App::tr("the server was switched");
+    return words;
+}
+
 } // namespace
 
 void App::setUpServers()
@@ -495,15 +508,23 @@ QVariantMap App::busiestOtherServer() const
     };
 }
 
+ErrorWords::Text App::addFailureWords(const ApiError &error, const QString &torrent) const
+{
+    if (error.kind() == ApiError::Kind::Cancelled)
+        return addLeftWords(torrent.isEmpty() ? tr("The torrent") : torrent, true);
+    ErrorWords::Subject subject = errorSubject();
+    subject.torrent = torrent;
+    return ErrorWords::forRequest(error, subject);
+}
+
 void App::failAdd(const ApiError &error, const QVariantMap &request)
 {
     if (error.kind() == ApiError::Kind::Cancelled) {
         failAddLeft(request, true);
         return;
     }
-    ErrorWords::Subject subject = errorSubject();
-    subject.torrent = request.value(QStringLiteral("name")).toString();
-    const ErrorWords::Text words = ErrorWords::forRequest(error, subject);
+    const ErrorWords::Text words =
+        addFailureWords(error, request.value(QStringLiteral("name")).toString());
     m_addFailure = words.toMap();
     Q_EMIT addFailureChanged();
     const QString sentence = words.sentence();
@@ -597,12 +618,7 @@ void App::failAddLeft(const QVariantMap &request, bool sent)
     if (torrent.isEmpty())
         torrent =
             request.contains(QStringLiteral("items")) ? tr("The torrents") : tr("The torrent");
-    ErrorWords::Text words;
-    words.kind = QStringLiteral("left"); // the sheet keeps it through the switch
-    // An answer that never came says nothing of what the server did (DECISIONS C70 SS5).
-    words.headline = (sent ? tr("%1 may not have been added") : tr("%1 wasn't added")).arg(torrent);
-    words.line =
-        sent ? tr("the server was switched before it answered") : tr("the server was switched");
+    const ErrorWords::Text words = addLeftWords(torrent, sent);
     m_addFailure = words.toMap();
     Q_EMIT addFailureChanged();
     finishAdd(request, false, words.sentence(), QString());

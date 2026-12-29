@@ -322,13 +322,19 @@ void StatusService::addSources(const QStringList &sources,
                     ? m_app->client()->addFile(source.fileName, source.bytes, options)
                     : m_app->client()->addUrls(QStringList{source.value}, options);
             ++run->pending;
-            request->then(this, [this, run, source](const Result<AddResult> &result) {
+            const bool qbt = m_app->qbtEngine() != nullptr;
+            request->then(this, [this, run, source, qbt](const Result<AddResult> &result) {
                 if (result.isError()) {
-                    // 5.x answers 409 for a torrent it already has.
-                    if (result.error().kind() == ApiError::Kind::Conflict)
+                    // 5.x answers 409 for a torrent it already has. On the other engines a conflict
+                    // is a refusal, and one there already is in `each` (DECISIONS C89 AN5, #419).
+                    if (qbt && result.error().kind() == ApiError::Kind::Conflict)
                         run->duplicates.append(entry(source));
                     else
-                        run->failed.append(failure(source.source, result.error().message()));
+                        run->failed.append(failure(
+                            source.source,
+                            m_app->addFailureWords(result.error(), source.name).sentence()));
+                } else if (result.value().each.value(0) == AddResult::Took::AlreadyThere) {
+                    run->duplicates.append(entry(source));
                 } else if (result.value().refused) {
                     // 4.x refuses with a 200.
                     run->failed.append(

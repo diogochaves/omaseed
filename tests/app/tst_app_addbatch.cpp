@@ -4,6 +4,7 @@
 #include "FakeTransmission.hpp"
 #include "core/SyncEngine.hpp"
 #include "ui/app/App.hpp"
+#include "ui/app/StatusService.hpp"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -14,6 +15,7 @@
 
 using namespace omaseed::core;
 using omaseed::app::App;
+using omaseed::app::StatusService;
 
 namespace {
 
@@ -31,6 +33,8 @@ private slots:
     void aRefusalAmongSeveralComesInTheEnginesWords();
     void theLinksThatWentInAreNamed();
     void limitsRefusedAfterAnAddLeaveItAdded();
+    void theWidgetsAddTellsARefusalFromADuplicate();
+    void theWidgetsAddFailsInWordsOnQbittorrent();
 
 private:
     /// An empty config directory: App only ever finds the server a test puts in the environment.
@@ -255,6 +259,94 @@ void TestAppAddBatch::limitsRefusedAfterAnAddLeaveItAdded()
     QCOMPARE(failed.first().at(1).toString(),
              QStringLiteral("2 torrents were added, but their speed limits were not set: home "
                             "refused: invalid argument"));
+    app.engine()->stop();
+}
+
+// #419: the bar widget's add, on an engine that answers one by one: a torrent the server has
+// already is a duplicate, one it refused a failure, in the sheet's words. Links, which no hash
+// tells beforehand.
+void TestAppAddBatch::theWidgetsAddTellsARefusalFromADuplicate()
+{
+    const faketransmission::PollAnswers poll;
+    faketransmission::FakeTransmission daemon;
+    fakehttp::FakeServer server;
+    server.setHandler(daemon.handler());
+    daemon.answer = [&](const QString &method, const QJsonObject &params) -> QJsonObject {
+        if (method != QLatin1String("torrent_add"))
+            return poll.answer(method, params);
+        const QString link = params.value(QStringLiteral("filename")).toString();
+        if (link.contains(QLatin1String("bad")))
+            return {{QStringLiteral("__error"),
+                     QJsonObject{{QStringLiteral("code"), 7},
+                                 {QStringLiteral("message"), QStringLiteral("gotNotFound")}}}};
+        return {{link.contains(QLatin1String("here")) ? QStringLiteral("torrent_duplicate")
+                                                      : QStringLiteral("torrent_added"),
+                 QJsonObject{{QStringLiteral("hash_string"), QString(40, QLatin1Char('a'))}}}};
+    };
+    qputenv("OMASEED_SERVER_URL", server.url().toString().toUtf8());
+    qputenv("OMASEED_SERVER_NAME", QByteArrayLiteral("home"));
+    qputenv("OMASEED_SERVER_ENGINE", QByteArrayLiteral("transmission"));
+    App app;
+    app.start();
+    StatusService service(&app);
+    const auto link = [](const char *name) {
+        return QStringLiteral("https://tracker.example/%1.torrent").arg(QLatin1String(name));
+    };
+    QString json;
+    service.addSources({link("one"), link("bad"), link("here")},
+                       QString(),
+                       false,
+                       [&json](const QString &answer) { json = answer; });
+    QTRY_VERIFY_WITH_TIMEOUT(!json.isEmpty(), 10000);
+    const QJsonObject told = QJsonDocument::fromJson(json.toUtf8()).object();
+    const auto only = [&told](const char *list) {
+        const QJsonArray rows = told.value(QLatin1String(list)).toArray();
+        return rows.size() == 1 ? rows.first().toObject() : QJsonObject();
+    };
+    QVERIFY2(only("added").value(QStringLiteral("source")) == link("one"), qPrintable(json));
+    QVERIFY2(only("duplicates").value(QStringLiteral("source")) == link("here"), qPrintable(json));
+    QVERIFY2(only("failed").value(QStringLiteral("source")) == link("bad"), qPrintable(json));
+    QCOMPARE(only("failed").value(QStringLiteral("error")).toString(),
+             QStringLiteral("home refused: gotNotFound"));
+    app.engine()->stop();
+}
+
+// #419: its other failures come in words, never as "POST torrents/add: …"; and qBittorrent's 409 is
+// still a torrent it has.
+void TestAppAddBatch::theWidgetsAddFailsInWordsOnQbittorrent()
+{
+    fakehttp::FakeServer server;
+    server.setHandler([](const fakehttp::Recorded &request, int) -> QByteArray {
+        if (request.target.startsWith("/api/v2/torrents/add"))
+            return request.body.contains("here") ? fakehttp::httpResponse(409, "Conflict", "")
+                                                 : fakehttp::httpResponse(415, "Unsupported", "");
+        QByteArray body = "{}";
+        if (request.target.startsWith("/api/v2/app/version"))
+            body = "v5.3.1";
+        else if (request.target.startsWith("/api/v2/app/webapiVersion"))
+            body = "2.16.2";
+        else if (request.target.startsWith("/api/v2/sync/maindata"))
+            body = R"({"rid":1,"full_update":true})";
+        return fakehttp::httpResponse(200, "OK", body);
+    });
+    qputenv("OMASEED_SERVER_URL", server.url().toString().toUtf8());
+    qputenv("OMASEED_SERVER_NAME", QByteArrayLiteral("home"));
+    App app;
+    app.start();
+    StatusService service(&app);
+    QString json;
+    service.addSources({QStringLiteral("https://tracker.example/here.torrent"),
+                        QStringLiteral("https://tracker.example/bad.torrent")},
+                       QString(),
+                       false,
+                       [&json](const QString &answer) { json = answer; });
+    QTRY_VERIFY_WITH_TIMEOUT(!json.isEmpty(), 10000);
+    const QJsonObject told = QJsonDocument::fromJson(json.toUtf8()).object();
+    QCOMPARE(told.value(QStringLiteral("duplicates")).toArray().size(), 1);
+    const QJsonArray failed = told.value(QStringLiteral("failed")).toArray();
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().toObject().value(QStringLiteral("error")).toString(),
+             QStringLiteral("qBittorrent couldn't read the .torrent of bad.torrent"));
     app.engine()->stop();
 }
 
