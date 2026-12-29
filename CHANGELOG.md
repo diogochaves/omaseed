@@ -102,6 +102,11 @@ before it will tag a release.
 - With the main window's add sheet waiting for a magnet's file list, opening the add window took the
   lookup over, and the main window's sheet never got its list. Each sheet now has its own, also when both
   show the same magnet.
+- Three ways an add of a magnet could still go to qBittorrent while it was looking that magnet up, which can
+  crash qBittorrent 5.3.0, are closed. An add whose file choices were refused waited only 5 seconds for the
+  list; it now waits for it, or for a minute. After a switch the lookup's minute went on from the last
+  server; it starts again. And a link with both of a torrent's hashes now waits for one with only the
+  first, and the other way round.
 
 ## v0.30.2 — 2026-12-23
 

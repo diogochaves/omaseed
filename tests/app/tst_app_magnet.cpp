@@ -237,6 +237,7 @@ private slots:
     void aMagnetHandedOverBeforeTheFirstSyncWaitsForTheLibrary();
     void anOldServerKeepsTodaysSheet();
     void aReplacedSessionIsAskedAgain();
+    void anAddAskedAgainWaitsForItsMinute();        // #193, #421
     void aBareInfoHashIsReadAsItsMagnet();          // #147
     void anAddBeforeTheListWaitsForIt();            // #193
     void aClosedSheetsWaitingAddStillGoes();        // #193
@@ -1081,6 +1082,44 @@ void TestAppMagnet::anAddsRetriesEndWithTheirServer()
     QCOMPARE(added, tried != "torrents/fetchMetadata");
     QCOMPARE(failed.count(), added ? 1 : 0);
     QCOMPARE(added ? failed.first().at(1).toString() : finished.first().at(1).toString(), said);
+    app.engine()->stop();
+}
+
+// #421: the metadata asked for again, still not in after 5 s: the magnet went to torrents/add then,
+// while the server was looking it up (#193's crash). It waits for the list, or F4's minute, and so
+// does another add of that magnet meanwhile.
+void TestAppMagnet::anAddAskedAgainWaitsForItsMinute()
+{
+    MagnetServer server;
+    server.lookingFor = 0;
+    App app;
+    QVERIFY(startOn(app, server));
+    app.setLookupTestClock(0);
+    QVariantMap request = fetched(app);
+    request[QStringLiteral("filePriorities")] = QVariantList{1, 0, 1};
+    server.refuseNextPriorities = true;
+    server.lookingFor = 1000;
+    const int asked = server.count("torrents/fetchMetadata");
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(request);
+    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > asked, 3000);
+    QVariantMap second = request; // the other sheet's, say, with every file
+    second.remove(QStringLiteral("filePriorities"));
+    app.addTorrent(second);
+    app.setLookupTestClock(30000);
+    QTest::qWait(300);
+    QCOMPARE(server.count("torrents/add"), 1); // the one refused
+    QCOMPARE(finished.count(), 0);
+
+    app.setLookupTestClock(61000);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 3000);
+    QCOMPARE(server.count("torrents/add"), 3);
+    const Request sent = server.requests.at(positions(server, "torrents/add").at(1));
+    QVERIFY(!sent.form.hasQueryItem(QStringLiteral("filePriorities")));
+    QCOMPARE(sent.form.queryItemValue(QStringLiteral("stopCondition")),
+             QStringLiteral("MetadataReceived"));
+    QVERIFY(finished.first().at(0).toBool());
+    app.setLookupTestClock(-1);
     app.engine()->stop();
 }
 

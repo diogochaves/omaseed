@@ -16,6 +16,10 @@
 // omaseed let go of one unanswered. F4's minute is the way out its words already give ("enter
 // adds every file"): a magnet nobody seeds never answers, and never crashes it. Lookups of other
 // magnets hold nothing. Kept for every version until a fixed qBittorrent ships.
+//
+// #421: the magnet is known by either of its hashes: a v1 link and a hybrid's of one torrent hold
+// each other. And an add whose list has to be asked for once more (`askAgain`) goes on asking until
+// the list is in or F4's minute, holding the others too.
 
 #include "core/MetadataLookup.hpp"
 
@@ -64,13 +68,16 @@ public:
 
     /// True when the add `request` waits for its magnet's list: `addReady` says when it goes.
     bool hold(const QVariantMap &request);
+    /// The server no longer has the list of `request`'s magnet or link: asks for it once more.
+    /// `then` is told once whether it came; not by F4's minute, or by the server's change, is no.
+    void askAgain(const QVariantMap &request, std::function<void(bool listed)> then);
     bool holding() const { return !m_held.isEmpty(); }
 
     /// MetadataLookup::setServer, for every lookup: a magnet waiting for the server is checked
     /// against the library's private trackers first.
     void setServer(bool ready, bool canFetch);
     /// Another server comes on show: the adds that waited end, and are returned. The open sheets'
-    /// lookups follow (docs/33 D14).
+    /// lookups follow (docs/33 D14), from the start: that server was never asked.
     QList<QVariantMap> leaveServer();
 
     /// Test seams, MetadataLookup's: `ms` >= 0 freezes every lookup's clock there, < 0 lets go.
@@ -98,10 +105,31 @@ private:
         QString token;
     };
 
+    struct Held
+    {
+        QVariantMap request;
+        core::MetadataLookup *lookup = nullptr; ///< its torrent's, by this link or another
+    };
+    struct LetGo
+    {
+        QVariantMap addable;
+        QDeadlineTimer until; ///< when the server's lookup of it stops counting
+    };
+    struct Again
+    {
+        core::MetadataLookup *lookup = nullptr;
+        std::function<void(bool listed)> then;
+    };
+
+    /// A lookup of `addable`, not started, its changes heard.
+    core::MetadataLookup *make(const QVariantMap &addable);
     core::MetadataLookup *start(const QVariantMap &addable);
+    /// The lookup running for the torrent of `request`, one let go of taken up again; or null.
+    core::MetadataLookup *askingFor(const QVariantMap &request);
     /// Puts `sheet` on `lookup` (null: its own), and ends the one it leaves if nobody uses it.
     void moveTo(Sheet sheet, core::MetadataLookup *lookup);
     void endUnused(core::MetadataLookup *lookup);
+    void end(core::MetadataLookup *lookup);
     void onChanged(core::MetadataLookup *lookup);
     void sayListLater(Sheet sheet);
     void setClock(core::MetadataLookup *lookup);
@@ -109,10 +137,11 @@ private:
     Fetch m_fetch;
     PrivateHost m_privateHost;
     std::array<Place, 2> m_places;
-    QHash<QString, core::MetadataLookup *> m_lookups; ///< by keyOf
-    QList<QVariantMap> m_held;                        ///< in the order they were pressed
-    /// The magnets let go of while the server was asked, and until when each counts.
-    QHash<QString, QDeadlineTimer> m_letGo;
+    QHash<QString, core::MetadataLookup *> m_lookups;   ///< by keyOf
+    QHash<core::MetadataLookup *, QVariantMap> m_asked; ///< every lookup made, what it asks for
+    QList<Again> m_again;
+    QList<Held> m_held;            ///< in the order they were pressed
+    QHash<QString, LetGo> m_letGo; ///< the magnets let go of while the server was asked, by keyOf
     bool m_ready = false;
     bool m_canFetch = false;
     double m_testNow = -1;

@@ -586,7 +586,8 @@ void App::addTorrent(const QVariantMap &request)
         return;
     }
 
-    if (!isFile && !hasList && m_addLookups->hold(request))
+    // With its list too (#421): another add of it may be asking for that again, or another link.
+    if (!isFile && m_addLookups->hold(request))
         return;
 
     AddOptions options = addOptionsFrom(request);
@@ -1441,17 +1442,12 @@ void App::afterUrlAdd(const AddResult &added,
 void App::retryUrlAdd(const QVariantMap &request,
                       const AddOptions &options,
                       const QString &torrentId,
-                      const ServerSession &session,
-                      int attempt)
+                      const ServerSession &session)
 {
-    // A fetch the switch dropped ends here too: it was no answer to fall back from.
-    const auto left = [=, this]() {
-        if (session.over())
-            failAddLeft(request);
-        return session.over();
-    };
-    if (left())
+    if (session.over()) {
+        failAddLeft(request);
         return;
+    }
     const QString value = request.value(QStringLiteral("value")).toString();
     // The last way: added to stop once its metadata is in, the priorities set then.
     const auto fallback = [=, this]() {
@@ -1472,38 +1468,30 @@ void App::retryUrlAdd(const QVariantMap &request,
                             session);
             });
     };
-    m_client->fetchMetadata(value, options.downloader.value_or(QString()))
-        ->then(this, [=, this](const Result<FetchedMetadata> &fetched) {
-            if (left())
-                return;
-            if (fetched.isError()) {
-                fallback();
-                return;
-            }
-            if (!fetched.value().ready) {
-                // The swarm is known by now: a few seconds at most.
-                if (attempt < 20) {
-                    QTimer::singleShot(250, this, [=, this]() {
-                        retryUrlAdd(request, options, torrentId, session, attempt + 1);
-                    });
-                } else {
-                    fallback();
+    // #193, #421: never while the server is still looking. The swarm is known by now, so the list
+    // takes a few seconds as a rule; without it, F4's minute.
+    m_addLookups->askAgain(request, [=, this](bool listed) {
+        if (session.over()) {
+            failAddLeft(request);
+            return;
+        }
+        if (!listed) {
+            fallback();
+            return;
+        }
+        m_client->addUrls(QStringList{value}, options)
+            ->then(this, [=, this](const Result<AddResult> &result) {
+                if (result.isError()) {
+                    // Dropped by a switch, it may be on the server all the same (C70 SS5).
+                    if (session.over())
+                        failAdd(result.error(), request);
+                    else
+                        fallback();
+                    return;
                 }
-                return;
-            }
-            m_client->addUrls(QStringList{value}, options)
-                ->then(this, [=, this](const Result<AddResult> &result) {
-                    if (result.isError()) {
-                        // Dropped by a switch, it may be on the server all the same (C70 SS5).
-                        if (session.over())
-                            failAdd(result.error(), request);
-                        else
-                            fallback();
-                        return;
-                    }
-                    afterUrlAdd(result.value(), request, torrentId, {}, session);
-                });
-        });
+                afterUrlAdd(result.value(), request, torrentId, {}, session);
+            });
+    });
 }
 
 QString App::demoAddText() const

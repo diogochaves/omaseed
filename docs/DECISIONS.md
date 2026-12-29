@@ -5028,3 +5028,12 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   C78 AD2, a batch's magnets don't wait, and two adds of one magnet go one after the other.
 - **LK3** (keeps C5 D6). A sheet that closes ends the asking only when neither the other sheet nor a waiting
   add uses that lookup. Nothing is added to the server or removed from it for a lookup.
+- **LK4** (completes LK2; #421). A list asked for once more, because qBittorrent refused the file choices
+  sent with the add, is a lookup like the others. That add waits for the list or for F4's minute (it was
+  about 5 seconds), and so do other adds of the magnet meanwhile, their own list in or not. A link's
+  too. Refused, that lookup isn't running and the add goes at once; an answer lost on the way says nothing.
+- **LK5** (completes docs/33 D14; #421). An open sheet's lookup starts from the beginning on the next server,
+  its clock too: F4's minute is about the server asked. A list already in stays, with its choices.
+- **LK6** (completes LK2; #421). A magnet is known by either of its hashes: a hybrid's link and one by its v1
+  hash alone wait for each other. A link by the v1 hash and one by the v2 can't be told to be one torrent.
+  A hybrid that waited for the v1 link's list still stops once its own is in (C5 D5).

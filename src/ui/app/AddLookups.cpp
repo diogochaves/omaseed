@@ -16,6 +16,7 @@ using namespace core;
 namespace {
 
 constexpr std::array kSheets{AddLookups::Main, AddLookups::Window};
+constexpr std::array kHashes{"infoHashV1", "infoHashV2"};
 
 /// The phases in which the server is looking the magnet up for us: asked, and not yet at F4's
 /// "may never come".
@@ -28,6 +29,22 @@ bool asking(MetadataLookup::Phase phase)
 QString text(const QVariantMap &addable, const char *key)
 {
     return addable.value(QLatin1String(key)).toString();
+}
+
+/// True when both are magnets of one torrent: a hybrid's link has two hashes, and a v1 or a v2 link
+/// of the same torrent one of them (#421).
+bool sameTorrent(const QVariantMap &one, const QVariantMap &other)
+{
+    if (text(one, "kind") != QLatin1String("magnet") ||
+        text(other, "kind") != QLatin1String("magnet"))
+        return false;
+    const QString key = AddLookups::keyOf(one);
+    if (!key.isEmpty() && key == AddLookups::keyOf(other))
+        return true;
+    return std::any_of(std::begin(kHashes), std::end(kHashes), [&one, &other](const char *hash) {
+        const QString its = text(one, hash);
+        return !its.isEmpty() && its.compare(text(other, hash), Qt::CaseInsensitive) == 0;
+    });
 }
 
 QStringList trackersOf(const QVariantMap &addable)
@@ -105,10 +122,9 @@ void AddLookups::letGo(Sheet sheet)
     moveTo(sheet, nullptr);
 }
 
-MetadataLookup *AddLookups::start(const QVariantMap &addable)
+MetadataLookup *AddLookups::make(const QVariantMap &addable)
 {
     auto *lookup = new MetadataLookup(this);
-    const QString key = keyOf(addable);
     const QString kind = text(addable, "kind");
     // C26 SR9: a search result's link goes through its plugin.
     const QString downloader =
@@ -118,8 +134,16 @@ MetadataLookup *AddLookups::start(const QVariantMap &addable)
     lookup->setClockScale(m_scale);
     if (m_testNow >= 0)
         setClock(lookup);
-    m_lookups.insert(key, lookup);
+    m_asked.insert(lookup, addable);
     connect(lookup, &MetadataLookup::changed, this, [this, lookup]() { onChanged(lookup); });
+    return lookup;
+}
+
+MetadataLookup *AddLookups::start(const QVariantMap &addable)
+{
+    MetadataLookup *lookup = make(addable);
+    const QString key = keyOf(addable);
+    m_lookups.insert(key, lookup);
     connect(lookup, &MetadataLookup::fetched, this, [this, lookup]() {
         for (const Sheet sheet : kSheets) {
             if (m_places.at(sheet).shared == lookup)
@@ -127,7 +151,7 @@ MetadataLookup *AddLookups::start(const QVariantMap &addable)
         }
     });
     lookup->setServer(m_ready, m_canFetch);
-    lookup->start(key, text(addable, "value"), kind);
+    lookup->start(key, text(addable, "value"), text(addable, "kind"));
     return lookup;
 }
 
@@ -152,36 +176,66 @@ void AddLookups::endUnused(MetadataLookup *lookup)
         return p.shared == lookup;
     });
     const bool waitedFor = std::any_of(
-        m_held.cbegin(), m_held.cend(), [&key](const auto &held) { return keyOf(held) == key; });
+        m_held.cbegin(), m_held.cend(), [lookup](const Held &h) { return h.lookup == lookup; });
     if (shown || waitedFor)
         return;
     // D6: the server goes on looking. F4's minute: past it a lookup is one of a magnet nobody
     // seeds, which never answers.
     if (lookup->kind() == QLatin1String("magnet") && asking(lookup->phase()))
-        m_letGo.insert(key, QDeadlineTimer(std::chrono::minutes(1)));
+        m_letGo.insert(key, {m_asked.value(lookup), QDeadlineTimer(std::chrono::minutes(1))});
     m_lookups.remove(key);
+    end(lookup);
+}
+
+void AddLookups::end(MetadataLookup *lookup)
+{
+    m_asked.remove(lookup);
     lookup->disconnect(this);
     lookup->stop();
     lookup->deleteLater(); // this may be its own signal
 }
 
+MetadataLookup *AddLookups::askingFor(const QVariantMap &request)
+{
+    for (auto it = m_asked.cbegin(); it != m_asked.cend(); ++it) {
+        if (asking(it.key()->phase()) && sameTorrent(it.value(), request))
+            return it.key();
+    }
+    m_letGo.removeIf(
+        [](QHash<QString, LetGo>::iterator it) { return it.value().until.hasExpired(); });
+    for (auto it = m_letGo.cbegin(); it != m_letGo.cend(); ++it) {
+        if (m_lookups.contains(it.key()) || !sameTorrent(it.value().addable, request))
+            continue;
+        MetadataLookup *lookup = start(QVariantMap(it.value().addable));
+        if (asking(lookup->phase()))
+            return lookup;
+        endUnused(lookup); // the server can't say
+        return nullptr;
+    }
+    return nullptr;
+}
+
 bool AddLookups::hold(const QVariantMap &request)
 {
-    if (text(request, "kind") != QLatin1String("magnet"))
+    if (text(request, "kind") != QLatin1String("magnet") || keyOf(request).isEmpty())
         return false;
-    const QString key = keyOf(request);
-    if (key.isEmpty())
-        return false;
-    MetadataLookup *lookup = m_lookups.value(key);
-    if (lookup != nullptr ? !asking(lookup->phase())
-                          : m_letGo.value(key, QDeadlineTimer(0)).hasExpired())
-        return false;
-    qInfo().noquote() << QStringLiteral("add: %1 waits for its file list first (#193)").arg(key);
-    m_held.append(request);
-    Q_EMIT holdingChanged();
+    MetadataLookup *lookup = askingFor(request);
     if (lookup == nullptr)
-        start(request);
+        return false;
+    qInfo().noquote()
+        << QStringLiteral("add: %1 waits for its file list first (#193)").arg(keyOf(request));
+    m_held.append({request, lookup});
+    Q_EMIT holdingChanged();
     return true;
+}
+
+void AddLookups::askAgain(const QVariantMap &request, std::function<void(bool listed)> then)
+{
+    MetadataLookup *lookup = make(request);
+    m_again.append({lookup, std::move(then)});
+    // The server just answered an add that only one with lookups refuses that way.
+    lookup->setServer(true, true);
+    lookup->start(keyOf(request), text(request, "value"), text(request, "kind"));
 }
 
 void AddLookups::onChanged(MetadataLookup *lookup)
@@ -194,24 +248,42 @@ void AddLookups::onChanged(MetadataLookup *lookup)
     if (listed || phase == MetadataLookup::Phase::Never)
         m_letGo.remove(key);
     QList<QVariantMap> ready;
-    QList<QVariantMap> others;
-    for (const QVariantMap &request : std::as_const(m_held))
-        (keyOf(request) == key ? ready : others).append(request);
-    if (ready.isEmpty())
+    QList<Held> others;
+    for (const Held &held : std::as_const(m_held)) {
+        if (held.lookup == lookup)
+            ready.append(held.request);
+        else
+            others.append(held);
+    }
+    const auto again = std::find_if(
+        m_again.begin(), m_again.end(), [lookup](const Again &a) { return a.lookup == lookup; });
+    const bool askedAgain = again != m_again.end();
+    if (ready.isEmpty() && !askedAgain)
         return;
     m_letGo.remove(key); // no add of it waits twice
-    m_held = others;
-    Q_EMIT holdingChanged();
     qInfo().noquote()
         << QStringLiteral("add: %1 goes now, its lookup %2").arg(key, lookup->phaseName());
+    std::function<void(bool)> then;
+    if (askedAgain) {
+        then = std::move(again->then);
+        m_again.erase(again);
+        end(lookup);
+    }
+    if (!ready.isEmpty()) {
+        m_held = others;
+        Q_EMIT holdingChanged();
+    }
+    if (then)
+        then(listed);
     for (QVariantMap &request : ready) {
         // D5's stop condition is for a list that is not in yet. It is in now: "add stopped" is a
-        // plain stopped add.
-        if (listed)
+        // plain stopped add. The list of another link of its torrent isn't this one's.
+        if (listed && keyOf(request) == key)
             request[QStringLiteral("untilMetadata")] = false;
         Q_EMIT addReady(request);
     }
-    endUnused(lookup);
+    if (!askedAgain)
+        endUnused(lookup);
 }
 
 void AddLookups::sayListLater(Sheet sheet)
@@ -248,13 +320,27 @@ void AddLookups::setServer(bool ready, bool canFetch)
 
 QList<QVariantMap> AddLookups::leaveServer()
 {
-    const QList<QVariantMap> ended = std::exchange(m_held, {});
+    m_ready = false;
+    m_canFetch = false;
+    QList<QVariantMap> ended;
+    const QList<Held> held = std::exchange(m_held, {});
+    for (const Held &one : held)
+        ended.append(one.request);
     if (!ended.isEmpty())
         Q_EMIT holdingChanged();
+    const QList<Again> again = std::exchange(m_again, {});
+    for (const Again &one : again)
+        end(one.lookup);
     const QList<MetadataLookup *> lookups = m_lookups.values();
     for (MetadataLookup *lookup : lookups)
         endUnused(lookup);
     m_letGo.clear();
+    // F4's minute is about the server asked, and the next one never was (#421).
+    const QList<MetadataLookup *> open = m_lookups.values();
+    for (MetadataLookup *lookup : open)
+        lookup->leaveServer();
+    for (const Again &one : again)
+        one.then(false);
     return ended;
 }
 
@@ -269,7 +355,7 @@ void AddLookups::setClock(MetadataLookup *lookup)
 void AddLookups::setTestClock(double ms)
 {
     m_testNow = ms;
-    const QList<MetadataLookup *> lookups = m_lookups.values();
+    const QList<MetadataLookup *> lookups = m_asked.keys();
     for (MetadataLookup *lookup : lookups) {
         setClock(lookup);
         if (ms >= 0)

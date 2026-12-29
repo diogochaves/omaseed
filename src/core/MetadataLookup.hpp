@@ -99,6 +99,9 @@ public:
     /// it can look metadata up (EngineFeatures::fetchMetadata). A waiting lookup starts then,
     /// or turns "unsupported".
     void setServer(bool ready, bool canFetch);
+    /// Another server comes on show: what isn't in yet is asked of that one from the start, its
+    /// clock too, once setServer() says it is ready (#421). A list already in stays.
+    void leaveServer();
     /// The sheet let go of it (closed, another source, a batch). The server goes on looking
     /// (D6 a); only the polling stops.
     void stop();

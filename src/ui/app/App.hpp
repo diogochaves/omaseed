@@ -1623,8 +1623,7 @@ private:
     void retryUrlAdd(const QVariantMap &request,
                      const omaseed::core::AddOptions &options,
                      const QString &torrentId,
-                     const omaseed::core::ServerSession &session,
-                     int attempt = 0);
+                     const omaseed::core::ServerSession &session);
     /// A magnet or link is in: its renames (M18) and then its start, or the priorities a
     /// fallback add could not send (`laterPriorities`), then `addFinished`.
     void afterUrlAdd(const omaseed::core::AddResult &added,

@@ -153,6 +153,21 @@ void MetadataLookup::setServer(bool ready, bool canFetch)
     begin();
 }
 
+void MetadataLookup::leaveServer()
+{
+    m_serverReady = false;
+    m_canFetch = false;
+    if (m_phase == Phase::Idle || m_phase == Phase::Private || m_phase == Phase::Waiting ||
+        m_phase == Phase::Done)
+        return;
+    ++m_generation;
+    m_timer->stop();
+    m_inFlight = false;
+    m_lastSeconds = 0;
+    m_phase = Phase::Waiting;
+    Q_EMIT changed();
+}
+
 void MetadataLookup::stop()
 {
     ++m_generation;
@@ -234,7 +249,7 @@ void MetadataLookup::onAnswer(int generation, const Result<FetchedMetadata> &res
         // qBittorrent refused the source itself ("Unable to parse", 415, …): asking again
         // would get the same answer, so the sheet goes back to today's.
         const int status = error.httpStatus();
-        if (error.kind() == ApiError::Kind::Parse ||
+        if (error.kind() == ApiError::Kind::Parse || error.kind() == ApiError::Kind::Conflict ||
             (error.kind() == ApiError::Kind::Unknown && status >= 400 && status < 500)) {
             qCWarning(lcLookup).noquote() << "fetchMetadata refused:" << error.toString();
             setPhase(Phase::Failed);

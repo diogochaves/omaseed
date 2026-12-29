@@ -18,19 +18,26 @@ namespace {
 
 const char *kPrivate = "http://private.example/announce";
 
-QVariantMap magnet(char digit, const QStringList &trackers = {})
-{
-    const QString hash(40, QLatin1Char(digit));
-    return {{QStringLiteral("kind"), QStringLiteral("magnet")},
-            {QStringLiteral("valid"), true},
-            {QStringLiteral("value"), QStringLiteral("magnet:?xt=urn:btih:") + hash},
-            {QStringLiteral("infoHashV1"), hash},
-            {QStringLiteral("trackers"), trackers}};
-}
-
 QString value(const QVariantMap &addable)
 {
     return addable.value(QStringLiteral("value")).toString();
+}
+
+/// `v2`: a hybrid's link, with that digit's v2 hash too.
+QVariantMap magnet(char digit, const QStringList &trackers = {}, char v2 = 0)
+{
+    const QString hash(40, QLatin1Char(digit));
+    QVariantMap map{{QStringLiteral("kind"), QStringLiteral("magnet")},
+                    {QStringLiteral("valid"), true},
+                    {QStringLiteral("value"), QStringLiteral("magnet:?xt=urn:btih:") + hash},
+                    {QStringLiteral("infoHashV1"), hash},
+                    {QStringLiteral("trackers"), trackers}};
+    if (v2 != 0) {
+        const QString second(64, QLatin1Char(v2));
+        map[QStringLiteral("infoHashV2")] = second;
+        map[QStringLiteral("value")] = value(map) + QStringLiteral("&xt=urn:btmh:1220") + second;
+    }
+    return map;
 }
 
 } // namespace
@@ -53,6 +60,10 @@ private slots:
     void aHeldAddKeepsItsLookup();
     void aPrivateMagnetIsItsSheetsAlone();
     void anotherServerEndsWhatWaits();
+    void anotherServerIsAskedFromTheStart_data();
+    void anotherServerIsAskedFromTheStart();
+    void aLinkOfTheSameTorrentWaits_data();
+    void aLinkOfTheSameTorrentWaits();
 
 private:
     /// Answers every poll of `addable` still out, "still looking" or with its list.
@@ -288,8 +299,85 @@ void TestAddLookups::anotherServerEndsWhatWaits()
     QVERIFY(!m_lookups->hold(m_one)); // the next server was never asked
     answer(m_one, true);
     QCOMPARE(ready.count(), 0);
-    // The open sheet's lookup follows the switch.
+    // The open sheet's lookup follows the switch, once the next server is ready.
+    QCOMPARE(m_lookups->of(AddLookups::Window)->phase(), Phase::Waiting);
+    m_lookups->setServer(true, true);
     QCOMPARE(m_lookups->of(AddLookups::Window)->phase(), Phase::Quiet);
+}
+
+void TestAddLookups::anotherServerIsAskedFromTheStart_data()
+{
+    QTest::addColumn<double>("left"); // how long the first server had been asked
+    QTest::newRow("half a minute in") << 30000.0;
+    QTest::newRow("at may never come") << 61000.0;
+}
+
+// #421: F4's minute is about the server asked. The next one only just was, so an add there waits.
+void TestAddLookups::anotherServerIsAskedFromTheStart()
+{
+    QFETCH(double, left);
+    m_lookups->lookUp(AddLookups::Main, m_one);
+    answer(m_one, false);
+    at(left);
+    m_lookups->leaveServer();
+    m_lookups->setServer(false, false);
+    m_lookups->setServer(true, true);
+    const int before = polls(m_one);
+    at(left + 40000);
+    QCOMPARE(m_lookups->of(AddLookups::Main)->phase(), Phase::Slow);
+    QCOMPARE(m_lookups->of(AddLookups::Main)->seconds(), 40);
+    QVERIFY(m_lookups->hold(m_one));
+    answer(m_one, false);
+    at(left + 41000);
+    QVERIFY(polls(m_one) > before);
+    // A list already in stays: what was chosen in it does too.
+    answer(m_one, true);
+    QCOMPARE(m_lookups->of(AddLookups::Main)->phase(), Phase::Done);
+    m_lookups->leaveServer();
+    QCOMPARE(m_lookups->of(AddLookups::Main)->phase(), Phase::Done);
+}
+
+void TestAddLookups::aLinkOfTheSameTorrentWaits_data()
+{
+    QTest::addColumn<QVariantMap>("asked");
+    QTest::addColumn<QVariantMap>("added");
+    QTest::addColumn<bool>("letGo"); // the sheet that asked closed before the add
+    const QVariantMap v1 = magnet('1');
+    const QVariantMap hybrid = magnet('1', {}, '7');
+    QVariantMap v2 = hybrid;
+    v2.remove(QStringLiteral("infoHashV1"));
+    v2[QStringLiteral("value")] = QStringLiteral("magnet:?xt=urn:btmh:1220") + QString(64, u'7');
+    QTest::newRow("v1, then the hybrid's") << v1 << hybrid << false;
+    QTest::newRow("the hybrid's, then v1") << hybrid << v1 << false;
+    QTest::newRow("v2, then the hybrid's") << v2 << hybrid << false;
+    QTest::newRow("v1 let go of, then the hybrid's") << v1 << hybrid << true;
+}
+
+// #421: a hybrid torrent has a link by its v1 hash, one by its v2 and one by both. #193's crash is
+// about the torrent, so an add of one waits for a lookup of the other.
+void TestAddLookups::aLinkOfTheSameTorrentWaits()
+{
+    QFETCH(QVariantMap, asked);
+    QFETCH(QVariantMap, added);
+    QFETCH(bool, letGo);
+    added[QStringLiteral("untilMetadata")] = true;
+    m_lookups->lookUp(AddLookups::Main, asked);
+    if (letGo)
+        m_lookups->letGo(AddLookups::Main);
+    QVERIFY(!m_lookups->hold(m_two));
+    QVERIFY(m_lookups->hold(added));
+    QSignalSpy ready(m_lookups.get(), &AddLookups::addReady);
+    answer(asked, false);
+    QCOMPARE(ready.count(), 0);
+    at(1000);
+    answer(asked, true);
+    QCOMPARE(ready.count(), 1);
+    // qBittorrent keeps v2 and hybrid links under one id. A v1 link's list is not the hybrid's:
+    // that one still stops once its own is in (D5).
+    const bool its = AddLookups::keyOf(asked) == AddLookups::keyOf(added);
+    QCOMPARE(ready.first().first().toMap().value(QStringLiteral("untilMetadata")), QVariant(!its));
+    QVERIFY(!m_lookups->holding());
+    QVERIFY(!m_lookups->hold(added));
 }
 
 QTEST_GUILESS_MAIN(TestAddLookups)
