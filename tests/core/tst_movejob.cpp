@@ -961,6 +961,53 @@ private slots:
         QCOMPARE(m_job->state(), MoveJob::State::Done);
     }
 
+    void endingTakesTheSecondOfAPairAlong_data()
+    {
+        QTest::addColumn<QString>("when");
+        QTest::newRow("the first with the server") << QStringLiteral("sent");
+        QTest::newRow("paused, the first landed") << QStringLiteral("paused");
+        QTest::newRow("the first stuck, landing after the end") << QStringLiteral("stuck");
+    }
+    void endingTakesTheSecondOfAPairAlong()
+    {
+        // The first lands with the files after "End the move": the second goes to them, and the
+        // move is over then. The third, which shares nothing, isn't sent.
+        QFETCH(const QString, when);
+        QSignalSpy finished(m_job, &MoveJob::finished);
+        for (int i : {1, 2, 3})
+            m_library.add(i, kMiB);
+        poll();
+        probePair(1);
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        const bool stuck = when == u"stuck";
+        const auto land = [this]() {
+            m_library.land(1);
+            m_library.state(2, QStringLiteral("error"));
+            poll();
+        };
+        if (stuck) {
+            m_job->pause(MoveJob::PauseReason::Stuck);
+        } else if (when == u"paused") {
+            m_job->pause();
+            land();
+            QCOMPARE(m_job->state(), MoveJob::State::Paused);
+        }
+        m_job->end();
+        QCOMPARE(m_job->state(), stuck ? MoveJob::State::Ended : MoveJob::State::Ending);
+        if (when != u"paused")
+            land();
+        rejoined();
+        QCOMPARE(m_job->state(), stuck ? MoveJob::State::Ended : MoveJob::State::Ending);
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Moved);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}}));
+        QCOMPARE(m_job->state(), MoveJob::State::Ended);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Waiting);
+        QCOMPARE(sentHashes(), QStringList({hashOf(1)}));
+    }
+
     void aSharerInErrorFailsWhereItCannotBeChecked_data()
     {
         QTest::addColumn<bool>("later");

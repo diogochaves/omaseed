@@ -4928,6 +4928,10 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   own turn, fails as SF2 was ruled, untouched: Deluge never ends the check of a torrent with a file error
   (research/294-locate (5)), which held the job's other checks for half an hour. Not in error, it goes as
   on the other engines.
+- **SW5** (completes C15 and C55 SF2 as amended by #402). "End the move" sends nothing new, but the second of a
+  pair whose first landed, before the end or after it, still goes to their files, and the move is ended
+  then. Ended while stuck, it is ended at once; if the first lands later with the summary still open, the
+  second follows it.
 - **LM1** (completes C56 RF5). A plan's `move-back` lands its torrents as a `move` does, each in its own folder:
   one of each that meet on a file are refused together, `lands-on-same-file`, in the same words. Two
   moves back that meet aren't: what may refuse a way back is #417's open question.

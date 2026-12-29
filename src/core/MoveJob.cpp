@@ -667,11 +667,14 @@ void MoveJob::end()
 {
     if (m_state != State::Running && m_state != State::Pausing && m_state != State::Paused)
         return;
+    rejoinTaken();
     if (canEnd()) {
         finishEnded();
         return;
     }
     setState(State::Ending);
+    pump();
+    settle();
     touch();
 }
 
@@ -680,9 +683,14 @@ bool MoveJob::canEnd() const
     // Stuck: what is with the server may never land; the job ends now, and a late landing
     // still counts on the next polls.
     // A copy being checked lands like any other, its source deleted (#388), and a short one on
-    // its way back is seen home (#378): Ending until then.
-    return (withServer() == 0 || m_pauseReason == PauseReason::Stuck) && copiesBusy() == 0 &&
-           copiesGoingBack() == 0;
+    // its way back is seen home (#378): Ending until then. So is one whose files this move took:
+    // left behind it would have none.
+    const bool rejoining =
+        std::any_of(m_entries.cbegin(), m_entries.cend(), [](const Entry &entry) {
+            return entry.rejoins && entry.step == Step::Waiting;
+        });
+    return !rejoining && (withServer() == 0 || m_pauseReason == PauseReason::Stuck) &&
+           copiesBusy() == 0 && copiesGoingBack() == 0;
 }
 
 void MoveJob::finishEnded()
@@ -797,7 +805,13 @@ qint64 MoveJob::freeAfter(const Entry &entry, bool *known) const
 
 void MoveJob::pump()
 {
-    if (m_state != State::Running || !m_connected)
+    if (!m_connected)
+        return;
+    if (m_state == State::Ending || m_state == State::Ended) {
+        pumpCopies(); // nothing new is sent; what rejoins this move's own files still goes
+        return;
+    }
+    if (m_state != State::Running)
         return;
     int with = withServer();
     const int limit = m_probeDone ? m_ahead : 1;
@@ -904,15 +918,25 @@ void MoveJob::failGone(Entry &entry, const QString &why)
     touch();
 }
 
+void MoveJob::rejoinTaken()
+{
+    for (Entry &entry : m_entries) {
+        // The ones with no file left for another reason are "not moved", as the rest.
+        if (entry.step == Step::Waiting && !entry.useCopy && takenByThisMove(entry))
+            filesGone(entry);
+    }
+}
+
 void MoveJob::pumpCopies()
 {
-    if (m_state != State::Running || !m_connected || copiesBusy() > 0)
+    const bool ending = m_state == State::Ending || m_state == State::Ended;
+    if ((m_state != State::Running && !ending) || !m_connected || copiesBusy() > 0)
         return;
     // DECISIONS C61 FT2: one at a time, smallest first: the engine checks one after another
     // anyway, and a quit leaves at most one cut.
     Entry *next = nullptr;
     for (Entry &entry : m_entries) {
-        if (entry.useCopy && entry.step == Step::Waiting &&
+        if (entry.useCopy && entry.step == Step::Waiting && (!ending || entry.rejoins) &&
             (next == nullptr || entry.bytes < next->bytes))
             next = &entry;
     }
@@ -987,7 +1011,7 @@ void MoveJob::onRanResult(const QString &hash, std::optional<bool> ran, const Ap
     if (ran.has_value())
         entry->wasRunning = *ran;
     if (entry->rejoins && entry->step == Step::Waiting && m_connected && copiesBusy() == 0 &&
-        m_state == State::Running) {
+        (m_state == State::Running || m_state == State::Ending || m_state == State::Ended)) {
         pointCopy(*entry); // else it is asked again at its turn
     }
     touch();
@@ -1644,6 +1668,8 @@ void MoveJob::onSynced(bool fullUpdate)
         resume();
 
     checkStuck();
+    if (landedNow > 0 && (m_state == State::Ending || m_state == State::Ended))
+        rejoinTaken();
     settle();
     pump();
     if (dirty)

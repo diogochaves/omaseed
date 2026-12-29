@@ -525,6 +525,8 @@ private:
     /// of this move that took them, or fails.
     bool filesGone(Entry &entry);
     void failGone(Entry &entry, const QString &why);
+    /// Ending or ended, a torrent landed: those whose files it took still follow them.
+    void rejoinTaken();
     /// #415: whether a torrent of the same content and size is with the server now, on its way
     /// from the same folder to the same one: its files go with that one.
     bool takenByOneSent(const Entry &entry) const;
