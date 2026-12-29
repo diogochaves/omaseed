@@ -1264,6 +1264,9 @@ public:
     /// `files` says which sheet asks, as its own model (`addFiles` when not given).
     Q_INVOKABLE void lookUpMetadata(const QVariantMap &addable,
                                     omaseed::core::AddFilesModel *files = nullptr);
+    /// The server may be looking up the magnet `addable` right now: an add of it has to wait
+    /// (#193).
+    bool isLookedUp(const QVariantMap &addable) const;
     /// The sheet of `files` let go of the source: polling stops, qBittorrent goes on (D6 a). The
     /// other sheet's lookup goes on, of the same magnet too (#408).
     Q_INVOKABLE void stopMetadataLookup(omaseed::core::AddFilesModel *files = nullptr);

@@ -93,6 +93,8 @@ before it will tag a release.
 - An add sent through omaseed's D-Bus interface (`AddSources`) to Transmission or Deluge answered that a
   refused torrent was a duplicate, and that one already there was refused. It now says which is which, and
   every failure comes in words, not as the name of an internal call.
+- The same D-Bus add, of a magnet whose file list omaseed was fetching, could crash qBittorrent 5.3.0. It isn't
+  sent now, and says that the list is still being fetched.
 - An add asked a second time because qBittorrent refused its file choices, and not answered, was sent again
   and then shown as failed because the torrent was there.
 - With one torrent left in its list, the add sheet's title says "Add 1 torrent", not "Add 1 torrents".

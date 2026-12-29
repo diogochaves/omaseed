@@ -229,6 +229,17 @@ bool AddLookups::hold(const QVariantMap &request)
     return true;
 }
 
+bool AddLookups::isAsking(const QVariantMap &request) const
+{
+    for (auto it = m_asked.cbegin(); it != m_asked.cend(); ++it) {
+        if (asking(it.key()->phase()) && sameTorrent(it.value(), request))
+            return true;
+    }
+    return std::any_of(m_letGo.cbegin(), m_letGo.cend(), [&request](const LetGo &one) {
+        return !one.until.hasExpired() && sameTorrent(one.addable, request);
+    });
+}
+
 void AddLookups::askAgain(const QVariantMap &request, std::function<void(bool listed)> then)
 {
     MetadataLookup *lookup = make(request);

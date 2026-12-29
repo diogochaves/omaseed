@@ -9,6 +9,7 @@
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "ui/app/App.hpp"
+#include "ui/app/StatusService.hpp"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -242,6 +243,8 @@ private slots:
     void anOldServerKeepsTodaysSheet();
     void aReplacedSessionIsAskedAgain();
     void anUnansweredSecondTryIsNotSentAgain();
+    void theBarWidgetsAddIsNotSentDuringALookup_data(); // #193
+    void theBarWidgetsAddIsNotSentDuringALookup();      // #193
     void anAddAskedAgainWaitsForItsMinute();            // #193, #421
     void aBareInfoHashIsReadAsItsMagnet();              // #147
     void anAddBeforeTheListWaitsForIt();                // #193
@@ -619,6 +622,43 @@ void TestAppMagnet::anUnansweredSecondTryIsNotSentAgain()
     QVERIFY(!finished.first().at(0).toBool());
     QTest::qWait(300);
     QCOMPARE(server.count("torrents/add"), 2);
+    app.engine()->stop();
+}
+
+void TestAppMagnet::theBarWidgetsAddIsNotSentDuringALookup_data()
+{
+    QTest::addColumn<bool>("closed");
+    QTest::newRow("the sheet open") << false;
+    QTest::newRow("just closed") << true;
+}
+
+// #193: qBittorrent falls once the metadata of a magnet it took during its lookup is in, whoever
+// sent the add. The widget wants its answer at once, so it is told, and sends it again.
+void TestAppMagnet::theBarWidgetsAddIsNotSentDuringALookup()
+{
+    QFETCH(bool, closed);
+    MagnetServer server;
+    server.lookingFor = 1000;
+    App app;
+    QVERIFY(startOn(app, server));
+    app.lookUpMetadata(app.parseAddable(samplerMagnet()));
+    QTRY_VERIFY_WITH_TIMEOUT(server.count("torrents/fetchMetadata") > 0, 3000);
+    if (closed)
+        app.stopMetadataLookup();
+    omaseed::app::StatusService service(&app);
+    QString answer;
+    service.addSources({samplerMagnet(), nextMagnet()}, QString(), false, [&](const QString &json) {
+        answer = json;
+    });
+    QTRY_VERIFY(!answer.isEmpty());
+    const QJsonObject said = QJsonDocument::fromJson(answer.toUtf8()).object();
+    const QJsonArray failed = said.value(QStringLiteral("failed")).toArray();
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().toObject().value(QStringLiteral("source")).toString(), samplerMagnet());
+    QCOMPARE(failed.first().toObject().value(QStringLiteral("error")).toString(),
+             QStringLiteral("its file list is still being fetched · add it again in a minute"));
+    QCOMPARE(said.value(QStringLiteral("added")).toArray().size(), 1); // another magnet
+    QCOMPARE(server.count("torrents/add"), 1);
     app.engine()->stop();
 }
 

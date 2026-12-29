@@ -5067,6 +5067,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **LK6** (completes LK2; #421). A magnet is known by either of its hashes: a hybrid's link and one by its v1
   hash alone wait for each other. A link by the v1 hash and one by the v2 can't be told to be one torrent.
   A hybrid that waited for the v1 link's list still stops once its own is in (C5 D5).
+- **LK7** (completes LK2, C89 AN5; assumed 2026-12-29). The bar widget's add (`AddSources`) of a magnet being looked up
+  isn't sent, and says so: "its file list is still being fetched · add it again in a minute". Its caller
+  waits for the answer, which can't come a minute later.
 
 ## C91 — What a switch cut off says (#403; assumed 2026-12-29)
 

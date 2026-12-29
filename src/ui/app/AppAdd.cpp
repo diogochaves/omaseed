@@ -1319,6 +1319,11 @@ bool App::addWaitsForList() const
     return m_addLookups->holding();
 }
 
+bool App::isLookedUp(const QVariantMap &addable) const
+{
+    return m_addLookups->isAsking(addable);
+}
+
 void App::lookUpMetadata(const QVariantMap &addable, AddFilesModel *files)
 {
     updateLookupServer();

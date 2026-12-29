@@ -310,6 +310,17 @@ void StatusService::addSources(const QStringList &sources,
                 run->duplicates.append(entry(source));
                 continue;
             }
+            // #193: sent during its lookup it would crash qBittorrent. The sheet's add waits for
+            // the list; the widget waits for this answer, so it is told instead.
+            if (m_app->isLookedUp({{QStringLiteral("kind"), source.kind},
+                                   {QStringLiteral("value"), source.value},
+                                   {QStringLiteral("infoHashV1"), source.infoHashV1},
+                                   {QStringLiteral("infoHashV2"), source.infoHashV2}})) {
+                run->failed.append(
+                    failure(source.source,
+                            tr("its file list is still being fetched · add it again in a minute")));
+                continue;
+            }
             sentAny = true;
             if (m_app->isDemoMode()) {
                 qInfo().noquote()

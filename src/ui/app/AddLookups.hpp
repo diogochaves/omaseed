@@ -71,6 +71,8 @@ public:
     /// The server no longer has the list of `request`'s magnet or link: asks for it once more.
     /// `then` is told once whether it came; not by F4's minute, or by the server's change, is no.
     void askAgain(const QVariantMap &request, std::function<void(bool listed)> then);
+    /// Whether `hold(request)` would wait, for an add that can't.
+    bool isAsking(const QVariantMap &request) const;
     bool holding() const { return !m_held.isEmpty(); }
 
     /// MetadataLookup::setServer, for every lookup: a magnet waiting for the server is checked
