@@ -7,7 +7,8 @@ error and not stopped. Which order ends it, and does the torrent run after?
     scripts/dev/test-server.sh start                  # qBittorrent :8081
     scripts/dev/research/415-point-in-error/point.py [asis|start|late|damaged|recheck|stop|restart|stopped|
                                                          halt|short|part|missing|missingshort|settled|
-                                                         settledshort|gone|back|backshort ...]
+                                                         settledshort|gone|back|backshort|
+                                                         asked|askederror ...]
     scripts/dev/test-server.sh stop
     scripts/dev/research/415-point-in-error/transmission.py [asis|first|between|twice|cycle|settled|waited|home|person ...]
     scripts/dev/research/415-point-in-error/deluge.py [seeding|gone|person ...]   # :8085 and :8086, started the same way
@@ -51,6 +52,16 @@ One 256 KiB file in RAM (/dev/shm), put in error by a recheck while it can't be 
 6. **In error or missing it reads 0 %, whatever it had.** Its completion date tells one that was whole from one
    that was downloading (set in every case but `part`).
 
+## A stopped one, rechecked (2026-12-29, the same version; its state, and the filter that has it)
+
+    asked       stopped by a person, recheck     running, checkingUP → 0.8 s: stopped, checkingUP → stoppedUP (twice)
+    askederror  the same, its file unreadable    running, checkingUP → running, error, for good (twice)
+                then stop, the file readable,    stopped, error → running, error → 0.4 to 0.8 s: stopped, error
+                recheck                          → stoppedUP
+
+7. **A recheck takes a stopped torrent off the `stopped` filter until it ends, and for good if it ends in
+   error.** So "not stopped" doesn't say that nobody stopped it.
+
 ## Transmission 4.1.4 (2026-12-29)
 
 The file gone, noticed by a verify or by a start, then the re-point (`move: false`) at a changed copy. What
@@ -66,7 +77,7 @@ it reads after the verify (0 stopped, 4 downloading):
              reads stopped (0.1 to 0.4 s)
     home     settled with no re-point          0 0.938                0 0.938
 
-7. **One that was asked to start while its files were gone starts by itself after the verify**, whatever it
+8. **One that was asked to start while its files were gone starts by itself after the verify**, whatever it
    read. A stop doesn't change that; a start and a stop do, if the verify waits for the stop to land.
 
 ## Deluge 2.2.0 (2026-12-29)
@@ -74,4 +85,4 @@ it reads after the verify (0 stopped, 4 downloading):
     as it is      move_storage, recheck            Downloading 93.8, over the changed copy
     paused first  pause, move_storage, recheck     Downloading 93.8 for 50 ms, then Paused 93.8
 
-8. **Paused first, it is paused again after the check.**
+9. **Paused first, it is paused again after the check.**

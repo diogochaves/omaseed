@@ -4,7 +4,8 @@ recheck as soon as the re-point is answered. In what order does the check end, a
 running after it? (DECISIONS C50 GT2.)
 
 Usage: scripts/dev/research/415-point-in-error/point.py [asis|start|late|damaged|recheck|stop|restart|stopped|
-                                                         halt|short|part|missing|missingshort|settled|settledshort|gone|back|backshort ...]
+                                                         halt|short|part|missing|missingshort|settled|settledshort|gone|back|backshort|
+                                                         asked|askederror ...]
 
 Needs the playground qBittorrent on :8081 (`scripts/dev/test-server.sh start`), never :8080.
 One 256 KiB file, in RAM (/dev/shm); every torrent and file is removed at the end.
@@ -26,6 +27,8 @@ One 256 KiB file, in RAM (/dev/shm); every torrent and file is removed at the en
   gone:    missingFiles, a recheck alone.
   back:    missingFiles, its file put back where it was, then as `halt`.
   backshort: as `back`, with one byte of the file changed.
+  asked:   a person stopped it, then a recheck: does the `stopped` filter say so during the check?
+  askederror: the same, the file unreadable, so the recheck ends in error; then readable again.
 
 Prints each change of what qBittorrent says of it, with the time in ms: state, progress, the
 folder; then whether its `stopped` filter has it and its completion date is set.
@@ -59,6 +62,8 @@ ORDERS = {
     "gone": ["recheck"],
     "back": ["stop", "recheck"],
     "backshort": ["stop", "recheck"],
+    "asked": ["recheck"],
+    "askederror": ["recheck"],
 }
 ORDERS["missingshort"], ORDERS["settledshort"] = ORDERS["missing"], ORDERS["settled"]
 DAMAGED = ("damaged", "short", "part", "missingshort", "settledshort", "backshort")
@@ -80,6 +85,35 @@ def says(label, digest):
           f"completed {full['completion_on'] > 0}", flush=True)
 
 
+def listed(label, digest, seconds):
+    """Every change in its state and in whether the `stopped` and `running` filters have it."""
+    start, last = time.monotonic(), None
+    while time.monotonic() - start < seconds:
+        now = [qbt(f"torrents/info?hashes={digest}")[0]["state"]]
+        now += [name for name in ("stopped", "running")
+                if qbt(f"torrents/info?filter={name}&hashes={digest}")]
+        if now != last:
+            print(f"  {label} +{(time.monotonic() - start) * 1000:.0f} ms: {', '.join(now)}",
+                  flush=True)
+            last = now
+
+
+def asked(kind, digest, payload):
+    """A person's stop, then a recheck. Is it still in `stopped`?"""
+    qbt("torrents/stop", {"hashes": digest})
+    listed("stopped by a person", digest, 1)
+    if kind == "askederror":
+        os.chmod(payload, 0)
+    qbt("torrents/recheck", {"hashes": digest})
+    listed("rechecked", digest, 4)
+    if kind == "askederror":
+        os.chmod(payload, 0o644)
+        qbt("torrents/stop", {"hashes": digest})
+        listed("stopped again", digest, 1)
+        qbt("torrents/recheck", {"hashes": digest})
+        listed("rechecked, readable", digest, 3)
+
+
 def case(kind):
     print(f"{kind}: {', '.join(ORDERS[kind])}")
     shutil.rmtree(ROOT, ignore_errors=True)
@@ -92,6 +126,9 @@ def case(kind):
     digest = pair.add(f"{ROOT}/one.torrent", old)
     try:
         shutil.copy(payload, new)
+        if kind.startswith("asked"):
+            asked(kind, digest, payload)
+            return
         if kind in DAMAGED:
             flip(f"{new}/one.bin")
         if kind == "part":
