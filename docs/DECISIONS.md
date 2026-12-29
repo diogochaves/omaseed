@@ -4890,3 +4890,7 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   stays stopped. Transmission clears the error by itself and remembers the start; Deluge isn't changed.
 - **PE2** (completes C61 FT2). A copy's torrent in error is stopped before its re-point, on every engine. It
   wasn't running (C20), so it stays stopped after the check.
+- **SW1** (completes C55 SF2 as amended by #402). Two torrents of one move with the same content and size, from
+  one folder to one folder, never go in the same wave: the second waits while the first is with the
+  server, and others go in its place. Torrents that share only some files still can: SF2's check would
+  fail the second, not follow it.

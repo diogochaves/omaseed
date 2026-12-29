@@ -798,6 +798,44 @@ private slots:
         QCOMPARE(m_job->movedFrom().value(hashOf(2)), kRoot);
     }
 
+    void twoThatShareAFileAreNotSentTogether()
+    {
+        // #415: once the first has landed the job sends three at a time. t2 and t3 are the same
+        // files, so the second of them waits for the first, and follows its files (#402).
+        for (const auto &[i, size] : {std::pair{1, 1}, {2, 2}, {3, 2}, {4, 3}})
+            m_library.add(i, size * kMiB);
+        m_library.rows[hashOf(3)].name = m_library.rows.value(hashOf(2)).name;
+        poll();
+        const auto taken = [this](const QString &hash) {
+            const QString other = hash == hashOf(2) ? hashOf(3) : hashOf(2);
+            return (hash == hashOf(2) || hash == hashOf(3)) &&
+                           m_library.rows.value(other).savePath == kTo
+                       ? other
+                       : QString();
+        };
+        m_job->setSourceProbe([taken](const QString &hash, const QString &) {
+            return taken(hash).isEmpty() ? QString() : QStringLiteral("its files are gone");
+        });
+        m_job->setSharersProbe(
+            [taken](const QString &hash, const QString &) { return QStringList{taken(hash)}; });
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        QCOMPARE(sentHashes(), QStringList({hashOf(1)}));
+        m_library.land(1);
+        poll();
+        QCOMPARE(sentHashes(), QStringList({hashOf(1), hashOf(2), hashOf(4)}));
+        // Moving, it reads at its new folder or its old one: it is still on its way.
+        m_library.rows[hashOf(2)].savePath = kTo;
+        m_library.moving(2);
+        poll();
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Waiting);
+        m_library.land(2);
+        poll();
+        QCOMPARE(sentHashes(), QStringList({hashOf(1), hashOf(2), hashOf(4)}));
+        QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Pointing);
+        QCOMPARE(m_pointed.size(), 1);
+        QCOMPARE(m_pointed.constFirst(), qMakePair(QStringList({hashOf(3)}), kTo));
+    }
+
     void aSharerThatChecksShortStaysThere()
     {
         // #402: pointed back, qBittorrent would take the files from the one that has them.

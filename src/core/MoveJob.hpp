@@ -530,6 +530,9 @@ private:
     void checkStuck();
     void landed(Entry &entry);
     bool takenByThisMove(const Entry &entry) const;
+    /// #415: whether a torrent of the same content and size is with the server now, on its way
+    /// from the same folder to the same one: its files go with that one.
+    bool takenByOneSent(const Entry &entry) const;
     void finishTorrents();
     void touch();
     void save();

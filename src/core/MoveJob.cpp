@@ -790,6 +790,9 @@ void MoveJob::pump()
             break;
         if (entry.step != Step::Waiting || entry.useCopy) // C61 FT2: no wave
             continue;
+        // #415: its files are on their way with another; once they land, the look below finds them.
+        if (takenByOneSent(entry))
+            continue;
         // C55 SF2 (#320): none of its files where it is; a send would only change its path.
         if (entry.sends == 0 && m_sourceProbe) {
             const QString why = m_sourceProbe(entry.hash, entry.from);
@@ -854,6 +857,26 @@ bool MoveJob::takenByThisMove(const Entry &entry) const
     const QStringList there = m_sharersProbe(entry.hash, entry.to);
     return std::any_of(m_entries.cbegin(), m_entries.cend(), [&](const Entry &other) {
         return other.step == Step::Moved && there.contains(other.hash);
+    });
+}
+
+bool MoveJob::takenByOneSent(const Entry &entry) const
+{
+    if (m_torrents.isNull() || m_torrents->indexOfHash(entry.hash) < 0)
+        return false;
+    // The same content and size in one folder, as the sharers probe tells them. By the content's
+    // name: what comes before it changes as the move lands.
+    const auto name = [](const Torrent &torrent) {
+        return SharedData::normalize(torrent.contentPath).section(QLatin1Char('/'), -1);
+    };
+    const Torrent &torrent = m_torrents->torrent(entry.hash);
+    return std::any_of(m_entries.cbegin(), m_entries.cend(), [&](const Entry &other) {
+        if (other.hash == entry.hash || !::omaseed::core::withServer(other.step) ||
+            other.from != entry.from || other.to != entry.to ||
+            m_torrents->indexOfHash(other.hash) < 0)
+            return false;
+        const Torrent &sent = m_torrents->torrent(other.hash);
+        return sent.size == torrent.size && !name(sent).isEmpty() && name(sent) == name(torrent);
     });
 }
 
