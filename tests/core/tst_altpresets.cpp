@@ -49,6 +49,12 @@ private slots:
     void aBurstEndsAtItsTimeAfterASuspend();
     void aBurstsEndIsOneMomentInAnyZone();
     void anEditedServersSetIsLookedAtAgain();
+    void aSetChosenElsewhereDuringABurstStays_data();
+    void aSetChosenElsewhereDuringABurstStays();
+    void aChosenSetStaysWhileItsEndIsOwed();
+    void theBurstsOwnSetIsKnownHoweverItGotThere();
+    void anEndThatCantReadTheSetIsOwed();
+    void aQuitBeforeTheSetIsReadWritesNothing();
 };
 
 namespace {
@@ -449,12 +455,18 @@ void TestAltPresets::aTurtleTypedWhileABurstEndsIsTheOneWrittenBack()
     QSignalSpy landed(&at.presets, &AltPresets::picked);
     at.server.hold = true;
     QVERIFY(at.presets.pick(QStringLiteral("off")));
-    QTRY_COMPARE(at.server.heldCount(), 2);
+    // While the set is read (C85 RC4), then while the turtle is written.
+    QTRY_COMPARE(at.server.heldCount(), 1);
     at.presets.apply({{QStringLiteral("alt_dl_limit"), 700 * 1024}});
+    at.server.release();
+    at.server.hold = true;
+    QTRY_COMPARE(at.server.heldCount(), 2);
+    QCOMPARE(at.dl(), 700 * 1024);
+    at.presets.apply({{QStringLiteral("alt_up_limit"), 70 * 1024}});
     at.server.release();
     QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
     QCOMPARE(at.dl(), 700 * 1024);
-    QCOMPARE(at.up(), 50 * 1024);
+    QCOMPARE(at.up(), 70 * 1024);
     QVERIFY(!at.on);
     QCOMPARE(landed.count(), 1);
 }
@@ -702,6 +714,146 @@ void TestAltPresets::anEditedServersSetIsLookedAtAgain()
         QVERIFY(moved.posts.isEmpty());
         QCOMPARE(moved.dl(), 900 * 1024);
     }
+}
+
+void TestAltPresets::aSetChosenElsewhereDuringABurstStays_data()
+{
+    QTest::addColumn<QString>("end");
+    QTest::addColumn<bool>("on"); // the alternative limits after it
+    QTest::newRow("its time") << QString() << false;
+    QTest::newRow("off") << QStringLiteral("off") << false;
+    QTest::newRow("turtle") << QStringLiteral("turtle") << true;
+    QTest::newRow("a quit") << QStringLiteral("quit") << false;
+}
+
+// #411, C85 RC4: the alternative limits changed elsewhere (qBittorrent's Web UI) while a burst
+// ran are a person's choice: its end leaves them and only sets the mode.
+void TestAltPresets::aSetChosenElsewhereDuringABurstStays()
+{
+    QFETCH(const QString, end);
+    QFETCH(const bool, on);
+    Stand at;
+    at.burst(60);
+    at.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+    QSignalSpy landed(&at.presets, &AltPresets::picked);
+    if (end == QLatin1String("quit"))
+        at.presets.endBurstAndWait(3000);
+    else if (!end.isEmpty())
+        QVERIFY(at.presets.pick(end));
+    else
+        at.now = at.now.addSecs(61 * 60);
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QCOMPARE(at.posts, QStringList{QStringLiteral("transfer/setSpeedLimitsMode")});
+    QCOMPARE(at.dl(), 900 * 1024);
+    QCOMPARE(at.up(), AltPresets::kDefaultBurstUp);
+    QCOMPARE(at.on, on);
+    // The turtle is theirs from now on, and a pick's notice says so.
+    QTRY_COMPARE(at.presets.turtleDl(), 900 * 1024);
+    if (end == QLatin1String("turtle")) {
+        QCOMPARE(landed.count(), 1);
+        QCOMPARE(landed.at(0).at(1).toLongLong(), 900 * 1024);
+    }
+}
+
+// The mode refused then: the end is owed (C76 BU1), and what is sent again is never the old
+// turtle. A turtle typed meanwhile is the newer choice.
+void TestAltPresets::aChosenSetStaysWhileItsEndIsOwed()
+{
+    for (const bool typed : {false, true}) {
+        Stand at;
+        at.burst(1);
+        at.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+        at.refused.insert("transfer/setSpeedLimitsMode", 500);
+        at.now = at.now.addSecs(61);
+        QTRY_VERIFY_WITH_TIMEOUT(at.posts.size() >= 2, 3000);
+        QVERIFY(at.presets.burstOn());
+        QCOMPARE(at.dl(), 900 * 1024);
+        if (typed)
+            at.presets.apply({{QStringLiteral("alt_dl_limit"), 700 * 1024}});
+        at.refused.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+        QCOMPARE(at.dl(), (typed ? 700 : 900) * 1024);
+        QCOMPARE(at.up(), AltPresets::kDefaultBurstUp);
+        QVERIFY(!at.on);
+    }
+}
+
+// What isn't burst's now but got there by its doing: limits moved while it ran and not taken, or
+// burst's never taken at all. The turtle goes back over them.
+void TestAltPresets::theBurstsOwnSetIsKnownHoweverItGotThere()
+{
+    {
+        Stand at;
+        at.burst(1);
+        at.refused.insert("app/setPreferences", 500);
+        at.presets.apply({{QStringLiteral("burst_up_limit"), 9 * 1024 * 1024}});
+        QTRY_VERIFY(at.posts.contains(QStringLiteral("app/setPreferences")));
+        QTest::qWait(50);
+        QVERIFY(at.holdsBurst()); // the limits it had
+        at.refused.clear();
+        at.now = at.now.addSecs(61);
+        QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+        QVERIFY(at.holdsTurtle());
+    }
+    Stand at;
+    at.refused.insert("app/setPreferences", 500);
+    QSignalSpy failed(&at.presets, &AltPresets::pickFailed);
+    QVERIFY(at.presets.pickFor(QStringLiteral("burst"), 60));
+    QTRY_COMPARE(failed.count(), 1);
+    at.presets.apply({{QStringLiteral("alt_dl_limit"), 700 * 1024}});
+    at.refused.clear();
+    QVERIFY(at.presets.pick(QStringLiteral("off")));
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QCOMPARE(at.dl(), 700 * 1024);
+    QCOMPARE(at.up(), 50 * 1024);
+}
+
+// C85 RC4 with C76 BU1: nothing is written on a guess, and the end stays owed. More minutes picked
+// meanwhile are only a later end.
+void TestAltPresets::anEndThatCantReadTheSetIsOwed()
+{
+    for (const bool longer : {false, true}) {
+        Stand at;
+        at.burst(1);
+        at.refused.insert("app/preferences", 500);
+        at.now = at.now.addSecs(61);
+        const qsizetype asked = at.server.requests.size();
+        QTRY_VERIFY_WITH_TIMEOUT(at.server.requests.size() > asked + 1, 3000);
+        QVERIFY(at.posts.isEmpty());
+        QVERIFY(at.presets.burstOn());
+        if (longer)
+            QVERIFY(at.presets.pickFor(QStringLiteral("burst"), 60));
+        at.refused.clear();
+        if (longer) {
+            QTest::qWait(200);
+            QVERIFY(at.presets.burstOn());
+            QVERIFY(at.posts.isEmpty());
+            at.now = at.now.addSecs(61 * 60);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+        QVERIFY(at.holdsTurtle());
+        QVERIFY(!at.on);
+    }
+}
+
+// Cut off by the quit's deadline, or by a switch, before the answer: the burst is kept for the
+// next start or visit, which looks at the set.
+void TestAltPresets::aQuitBeforeTheSetIsReadWritesNothing()
+{
+    Stand at;
+    at.burst(60);
+    at.server.hold = true;
+    at.presets.endBurstAndWait(150);
+    QVERIFY(at.presets.burstOn());
+    at.presets.setServer(QStringLiteral("private"));
+    at.server.release();
+    QTest::qWait(150);
+    QVERIFY(at.posts.isEmpty());
+    QVERIFY(at.holdsBurst());
+    QVERIFY(at.presets.store()
+                .value(QStringLiteral("public"))
+                .toObject()
+                .contains(QStringLiteral("running")));
 }
 
 QTEST_MAIN(TestAltPresets)

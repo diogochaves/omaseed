@@ -138,6 +138,9 @@ before it will tag a release.
   show each hash it has, in full. The table's Hash column is no longer blank for a v2-only torrent.
 - Copying the hash of a v2-only torrent on qBittorrent copied it cut short. It now copies the whole v2 hash,
   as the Hash column shows.
+- The alternative speed limits changed somewhere else (qBittorrent's Web UI, another app) while a burst ran were
+  overwritten with the old ones when it ended. omaseed now looks first: limits someone chose meanwhile stay,
+  and only burst's own are put back.
 - On Deluge, a torrents export that couldn't read a torrent's `.torrent` nor get its link from Deluge made a
   link itself, wrong for a hybrid or v2-only torrent. It now uses Deluge's link or says that it failed.
 - On Transmission and Deluge, the Files tab no longer lists a torrent's padding, invisible filler between its

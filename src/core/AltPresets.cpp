@@ -8,6 +8,7 @@
 #include <QEventLoop>
 #include <QJsonValue>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -109,6 +110,7 @@ void AltPresets::setServer(const QString &id)
     m_stayed = false;
     m_endOwed = false;
     m_endSent = false;
+    m_ours.clear();
     ++m_picks;
     m_timer.stop();
     Q_EMIT changed();
@@ -130,6 +132,7 @@ void AltPresets::setStore(const QJsonObject &store)
     m_stayed = false;
     m_endOwed = false;
     m_endSent = false;
+    m_ours.clear();
     Q_EMIT changed();
     recover();
 }
@@ -339,12 +342,17 @@ void AltPresets::apply(const QVariantMap &changes)
         }
     }
     if (burstMoved && !run.isEmpty()) {
-        // A running burst takes its new limits at once.
+        // A running burst takes its new limits at once. The ones it had stay known as its own:
+        // the server may not take these.
+        m_ours.append({run.value(QStringLiteral("dl")).toInteger(),
+                       run.value(QStringLiteral("up")).toInteger()});
         run.insert(QStringLiteral("dl"), e.value(QStringLiteral("burstDl")).toInteger(0));
         run.insert(QStringLiteral("up"),
                    e.value(QStringLiteral("burstUp")).toInteger(kDefaultBurstUp));
-        write(run.value(QStringLiteral("dl")).toInteger(),
-              run.value(QStringLiteral("up")).toInteger(),
+        write({std::nullopt,
+               std::nullopt,
+               run.value(QStringLiteral("dl")).toInteger(),
+               run.value(QStringLiteral("up")).toInteger()},
               true,
               {});
     }
@@ -384,7 +392,22 @@ void AltPresets::setMode(bool on, std::function<void(const ApiError &)> done)
     });
 }
 
-void AltPresets::write(qint64 dl, qint64 up, bool on, std::function<void(const ApiError &)> done)
+bool AltPresets::isOurs(qint64 dl, qint64 up) const
+{
+    const auto same = [dl, up](qint64 ourDl, qint64 ourUp) {
+        return sameLimit(dl, ourDl) && sameLimit(up, ourUp);
+    };
+    const QJsonObject run = running();
+    return same(run.value(QStringLiteral("dl")).toInteger(),
+                run.value(QStringLiteral("up")).toInteger()) ||
+           same(run.value(QStringLiteral("turtleDl")).toInteger(),
+                run.value(QStringLiteral("turtleUp")).toInteger()) ||
+           std::any_of(m_ours.cbegin(), m_ours.cend(), [same](const auto &set) {
+               return same(set.first, set.second);
+           });
+}
+
+void AltPresets::write(const GlobalLimits &set, bool on, std::function<void(const ApiError &)> done)
 {
     if (!m_client) {
         if (done)
@@ -398,7 +421,10 @@ void AltPresets::write(qint64 dl, qint64 up, bool on, std::function<void(const A
         ApiError error; ///< the first one's
     };
     auto pair = std::make_shared<Pair>();
-    m_writes += 2;
+    const bool modeAlone = set == GlobalLimits();
+    if (modeAlone)
+        pair->left = 1;
+    m_writes += pair->left;
     const auto landed = [this, pair, done](const QString &what, const ApiError &error) {
         --m_writes;
         if (error.isError()) {
@@ -414,12 +440,12 @@ void AltPresets::write(qint64 dl, qint64 up, bool on, std::function<void(const A
         if (done)
             done(pair->error);
     };
-    GlobalLimits limits;
-    limits.altDownload = dl;
-    limits.altUpload = up;
-    m_client->setGlobalLimits(limits)->then(this, [landed](const Result<Done> &result) {
-        landed(QStringLiteral("set"), result.error());
-    });
+    if (!modeAlone) {
+        m_ours.append({set.altDownload.value_or(0), set.altUpload.value_or(0)});
+        m_client->setGlobalLimits(set)->then(this, [landed](const Result<Done> &result) {
+            landed(QStringLiteral("set"), result.error());
+        });
+    }
     setMode(on, [landed](const ApiError &error) { landed(QStringLiteral("mode"), error); });
 }
 
@@ -445,25 +471,25 @@ bool AltPresets::pick(const QString &kind)
         e.insert(QStringLiteral("lastPick"), QStringLiteral("turtle"));
         setEntry(e);
     }
-    // What the pick puts in force, read now: the turtle's saved copy while a burst runs.
-    const bool known = burstOn() || isLoaded();
-    const qint64 dl = !on ? 0 : known ? turtleDl() : -1;
-    const qint64 up = !on ? 0 : known ? turtleUp() : -1;
     const QString picking = kind;
     const QString server = m_server;
-    const auto landed = [this, picking, server, dl, up](const ApiError &error) {
+    // `dl` and `up`: what turtle puts in force.
+    const auto landed = [this, picking, server, on](const ApiError &error, qint64 dl, qint64 up) {
         if (server != m_server)
             return;
         if (error.isError())
             fail(picking, error);
         else
-            Q_EMIT picked(picking, dl, up, 0);
+            Q_EMIT picked(picking, on ? dl : 0, on ? up : 0, 0);
     };
     if (burstOn()) {
         finishBurst(on, landed);
         return true;
     }
-    setMode(on, landed);
+    // Read now, as they are as the pick is made.
+    const qint64 dl = isLoaded() ? turtleDl() : -1;
+    const qint64 up = isLoaded() ? turtleUp() : -1;
+    setMode(on, [landed, dl, up](const ApiError &error) { landed(error, dl, up); });
     return true;
 }
 
@@ -504,6 +530,8 @@ bool AltPresets::startBurst(int minutes)
 void AltPresets::beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp)
 {
     QJsonObject e = entry();
+    if (!burstOn())
+        m_ours = {{turtleDl, turtleUp}};
     // The turtle is saved before anything is written: a crash from here on still finds it.
     QJsonObject run{{QStringLiteral("turtleDl"), turtleDl}, {QStringLiteral("turtleUp"), turtleUp}};
     run.insert(QStringLiteral("dl"), burstDl());
@@ -519,14 +547,16 @@ void AltPresets::beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp)
     const qint64 dl = burstDl();
     const qint64 up = burstUp();
     const QString server = m_server;
-    write(dl, up, true, [this, server, dl, up, minutes](const ApiError &error) {
-        if (server != m_server)
-            return;
-        if (error.isError())
-            fail(QStringLiteral("burst"), error);
-        else
-            Q_EMIT picked(QStringLiteral("burst"), dl, up, minutes);
-    });
+    write({std::nullopt, std::nullopt, dl, up},
+          true,
+          [this, server, dl, up, minutes](const ApiError &error) {
+              if (server != m_server)
+                  return;
+              if (error.isError())
+                  fail(QStringLiteral("burst"), error);
+              else
+                  Q_EMIT picked(QStringLiteral("burst"), dl, up, minutes);
+          });
 }
 
 bool AltPresets::pickFor(const QString &kind, int minutes)
@@ -546,6 +576,7 @@ bool AltPresets::pickFor(const QString &kind, int minutes)
     e.insert(kRunning, run);
     e.insert(QStringLiteral("lastPick"), QStringLiteral("burst"));
     ++m_picks;
+    m_endOwed = false; // an end still reading the set, or whose read failed, is this one now
     setEntry(e);
     armTimer();
     // Nothing to send: the set already holds burst's limits, so it has landed.
@@ -589,43 +620,81 @@ void AltPresets::endIfDue()
         endBurst();
 }
 
-void AltPresets::finishBurst(bool mode, std::function<void(const ApiError &)> done)
+void AltPresets::finishBurst(bool mode, std::function<void(const ApiError &, qint64, qint64)> done)
 {
-    const QJsonObject run = running();
-    if (run.isEmpty())
+    const QJsonObject before = running();
+    if (before.isEmpty())
         return;
     m_timer.stop();
-    m_endSent = true;
     const QString server = m_server;
     const quint64 picks = m_picks;
-    write(run.value(QStringLiteral("turtleDl")).toInteger(),
-          run.value(QStringLiteral("turtleUp")).toInteger(),
-          mode,
-          [this, server, run, mode, picks, done](const ApiError &error) {
-              // Kept on a failure: sent again while it is due, and by the next start or visit.
-              if (error.isError()) {
-                  if (server == m_server)
-                      armTimer();
-                  if (done)
-                      done(error);
-                  return;
-              }
-              QJsonObject e = m_store.value(server).toObject();
-              const QJsonObject left = e.value(kRunning).toObject();
-              if (left != run) {
-                  // A new burst meanwhile, or the same one with another turtle typed: that is
-                  // the one to write back.
-                  if (picks == m_picks && server == m_server && !left.isEmpty())
-                      finishBurst(mode, done);
-                  return;
-              }
-              e.remove(kRunning);
-              m_store.insert(server, e);
-              Q_EMIT storeChanged();
-              Q_EMIT changed();
-              if (done)
-                  done(ApiError());
-          });
+    // Kept on a failure: sent again while it is due, and by the next start or visit.
+    const auto failed = [this, server, done](const ApiError &error) {
+        if (server == m_server)
+            armTimer();
+        if (done)
+            done(error, 0, 0);
+    };
+    if (!m_client) {
+        failed(ApiError(ApiError::Kind::Cancelled, QStringLiteral("no server")));
+        return;
+    }
+    ++m_writes; // the read too: a quit waits for it, and no tick starts a second end
+    m_client->globalLimits()->then(
+        this,
+        [this, before, server, mode, picks, failed, done](const Result<GlobalLimits> &result) {
+            --m_writes;
+            if (picks != m_picks || !burstOn())
+                return; // another pick, a quit or a switch meanwhile: the end is theirs
+            if (result.isError()) {
+                qWarning().noquote() << QStringLiteral("alternative limits: not read: %1")
+                                            .arg(result.error().toString());
+                failed(result.error());
+                return;
+            }
+            const qint64 dl = limitOf(result.value().altDownload.value_or(0));
+            const qint64 up = limitOf(result.value().altUpload.value_or(0));
+            GlobalLimits set;
+            // C85 RC4: limits this burst didn't write are someone's choice: they stay, the turtle
+            // from here on. Not over one typed here since the end began (C76 BU1).
+            if (!isOurs(dl, up) && running() == before) {
+                QJsonObject e = entry();
+                QJsonObject run = before;
+                run.insert(QStringLiteral("turtleDl"), dl);
+                run.insert(QStringLiteral("turtleUp"), up);
+                e.insert(kRunning, run);
+                m_ours.append({dl, up});
+                setEntry(e);
+            } else {
+                set.altDownload = turtleDl();
+                set.altUpload = turtleUp();
+            }
+            m_endSent = true;
+            const QJsonObject run = running();
+            write(set, mode, [this, server, run, mode, picks, failed, done](const ApiError &error) {
+                if (error.isError()) {
+                    failed(error);
+                    return;
+                }
+                QJsonObject e = m_store.value(server).toObject();
+                const QJsonObject left = e.value(kRunning).toObject();
+                if (left != run) {
+                    // A new burst meanwhile, or the same one with another turtle typed: that is
+                    // the one to write back.
+                    if (picks == m_picks && server == m_server && !left.isEmpty())
+                        finishBurst(mode, done);
+                    return;
+                }
+                e.remove(kRunning);
+                m_store.insert(server, e);
+                Q_EMIT storeChanged();
+                Q_EMIT changed();
+                if (done)
+                    done(ApiError(),
+                         run.value(QStringLiteral("turtleDl")).toInteger(),
+                         run.value(QStringLiteral("turtleUp")).toInteger());
+            });
+        });
 }
 
 void AltPresets::endBurstAndWait(int ms)

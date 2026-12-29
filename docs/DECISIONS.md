@@ -4856,6 +4856,16 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   turn. qBittorrent and Deluge keep C75 ME6's rule, the wait of a queued move included.
 - **RC4** (#411; amends C76). A burst's end reads the limits first. Still burst's: the turtle goes back.
   Anything else is a person's choice: it stays, and only the alternative mode is turned off.
+  Built 2026-12-29. Assumed:
+  - The mode goes where that end puts it, as with the turtle: on for a pick of turtle, on inside the
+    server's own schedule, else off.
+  - Still burst's: its limits, the turtle kept aside, and any this burst sent before, compared as the engines round
+    them (C25 K20). Without the last two an end that half landed, or limits the server didn't take,
+    would read as a person's.
+  - A person's limits are the turtle from then on: an end sent again (BU1) and a pick's notice go by them. One typed in
+    omaseed once the end is on its way still wins (BU1); one typed earlier in the burst doesn't.
+  - A set that can't be read keeps the end owed, nothing written. A pick of off or turtle then fails and says so.
+  - The start, visit and edit checks (BU5) are as they were: there the mode isn't touched.
 - **RC5** (#414; amends C70 SS2). A new name alone doesn't end a server's session. An address, login, engine or
   certificate does, as before.
   Built 2026-12-29: a path map and another daemon of a Deluge end it too, and so does a save that changes

@@ -9,8 +9,10 @@
 // and saves it as the turtle (in the store, before anything is written, so a crash can't lose
 // it; the pick fails when it can't be read), writes burst's
 // limits over the set and turns the alternative limits on. When burst ends (picked off or
-// turtle, its time up, omaseed quitting) the turtle is written back; the alternative limits
-// then stay on for turtle, go off for off, and follow the schedule otherwise. A burst found
+// turtle, its time up, omaseed quitting) the set is read first: still burst's, the turtle is
+// written back; anything else someone chose meanwhile, and it stays, the turtle from then on
+// (C85 RC4). The alternative limits then stay on for turtle, go off for off, and follow the
+// schedule otherwise. A burst found
 // running when omaseed starts (it crashed, or quit before the write landed) is ended at its
 // time: at once if that has passed or it had none, else when it comes. A set someone else
 // changed meanwhile (the limits are no longer burst's) is left as it is and forgotten.
@@ -30,6 +32,7 @@
 
 #include <QDateTime>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -38,12 +41,14 @@
 #include <QVariantMap>
 
 #include <functional>
+#include <utility>
 
 namespace omaseed::core {
 
 class GlobalState;
 class EngineClient;
 class ServerPreferences;
+struct GlobalLimits;
 
 class AltPresets : public QObject
 {
@@ -139,8 +144,8 @@ public:
     Q_INVOKABLE bool pickFor(const QString &kind, int minutes);
     /// A: off while the alternative limits are on, else the last pick on.
     Q_INVOKABLE bool toggle();
-    /// Ends a running burst now: the turtle written back, the alternative limits as the
-    /// schedule has them.
+    /// Ends a running burst now: the turtle written back unless someone else wrote the set, the
+    /// alternative limits as the schedule has them.
     Q_INVOKABLE void endBurst();
     /// At quit: endBurst(), and waits up to `ms` for the server to take it.
     void endBurstAndWait(int ms);
@@ -176,14 +181,18 @@ private:
     qint64 serverLimit(const char *key) const;
     /// Turns the alternative limits on or off; `done` with no error once they are.
     void setMode(bool on, std::function<void(const ApiError &)> done);
-    /// Writes the set and the mode, then reads the preferences again; `done` after both, with
-    /// the first error of the two.
-    void write(qint64 dl, qint64 up, bool on, std::function<void(const ApiError &)> done);
+    /// Writes the set (an empty one: the mode alone) and the mode, then reads the preferences
+    /// again; `done` after both, with the first error of the two.
+    void write(const GlobalLimits &set, bool on, std::function<void(const ApiError &)> done);
+    /// Whether these limits on the server are this burst's doing: burst's, the turtle, or any it
+    /// wrote on the way (C85 RC4), as an engine rounds them.
+    bool isOurs(qint64 dl, qint64 up) const;
     /// pickFailed(), unless the request was dropped with its server.
     void fail(const QString &kind, const ApiError &error);
-    /// `done` once the turtle is back on the server, or with why not (not when a new burst
-    /// started meanwhile).
-    void finishBurst(bool mode, std::function<void(const ApiError &)> done = {});
+    /// Reads the set, writes the turtle over burst's (C85 RC4) and the mode. `done` with the
+    /// turtle the server is left with, or with why it isn't; not when another pick, a quit or a
+    /// switch took over meanwhile.
+    void finishBurst(bool mode, std::function<void(const ApiError &, qint64, qint64)> done = {});
     /// Whether the schedule has the alternative limits on now.
     bool scheduleOn() const;
     /// A burst left running on this server, once its preferences answered.
@@ -206,7 +215,9 @@ private:
     bool m_endSent = false; ///< an end of this burst went out, landed whole or not
     bool m_endOwed = false; ///< endBurst() was asked for this burst
     quint64 m_picks = 0;    ///< picks made: what a write that lands looks at for a newer one
-    int m_writes = 0;
+    /// The sets this burst found, wrote or left as someone else's: what isOurs() knows.
+    QList<std::pair<qint64, qint64>> m_ours;
+    int m_writes = 0; ///< writes on their way, and an end's read
     int m_tickMs = kTickMs;
 };
 
