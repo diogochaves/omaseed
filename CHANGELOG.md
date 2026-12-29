@@ -15,6 +15,8 @@ before it will tag a release.
   files a move carries, or the deletes after it. On Transmission such a waiting move was dropped.
 - A move that uses a copy already there no longer trusts a check that was cut short before omaseed
   restarted: the old copy is deleted only after a check that is known to have ended.
+- A torrent pointed at a copy already there while the server is still moving another one waits for its
+  turn. After about 30 seconds omaseed called it failed, and it could land later without its check.
 
 ## v0.30.2 — 2026-12-23
 

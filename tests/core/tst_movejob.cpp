@@ -1305,6 +1305,33 @@ private slots:
         QVERIFY(m_autoOn.isEmpty());
     }
 
+    void aRePointBehindAnotherMoveWaits()
+    {
+        // #399: qBittorrent moves one at a time: a re-point behind a long move reads moving
+        // where it was. It is with the server: not sent again, nor given up on.
+        m_library.add(1, 9 * kMiB);
+        m_library.add(2, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({2}, {1}), QStringLiteral("home")));
+        QCOMPARE(m_pointed.size(), 1);
+        m_job->onPointResult({hashOf(2)}, ApiError());
+        m_library.moving(1);
+        m_library.moving(2);
+        for (int i = 0; i < 8; ++i) {
+            wait(20);
+            poll(i == 4); // a full answer from the server changes nothing
+        }
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Pointing);
+        QCOMPARE(m_pointed.size(), 1);
+        // Its turn comes: rechecked there.
+        m_library.land(1);
+        m_library.land(2);
+        m_library.state(2, QStringLiteral("stoppedUP"));
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checking);
+        QCOMPARE(m_rechecked, QList<QStringList>({{hashOf(2)}}));
+    }
+
     void aShortCopyGoesBack()
     {
         // FT5: below 100 %, it is pointed back, rechecked there, started again if it ran, and

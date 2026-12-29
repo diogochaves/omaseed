@@ -1021,6 +1021,9 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
                 Q_EMIT startRequested({hash});
             return true;
         }
+        // Queued behind another move it reads moving: it is with the server (#399).
+        if (phase == TorrentPhase::Moving || (m_movingHint && m_movingHint(hash)))
+            return false;
         // Not there yet, no refusal heard: is the request lost? As a lost send (M13).
         if (!fullUpdate &&
             (entry.sentAt.secsTo(at) < kLostAfterSeconds || ++entry.quietPolls < kLostPolls))
