@@ -114,6 +114,8 @@ before it will tag a release.
   happen went away at once. It now stays, as after a switch.
 - "Add back" cut off by a switch said to import the same file again. It now says that the server was switched,
   and that the torrent is still kept, to add back there again.
+- An import that a switch stopped was told only in Settings › Backup. The strip says it too, with how many
+  torrents were in and how to finish it.
 
 ## v0.30.2 — 2026-12-23
 

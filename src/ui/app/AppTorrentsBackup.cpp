@@ -1405,6 +1405,12 @@ void App::applyTorrentsImport(const QVariantMap &choice)
         import->deleteLater();
         setTorrentsRunning(QString());
         const QString name = nameNow(session, was);
+        if (o.cancelled && session.over())
+            sayCutOff(tr("The import into %1 stopped").arg(name),
+                      tr("the server was switched after %1 of %2 · import the same file there "
+                         "again to finish")
+                          .arg(o.added + o.magnets + o.finished)
+                          .arg(total));
         const QString text = torrentsImportResult(o, name, engine, total, old);
         qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
         m_torrentsFile.reset();
@@ -1728,6 +1734,16 @@ void App::addBackRemoved(const QString &id, const std::function<void(const QStri
             run(new DelugeTorrentsImport(deluge, this));
         else
             run(new TorrentsImport(qbtEngine(), this));
+    });
+}
+
+void App::sayCutOff(const QString &headline, const QString &line)
+{
+    QTimer::singleShot(0, this, [this, headline, line]() {
+        m_outcomes->reportWords({{QStringLiteral("kind"), QStringLiteral("failed")},
+                                 {QStringLiteral("mark"), QStringLiteral("✕")},
+                                 {QStringLiteral("headline"), headline},
+                                 {QStringLiteral("line"), line}});
     });
 }
 

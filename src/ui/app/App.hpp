@@ -387,6 +387,9 @@ private:
     {
         return session.over() ? name : m_server.name;
     }
+    /// #403: the strip about what a server's end cut off, once the next one is on show: where it is
+    /// said as well may be closed.
+    void sayCutOff(const QString &headline, const QString &line);
 
     // --- T3.4: details -------------------------------------------------------------------
     // Everything the details pane (spec §2) adds to App lives in this one block, at the end

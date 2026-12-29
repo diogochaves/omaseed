@@ -5049,3 +5049,5 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   end and then a switch: what ended with the removed server is said on the next one, as after a switch.
 - **CU2** (C50 GT6). An "add back" cut off says why, and that the torrent is still kept: never the import's
   advice, whose file the person never saw. One stopped any other way too.
+- **CU3** (completes C70 SS1). An import, of torrents or of settings, that ends with its server is said in the
+  strip as well as in Settings › Backup, which may be closed. One the person stops there isn't.

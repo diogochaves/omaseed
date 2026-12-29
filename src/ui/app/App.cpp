@@ -6715,6 +6715,9 @@ void App::applyQbtImport(const QVariantMap &choice)
                 // The new counts; categories and tags also arrive with the next sync.
                 refreshQbtBackupInfo();
                 Q_EMIT qbtBackupChanged();
+                if (session.over() && !outcome.errors.isEmpty())
+                    sayCutOff(tr("The settings import into %1 stopped").arg(name),
+                              tr("the server was switched before it was over"));
                 Q_EMIT qbtImportFinished(text, outcome.ok());
             });
     import->apply(*m_importFile, *m_importHere, plan);

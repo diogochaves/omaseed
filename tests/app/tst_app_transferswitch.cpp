@@ -283,6 +283,14 @@ void TestAppTransferSwitch::aSwitchEndsTheImportAndKeepsItsJournal()
              QStringLiteral("Imported into first: 1 torrent. Stopped after 1 of 1. Import the same "
                             "file again to finish: what is here is kept."));
     QVERIFY(app.torrentsBackupRunning().isEmpty());
+    // #403: Settings may be closed: the strip says it too.
+    QTRY_COMPARE_WITH_TIMEOUT(
+        app.outcomes()->current().value(QStringLiteral("headline")).toString(),
+        QStringLiteral("The import into first stopped"),
+        1000);
+    QCOMPARE(app.outcomes()->current().value(QStringLiteral("line")).toString(),
+             QStringLiteral("the server was switched after 1 of 1 · import the same file there "
+                            "again to finish"));
     QTest::qWait(2500); // past the importer's poll
     for (const Recorded &request : std::as_const(m_second->server.requests))
         QVERIFY2(!request.target.contains(m_first->hash.toLatin1()), request.target.constData());
