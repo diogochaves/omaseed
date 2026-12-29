@@ -263,6 +263,7 @@ private slots:
     void aPlansAskNamesTheFilesThatStay();
     void aListThatCantBeReadIsFailed();
     void aSharerByAnotherPathIsFound();
+    void aThirdTorrentsFilesAreKeptBytes();
     void manyTorrentsBesideANetworkMountAreChecked();
     void aServerSwitchDuringTheCheckDeletesNothing_data();
     void aServerSwitchDuringTheCheckDeletesNothing();
@@ -439,6 +440,34 @@ void TestAppAgentDelete::aListThatCantBeReadIsFailed()
                             "beside it: nothing done"));
     QCOMPARE(sent("/api/v2/torrents/delete"), 0);
     QVERIFY(QFile::exists(path(QStringLiteral("lib/Single.bin"))));
+}
+
+// C85 RC7 (#401): kTwin, loose files in the same folder, shares one with kSingle and another with a
+// third torrent, bigger than both: of the two the third keeps that one file, by the lists' sizes.
+void TestAppAgentDelete::aThirdTorrentsFilesAreKeptBytes()
+{
+    const QString third = QString(40, QLatin1Char('e'));
+    Item loose;
+    loose.name = QStringLiteral("Loose");
+    loose.state = QStringLiteral("stoppedUP");
+    loose.savePath = m_qbt.savePath;
+    loose.flat = true;
+    loose.files = {{QStringLiteral("Single.bin"), 50000}, {QStringLiteral("D.bin"), 7000}};
+    m_qbt.items.insert(kTwin, loose);
+    loose.files = {{QStringLiteral("D.bin"), 7000}, {QStringLiteral("Else.bin"), 90000}};
+    m_qbt.items.insert(third, loose);
+    start({}, 4);
+    m_app->sharedData({kSingle}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        m_app->sharedData({kSingle}).value(QStringLiteral("outside")).toStringList(),
+        QStringList{kTwin},
+        5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !m_app->sharedData({kSingle, kTwin}).value(QStringLiteral("pending")).toBool(), 5000);
+    const QVariantMap both = m_app->sharedData({kSingle, kTwin});
+    QCOMPARE(both.value(QStringLiteral("outside")).toStringList(), QStringList{third});
+    QCOMPARE(both.value(QStringLiteral("diskSize")).toLongLong(), 57000);
+    QCOMPARE(both.value(QStringLiteral("keptSize")).toLongLong(), 7000);
 }
 
 // #397: kTwin has kSingle's file through a symlink to its folder. The window's question and an

@@ -485,6 +485,51 @@ TestCase {
         verify(line.text.indexOf("1 of them shares files with 1 torrent you're not deleting.") >= 0, line.text);
     }
 
+    // C85 RC7: Sintel is inside Tears' folder, and so are others: "that torrent too" leaves the
+    // others' files, says who keeps them and doesn't count them.
+    function test_a_third_torrent_keeps_its_own_files() {
+        const sintel = hashByName("Sintel 1080p (CC-BY)");
+        const tears = hashByName("Tears of Steel 4K (CC-BY)");
+        const arch = hashByName("archlinux-2026.09.01-x86_64.iso");
+        const bunny = hashByName("Big Buck Bunny 4K (CC-BY)");
+        const pack = App.torrentRow(tears);
+        const folder = pack.savePath + "/" + pack.name;
+        const into = hash => {
+            const row = App.torrentRow(hash);
+            const back = testCase._unshare;
+            back[hash] = {
+                "save_path": row.savePath,
+                "content_path": row.savePath + "/" + row.name
+            };
+            testCase._unshare = back;
+            const patch = {};
+            patch[hash] = {
+                "save_path": folder,
+                "content_path": folder + "/" + row.name
+            };
+            App.patchDemoTorrents(patch);
+        };
+        into(sintel);
+        const confirm = view.deleteConfirmPanel;
+        const detail = () => findChild(confirm, "sharedChoice_1").modelData.detail;
+        const whole = Math.max(App.torrentRow(sintel).size, pack.size);
+        confirm.openFor([sintel], true);
+        compare(detail(), "2 torrents, " + App.sizeText(whole));
+        confirm.close();
+
+        into(arch);
+        confirm.openFor([sintel], true);
+        const kept = Math.min(App.torrentRow(arch).size, pack.size);
+        compare(detail(), "2 torrents, " + App.sizeText(whole - kept) + "\n" + App.torrentRow(arch).name + " keeps its own files");
+        compare(confirm.plan().length, 1);
+        confirm.close();
+
+        into(bunny);
+        confirm.openFor([sintel], true);
+        verify(/\n.+ and 1 more keep their own files$/.test(detail()), detail());
+        confirm.close();
+    }
+
     function test_location_sheet_moves_the_sharers_too() {
         const sintel = hashByName("Sintel 1080p (CC-BY)");
         const tears = hashByName("Tears of Steel 4K (CC-BY)");

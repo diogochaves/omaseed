@@ -15,7 +15,7 @@
 <context>
     <name>AddDriverLine</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/AddDriverLine.qml" line="+81"/>
+        <location filename="../src/ui/qml/Views/AddDriverLine.qml" line="+83"/>
         <source>%n files are 4 GiB or more, past what FAT32 can hold: %1 would stop with &quot;File too large&quot; within seconds of the tick.</source>
         <translation>
             <numerusform>%n file is 4 GiB or more, past what FAT32 can hold: %1 would stop with &quot;File too large&quot; within seconds of the tick.</numerusform>
@@ -56,7 +56,7 @@
 <context>
     <name>AddSheet</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/AddSheet.qml" line="+135"/>
+        <location filename="../src/ui/qml/Views/AddSheet.qml" line="+136"/>
         <source>%1 can&apos;t add %n of these: they are known only by their v2 hash</source>
         <translation>
             <numerusform>%1 can&apos;t add %n of these: it is known only by its v2 hash</numerusform>
@@ -64,7 +64,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+338"/>
+        <location line="+352"/>
         <source>%n ticked · all already in the library</source>
         <translation>
             <numerusform>%n ticked · already in the library</numerusform>
@@ -72,7 +72,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+928"/>
+        <location line="+992"/>
         <source>%n without a size yet</source>
         <translation>
             <numerusform>%n without a size yet</numerusform>
@@ -163,7 +163,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+601"/>
+        <location line="+616"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
             <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
@@ -219,7 +219,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+6995"/>
+        <location filename="../src/ui/app/App.cpp" line="+7466"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -308,6 +308,17 @@
         <translation>
             <numerusform>leave hidden files out · %n file</numerusform>
             <numerusform>leave hidden files out · %n files</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>DeleteConfirm</name>
+    <message numerus="yes">
+        <location filename="../src/ui/qml/Views/DeleteConfirm.qml" line="+203"/>
+        <source>%1 and %n more keep their own files</source>
+        <translation>
+            <numerusform>%1 and %n more keep their own files</numerusform>
+            <numerusform>%1 and %n more keep their own files</numerusform>
         </translation>
     </message>
 </context>
@@ -873,8 +884,8 @@
 <context>
     <name>FirstRunPage</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/FirstRunPage.qml" line="+473"/>
-        <location line="+1045"/>
+        <location filename="../src/ui/qml/Views/FirstRunPage.qml" line="+477"/>
+        <location line="+1057"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>
@@ -997,7 +1008,7 @@
 <context>
     <name>MainView</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/MainView.qml" line="+545"/>
+        <location filename="../src/ui/qml/Views/MainView.qml" line="+569"/>
         <source>exported %n lines to %1</source>
         <translation>
             <numerusform>exported %n line to %1</numerusform>
@@ -1062,7 +1073,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+366"/>
+        <location line="+376"/>
         <source>renamed %n files</source>
         <translation>
             <numerusform>renamed %n file</numerusform>
@@ -1078,7 +1089,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+246"/>
+        <location line="+251"/>
         <source>%n downloading on a busy hard disk · s stops the selected</source>
         <translation>
             <numerusform>%n downloading on a busy hard disk · s stops the selected</numerusform>
@@ -1124,7 +1135,7 @@
 <context>
     <name>MoveSheet</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/MoveSheet.qml" line="+431"/>
+        <location filename="../src/ui/qml/Views/MoveSheet.qml" line="+450"/>
         <source>%n places</source>
         <translation>
             <numerusform>%n place</numerusform>
@@ -1401,7 +1412,7 @@
 <context>
     <name>SettingsModal</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1027"/>
+        <location filename="../src/ui/qml/Views/SettingsModal.qml" line="+1039"/>
         <source>%1: %n token(s) left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</source>
         <translation>
             <numerusform>%1: %n token left at Omarchy&apos;s: %2 and %3 more. omaseed check %1 names them.</numerusform>
@@ -1493,7 +1504,7 @@
 <context>
     <name>omaseed::app::AgentDo</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/AgentDo.cpp" line="+2251"/>
+        <location filename="../src/ui/app/AgentDo.cpp" line="+2293"/>
         <source>found %1 of %n files</source>
         <translation>
             <numerusform>found %1 of %n file</numerusform>
@@ -1501,7 +1512,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+287"/>
+        <location line="+299"/>
         <location line="+29"/>
         <source>found %n of %n files</source>
         <translation>
@@ -1513,10 +1524,10 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-6105"/>
-        <location line="+3037"/>
+        <location filename="../src/ui/app/App.cpp" line="-6524"/>
+        <location line="+3290"/>
         <location line="+35"/>
-        <location line="+31"/>
+        <location line="+33"/>
         <location filename="../src/ui/app/AppServers.cpp" line="+406"/>
         <source>%n torrents</source>
         <translation>
@@ -1525,7 +1536,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1061"/>
+        <location line="+1087"/>
         <source>%n files</source>
         <translation>
             <numerusform>%n file</numerusform>
@@ -1533,7 +1544,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1775"/>
+        <location line="+1855"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1541,7 +1552,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+240"/>
+        <location line="+298"/>
         <source>%n servers</source>
         <translation>
             <numerusform>%n server</numerusform>
@@ -1573,7 +1584,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-948"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-963"/>
         <source>%n torrents with their folders, labels, limits and renames, in one private file.</source>
         <translation>
             <numerusform>%n torrent with its folder, labels, limits and renames, in one private file.</numerusform>
@@ -1597,7 +1608,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+736"/>
+        <location line="+740"/>
         <source>Import %n torrents into %1</source>
         <translation>
             <numerusform>Import %n torrent into %1</numerusform>
@@ -1605,7 +1616,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+69"/>
+        <location line="+68"/>
         <source>%n save paths don&apos;t start with %1 and are kept as they are</source>
         <translation>
             <numerusform>%n save path doesn&apos;t start with %1 and is kept as it is</numerusform>

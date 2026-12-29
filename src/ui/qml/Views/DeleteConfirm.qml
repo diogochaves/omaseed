@@ -20,7 +20,8 @@ import Omaseed.Kit
 // two rows ask what to do: keep the files (picked every time) or delete them along with those
 // torrents. The button says what will happen. When every sharer is in the selection a dim
 // line says they share one copy, and the size counts it once. The files question comes before
-// #24 T6's last-seed line.
+// #24 T6's last-seed line. A third torrent on the files of one that joins the delete keeps its own:
+// the second row says so and leaves them out of its size (C85 RC7).
 //
 // #376: with the files toggle on, a confirm waits (`held`) until it is known who else uses the
 // files, as a category change does (CategoryPalette): then the delete goes, or the question
@@ -40,6 +41,9 @@ ConfirmDialog {
     /// #28: `App.sharedData(hashes)` at `openFor()`, again when a file list it waited for
     /// comes in.
     property var _shared: ({})
+    /// C85 RC7: the same for the selection with its sharers, when it has any: who else uses what
+    /// "delete those too" would take, so keeps its own files.
+    property var _withSharers: ({})
     /// C56 RF2 (#346): `App.deleteFoldersChecked`'s line for `hashes`: what else is in their
     /// folders, kept, or that one can't be checked; "" for nothing to say.
     property string _foldersLine: ""
@@ -115,7 +119,7 @@ ConfirmDialog {
         root._names = names;
         root._totalSize = totalSize;
         root._rarity = App.console.rarity(hashes);
-        root._shared = App.sharedData(hashes, true);
+        root._readShared(true);
         root._foldersLine = "";
         App.checkDeleteFolders(hashes);
         // "Keep the files" is picked every time, whatever was picked before.
@@ -123,6 +127,13 @@ ConfirmDialog {
         alsoDelete.checked = filesOn;
         root._flipped = false;
         root.open();
+    }
+
+    function _readShared(fresh: bool): void {
+        const shared = App.sharedData(root.hashes, fresh);
+        const outside = shared.outside ?? [];
+        root._withSharers = outside.length > 0 ? App.sharedData(root.hashes.concat(outside)) : ({});
+        root._shared = shared;
     }
 
     /// The deletes `accept` sends: `[{hashes, files}]`. Keeping shared files splits the
@@ -181,7 +192,15 @@ ConfirmDialog {
             const many = root.hashes.length > 1;
             const sharingCount = (root._shared.sharing ?? []).length;
             const others = root._outside.length;
-            const total = App.sizeText(root._shared.diskSizeWithOutside ?? 0);
+            const total = App.sizeText((root._shared.diskSizeWithOutside ?? 0) - (root._withSharers.keptSize ?? 0));
+            // C85 RC7: a third torrent, on the files of one that would go, keeps its own.
+            const keepers = root._withSharers.outside ?? [];
+            const keeper = keepers.length > 0 ? App.torrentRow(keepers[0]).name ?? "" : "";
+            let keeps = "";
+            if (keepers.length === 1)
+                keeps = "\n" + qsTr("%1 keeps its own files").arg(keeper);
+            else if (keepers.length > 1)
+                keeps = "\n" + qsTr("%1 and %n more keep their own files", "", keepers.length - 1).arg(keeper);
             // A selection: the files of the torrents that share stay, the others' go.
             const kept = sharingCount === 1 ? qsTr("the files of the one that shares stay") : qsTr(
                                                   "the files of the %1 that share stay").arg(sharingCount);
@@ -193,7 +212,7 @@ ConfirmDialog {
                     }, {
                         "title": others === 1 ? qsTr("delete the files and that torrent too") : qsTr(
                                                     "delete the files and those %1 too").arg(others),
-                        "detail": qsTr("%1 torrents, %2").arg(root.hashes.length + others).arg(total)
+                        "detail": qsTr("%1 torrents, %2").arg(root.hashes.length + others).arg(total) + keeps
                     }];
         }
         visible: root.asking
@@ -240,7 +259,7 @@ ConfirmDialog {
         function onSharedFilesLoaded(): void {
             if (!root.opened)
                 return;
-            root._shared = App.sharedData(root.hashes);
+            root._readShared(false);
             if (!root.waiting || root.held)
                 return;
             // Known now: nothing to ask, so the delete goes; else the question is the answer.

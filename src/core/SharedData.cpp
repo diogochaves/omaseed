@@ -50,6 +50,49 @@ sizeOnce(const QList<qsizetype> &members, const QList<SharedDataRow> &library, G
     return total;
 }
 
+QString absolutePath(const SharedDataRow &row, const QString &name)
+{
+    return SharedData::normalize(SharedData::normalize(row.savePath) + QLatin1Char('/') +
+                                 SharedData::normalize(name));
+}
+
+/// Where `row`'s files are: the server's paths, and where this machine has them.
+QSet<QString>
+pathsOf(const SharedDataRow &row, const QStringList &names, const SharedData::PlaceOf &placeOf)
+{
+    QSet<QString> paths;
+    paths.reserve(names.size());
+    for (const QString &name : names) {
+        const QString path = absolutePath(row, name);
+        paths.insert(path);
+        if (const QString place = placeOf ? placeOf(path) : QString(); !place.isEmpty())
+            paths.insert(place);
+    }
+    return paths;
+}
+
+/// Which of `row`'s files (by index) are among `paths`; the first alone with `first`.
+QList<qsizetype> filesOf(const SharedDataRow &row,
+                         const QStringList &names,
+                         const QSet<QString> &paths,
+                         const SharedData::PlaceOf &placeOf,
+                         bool first)
+{
+    QList<qsizetype> found;
+    for (qsizetype i = 0; i < names.size(); ++i) {
+        const QString path = absolutePath(row, names.at(i));
+        if (!paths.contains(path)) {
+            const QString place = placeOf ? placeOf(path) : QString();
+            if (place.isEmpty() || !paths.contains(place))
+                continue;
+        }
+        found << i;
+        if (first)
+            break;
+    }
+    return found;
+}
+
 } // namespace
 
 QString SharedData::normalize(const QString &path)
@@ -123,34 +166,14 @@ bool SharedData::filesOverlap(const SharedDataRow &a,
                               const QStringList &bFiles,
                               const PlaceOf &placeOf)
 {
-    const auto absolute = [](const SharedDataRow &row, const QString &name) {
-        return normalize(normalize(row.savePath) + QLatin1Char('/') + normalize(name));
-    };
-    QSet<QString> seen;
-    seen.reserve(aFiles.size());
-    const auto placed = [&placeOf](const QString &path) {
-        return placeOf ? placeOf(path) : QString();
-    };
-    for (const QString &name : aFiles) {
-        const QString path = absolute(a, name);
-        seen.insert(path);
-        if (const QString place = placed(path); !place.isEmpty())
-            seen.insert(place);
-    }
-    for (const QString &name : bFiles) {
-        const QString path = absolute(b, name);
-        if (seen.contains(path))
-            return true;
-        if (const QString place = placed(path); !place.isEmpty() && seen.contains(place))
-            return true;
-    }
-    return false;
+    return !filesOf(b, bFiles, pathsOf(a, aFiles, placeOf), placeOf, true).isEmpty();
 }
 
 SharedData::Result SharedData::find(const QStringList &selected,
                                     const QList<SharedDataRow> &rows,
                                     const QHash<QString, QStringList> &files,
-                                    const PlaceOf &placeOf)
+                                    const PlaceOf &placeOf,
+                                    const QHash<QString, QList<qint64>> &sizes)
 {
     Result result;
 
@@ -266,6 +289,54 @@ SharedData::Result SharedData::find(const QStringList &selected,
     result.diskSize = sizeOnce(chosen, library, insideGroups);
     result.insideSize = plainSize - result.diskSize;
     result.diskSizeWithOutside = sizeOnce(chosen + outsideRows, library, groups);
+
+    // C85 RC7: what each outside sharer has of the selection's data, once for those that share it
+    // among themselves. A pair whose lists aren't known counts as not sharing, as above.
+    const auto sharesNow = [&](qsizetype i, qsizetype j) {
+        const SharedDataRow &a = library.at(i);
+        const SharedDataRow &b = library.at(j);
+        const Relation relation = relate(a, b);
+        return relation == Relation::NeedsFiles
+                   ? filesOverlap(a, files.value(a.hash), b, files.value(b.hash), placeOf)
+                   : relation != Relation::None;
+    };
+    QList<SharedDataRow> kept = library;
+    Groups keptGroups(library.size());
+    for (qsizetype n = 0; n < outsideRows.size(); ++n) {
+        const qsizetype j = outsideRows.at(n);
+        const SharedDataRow &theirs = library.at(j);
+        const QStringList names = files.value(theirs.hash);
+        const QList<qint64> bytes = sizes.value(theirs.hash);
+        QSet<qsizetype> counted;
+        qint64 size = 0;
+        for (const qsizetype i : std::as_const(chosen)) {
+            const SharedDataRow &own = library.at(i);
+            const Relation relation = relate(own, theirs);
+            if (relation == Relation::None)
+                continue;
+            if (relation != Relation::NeedsFiles) {
+                size += std::min(own.size, theirs.size);
+                continue;
+            }
+            const QList<qsizetype> both = filesOf(
+                theirs, names, pathsOf(own, files.value(own.hash), placeOf), placeOf, false);
+            if (bytes.size() != names.size()) {
+                size += both.isEmpty() ? 0 : std::min(own.size, theirs.size);
+                continue;
+            }
+            for (const qsizetype file : both) {
+                if (counted.contains(file))
+                    continue;
+                counted.insert(file);
+                size += bytes.at(file);
+            }
+        }
+        kept[j].size = std::min(size, theirs.size);
+        for (qsizetype m = 0; m < n; ++m)
+            if (sharesNow(outsideRows.at(m), j))
+                keptGroups.join(outsideRows.at(m), j);
+    }
+    result.keptSize = std::min(sizeOnce(outsideRows, kept, keptGroups), result.diskSize);
 
     for (const SharedDataRow &row : library) {
         if (missing.contains(row.hash))

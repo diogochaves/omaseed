@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <algorithm>
 #include <memory>
 
 namespace omaseed::app {
@@ -53,6 +54,7 @@ App::sharedDataPlaced(const QStringList &hashes, const QHash<QString, QString> &
 {
     if (fresh) {
         m_sharedFiles.clear();
+        m_sharedFileSizes.clear();
         m_sharedUnread.clear();
         m_sharedPlaces = {};
         m_sharedPlacesFor.clear();
@@ -88,7 +90,8 @@ App::sharedDataPlaced(const QStringList &hashes, const QHash<QString, QString> &
         hashes,
         library,
         m_sharedFiles,
-        m_demoMode || !m_freeSpace.seesServerDisks() ? SharedData::PlaceOf() : placeOf);
+        m_demoMode || !m_freeSpace.seesServerDisks() ? SharedData::PlaceOf() : placeOf,
+        m_sharedFileSizes);
 
     // The no-root case: fetch what is missing, once, and say when it is in.
     const bool pending = fetchSharedFiles(found.needFiles) || placing;
@@ -129,6 +132,7 @@ App::sharedDataPlaced(const QStringList &hashes, const QHash<QString, QString> &
         {QStringLiteral("insideSize"), found.insideSize},
         {QStringLiteral("diskSize"), found.diskSize},
         {QStringLiteral("diskSizeWithOutside"), found.diskSizeWithOutside},
+        {QStringLiteral("keptSize"), found.keptSize},
         {QStringLiteral("pending"), pending},
         {QStringLiteral("unread"), unread},
     };
@@ -187,7 +191,11 @@ bool App::readSharedPlaces(const QStringList &hashes,
         for (const QString &hash : hashes)
             if (m_sharedUnread.contains(hash))
                 *unread << hash;
-        lookAcross = !m_sharedPlacesFor.contains(QSet<QString>(hashes.cbegin(), hashes.cend()));
+        // A read for more torrents answers for these too: the delete confirm asks for the
+        // selection and for it with its sharers by turns (C85 RC7).
+        lookAcross = !std::all_of(hashes.cbegin(), hashes.cend(), [this](const QString &hash) {
+            return m_sharedPlacesFor.contains(hash);
+        });
         if (!lookAcross)
             return false;
         for (const QString &hash : hashes) {
@@ -263,11 +271,15 @@ bool App::fetchSharedFiles(const QStringList &hashes)
                 return;
             }
             QStringList names;
+            QList<qint64> sizes;
             if (!result.isError()) {
-                for (const ContentFile &file : result.value())
+                for (const ContentFile &file : result.value()) {
                     names.append(file.path);
+                    sizes.append(file.size);
+                }
             }
             m_sharedFiles.insert(hash, names);
+            m_sharedFileSizes.insert(hash, sizes);
             Q_EMIT sharedFilesLoaded();
         });
     }

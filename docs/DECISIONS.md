@@ -4843,6 +4843,10 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   names it; the rest is written. "Add it again" still stops.
 - **RC7** (#413, #401). A delete of "those too" takes a third torrent's kept file out of the total, and says
   "NAME keeps its own files" under the choice.
+  Built 2026-12-29: both are in the choice's own line, so they show before it is picked; several read "NAME
+  and N more keep their own files". The third torrent's bytes are those of the files it has in common
+  with the ones deleted, by the file lists where these are needed to tell. An agent's delete says no such
+  total: it is refused while a torrent outside it uses any of the files (C53 DF3).
 - **RC8** (#413, #404). The Files tab hides padding files on Transmission and Deluge, as qBittorrent does.
 - **RC9** (#413; amends C50 GT6's words). The add back sheet says "N torrents taken off a server, kept 30 days".
 - **RC10** (#413, #407). A selection's move sheet says that Transmission may replace a file already there when

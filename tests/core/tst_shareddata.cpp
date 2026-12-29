@@ -47,6 +47,8 @@ private slots:
     void findGroupsSharersInsideTheSelection();
     void findCountsSharedDataOnce();
     void findWithNothingSharedIsEmpty();
+    void findCountsWhatOutsideSharersKeep();
+    void findCountsOnlyTheFilesALoosePackShares();
 };
 
 void TestSharedData::normalizeTrimsAndReadsBackslashes()
@@ -243,6 +245,53 @@ void TestSharedData::findWithNothingSharedIsEmpty()
     QVERIFY(result.inside.isEmpty());
     QCOMPARE(result.diskSize, qint64(1));
     QCOMPARE(result.diskSizeWithOutside, qint64(1));
+}
+
+// C85 RC7: an episode and its season pack go; the other episodes over the pack's files keep theirs,
+// one seeded twice counted once.
+void TestSharedData::findCountsWhatOutsideSharersKeep()
+{
+    const QList<SharedDataRow> library = {
+        row("pack", "/tv", "/tv/Show S01", 8000),
+        row("e1", "/tv/Show S01", "/tv/Show S01/E01.mkv", 900),
+        row("e2", "/tv/Show S01", "/tv/Show S01/E02.mkv", 800),
+        row("e2b", "/tv/Show S01", "/tv/Show S01/E02.mkv", 800),
+        row("e3", "/tv/Show S01", "/tv/Show S01/E03.mkv", 700),
+        row("other", "/tv", "/tv/Another", 1000),
+    };
+    SharedData::Result result = SharedData::find(list({"e1"}), library);
+    QCOMPARE(result.outside, list({"pack"}));
+    QCOMPARE(result.diskSizeWithOutside, qint64(8000));
+    QCOMPARE(result.keptSize, qint64(900));
+    result = SharedData::find(list({"e1", "pack"}), library);
+    QCOMPARE(result.outside, list({"e2", "e2b", "e3"}));
+    QCOMPARE(result.diskSize, qint64(8000));
+    QCOMPARE(result.keptSize, qint64(1500));
+}
+
+// The same in one folder, where only the file lists tell: a pack of loose files keeps the one it
+// shares, not its whole size. Without the files' sizes, the smaller torrent's size stands for it.
+void TestSharedData::findCountsOnlyTheFilesALoosePackShares()
+{
+    const QList<SharedDataRow> library = {
+        row("a", "/films", "/films/A.mkv", 100),
+        row("c", "/films", "/films", 300),
+        row("d", "/films", "/films", 1200),
+    };
+    QHash<QString, QStringList> files;
+    files.insert(QStringLiteral("a"), list({"A.mkv"}));
+    files.insert(QStringLiteral("c"), list({"A.mkv", "D.mkv"}));
+    files.insert(QStringLiteral("d"), list({"D.mkv", "Else.mkv"}));
+    QHash<QString, QList<qint64>> sizes;
+    sizes.insert(QStringLiteral("a"), {100});
+    sizes.insert(QStringLiteral("c"), {100, 200});
+    sizes.insert(QStringLiteral("d"), {200, 1000});
+    SharedData::Result result = SharedData::find(list({"a", "c"}), library, files, {}, sizes);
+    QCOMPARE(result.outside, list({"d"}));
+    QCOMPARE(result.diskSize, qint64(300));
+    QCOMPARE(result.keptSize, qint64(200));
+    result = SharedData::find(list({"a", "c"}), library, files);
+    QCOMPARE(result.keptSize, qint64(300));
 }
 
 QTEST_GUILESS_MAIN(TestSharedData)

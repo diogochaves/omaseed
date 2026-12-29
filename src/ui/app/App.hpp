@@ -2539,8 +2539,9 @@ private:
 public:
     /// `hashes` against the library: `{sharing: [{hash, name, sharers: [{hash, name, tracker,
     /// stateText, ratioText, missingFiles}]}], outside: [hash], insideCount, insideSize,
-    /// diskSize, diskSizeWithOutside, pending, unread: [hash]}`. `sharing` lists the selected
-    /// torrents with sharers outside `hashes`; `inside*` the ones that share among themselves. The
+    /// diskSize, diskSizeWithOutside, keptSize, pending, unread: [hash]}`. `sharing` lists the
+    /// selected torrents with sharers outside `hashes`; `inside*` the ones that share among
+    /// themselves; `keptSize` is what of `diskSize` the ones in `outside` use too. The
     /// file lists a no-root torrent needs are fetched in the background, and where the library's
     /// folders really are is read on a worker (#397, core::FilePlaces; `pending` until both are
     /// in), and `sharedFilesLoaded` says when a new call would answer differently. `unread`: the
@@ -2608,6 +2609,7 @@ private:
     bool m_sharedPlacesBusy = false;
     quint64 m_sharedPlacesRead = 0; ///< which read is the latest
     QHash<QString, QStringList> m_sharedFiles;
+    QHash<QString, QList<qint64>> m_sharedFileSizes; ///< each file's bytes, in m_sharedFiles' order
     QSet<QString> m_sharedUnread; ///< lists the server didn't give (#376), until `fresh`
     QSet<QString> m_sharedFilesInFlight;
     quint64 m_sharedListsIn = 0;

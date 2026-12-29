@@ -68,6 +68,9 @@ public:
         qint64 diskSizeWithOutside = 0;
         /// The bytes `inside` groups would have counted twice or more.
         qint64 insideSize = 0;
+        /// The bytes of `diskSize` that sharers outside the selection use too: what a delete of
+        /// it leaves on disk for them (DECISIONS C85 RC7).
+        qint64 keptSize = 0;
     };
 
     /// Where a path of the server is on this machine, to compare (FilePlaces::key); "" when it
@@ -92,11 +95,13 @@ public:
 
     /// The sharers of `selected` in `library`. `files` holds the file lists known so far
     /// (hash → torrents/files names); pairs that need one that is missing are reported in
-    /// `needFiles` and count as not sharing.
+    /// `needFiles` and count as not sharing. `sizes`: the bytes of each file of `files`, in its
+    /// order; without them two torrents of files in one folder share the smaller one's whole size.
     static Result find(const QStringList &selected,
                        const QList<SharedDataRow> &library,
                        const QHash<QString, QStringList> &files = {},
-                       const PlaceOf &placeOf = {});
+                       const PlaceOf &placeOf = {},
+                       const QHash<QString, QList<qint64>> &sizes = {});
 };
 
 } // namespace omaseed::core

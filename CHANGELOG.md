@@ -30,6 +30,8 @@ before it will tag a release.
   had just gone back to. Such a plan is now refused, and the delete looks again when its turn comes.
 - An agent's question to delete a torrent says the bytes its unfinished files hold on disk too. Before, a
   half done download read as "no file on disk to delete".
+- "Delete the files and that torrent too" counted the files of a third torrent, which stay. They are out of
+  its size now, and the choice says "NAME keeps its own files".
 
 ## v0.30.2 — 2026-12-23
 
