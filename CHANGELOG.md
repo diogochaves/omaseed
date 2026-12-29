@@ -112,6 +112,8 @@ before it will tag a release.
   action's strip, nor stops a torrent being created.
 - With the server you are on removed while a move waited for its list, the strip that said the move didn't
   happen went away at once. It now stays, as after a switch.
+- "Add back" cut off by a switch said to import the same file again. It now says that the server was switched,
+  and that the torrent is still kept, to add back there again.
 
 ## v0.30.2 — 2026-12-23
 

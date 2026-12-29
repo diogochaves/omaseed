@@ -7,6 +7,7 @@
 #include "FakeHttp.hpp"
 
 #include "core/GlobalState.hpp"
+#include "core/RemovedKeep.hpp"
 #include "core/ServerListModel.hpp"
 #include "core/ServerSession.hpp"
 #include "core/ServerStore.hpp"
@@ -151,6 +152,7 @@ private slots:
     void aMoveWaitingForItsListEndsWithItsServer();
     void aMoveWaitingForItsListEndsWithAnEdit();
     void aServersRemovalSaysTheMoveItEnded();     // #403
+    void anAddBackCutOffSaysWhatToDo();           // #403
     void aNewNameKeepsWhatRuns();                 // C85 RC5
     void aNewNameKeepsAMoveWaitingForItsList();   // C85 RC5
     void anythingButTheNameEndsTheSession_data(); // C85 RC5
@@ -644,6 +646,43 @@ void TestAppTransferSwitch::aServersRemovalSaysTheMoveItEnded()
     QTRY_VERIFY_WITH_TIMEOUT(app.engine()->globalState()->connected(), 5000);
     QCOMPARE(app.outcomes()->current().value(QStringLiteral("headline")).toString(),
              QStringLiteral("Single.bin didn't move"));
+    app.engine()->stop();
+}
+
+// #403: the add back of a removed torrent is an import inside, and gave the import's advice, a file
+// the person never saw.
+void TestAppTransferSwitch::anAddBackCutOffSaysWhatToDo()
+{
+    App app;
+    QVERIFY(startOnFirst(app));
+    TorrentsManifest manifest;
+    manifest.created = QDateTime::currentDateTimeUtc();
+    manifest.serverName = QStringLiteral("first");
+    manifest.serverUrl = m_first->server.url().toString();
+    manifest.version = QStringLiteral("v5.2.3");
+    manifest.savePath = QStringLiteral("/data");
+    manifest.count = 1;
+    TorrentRecord record;
+    record.id = m_first->hash;
+    record.infohashV1 = m_first->hash;
+    record.name = QStringLiteral("Single.bin");
+    record.size = 1000;
+    record.savePath = QStringLiteral("/data");
+    record.state = QStringLiteral("stopped");
+    const auto kept = RemovedKeep::keep(manifest, record, torrentBytes());
+    QVERIFY(kept.has_value());
+    m_first->holdAdds = true;
+    app.addBack({kept->id});
+    QTRY_VERIFY_WITH_TIMEOUT(m_first->server.hold, 10000);
+    QVERIFY(switchTo(app, m_secondId));
+    QTRY_COMPARE_WITH_TIMEOUT(
+        app.outcomes()->current().value(QStringLiteral("headline")).toString(),
+        QStringLiteral("Single.bin didn't come back"),
+        5000);
+    QCOMPARE(app.outcomes()->current().value(QStringLiteral("line")).toString(),
+             QStringLiteral("the server was switched. It is still kept: add it back on first "
+                            "again."));
+    QVERIFY(RemovedKeep::entry(kept->id).has_value());
     app.engine()->stop();
 }
 

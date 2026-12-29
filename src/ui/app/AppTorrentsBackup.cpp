@@ -1658,7 +1658,8 @@ void App::addBackRemoved(const QString &id, const std::function<void(const QStri
     auto contents = std::make_shared<TorrentsBackup::Contents>(std::move(*taken));
     const QString name = contents->records.constFirst().name;
     setTorrentsRunning(QStringLiteral("import"), tr("adding %1 back…").arg(name));
-    readServerHere([this, id, contents, name, done, server = m_server](
+    const ServerSession session = m_sessions.current();
+    readServerHere([this, id, contents, name, done, server = m_server, session](
                        const TorrentsImport::Here &here, const QString &failure) {
         if (!failure.isEmpty()) {
             setTorrentsRunning(QString());
@@ -1686,11 +1687,22 @@ void App::addBackRemoved(const QString &id, const std::function<void(const QStri
         options.localPathFor = [this](const QString &serverPath) {
             return m_freeSpace.localPathFor(serverPath);
         };
-        const auto finished = [this, id, name, done, server, total = plan.count()](
+        const auto finished = [this, id, name, done, server, session, total = plan.count()](
                                   QObject *import, const TorrentsImport::Outcome &o) {
             import->deleteLater();
             setTorrentsRunning(QString());
-            if (!o.complete || !o.errors.isEmpty() || !o.refused.isEmpty() ||
+            // #403: the import inside is no one's file to import again.
+            if (session.over() && !o.complete) {
+                done(tr("the server was switched. It is still kept: add it back on %1 again.")
+                         .arg(server.name));
+                return;
+            }
+            if (o.cancelled || !o.complete) {
+                done(tr("%1. It is still kept: add it back again.")
+                         .arg(o.errors.isEmpty() ? tr("it was stopped") : o.errors.constFirst()));
+                return;
+            }
+            if (!o.errors.isEmpty() || !o.refused.isEmpty() ||
                 o.added + o.magnets + o.finished == 0) {
                 done(torrentsImportResult(o, server.name, server.engine, total, QString()));
                 return;

@@ -5047,3 +5047,5 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 
 - **CU1** (completes C70 SS2). Removing the server on show with another one saved is one switch to it, not an
   end and then a switch: what ended with the removed server is said on the next one, as after a switch.
+- **CU2** (C50 GT6). An "add back" cut off says why, and that the torrent is still kept: never the import's
+  advice, whose file the person never saw. One stopped any other way too.
