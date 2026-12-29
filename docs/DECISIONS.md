@@ -4860,6 +4860,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **FD1** (completes C75 ME2, ME6). A 0 that this machine disputes, reading room in that same folder, counts
   only from the server's third answer: qBittorrent before 5.2 says 0 until it has first measured, and
   taken at its word then, a carry would end with nothing carried and a source copy would stay for good.
+  The count starts again after any figure this machine doesn't dispute: qBittorrent may be started again
+  in the same session.
 - **FD2** (C75 ME5). A full default drive's 0 is shown and checked as room only where omaseed sees the disks.
   Elsewhere it stays "can't tell": nothing there tells a move within that drive, which needs no room.
 - **CK1** (completes C61 FT5). A job's file keeps the pace of its copies' checks, written as soon as one is

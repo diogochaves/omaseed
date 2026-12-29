@@ -1022,6 +1022,32 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    // The same for a 0 that comes after a figure: a qBittorrent started again in the same session
+    // hasn't measured either, whatever it answered before.
+    void aZeroAfterAFigureWaitsAgain()
+    {
+        FlatGames at;
+        lay(at);
+        const auto says = [&](qint64 free, int polls) {
+            at.probe.setServer(at.games, free, omaseed::core::PathMap(), false);
+            qbtfeed::serverState(*m_engine->globalState(),
+                                 QJsonObject{{QStringLiteral("free_space_on_disk"), free}});
+            for (int poll = 0; poll < polls; ++poll)
+                Q_EMIT m_engine->synced(false);
+        };
+        says(0, 3);
+        says(at.free, 1);
+        says(0, 1);
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("o1")}, at.fast, QStringLiteral("oneFolder")));
+        QTest::qWait(100);
+        QVERIFY(m_move->job()->entry(QStringLiteral("o1")) == nullptr);
+        says(0, 2);
+        QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
     void aServerThatCantListSaysSo()
     {
         ListingServer server;

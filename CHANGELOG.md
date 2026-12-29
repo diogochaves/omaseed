@@ -13,6 +13,8 @@ before it will tag a release.
   now says that a file already at the destination may be replaced, as the window's sheet does.
 - A server whose default drive is full no longer holds back a move that waits its turn, the loose
   files a move carries, or the deletes after it. On Transmission such a waiting move was dropped.
+  A qBittorrent older than 5.2 says 0 free until it has measured: omaseed waits for its figure after
+  every restart of it, not only the first.
 - A move that uses a copy already there no longer trusts a check that was cut short before omaseed
   restarted: the old copy is deleted only after a check that is known to have ended. A check that only
   went faster than the one before the restart isn't taken for a cut one.

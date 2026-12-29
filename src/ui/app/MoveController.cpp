@@ -467,8 +467,14 @@ void MoveController::refreshCopyShorts()
 void MoveController::onSynced()
 {
     m_synced = true;
-    if (m_hooks.probe != nullptr && !disksSaid())
-        ++m_blindAnswers;
+    if (m_hooks.probe != nullptr) {
+        // A figure nothing disputes ends the count: a 0 after it, from a server started again, is
+        // as new as the first (C86 FD1).
+        if (m_hooks.probe->isCalibrated() && !m_hooks.probe->isZeroDisputed())
+            m_blindAnswers = 0;
+        else if (!disksSaid())
+            ++m_blindAnswers;
+    }
     // #388: queued, so the job reads this answer before a move starts.
     if (m_disksWait)
         QMetaObject::invokeMethod(this, &MoveController::disksAnswered, Qt::QueuedConnection);
