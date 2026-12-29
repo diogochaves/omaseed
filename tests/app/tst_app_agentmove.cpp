@@ -994,6 +994,9 @@ void TestAppAgentMove::aSharedPairMovesTogether()
     QVERIFY(record.usedCopy.isEmpty()); // no copy of its own to delete or keep
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 2);
     QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    // Asked as the move ended: the request may still be on its way.
+    if (!stopped)
+        QTRY_COMPARE_WITH_TIMEOUT(sent("/api/v2/torrents/start"), 1, 5000);
     QCOMPARE(sent("/api/v2/torrents/start"), stopped ? 0 : 1);
     for (const QString &hash : {kLantern, kHarbour})
         QCOMPARE(m_app->engine()->torrents()->torrent(hash).savePath, music);
