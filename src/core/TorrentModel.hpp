@@ -25,6 +25,7 @@
 #include <QVariantMap>
 
 #include <limits>
+#include <optional>
 
 namespace omaseed::core {
 
@@ -184,6 +185,22 @@ public:
     /// column says "paused" where it says "stopped". Off until told.
     void setErrorPauses(bool pauses);
 
+    /// DECISIONS C88 PE1: an error, a check and a move hide whether a torrent is stopped. On
+    /// qBittorrent the `stopped` filter tells it of one in error, but a recheck of a stopped
+    /// torrent takes it off that filter for as long as it checks, and for good when it ends in
+    /// error (research/415-point-in-error, `askederror`). So what each read before is kept: true
+    /// stopped, false running, nothing when it was never seen. setErrorStops() and noteStopped()
+    /// say it too; a start sent (noteStarted) forgets it.
+    std::optional<bool> stoppedUnder(const QString &hash) const;
+    void noteStopped(const QStringList &hashes);
+    void noteStarted(const QStringList &hashes);
+    /// The torrents kept as stopped under what they read, to be given back after a restart
+    /// (setStopsUnder, in the place of all that is kept).
+    QSet<QString> stopsUnder() const;
+    void setStopsUnder(const QStringList &hashes);
+    /// Whether `phase` hides a stop.
+    static bool hidesStop(TorrentPhase phase);
+
     /// What the last applyFullUpdate(), applyPartial() or clear() did (#36), so code that keeps
     /// its own state per torrent can follow the rows a poll touched instead of walking the
     /// library. An idle poll leaves both lists empty.
@@ -237,6 +254,8 @@ private:
     /// Drops rows first..last and moves the index of every row above them, between a
     /// beginRemoveRows() and its endRemoveRows().
     void removeRun(int first, int last);
+    /// Row `now` read `before` until this update (nothing for a new row): stoppedUnder().
+    void keepStopUnder(const Torrent &now, std::optional<TorrentPhase> before);
     void scheduleMidnight();
 
     QList<Torrent> m_rows;
@@ -246,6 +265,7 @@ private:
     QSet<QString> m_errorStops;             ///< C20: the errored torrents that are stopped
     QSet<QString> m_errorAsked;             ///< K24: the errored torrents the engine was asked of
     bool m_errorPauses = false;             ///< C25 K24: their word is "paused"
+    QHash<QString, bool> m_stopUnder;       ///< C88 PE1: stoppedUnder(), by hash
     Change m_lastChange;
     quint64 m_revision = 0;
     QTimer *m_midnight = nullptr; ///< fires once a day, just after local midnight

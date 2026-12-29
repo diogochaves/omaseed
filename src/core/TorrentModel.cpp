@@ -452,6 +452,10 @@ QStringList TorrentModel::hashes() const
 void TorrentModel::applyFullUpdate(const QList<TorrentPatch> &torrents)
 {
     m_lastChange = Change{true, {}, {}, m_revision};
+    QHash<QString, TorrentPhase> before;
+    before.reserve(m_rows.size());
+    for (const Torrent &t : std::as_const(m_rows))
+        before.insert(t.hash, t.status.phase);
     beginResetModel();
     m_rows.clear();
     m_indexByHash.clear();
@@ -463,8 +467,12 @@ void TorrentModel::applyFullUpdate(const QList<TorrentPatch> &torrents)
         t.hash = patch.hash;
         t.apply(patch);
         m_indexByHash.insert(t.hash, int(m_rows.size()));
+        const auto was = before.constFind(t.hash);
+        keepStopUnder(t, was == before.cend() ? std::nullopt : std::optional(*was));
         m_rows.append(std::move(t));
     }
+    m_stopUnder.removeIf(
+        [this](QHash<QString, bool>::iterator it) { return !m_indexByHash.contains(it.key()); });
     endResetModel();
     ++m_revision;
     Q_EMIT countChanged();
@@ -487,6 +495,7 @@ void TorrentModel::applyPartial(const QList<TorrentPatch> &torrents, const QStri
                 named.insert(hash);
                 rows.append(row);
                 m_lastChange.removed.append(hash);
+                m_stopUnder.remove(hash);
             }
         }
         if (!rows.isEmpty()) {
@@ -525,9 +534,11 @@ void TorrentModel::applyPartial(const QList<TorrentPatch> &torrents, const QStri
             }
             continue;
         }
+        const TorrentPhase before = m_rows.at(row).status.phase;
         const TorrentFields changedFields = m_rows[row].apply(patch);
         if (changedFields.isEmpty())
             continue;
+        keepStopUnder(m_rows.at(row), before);
         m_lastChange.changed.append(patch.hash);
         QList<int> roles{TorrentRole};
         changedFields.forEach([&roles](TorrentField field) {
@@ -554,6 +565,7 @@ void TorrentModel::applyPartial(const QList<TorrentPatch> &torrents, const QStri
             t.apply(*patch);
             m_indexByHash.insert(t.hash, int(m_rows.size()));
             m_lastChange.changed.append(t.hash);
+            keepStopUnder(t, std::nullopt);
             m_rows.append(std::move(t));
         }
         endInsertRows();
@@ -662,8 +674,71 @@ void TorrentModel::setFailure(const QString &hash, const QVariantMap &failure)
     Q_EMIT problemsChanged();
 }
 
+bool TorrentModel::hidesStop(TorrentPhase phase)
+{
+    switch (phase) {
+    case TorrentPhase::Errored:
+    case TorrentPhase::Missing:
+    case TorrentPhase::Checking:
+    case TorrentPhase::Loading:
+    case TorrentPhase::Moving:
+    case TorrentPhase::Unknown:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void TorrentModel::keepStopUnder(const Torrent &now, std::optional<TorrentPhase> before)
+{
+    if (before == now.status.phase)
+        return;
+    if (!hidesStop(now.status.phase))
+        m_stopUnder.remove(now.hash);
+    else if (before && !hidesStop(*before) && !m_stopUnder.contains(now.hash))
+        m_stopUnder.insert(now.hash, *before == TorrentPhase::Stopped);
+}
+
+std::optional<bool> TorrentModel::stoppedUnder(const QString &hash) const
+{
+    const auto it = m_stopUnder.constFind(hash);
+    return it == m_stopUnder.cend() ? std::nullopt : std::optional(*it);
+}
+
+void TorrentModel::noteStopped(const QStringList &hashes)
+{
+    for (const QString &hash : hashes)
+        m_stopUnder.insert(hash, true);
+}
+
+void TorrentModel::noteStarted(const QStringList &hashes)
+{
+    for (const QString &hash : hashes)
+        m_stopUnder.remove(hash);
+}
+
+QSet<QString> TorrentModel::stopsUnder() const
+{
+    QSet<QString> out;
+    for (auto it = m_stopUnder.cbegin(); it != m_stopUnder.cend(); ++it) {
+        if (it.value())
+            out.insert(it.key());
+    }
+    return out;
+}
+
+void TorrentModel::setStopsUnder(const QStringList &hashes)
+{
+    m_stopUnder.clear();
+    noteStopped(hashes);
+}
+
 void TorrentModel::setErrorStops(const QSet<QString> &hashes, const QSet<QString> &asked)
 {
+    for (const QString &hash : hashes) {
+        if (const int row = indexOfHash(hash); row >= 0 && hidesStop(m_rows.at(row).status.phase))
+            m_stopUnder.insert(hash, true);
+    }
     if (hashes == m_errorStops && asked == m_errorAsked)
         return;
     // The rows whose Status may read differently: in one set and not the other.
@@ -707,6 +782,7 @@ bool TorrentModel::isErrorStopped(const QString &hash) const
 void TorrentModel::clear()
 {
     m_lastChange = Change{true, {}, {}, m_revision};
+    m_stopUnder.clear();
     if (m_rows.isEmpty())
         return;
     beginResetModel();

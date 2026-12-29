@@ -1,6 +1,7 @@
 #include "core/SyncEngine.hpp"
 
 #include "core/CategoryModel.hpp"
+#include "core/CheckReading.hpp"
 #include "core/ErrorWords.hpp"
 #include "core/FilterCounts.hpp"
 #include "core/GlobalState.hpp"
@@ -760,6 +761,44 @@ void SyncEngine::readErrorStops()
             }
             if (std::exchange(m_errorStopsAgain, false))
                 readErrorStops();
+        });
+}
+
+void SyncEngine::askRan(const QStringList &hashes,
+                        const std::function<void(const Result<Ran> &)> &done)
+{
+    if (m_client == nullptr) {
+        done(ApiError(ApiError::Kind::Network, QStringLiteral("no server to send to")));
+        return;
+    }
+    Ran known;
+    QStringList ask;
+    for (const QString &hash : hashes)
+        (m_torrents->torrent(hash).status.phase == TorrentPhase::Stopped ? known.stopped : ask)
+            << hash;
+    if (ask.isEmpty()) {
+        done(known);
+        return;
+    }
+    m_client->stoppedAmong(ask)->then(
+        this, [this, ask, known, done](const Result<QStringList> &answer) {
+            if (answer.isError()) {
+                done(answer.error());
+                return;
+            }
+            Ran out = known;
+            for (const QString &hash : ask) {
+                const std::optional<bool> before = m_torrents->stoppedUnder(hash);
+                if (answer.value().contains(hash)) {
+                    out.stopped << hash;
+                    if (TorrentModel::hidesStop(m_torrents->torrent(hash).status.phase))
+                        m_torrents->noteStopped({hash}); // a recheck is to hide it
+                } else if (!before.value_or(
+                               CheckReading::checking(m_torrents->torrent(hash).status.phase))) {
+                    out.ran << hash;
+                }
+            }
+            done(out);
         });
 }
 

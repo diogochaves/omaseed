@@ -111,7 +111,47 @@ private slots:
     void etaTextFollowsTheState();
     void stateChangeRefreshesTheEtaText();
     void anErroredTorrentThatIsStoppedReadsStopped();
+    void aStopUnderAnErrorOrACheckIsKept();
 };
+
+// DECISIONS C88 PE1: what a torrent read before an error or a check hid it.
+void TestTorrentModel::aStopUnderAnErrorOrACheckIsKept()
+{
+    TorrentModel model;
+    const QString hash = QStringLiteral("aaaa");
+    const auto reads = [&](const char *state, bool full = false) {
+        const QJsonObject rows{
+            {hash, QJsonObject{{QStringLiteral("state"), QString::fromLatin1(state)}}}};
+        if (full)
+            qbtfeed::full(model, rows);
+        else
+            qbtfeed::partial(model, rows, {});
+    };
+    using Known = std::optional<bool>;
+    reads("error", true); // first seen so: it isn't known
+    QCOMPARE(model.stoppedUnder(hash), Known());
+    reads("stalledUP");
+    reads("checkingUP");
+    QCOMPARE(model.stoppedUnder(hash), Known(false));
+    reads("stoppedUP");
+    reads("checkingUP");
+    QCOMPARE(model.stoppedUnder(hash), Known(true));
+    reads("error", true); // through a whole list too
+    QCOMPARE(model.stoppedUnder(hash), Known(true));
+    QCOMPARE(model.stopsUnder(), QSet<QString>{hash});
+    model.noteStarted({hash});
+    QCOMPARE(model.stoppedUnder(hash), Known());
+    model.setErrorStops({hash}, {hash}); // the server says it
+    QCOMPARE(model.stoppedUnder(hash), Known(true));
+    reads("stalledUP");
+    QCOMPARE(model.stoppedUnder(hash), Known());
+    // Stopped and rechecked between two polls.
+    model.noteStopped({hash});
+    reads("checkingUP");
+    QCOMPARE(model.stoppedUnder(hash), Known(true));
+    qbtfeed::partial(model, {}, {hash});
+    QVERIFY(model.stopsUnder().isEmpty());
+}
 
 // DECISIONS C20 (#142): "stopped" in the Status column, and the flag that colours it, only
 // while the torrent is in error; a full update keeps the set, which maindata never carries.

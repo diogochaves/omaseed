@@ -527,6 +527,8 @@ bool ProblemLog::repeatsAfterStart(const QString &hash) const
 
 void ProblemLog::noteStarted(const QStringList &hashes)
 {
+    if (!m_torrents.isNull())
+        m_torrents->noteStarted(hashes); // C88 PE1: it is no longer one somebody stopped
     for (const QString &hash : hashes) {
         const auto problem = m_problems.constFind(hash);
         if (m_errored.contains(hash) && problem != m_problems.cend())

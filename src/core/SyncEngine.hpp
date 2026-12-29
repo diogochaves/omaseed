@@ -173,6 +173,18 @@ public:
     /// torrent is in error, none otherwise. A call while a read is out reads again after it.
     void readErrorStops();
 
+    /// Which of some torrents run, as far as it is known (DECISIONS C88 PE1).
+    struct Ran
+    {
+        QStringList ran; ///< running, or in error with nobody having stopped it
+        /// Stopped, by the engine's own record: a stop sent to one would change nothing. One in
+        /// neither isn't known to run: a check hid that it was stopped, or whether it was.
+        QStringList stopped;
+    };
+    /// Asks the engine (EngineClient::stoppedAmong()), and reads its answer with what each torrent
+    /// read before an error or a check hid its stop (TorrentModel::stoppedUnder()).
+    void askRan(const QStringList &hashes, const std::function<void(const Result<Ran> &)> &done);
+
     /// Shortens every interval; the tests use it to watch the cadence without waiting.
     void setIntervals(std::chrono::milliseconds visible,
                       std::chrono::milliseconds hidden,
