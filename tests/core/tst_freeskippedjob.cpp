@@ -51,6 +51,7 @@ public:
     std::function<void()> onStop;
     std::function<void(const QString &)> onCall; ///< each server call, as `calls` names it
     QStringList failing;                         ///< the calls answered with a timeout
+    QByteArray pieces;                           ///< pieceStates' answer
     bool neverStops = false;                     ///< a stop is taken and pauses nothing
 
     QUrl baseUrl() const override { return {}; }
@@ -103,7 +104,7 @@ public:
     }
     Reply<QByteArray> *pieceStates(const QString &) override
     {
-        return later<QByteArray>(this, QByteArray());
+        return later<QByteArray>(this, pieces);
     }
     void called()
     {
@@ -211,6 +212,7 @@ private Q_SLOTS:
     void aFailureStartsItAgain();
     void aServerSwitchEndsItAtAnyStep_data();
     void aServerSwitchEndsItAtAnyStep();
+    void anotherRecheckTakesTheClientsPlace();
     void aFileAnotherPathReachesStays_data();
     void aFileAnotherPathReachesStays();
 
@@ -428,6 +430,35 @@ void TestFreeSkippedJob::aServerSwitchEndsItAtAnyStep()
 
 // #398, DECISIONS C68: another torrent is on b.bin, saved by another path to the same folder. It
 // stays; the two only this torrent has go.
+// #415: one in error is rechecked by whoever can stop it first; its answer is the job's.
+void TestFreeSkippedJob::anotherRecheckTakesTheClientsPlace()
+{
+    letGo();
+    for (const bool refused : {false, true}) {
+        FakeEngine engine;
+        engine.pieces = QByteArray(64, char(2)); // downloaded: their going needs the recheck
+        FreeSkippedJob job(&engine);
+        QSignalSpy finished(&job, &FreeSkippedJob::finished);
+        FreeSkippedJob::Input in = input();
+        int asked = 0;
+        in.recheck = [&](const std::function<void(const Result<Done> &)> &answer) {
+            ++asked;
+            if (refused)
+                answer(ApiError(ApiError::Kind::Timeout, QStringLiteral("timed out")));
+            else
+                answer(Done{});
+        };
+        job.start(in);
+        QVERIFY(finished.wait(5000));
+        const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
+        QCOMPARE(asked, 1);
+        QCOMPARE(outcome.deleted, 3);
+        QCOMPARE(outcome.rechecked, !refused);
+        QCOMPARE(outcome.ok, !refused);
+        QCOMPARE(engine.calls, QStringList{QStringLiteral("files")});
+    }
+}
+
 void TestFreeSkippedJob::aFileAnotherPathReachesStays_data()
 {
     QTest::addColumn<QString>("one");

@@ -21,6 +21,8 @@ before it will tag a release.
   itself after its check, even when the copy wasn't whole, and downloaded over it. It now stays stopped.
 - omaseed killed in the second after it stopped a torrent to check its copy no longer forgets to start it
   again.
+- "Free the space…" on a torrent in error that nobody had stopped left it checking for ever on
+  qBittorrent. It is now stopped for that check, and runs again once it is complete.
 - A torrent whose copy checked short no longer says "Being pointed back at" its old folder once it is
   back there and checked.
 - "Move both", for two torrents that share their files, now moves both. The first took the files and the

@@ -404,7 +404,11 @@ void App::freeSkippedSpace(const QString &hash)
             });
     m_skippedStep = QStringLiteral("starting");
     Q_EMIT skippedOnDiskChanged();
-    job->start(freeInputFor(torrent));
+    FreeSkippedJob::Input input = freeInputFor(torrent);
+    if (torrent.status.phase == TorrentPhase::Errored ||
+        torrent.status.phase == TorrentPhase::Missing)
+        input.recheck = [this, hash](const auto &answer) { recheckFailed({hash}, answer); };
+    job->start(input);
 }
 
 void App::addTorrentAgain(const QString &hash, bool freeLeftovers)

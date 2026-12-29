@@ -4914,7 +4914,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   (never complete, or partly read now): what it lacks is its to fill. The recheck of a torrent that runs
   without an error stays the engine's own: qBittorrent downloads again what a seeding one no longer has. The
   rechecks after a move, one by one, stop such a torrent first too; one whose check reads nothing new for 30
-  minutes, with no other check reading on, is let go and the next one goes.
+  minutes, with no other check reading on, is let go and the next one goes. The recheck of "Free the
+  space…" (C17 D3) goes this way too: one that was whole before its error and lost a piece with a skipped
+  file stays stopped, and says what it read.
 - **SW1** (completes C55 SF2 as amended by #402). Two torrents of one move with the same content and size, from
   one folder to one folder, never go in the same wave: the second waits while the first is with the
   server, and others go in its place. Torrents that share only some files still can: SF2's check would

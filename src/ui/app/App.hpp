@@ -3518,6 +3518,11 @@ private:
         const QString &path,
         const std::function<void()> &pointed,
         const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
+    /// Rechecks `failed`, in error or missing their files: those that ran are stopped first and
+    /// started once whole (C88 PE3).
+    void recheckFailed(
+        const QStringList &failed,
+        const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
     /// A check that didn't read `hash` whole, in its story and in the footer.
     void sayStaysStopped(const QString &hash, bool failed, int percent);
     // --- end #236/#248 -------------------------------------------------------------------------

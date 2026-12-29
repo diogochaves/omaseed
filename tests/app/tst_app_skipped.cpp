@@ -60,7 +60,9 @@ public:
     QString alias;              ///< a second torrent saved here, its content Pack/big.bin; "" none
     bool stopped = false;       ///< torrents/info says it is stopped
     QByteArrayList startsStops; ///< torrents/start and torrents/stop, as sent
-    bool present = true;        ///< torrents/info lists it; a delete and an add change it
+    QByteArrayList order;       ///< torrents/start, stop and recheck, as sent
+    QString state = QStringLiteral("uploading"); ///< the torrent's in the list
+    bool present = true; ///< torrents/info lists it; a delete and an add change it
 
 protected:
     void incomingConnection(qintptr descriptor) override
@@ -127,8 +129,10 @@ private:
             ++polls;
             const QJsonObject torrent{
                 {QStringLiteral("name"), QStringLiteral("Pack")},
-                {QStringLiteral("state"), QStringLiteral("uploading")},
-                {QStringLiteral("progress"), 1.0},
+                {QStringLiteral("state"), state},
+                {QStringLiteral("progress"), state == QLatin1String("error") ? 0.0 : 1.0},
+                {QStringLiteral("completion_on"),
+                 state == QLatin1String("error") ? 1761296400 : -1},
                 {QStringLiteral("size"), kBig + kSmall},
                 {QStringLiteral("total_size"), kBig + kSmall},
                 {QStringLiteral("save_path"), dir},
@@ -181,8 +185,9 @@ private:
                 {QStringLiteral("state"),
                  stopped ? QStringLiteral("stoppedUP") : QStringLiteral("uploading")},
                 {QStringLiteral("save_path"), dir}};
+            const bool listed = present && (stopped || !target.contains("filter=stopped"));
             reply(socket,
-                  QJsonDocument(present ? QJsonArray{info} : QJsonArray())
+                  QJsonDocument(listed ? QJsonArray{info} : QJsonArray())
                       .toJson(QJsonDocument::Compact));
         } else if (target.startsWith("/api/v2/torrents/export")) {
             reply(socket, torrent);
@@ -193,6 +198,10 @@ private:
         } else if (target.startsWith("/api/v2/torrents/start") ||
                    target.startsWith("/api/v2/torrents/stop")) {
             startsStops << target.mid(17);
+            order << target.mid(17);
+            reply(socket, "Ok.");
+        } else if (target.startsWith("/api/v2/torrents/recheck")) {
+            order << "recheck";
             reply(socket, "Ok.");
         } else if (target.startsWith("/api/v2/sync/torrentPeers")) {
             reply(socket, "{}");
@@ -244,6 +253,8 @@ private slots:
     void addingAgainFreesWhatIsSkippedNow();
     void aSharerThroughASymlinkKeepsItsFile();
     void aServerSwitchStopsTheFree();
+    void inErrorItIsStoppedBeforeItsCheck_data();
+    void inErrorItIsStoppedBeforeItsCheck();
     void aHeldTickEndsWithItsServer();
     void theRowSaysItsWordsAndItsStory();
 
@@ -519,6 +530,42 @@ void TestAppSkipped::aServerSwitchStopsTheFree()
     QCOMPARE(outcome.value(QStringLiteral("error")).toString(),
              QStringLiteral("the server was switched, so nothing was deleted; it may have been "
                             "left stopped there"));
+    app.engine()->stop();
+}
+
+// #415: qBittorrent never ends the check of a torrent in error that nobody stopped. The free's own
+// recheck goes as any other of one: stopped first (DECISIONS C88 PE3).
+void TestAppSkipped::inErrorItIsStoppedBeforeItsCheck_data()
+{
+    QTest::addColumn<bool>("byPerson");
+    QTest::addColumn<QByteArrayList>("order");
+    QTest::newRow("nobody stopped it") << false << QByteArrayList{"stop", "recheck"};
+    QTest::newRow("a person did") << true << QByteArrayList{"recheck"};
+}
+
+void TestAppSkipped::inErrorItIsStoppedBeforeItsCheck()
+{
+    QFETCH(const bool, byPerson);
+    QFETCH(const QByteArrayList, order);
+    SkippedServer server;
+    server.priorities = {0, 1};
+    App app;
+    QVERIFY(openFilesTab(app, server));
+    server.state = QStringLiteral("error");
+    server.stopped = byPerson;
+    QTRY_COMPARE_WITH_TIMEOUT(app.engine()->torrents()->torrent(server.hash).status.phase,
+                              omaseed::core::TorrentPhase::Errored,
+                              3000);
+    QSignalSpy freed(&app, &App::skippedSpaceFreed);
+    app.freeSkippedSpace(server.hash);
+    QTRY_COMPARE_WITH_TIMEOUT(freed.count(), 1, 8000);
+    const QVariantMap outcome = freed.constFirst().constFirst().toMap();
+    QVERIFY2(outcome.value(QStringLiteral("ok")).toBool(),
+             qPrintable(outcome.value(QStringLiteral("error")).toString()));
+    QCOMPARE(outcome.value(QStringLiteral("deleted")).toInt(), 1);
+    QVERIFY(outcome.value(QStringLiteral("rechecked")).toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(server.order.size() >= order.size(), 5000);
+    QCOMPARE(server.order.first(order.size()), order);
     app.engine()->stop();
 }
 

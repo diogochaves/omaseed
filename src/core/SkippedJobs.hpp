@@ -6,8 +6,9 @@
 // again (the files' priorities, its pieces and what is open now, so a file wanted again since
 // the sheet opened, or opened by a player, stays), delete those SkippedOnDisk::plan() says go,
 // start it again if it was running, and recheck only when a file holding downloaded pieces
-// went on a v1-only torrent. Never a recheck on a hybrid (#115) or a v2-only torrent (C29,
-// #182): such files stay there.
+// went on a v1-only torrent. In error it writes nothing and isn't stopped here: its recheck stops
+// it (Input::recheck). Never a recheck on a hybrid (#115) or a v2-only torrent (C29, #182): such
+// files stay there.
 //
 // It talks to the server through EngineClient. Adding a hybrid or a v2-only torrent again
 // (C29), which frees what this can't, is qBittorrent's: engines/qbt/AddAgainJob.
@@ -53,6 +54,10 @@ public:
         std::function<bool(const QString &)> remove = [](const QString &path) {
             return QFile::remove(path);
         };
+        /// Rechecks it instead of the client's own recheck, and answers: for one in error, which
+        /// the job doesn't stop, and whose check qBittorrent never ends then (#415). Empty: the
+        /// client's.
+        std::function<void(const std::function<void(const Result<Done> &)> &answer)> recheck;
         int pollMs = 500;
         int stopTimeoutMs = 20000;
     };

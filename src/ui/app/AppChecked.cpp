@@ -214,12 +214,6 @@ bool App::recheck(const QStringList &hashes, const AgentAct &act)
 {
     if (hashes.isEmpty() || demoGuard(QStringLiteral("recheck"), hashes.size()) || !m_hasServer)
         return false;
-    const auto plain = [this](const QStringList &those,
-                              const std::function<void(const Result<Done> &)> &answer) {
-        // Board 44 §2: a hybrid that errors after this is libtorrent's hybrid error (C17 D3).
-        m_engine->problems()->noteRechecked(those);
-        m_client->recheck(those)->then(this, answer);
-    };
     // #418: in error and not stopped, qBittorrent's check never ends; and one that wasn't
     // downloading isn't to begin over files that turn out changed. The others are the engine's.
     QStringList failed;
@@ -234,10 +228,24 @@ bool App::recheck(const QStringList &hashes, const AgentAct &act)
                                     QString(),
                                     failed.isEmpty() || others.isEmpty() ? 1 : 2,
                                     agentOf(act));
-    if (!others.isEmpty())
-        plain(others, answer);
+    if (!others.isEmpty()) {
+        // Board 44 §2: a hybrid that errors after this is libtorrent's hybrid error (C17 D3).
+        m_engine->problems()->noteRechecked(others);
+        m_client->recheck(others)->then(this, answer);
+    }
     if (failed.isEmpty())
         return true;
+    recheckFailed(failed, answer);
+    return true;
+}
+
+void App::recheckFailed(const QStringList &failed,
+                        const std::function<void(const Result<Done> &)> &answer)
+{
+    const auto plain = [this, answer](const QStringList &those) {
+        m_engine->problems()->noteRechecked(those); // C17 D3
+        m_client->recheck(those)->then(this, answer);
+    };
     const ServerSession session = m_sessions.current();
     askWhichRan(failed, [this, session, failed, plain, answer](const Result<Ran> &ran) {
         if (ran.isError() || session.over()) {
@@ -247,7 +255,7 @@ bool App::recheck(const QStringList &hashes, const AgentAct &act)
         QStringList stopped = failed;
         stopped.removeIf([&](const QString &hash) { return ran.value().ran.contains(hash); });
         if (ran.value().ran.isEmpty()) {
-            plain(stopped, answer);
+            plain(stopped);
             return;
         }
         for (const QString &hash : ran.value().ran)
@@ -261,10 +269,9 @@ bool App::recheck(const QStringList &hashes, const AgentAct &act)
                          if (result.isError() || session.over() || stopped.isEmpty())
                              answer(result);
                          else
-                             plain(stopped, answer);
+                             plain(stopped);
                      });
     });
-    return true;
 }
 
 bool App::locate(const QStringList &hashes, const QString &path, const AgentAct &act, bool fills)

@@ -277,17 +277,22 @@ void FreeSkippedJob::recheck()
     // C17 D3: only a v1-only torrent gets here; a hybrid never does (#115), nor a v2-only
     // torrent (C29, #182).
     Q_EMIT step(QStringLiteral("rechecking"));
-    m_client->recheck({m_input.hash})->then(this, [this](const Result<Done> &r) {
-        if (switched())
+    QPointer<FreeSkippedJob> self(this);
+    const auto answer = [self](const Result<Done> &r) {
+        if (self.isNull() || self->switched())
             return;
         if (r.isError()) {
-            finish(tr("couldn't recheck it: %1").arg(r.error().toString()));
+            self->finish(tr("couldn't recheck it: %1").arg(r.error().toString()));
             return;
         }
-        m_outcome.rechecked = true;
-        log(QStringLiteral("rechecking %1").arg(m_input.name));
-        finish();
-    });
+        self->m_outcome.rechecked = true;
+        log(QStringLiteral("rechecking %1").arg(self->m_input.name));
+        self->finish();
+    };
+    if (m_input.recheck)
+        m_input.recheck(answer);
+    else
+        m_client->recheck({m_input.hash})->then(this, answer);
 }
 
 void FreeSkippedJob::finish(const QString &error)
