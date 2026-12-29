@@ -144,6 +144,10 @@ before it will tag a release.
   from an import with some of the names refused, and stayed stopped. All its names now go back. Where
   omaseed can't see the server's disks it leaves those names alone and says so: the renames could have
   put one file over another.
+- Adding a torrent again, to free the space of its skipped files or to clear an error, could move a file to
+  another's name when its files had been renamed in a chain, and then downloaded what was missing. The names
+  now go back with no file moved, or the torrent isn't removed at all. If qBittorrent refuses a name, the
+  torrent stays stopped and omaseed says so.
 
 ## v0.30.2 — 2026-12-23
 

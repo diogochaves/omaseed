@@ -8,6 +8,10 @@
 // names and priorities, then start it if it was started. Its ratio, seeding time and added date
 // are lost; the sheet says so before it runs.
 //
+// Its files stay where they are, under the names they have now. Names that chase each other (01 to
+// 02, 02 to 03) go back only from names none of its files has (TorrentsImportPlan::startApart);
+// where that can't be seen to, nothing is removed. A name refused leaves it stopped (#410).
+//
 // Nothing goes before it can come back (DECISIONS C69, #389): the export is checked, and the
 // torrent kept in the removed folder (RemovedKeep) until it is back. Whatever stops the job in
 // between (a refusal, a server that stops answering, omaseed quitting, a crash) leaves it there
@@ -55,6 +59,8 @@ public:
         std::function<bool(const QString &)> remove = [](const QString &path) {
             return QFile::remove(path);
         };
+        /// A server path as this machine sees it, "" when it doesn't (#410).
+        std::function<QString(const QString &)> localPathFor;
         int pollMs = 500;
         int waitMs = 30000;
     };
@@ -87,6 +93,8 @@ Q_SIGNALS:
 
 private:
     void readRecord();
+    /// The record's names can be put back with no file moved; made ready for its add (#410).
+    bool namesCanGoBack();
     void keepAndRemove();
     void waitGone(int waited);
     void add();
@@ -107,6 +115,7 @@ private:
     QUrl m_url;     ///< the server it began on
     QString m_kept; ///< its RemovedKeep id, once kept
     std::shared_ptr<std::function<void()>> m_chain;
+    bool m_misnamed = false; ///< a name was refused: it stays stopped
     bool m_busy = false;
 };
 

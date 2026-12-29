@@ -463,6 +463,7 @@ void App::startAddAgain(QbtEngine *engine,
     input.server.serverUrl = m_server.url.toString();
     input.server.engine = m_server.engine;
     input.leftovers = leftovers;
+    input.localPathFor = [this](const QString &path) { return m_freeSpace.localPathFor(path); };
     // What a program opened since the plan stays (C17 D3).
     input.remove = [](const QString &path) {
         if (!SkippedOnDisk::openFileHolders({path}).isEmpty())

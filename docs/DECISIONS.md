@@ -5127,3 +5127,7 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
   machine doesn't see the folder, or another's file has a name they would start from, and for a link, whose
   layout is set before its names are known, the renames that could move another file aren't sent. The
   torrent stays stopped and is named, in the words for a rename that would replace a file.
+- **CN5** (completes C17 D3, C69). An add again always finds the files under their new names. With names that
+  chase each other it adds as CN2 does; where it can't, it stops before the torrent is removed and says so. A
+  name refused after the add leaves the torrent stopped, and is said: started, it would download that file
+  again under its first name.

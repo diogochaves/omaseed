@@ -1,7 +1,9 @@
 #include "core/engines/qbt/AddAgainJob.hpp"
 
 #include "core/RemovedKeep.hpp"
+#include "core/RenameRun.hpp"
 #include "core/TorrentFile.hpp"
+#include "core/TorrentsImportPlan.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/QbtTranslate.hpp"
 
@@ -75,6 +77,7 @@ void AddAgainJob::start(const Input &input)
     m_record = TorrentRecord();
     m_torrent.clear();
     m_kept.clear();
+    m_misnamed = false;
     m_url = m_client->baseUrl();
     Q_EMIT step(QStringLiteral("reading"));
     m_client->webApiVersion()->then(this, [this](const Result<QString> &r) {
@@ -146,11 +149,28 @@ void AddAgainJob::readRecord()
                                        m_torrent = TorrentFile::repairPieceLayers(exported.value());
                                        m_record = TorrentsBackup::recordFrom(
                                            object, fileList, trackerList, m_torrent);
+                                       if (!namesCanGoBack()) {
+                                           finish(tr("its renamed files couldn't be put back, so "
+                                                     "nothing was removed"));
+                                           return;
+                                       }
                                        keepAndRemove();
                                    });
                     });
             });
     });
+}
+
+bool AddAgainJob::namesCanGoBack()
+{
+    if (!TorrentsImportPlan::chained(m_record.renamed))
+        return true;
+    if (!m_input.localPathFor)
+        return false;
+    QStringList seen{m_input.localPathFor(m_record.savePath)};
+    if (!m_record.downloadPath.isEmpty())
+        seen.append(m_input.localPathFor(m_record.downloadPath));
+    return TorrentsImportPlan::startApart(m_record, m_torrent, seen);
 }
 
 void AddAgainJob::keepAndRemove()
@@ -272,12 +292,26 @@ void AddAgainJob::restore()
             else
                 go();
         };
-    for (const TorrentRecord::Rename &rename : std::as_const(m_record.renamed)) {
-        steps->append([this, hash, rename, after](std::function<void()> go) {
-            m_client->torrentsRenameFile(hash, rename.from, rename.to)
-                ->then(this, [after, go](const Result<QByteArray> &r) {
-                    after(QStringLiteral("rename"), r, go);
-                });
+    if (!m_record.renamed.isEmpty()) {
+        steps->append([this, hash](std::function<void()> go) {
+            RenameRun::Moves moves;
+            for (const TorrentRecord::Rename &rename : std::as_const(m_record.renamed))
+                moves.append({rename.from, rename.to});
+            RenameRun::Moves ordered;
+            for (const int at : RenameRun::order(moves))
+                ordered.append(moves.at(at));
+            RenameRun::send(
+                this,
+                [this, hash](const QString &from, const QString &to) {
+                    return m_client->torrentsRenameFile(hash, from, to);
+                },
+                ordered,
+                [this] { return !switched(); },
+                [this](const RenameRun::Move &, const ApiError &error) {
+                    m_misnamed = true;
+                    m_outcome.warnings.append(QStringLiteral("rename: %1").arg(error.toString()));
+                },
+                go);
         });
     }
     const QMap<int, QList<int>> groups = priorityGroups(m_record);
@@ -311,6 +345,8 @@ void AddAgainJob::restore()
     }
     if (r.started()) {
         steps->append([this, hash, after](std::function<void()> go) {
+            if (m_misnamed)
+                return go(); // it would download that file again
             Q_EMIT step(QStringLiteral("starting"));
             m_client->torrentsStart({hash})->then(this, [after, go](const Result<QByteArray> &x) {
                 after(QStringLiteral("start"), x, go);
@@ -323,7 +359,7 @@ void AddAgainJob::restore()
             return;
         if (steps->isEmpty()) {
             log(QStringLiteral("%1 is back").arg(m_record.name));
-            finish();
+            finish(m_misnamed ? tr("a file's name was refused, so it stays stopped") : QString());
             return;
         }
         auto first = steps->takeFirst();
