@@ -22,6 +22,8 @@
 #include <QList>
 #include <QString>
 
+#include <utility>
+
 namespace omaseed::core {
 
 struct StoryMove
@@ -123,6 +125,9 @@ class TorrentStory
 public:
     /// The events, newest first (C32 D15); an event with no time is left out.
     static QList<StoryEvent> events(const StoryInput &input);
+
+    /// A place entry's line: its title and its dim line (C43 Y6, Y7; C50 GT2; C88 PE1).
+    static std::pair<QString, QString> placeWords(const StoryEntry &place);
 
     /// When `at` happened, seen from `now` (both local): "09:15" today, "yesterday 09:15",
     /// "12 Oct 09:15" this year, "12 Oct 2025" before it.

@@ -17,6 +17,7 @@ qt_add_library(omaseed-app ${OMASEED_LIBRARY_TYPE}
     AppSearch.cpp
     AppServers.cpp
     AppSharedData.cpp
+    AppChecked.cpp
     AppSkipped.cpp
     AppStory.cpp
     AppTorrentsBackup.cpp

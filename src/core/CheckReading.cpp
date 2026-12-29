@@ -1,5 +1,7 @@
 #include "core/CheckReading.hpp"
 
+#include "core/TorrentModel.hpp"
+
 #include <algorithm>
 
 namespace omaseed::core {
@@ -27,6 +29,17 @@ bool CheckReading::checking(TorrentPhase phase)
 double CheckReading::readingOf(const Torrent &torrent)
 {
     return torrent.recheckProgress >= 0 ? torrent.recheckProgress : torrent.progress;
+}
+
+double CheckReading::readingOfAll(const TorrentModel &torrents)
+{
+    double all = 0;
+    for (int row = 0; row < torrents.count(); ++row) {
+        const Torrent &torrent = torrents.torrentAt(row);
+        if (checking(torrent.status.phase))
+            all += readingOf(torrent);
+    }
+    return all;
 }
 
 void CheckReading::askCheck(const QDateTime &at)

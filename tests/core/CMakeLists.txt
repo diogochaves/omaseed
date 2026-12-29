@@ -810,6 +810,11 @@ omaseed_add_test(tst_storyrecord
     LIBRARIES omaseed::core
 )
 
+omaseed_add_test(tst_checkedstart
+    SOURCES tst_checkedstart.cpp
+    LIBRARIES omaseed::core
+)
+
 omaseed_add_test(tst_movejob
     SOURCES tst_movejob.cpp
     LIBRARIES omaseed::core

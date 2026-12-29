@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
@@ -55,7 +56,10 @@ struct Item
     QString downloadPath;
     double progress = 1.0;
     bool autoTmm = false;
-    QStringList files; ///< relative to the save path
+    QStringList files;     ///< relative to the save path
+    double reads = 1.0;    ///< what a check of its files reads
+    int checks = 0;        ///< the polls its check still takes, -1 for ever
+    bool completed = true; ///< it was whole once (completion_on)
 };
 
 /// Just enough qBittorrent 5 for a locate: two torrents, their files, set location (recorded,
@@ -66,7 +70,55 @@ struct Qbt
     QString localSavePath;        ///< the same folder on this machine (its free space)
     bool unfinishedNames = false; ///< "Append .!qB to unfinished files"
     QHash<QString, Item> items;
-    QStringList stopped; ///< the ones a person stopped
+    QStringList stopped; ///< the ones that are stopped
+    QStringList unread;  ///< ran with less than its files whole, after a check
+
+    // The stop, the check and the start as measured (research/415-point-in-error).
+    void settle(const QString &hash)
+    {
+        Item &item = items[hash];
+        const bool isStopped = stopped.contains(hash);
+        item.state = (isStopped ? QStringLiteral("stopped") : QStringLiteral("stalled")) +
+                     (item.progress >= 1 ? QStringLiteral("UP") : QStringLiteral("DL"));
+        if (!isStopped && item.progress < 1)
+            unread << hash;
+    }
+    void act(const QString &word, const QString &hash)
+    {
+        Item &item = items[hash];
+        const bool failed =
+            item.state == QLatin1String("error") || item.state == QLatin1String("missingFiles");
+        if (word == QLatin1String("stop")) {
+            if (!stopped.contains(hash))
+                stopped << hash;
+            if (item.checks == 0 && !failed)
+                settle(hash);
+        } else if (word == QLatin1String("start")) {
+            if (item.checks > 0)
+                return; // lost during a stopped one's check
+            stopped.removeAll(hash);
+            item.checks = item.checks < 0 ? 1 : 0; // it ends the check of one in error
+            if (item.checks == 0)
+                settle(hash);
+        } else if (word == QLatin1String("recheck")) {
+            const bool ends = item.state != QLatin1String("error") || stopped.contains(hash);
+            item.checks = ends ? 2 : -1;
+            item.state = QStringLiteral("checkingUP");
+            item.progress = 0;
+        }
+    }
+    void poll()
+    {
+        for (auto it = items.begin(); it != items.end(); ++it) {
+            if (it->checks <= 0)
+                continue;
+            it->progress = it->reads * 0.95;
+            if (--it->checks == 0) {
+                it->progress = it->reads;
+                settle(it.key());
+            }
+        }
+    }
 
     QByteArray answer(const Recorded &request)
     {
@@ -82,27 +134,41 @@ struct Qbt
                                                           {QStringLiteral("incomplete_files_ext"),
                                                            unfinishedNames}})
                                     .toJson());
+        for (const char *word : {"stop", "start", "recheck"}) {
+            if (target == QByteArray("/api/v2/torrents/") + word) {
+                const QUrlQuery form(QString::fromUtf8(request.body));
+                for (const QString &hash :
+                     form.queryItemValue(QStringLiteral("hashes")).split(QLatin1Char('|')))
+                    act(QString::fromLatin1(word), hash);
+                return httpResponse(200, "OK", "");
+            }
+        }
         if (target.startsWith("/api/v2/sync/maindata")) {
+            // Whole for a new session only, as qBittorrent: a whole list says it started again.
+            const bool whole = target.endsWith("rid=0") || !target.contains("rid=");
+            poll();
             QJsonObject torrents;
             for (auto it = items.cbegin(); it != items.cend(); ++it) {
                 const Item &item = it.value();
                 const qint64 size = kFileSize * item.files.size();
-                torrents.insert(it.key(),
-                                QJsonObject{{QStringLiteral("name"), item.name},
-                                            {QStringLiteral("state"), item.state},
-                                            {QStringLiteral("progress"), item.progress},
-                                            {QStringLiteral("size"), size},
-                                            {QStringLiteral("total_size"), size},
-                                            {QStringLiteral("save_path"), item.savePath},
-                                            {QStringLiteral("download_path"), item.downloadPath},
-                                            {QStringLiteral("auto_tmm"), item.autoTmm},
-                                            {QStringLiteral("content_path"),
-                                             item.savePath + QLatin1Char('/') + item.name},
-                                            {QStringLiteral("added_on"), 1700000000}});
+                torrents.insert(
+                    it.key(),
+                    QJsonObject{{QStringLiteral("name"), item.name},
+                                {QStringLiteral("state"), item.state},
+                                {QStringLiteral("progress"), item.progress},
+                                {QStringLiteral("size"), size},
+                                {QStringLiteral("total_size"), size},
+                                {QStringLiteral("save_path"), item.savePath},
+                                {QStringLiteral("download_path"), item.downloadPath},
+                                {QStringLiteral("auto_tmm"), item.autoTmm},
+                                {QStringLiteral("content_path"),
+                                 item.savePath + QLatin1Char('/') + item.name},
+                                {QStringLiteral("completion_on"), item.completed ? 1700000500 : -1},
+                                {QStringLiteral("added_on"), 1700000000}});
             }
             const QJsonObject body{
                 {QStringLiteral("rid"), 1},
-                {QStringLiteral("full_update"), true},
+                {QStringLiteral("full_update"), whole},
                 {QStringLiteral("server_state"),
                  QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
                              {QStringLiteral("free_space_on_disk"),
@@ -226,8 +292,9 @@ private slots:
 
     void fixesOffIsNotAllowed();
     void foundRepointsAndRechecks();
-    void oneInErrorIsStartedOnceRechecked_data();
-    void oneInErrorIsStartedOnceRechecked();
+    void itRunsOnlyOnceReadWhole_data();
+    void itRunsOnlyOnceReadWhole();
+    void aQuitBeforeTheStartIsMadeGood();
     void noneFoundIsNotFound();
     void partialFindIsNotFound();
     void unfinishedNamesAreFound();
@@ -241,6 +308,10 @@ private slots:
 private:
     void start(bool viaEnv = true);
     int sent(const QByteArray &path) const;
+    /// The stops, re-points, rechecks and starts sent, in order.
+    QStringList asked() const;
+    /// kLantern's story, "title | detail" each.
+    QStringList story() const;
     QString path(const QString &rel) const { return m_home->path() + QLatin1Char('/') + rel; }
 
     std::unique_ptr<QTemporaryDir> m_home;
@@ -370,7 +441,7 @@ void TestAppAgentLocate::foundRepointsAndRechecks()
     QVERIFY2(outcome.contains(QStringLiteral("Automatic management went off")),
              qPrintable(outcome));
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 1);
-    QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(sent("/api/v2/torrents/recheck"), 1, 3000);
     // Nothing moved on disk.
     QVERIFY(QFile::exists(found + QStringLiteral("/Lantern Festival/a.flac")));
     QCOMPARE(m_qbt.items.value(kLantern).savePath, found);
@@ -393,41 +464,111 @@ void TestAppAgentLocate::foundRepointsAndRechecks()
              qPrintable(story.join(QLatin1Char('\n'))));
 }
 
-void TestAppAgentLocate::oneInErrorIsStartedOnceRechecked_data()
+QStringList TestAppAgentLocate::asked() const
 {
-    QTest::addColumn<QString>("state");
-    QTest::addColumn<bool>("stopped");
-    QTest::addColumn<QStringList>("asked");
-    const QStringList pointed{QStringLiteral("setLocation"), QStringLiteral("recheck")};
-    QTest::newRow("in error") << QStringLiteral("error") << false
-                              << pointed + QStringList{QStringLiteral("start")};
-    QTest::newRow("in error, stopped by a person") << QStringLiteral("error") << true << pointed;
-    QTest::newRow("missing its files") << QStringLiteral("missingFiles") << false << pointed;
-}
-
-// #415: qBittorrent 5.3.1 never ends the check of a torrent in error and not stopped, unless it is
-// started after (research/415-point-in-error). One that a person stopped stays stopped.
-void TestAppAgentLocate::oneInErrorIsStartedOnceRechecked()
-{
-    QFETCH(QString, state);
-    QFETCH(bool, stopped);
-    QFETCH(QStringList, asked);
-    m_qbt.items[kLantern].state = state;
-    if (stopped)
-        m_qbt.stopped << kLantern;
-    start();
-    m_app->setAgentFixes(QStringLiteral("allow"));
-    const QJsonObject object = run(*m_service, locateJson(kLantern, path(QStringLiteral("found"))));
-    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
-    QStringList sent;
+    QStringList out;
     for (const Recorded &request : std::as_const(m_server->requests)) {
         const QString word = QString::fromUtf8(request.target).section(QLatin1Char('/'), -1);
         if (request.method == "POST" &&
             (word == QLatin1String("stop") || word == QLatin1String("start") ||
              word == QLatin1String("setLocation") || word == QLatin1String("recheck")))
-            sent << word;
+            out << word;
     }
-    QCOMPARE(sent, asked);
+    return out;
+}
+
+QStringList TestAppAgentLocate::story() const
+{
+    QStringList out;
+    for (const QVariant &event : m_app->torrentStory(kLantern))
+        out << event.toMap().value(QStringLiteral("title")).toString() + QStringLiteral(" | ") +
+                   event.toMap().value(QStringLiteral("detail")).toString();
+    return out;
+}
+
+void TestAppAgentLocate::itRunsOnlyOnceReadWhole_data()
+{
+    QTest::addColumn<QString>("state");
+    QTest::addColumn<bool>("stopped");
+    QTest::addColumn<double>("reads");
+    QTest::addColumn<QStringList>("words");
+    QTest::addColumn<QString>("ends");
+    const QStringList pointed{QStringLiteral("setLocation"), QStringLiteral("recheck")};
+    const QStringList halted = QStringList{QStringLiteral("stop")} + pointed;
+    const QStringList started = halted + QStringList{QStringLiteral("start")};
+    const QString error = QStringLiteral("error");
+    const QString missing = QStringLiteral("missingFiles");
+    const QString seeding = QStringLiteral("stalledUP"); // it hasn't noticed
+    const QString seeds = seeding;
+    const QString off = QStringLiteral("stoppedUP");
+    const QString cut = QStringLiteral("stoppedDL");
+    QTest::newRow("in error") << error << false << 1.0 << started << seeds;
+    QTest::newRow("in error, a changed file") << error << false << 0.938 << halted << cut;
+    QTest::newRow("in error, stopped by a person") << error << true << 1.0 << pointed << off;
+    QTest::newRow("missing its files") << missing << false << 1.0 << started << seeds;
+    QTest::newRow("missing, a changed file") << missing << false << 0.938 << halted << cut;
+    QTest::newRow("missing, stopped by a person") << missing << true << 1.0 << pointed << off;
+    QTest::newRow("still seeding") << seeding << false << 1.0 << started << seeds;
+    QTest::newRow("still seeding, a changed file") << seeding << false << 0.938 << halted << cut;
+}
+
+// DECISIONS C88 PE1: LocateCheck compares names and sizes, so the files may be changed ones: the
+// torrent never runs over them until the check has read them whole.
+void TestAppAgentLocate::itRunsOnlyOnceReadWhole()
+{
+    QFETCH(QString, state);
+    QFETCH(bool, stopped);
+    QFETCH(double, reads);
+    QFETCH(QStringList, words);
+    QFETCH(QString, ends);
+    m_qbt.items[kLantern].state = state;
+    m_qbt.items[kLantern].reads = reads;
+    if (stopped)
+        m_qbt.stopped << kLantern;
+    start();
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    QSignalSpy footer(m_app.get(), &App::actionFailed);
+    const QString found = path(QStringLiteral("found"));
+    const QJsonObject object = run(*m_service, locateJson(kLantern, found));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QTRY_COMPARE_WITH_TIMEOUT(m_qbt.items.value(kLantern).state, ends, 8000);
+    QTest::qWait(700); // seven polls: nothing more is asked
+    QCOMPARE(m_qbt.unread, QStringList());
+    QCOMPARE(asked(), words);
+    const QString outcome = object.value(QLatin1String("outcome")).toString();
+    QVERIFY2(outcome.startsWith(QStringLiteral("Located · Lantern Festival · rechecking · ") +
+                                (stopped ? QStringLiteral("stays stopped")
+                                         : QStringLiteral("starts if complete"))),
+             qPrintable(outcome));
+    const QString line = QStringLiteral("Checked 93 % in %1 | stays stopped").arg(found);
+    QCOMPARE(story().contains(line), reads < 1);
+    QCOMPARE(footer.count(), reads < 1 ? 1 : 0);
+    if (reads < 1)
+        QCOMPARE(footer.first().at(1).toString(),
+                 QStringLiteral("Lantern Festival: checked 93 % in %1 · stays stopped").arg(found));
+}
+
+// omaseed stopped it, so a quit before the check ends doesn't leave it so: the next one checks it
+// again (that check may have been cut) and starts it.
+void TestAppAgentLocate::aQuitBeforeTheStartIsMadeGood()
+{
+    omaseed::core::Server server;
+    server.id = QStringLiteral("home");
+    server.name = QStringLiteral("home");
+    server.url = m_server->url();
+    omaseed::core::ServerStore store;
+    QVERIFY(store.add(server));
+    start(false);
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    const QJsonObject object = run(*m_service, locateJson(kLantern, path(QStringLiteral("found"))));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    m_service.reset();
+    m_app.reset();
+    QVERIFY(!asked().contains(QStringLiteral("start")));
+    start(false);
+    QTRY_COMPARE_WITH_TIMEOUT(m_qbt.items.value(kLantern).state, QStringLiteral("stalledUP"), 8000);
+    QCOMPARE(asked().last(), QStringLiteral("start"));
+    QCOMPARE(m_qbt.unread, QStringList());
 }
 
 // docs/67 §2: found 0 → not-found (exit 5), found and files on the line, nothing sent.
@@ -583,7 +724,7 @@ void TestAppAgentLocate::askShowsTheFolderAndTheFind()
     const QJsonObject object = finish(pending);
     QCOMPARE(object.value(QLatin1String("answer")).toString(), QStringLiteral("allowed"));
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 1);
-    QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(sent("/api/v2/torrents/recheck"), 1, 3000);
 }
 
 // GT5: the find runs, nothing is sent.

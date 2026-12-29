@@ -3,7 +3,8 @@
 recheck as soon as the re-point is answered. In what order does the check end, and is the torrent
 running after it? (DECISIONS C50 GT2.)
 
-Usage: scripts/dev/research/415-point-in-error/point.py [asis|start|late|damaged|recheck|stop|restart|stopped ...]
+Usage: scripts/dev/research/415-point-in-error/point.py [asis|start|late|damaged|recheck|stop|restart|stopped|
+                                                         halt|short|part|missing|missingshort|settled|settledshort|gone|back|backshort ...]
 
 Needs the playground qBittorrent on :8081 (`scripts/dev/test-server.sh start`), never :8080.
 One 256 KiB file, in RAM (/dev/shm); every torrent and file is removed at the end.
@@ -16,8 +17,18 @@ One 256 KiB file, in RAM (/dev/shm); every torrent and file is removed at the en
   stop:    stop, set location, recheck.
   restart: stop, set location, recheck, start.
   stopped: stop, a while before (a person's), then as `stop`.
+  halt:    stop, recheck, once the file can be read where it was; then a start.
+  short:   as `stop`, with one byte of the copy changed; is the copy left alone while stopped?
+  part:    as `halt`, a torrent that had 94 % of its file: what tells it from a finished one?
+  missing: missingFiles (qBittorrent restarted once the file is gone), then as `stop`; then a start.
+  settled: as `missing`, the recheck once the re-point shows and nothing is checking.
+  missingshort, settledshort: the same two, with one byte of the copy changed.
+  gone:    missingFiles, a recheck alone.
+  back:    missingFiles, its file put back where it was, then as `halt`.
+  backshort: as `back`, with one byte of the file changed.
 
-Prints each change of what qBittorrent says of it, with the time in ms.
+Prints each change of what qBittorrent says of it, with the time in ms: state, progress, the
+folder; then whether its `stopped` filter has it and its completion date is set.
 """
 
 import os
@@ -40,7 +51,33 @@ ORDERS = {
     "stop": ["stop", "setLocation", "recheck"],
     "restart": ["stop", "setLocation", "recheck", "start"],
     "stopped": ["stop", "setLocation", "recheck"],
+    "halt": ["stop", "recheck"],
+    "short": ["stop", "setLocation", "recheck"],
+    "part": ["stop", "recheck"],
+    "missing": ["stop", "setLocation", "recheck"],
+    "settled": ["stop", "setLocation", "settle", "recheck"],
+    "gone": ["recheck"],
+    "back": ["stop", "recheck"],
+    "backshort": ["stop", "recheck"],
 }
+ORDERS["missingshort"], ORDERS["settledshort"] = ORDERS["missing"], ORDERS["settled"]
+DAMAGED = ("damaged", "short", "part", "missingshort", "settledshort", "backshort")
+MISSING = ("missing", "missingshort", "settled", "settledshort", "gone", "back",
+           "backshort")
+
+
+def flip(path):
+    with open(path, "r+b") as copy:
+        first = copy.read(1)
+        copy.seek(0)
+        copy.write(bytes([first[0] ^ 0xFF]))
+
+
+def says(label, digest):
+    full = qbt(f"torrents/info?hashes={digest}")[0]
+    stopped = bool(qbt(f"torrents/info?filter=stopped&hashes={digest}"))
+    print(f"  {label}: {full['state']} {full['progress']:.3f}, stopped {stopped}, "
+          f"completed {full['completion_on'] > 0}", flush=True)
 
 
 def case(kind):
@@ -55,25 +92,48 @@ def case(kind):
     digest = pair.add(f"{ROOT}/one.torrent", old)
     try:
         shutil.copy(payload, new)
-        if kind == "damaged":
-            with open(f"{new}/one.bin", "r+b") as copy:
-                first = copy.read(1)
-                copy.seek(0)
-                copy.write(bytes([first[0] ^ 0xFF]))
-        os.chmod(payload, 0)
-        qbt("torrents/recheck", {"hashes": digest})
-        watch("unreadable, rechecked", digest, 2)
+        if kind in DAMAGED:
+            flip(f"{new}/one.bin")
+        if kind == "part":
+            qbt("torrents/delete", {"hashes": digest, "deleteFiles": "false"})
+            shutil.copy(f"{new}/one.bin", payload)
+            digest = pair.add(f"{ROOT}/one.torrent", old, 0)
+            watch("added over a part of it", digest, 2)
+        says("before", digest)
+        before = pair.rpc.sha256(f"{new}/one.bin")
+        if kind in MISSING:
+            os.unlink(payload)
+            for word in ("stop", "start"):
+                subprocess.run([pair.SERVER, word], check=True, stdout=subprocess.DEVNULL)
+            pair.rpc.wait(lambda: qbt(f"torrents/info?hashes={digest}"), 20, 0.2, "the restart")
+            watch("its file gone, restarted", digest, 3)
+        else:
+            os.chmod(payload, 0)
+            qbt("torrents/recheck", {"hashes": digest})
+            watch("unreadable, rechecked", digest, 2)
+        says("in error", digest)
         if kind == "stopped":
             qbt("torrents/stop", {"hashes": digest})
             watch("stopped by a person", digest, 2)
-        if kind == "recheck":
+        if kind in ("recheck", "halt", "part"):
             os.chmod(payload, 0o644)
+        if kind.startswith("back"):
+            shutil.copy(f"{new}/one.bin", payload)
         for word in ORDERS[kind]:
             if word == "wait":
                 time.sleep(1.5)
                 continue
+            if word == "settle":
+                watch("pointed", digest, 3)
+                continue
             qbt(f"torrents/{word}", {"hashes": digest, "location": new})
         watch("after", digest, 10)
+        says("after", digest)
+        if kind == "short":
+            print("  the copy untouched:", pair.rpc.sha256(f"{new}/one.bin") == before)
+        if kind in ("halt", "part", "missing", "settled", "missingshort", "back"):
+            qbt("torrents/start", {"hashes": digest})
+            watch("started", digest, 2)
     finally:
         qbt("torrents/delete", {"hashes": digest, "deleteFiles": "false"})
         shutil.rmtree(ROOT, ignore_errors=True)

@@ -120,6 +120,7 @@ class QQmlEngine;
 QT_END_NAMESPACE
 
 namespace omaseed::core {
+class CheckedStart;
 class DelugeEngine;
 class QbtEngine;
 class TransmissionEngine;
@@ -2074,8 +2075,13 @@ public:
     bool recheck(const QStringList &hashes, const AgentAct &act);
     bool reannounce(const QStringList &hashes, const AgentAct &act);
     /// #294 (C50 GT2): `do locate`: re-points `hashes` at `path` (EngineClient::pointAt, nothing
-    /// moved), then rechecks them; answered once both went through, or at the first refusal.
-    bool locate(const QStringList &hashes, const QString &path, const AgentAct &act);
+    /// moved), then rechecks them; answered once they are pointed, or at the first refusal. One
+    /// that ran is stopped first and starts once its files are read whole (C88 PE1); with
+    /// `fills` ("download the rest there") every one starts, whatever the check reads.
+    bool
+    locate(const QStringList &hashes, const QString &path, const AgentAct &act, bool fills = false);
+    /// `hash` is stopped for its check and starts once its files are read whole.
+    bool startsOnceWhole(const QString &hash) const;
     /// #295 (C50 GT1): `do remove`: the torrents only, never their files (no deleteFiles here
     /// at all), each already kept (`act.kept`). False when nothing was sent.
     bool removeForAgent(const QStringList &hashes, const AgentAct &act);
@@ -3489,6 +3495,30 @@ private:
     /// of `was`'s torrents (hash → its save path before).
     void recordLocated(const QHash<QString, QString> &was, const QString &path, bool byAgent);
     bool locatedLately(const QString &hash) const;
+
+    // --- #415, #418: started only once read whole (AppChecked.cpp; DECISIONS C88 PE1) ---
+    omaseed::core::CheckedStart *m_checkedStart = nullptr;
+    void setupCheckedStart();
+    /// Which of `hashes` run, as far as their engine tells: qBittorrent and Deluge say it of one
+    /// in error; Transmission stops it and may still start it by itself once it is checked
+    /// (`remembered`, in `ran` too).
+    struct Ran
+    {
+        QStringList ran;
+        QStringList remembered;
+    };
+    void askWhichRan(const QStringList &hashes,
+                     const std::function<void(const omaseed::core::Result<Ran> &)> &done);
+    /// Stops what ran, points `hashes` at `path` ("": where they are) and hands them to
+    /// m_checkedStart, which holds them already. `pointed` is called with the re-point taken.
+    void checkStopped(
+        const QStringList &hashes,
+        const Ran &ran,
+        const QString &path,
+        const std::function<void()> &pointed,
+        const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
+    /// A check that didn't read `hash` whole, in its story and in the footer.
+    void sayStaysStopped(const QString &hash, bool failed, int percent);
     // --- end #236/#248 -------------------------------------------------------------------------
 
     // --- #275: the room (AppRoom.cpp; DECISIONS C47 I8–I12) ------------------------------------

@@ -127,34 +127,6 @@ std::pair<QString, QString> tagWords(const StoryEntry &edit, bool labels)
     return {title, parts.join(QStringLiteral(" · "))};
 }
 
-// DECISIONS C43 Y6, Y7: a save path seen changed in a poll, a move omaseed didn't make; "Will
-// land in" while it waits in the incomplete folder.
-std::pair<QString, QString> placeWords(const StoryEntry &place)
-{
-    // #297 (C50 GT2): omaseed re-pointed it at files already there (do locate).
-    if (place.by == StoryEntry::By::Omaseed && place.cause == QLatin1String("locate")) {
-        QString detail = tr("nothing moved");
-        // C45 V18, as a move by an agent says.
-        if (place.causeName == QLatin1String("agent"))
-            detail += QStringLiteral(" · ") + tr("by an agent");
-        return {tr("Located in %1").arg(place.now), detail};
-    }
-    const QString title = (place.landed ? tr("Moved to %1") : tr("Will land in %1")).arg(place.now);
-    QString detail;
-    if (place.by == StoryEntry::By::Server) {
-        if (place.cause == QLatin1String("category"))
-            detail = place.causeName.isEmpty()
-                         ? tr("automatic management")
-                         : tr("by its category %1 · automatic management").arg(place.causeName);
-        else if (place.cause == QLatin1String("label"))
-            detail = tr("by its label %1").arg(place.causeName);
-    } else {
-        // C18 D7's words.
-        detail = tr("moved outside omaseed");
-    }
-    return {title, detail};
-}
-
 // DECISIONS C38: a rename's line, its title and its dim line.
 std::pair<QString, QString> renameWords(const StoryEntry &rename)
 {
@@ -187,6 +159,44 @@ std::pair<QString, QString> renameWords(const StoryEntry &rename)
 }
 
 } // namespace
+
+// DECISIONS C43 Y6, Y7: a save path seen changed in a poll, a move omaseed didn't make; "Will
+// land in" while it waits in the incomplete folder.
+std::pair<QString, QString> TorrentStory::placeWords(const StoryEntry &place)
+{
+    // #297 (C50 GT2): omaseed re-pointed it at files already there (do locate).
+    if (place.by == StoryEntry::By::Omaseed && place.cause == QLatin1String("locate")) {
+        QString detail = tr("nothing moved");
+        // C45 V18, as a move by an agent says.
+        if (place.causeName == QLatin1String("agent"))
+            detail += QStringLiteral(" · ") + tr("by an agent");
+        return {tr("Located in %1").arg(place.now), detail};
+    }
+    // C88 PE1: its check didn't read its files whole, so omaseed, which had stopped it for that
+    // check, left it so.
+    if (place.by == StoryEntry::By::Omaseed && place.cause == QLatin1String("check")) {
+        const QString title = place.causeName.isEmpty()
+                                  ? tr("Its recheck in %1 didn't end").arg(place.now)
+                              : place.causeName == QLatin1String("error")
+                                  ? tr("Couldn't be checked in %1").arg(place.now)
+                                  : tr("Checked %1 % in %2").arg(place.causeName, place.now);
+        return {title, tr("stays stopped")};
+    }
+    const QString title = (place.landed ? tr("Moved to %1") : tr("Will land in %1")).arg(place.now);
+    QString detail;
+    if (place.by == StoryEntry::By::Server) {
+        if (place.cause == QLatin1String("category"))
+            detail = place.causeName.isEmpty()
+                         ? tr("automatic management")
+                         : tr("by its category %1 · automatic management").arg(place.causeName);
+        else if (place.cause == QLatin1String("label"))
+            detail = tr("by its label %1").arg(place.causeName);
+    } else {
+        // C18 D7's words.
+        detail = tr("moved outside omaseed");
+    }
+    return {title, detail};
+}
 
 QString TorrentStory::timeWords(const QDateTime &at, const QDateTime &now)
 {
@@ -348,7 +358,12 @@ QList<StoryEvent> TorrentStory::events(const StoryInput &input)
             add(entry->at, StoryEvent::Kind::Edit, std::move(title), std::move(detail), 1);
         } else if (entry->what == What::Place) {
             auto [title, detail] = placeWords(*entry);
-            add(entry->at, StoryEvent::Kind::Move, std::move(title), std::move(detail), 2);
+            add(entry->at,
+                entry->cause == QLatin1String("check") ? StoryEvent::Kind::Warn
+                                                       : StoryEvent::Kind::Move,
+                std::move(title),
+                std::move(detail),
+                2);
         }
     }
 

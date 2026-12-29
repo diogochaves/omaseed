@@ -37,9 +37,12 @@ before it will tag a release.
   its size now, and the choice says "NAME keeps its own files".
 - A torrent deleted with its files just as its server's list came in could stay where it was, with
   nothing said. The list is now read and the delete goes on, keeping what other torrents use.
-- On qBittorrent, a torrent in error and not stopped, pointed at its files by an agent's `locate` or by
-  "download the rest there", stayed at "checking" for good. It is now checked there and runs again; one
-  you had stopped stays stopped. A move that uses a copy already there checks such a torrent too, and leaves
+- An agent's `locate` points a torrent at files that have the right names and sizes. If one of them had been
+  changed, the torrent could start before the check had read it, and download over it. It is now stopped
+  first and runs again only once the check has read 100 %. Below that it stays stopped, and its story says so.
+  One you had stopped stays stopped.
+- On qBittorrent, "download the rest there" on a torrent in error stayed at "checking" for good. It is now
+  checked there and runs again. A move that uses a copy already there checks such a torrent too, and leaves
   it stopped.
 - While an add on Deluge waits for a magnet's file list, the add sheet no longer says that this could crash
   qBittorrent.

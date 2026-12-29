@@ -2691,6 +2691,16 @@ void AgentDo::locateFound(const QString &json,
                       .arg(subject,
                            outcome.cause.isEmpty() ? QStringLiteral("%1 refused it").arg(serverName)
                                                    : outcome.cause);
+        // C88 PE1: what ran is stopped for the check, and runs again only over whole files.
+        if (failed.isEmpty()) {
+            const auto start = std::count_if(found.cbegin(), found.cend(), [&self](const Found &f) {
+                return self->m_app->startsOnceWhole(f.hash);
+            });
+            said += start == 0 ? QStringLiteral(" · stays stopped")
+                    : start == found.size()
+                        ? QStringLiteral(" · starts if complete")
+                        : QStringLiteral(" · %1 of them start if complete").arg(start);
+        }
         if (failed.isEmpty() && offCount > 0)
             said += found.size() == 1
                         ? QStringLiteral(". Automatic management went off for it.")

@@ -14,6 +14,8 @@
 
 namespace omaseed::core {
 
+class TorrentModel;
+
 struct CheckReading
 {
     /// A check that reads the same for this long never ends (Deluge's hang, research/294-locate
@@ -54,6 +56,9 @@ struct CheckReading
     static bool checking(TorrentPhase phase);
     /// How far the running check has read: Transmission says it apart from `progress`.
     static double readingOf(const Torrent &torrent);
+    /// How far every check on the server has read, added up: one queued behind another reads
+    /// nothing, so its stuck clock stands only when none of them reads on.
+    static double readingOfAll(const TorrentModel &torrents);
 
     /// The check is asked (again) now: nothing read of the one before counts.
     void askCheck(const QDateTime &at);

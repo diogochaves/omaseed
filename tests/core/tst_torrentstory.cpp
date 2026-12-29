@@ -146,6 +146,7 @@ private slots:
     void movedOutsideOmaseed();
     void willLandIn();
     void locatedByAnAgent();
+    void aCheckThatLeftItStoppedIsSaid();
     void byItsCategoryAutomaticManagement();
     void automaticManagementWithNoCategory();
     void byItsLabel();
@@ -747,6 +748,31 @@ void TestTorrentStory::movedOutsideOmaseed()
     QCOMPARE(event.title, QStringLiteral("Moved to /srv/b"));
     QCOMPARE(event.detail, QStringLiteral("moved outside omaseed"));
     QCOMPARE(event.kind, StoryEvent::Kind::Move);
+}
+
+// C88 PE1: omaseed stopped it for a check that didn't read its files whole, and left it so.
+void TestTorrentStory::aCheckThatLeftItStoppedIsSaid()
+{
+    StoryInput input;
+    input.now = at(24, 18, 0);
+    input.torrent = added(at(24, 9, 0));
+    const auto says = [&input](const QString &read) {
+        StoryEntry entry =
+            edited(at(24, 12, 0), StoryEntry::What::Place, {}, QStringLiteral("/srv/films"));
+        entry.cause = QStringLiteral("check");
+        entry.causeName = read;
+        // As the record gives it back.
+        input.entries = {StoryEntry::fromJson(entry.toJson())};
+        const StoryEvent event = TorrentStory::events(input).first();
+        return TorrentStory::kindName(event.kind) + QStringLiteral(": ") + event.title +
+               QStringLiteral(" | ") + event.detail;
+    };
+    QCOMPARE(says(QStringLiteral("93")),
+             QStringLiteral("warn: Checked 93 % in /srv/films | stays stopped"));
+    QCOMPARE(says(QStringLiteral("error")),
+             QStringLiteral("warn: Couldn't be checked in /srv/films | stays stopped"));
+    QCOMPARE(says({}),
+             QStringLiteral("warn: Its recheck in /srv/films didn't end | stays stopped"));
 }
 
 // #297 (C50 GT2): do locate re-points it at files already there: located, not moved, and by

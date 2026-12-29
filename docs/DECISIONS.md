@@ -3229,7 +3229,7 @@ omaseed says so where the gate is set.
   in FOLDER, re-points without moving (Transmission `move: false`; qBittorrent and Deluge their
   set-location over files already there, proved on each playground), then rechecks. A fix.
   Refused (`not-found`, exit 5) unless every file is there, when omaseed can't see that disk, or
-  when the torrent's files aren't missing.
+  when the torrent's files aren't missing. *C88 PE1: it runs again only once the recheck reads 100 %.*
 - **GT3 a.** C48's Agents row gains lines per kind: fixes (retry, start-here, recheck,
   reannounce, pause, resume, dismiss, locate) off · ask · allow; moves (`move --to`, `move-back`)
   off · ask; remove off · ask. All acting off by default; the package and the first run never
@@ -4883,11 +4883,23 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 
 - **LL1** (completes C56 RF2). A torrent the server's list didn't hold when a delete's check began, and holds
   when it ends, wasn't looked at: everything is read again with it, and the delete goes on from that.
-- **PE1** (completes C50 GT2). On qBittorrent, a torrent in error and not stopped is started once its re-point
-  and recheck were taken: its check never ends otherwise (research/415-point-in-error), and it then runs, as
-  one missing its files does. It isn't stopped first: qBittorrent loses a start sent during the check, and
-  "download the rest there" would download nothing. One a person stopped is found by `stoppedAmong` and
-  stays stopped. Transmission clears the error by itself and remembers the start; Deluge isn't changed.
+- **PE1** (completes C50 GT2; rewritten the same day, after a review). A torrent never runs over files
+  that a check hasn't read whole. `do locate` finds files by name and size alone, so they may be changed
+  ones, and a torrent that runs downloads over what differs. On every engine: what ran is stopped first,
+  pointed, checked while stopped, and started once the check reads 100 % (`CheckedStart`). Below that, in
+  error again, or with a check that never ends, it stays stopped: the story and the footer say "Checked 93 %
+  in FOLDER · stays stopped", and the answer, given as soon as it is pointed, says "starts if complete" or
+  "stays stopped". One a person had stopped (`stoppedAmong`) is checked and stays stopped. "Download the rest
+  there" (C61 FT5) alone fills files in: it starts whatever the check read.
+  - The start waits for the check's end: qBittorrent loses one sent during it, and never ends the check of a
+    torrent in error that isn't stopped (research/415-point-in-error).
+  - What waits is kept per server in state.json, written before the stop. After a quit, a switch or a
+    server's restart it is checked again from the start, since a cut check reads as a passed one (#379); one
+    that was never pointed starts again where it was. A person's stop meanwhile holds, and so does a start;
+    Pause Torrents holds it until the resume.
+  - Transmission starts a torrent that lost its files ("No data found") by itself after a verify, whatever it
+    read, a stop or not. It forgets that only by a start and a stop, so omaseed sends both once it is
+    pointed, a fraction of a second apart. There the error is what says that it was to run.
 - **PE2** (completes C61 FT2). A copy's torrent in error is stopped before its re-point, on every engine. It
   wasn't running (C20), so it stays stopped after the check.
 - **SW1** (completes C55 SF2 as amended by #402). Two torrents of one move with the same content and size, from

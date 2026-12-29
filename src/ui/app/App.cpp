@@ -4,6 +4,7 @@
 #include "core/BackupFormat.hpp"
 #include "core/CategoryGuess.hpp"
 #include "core/CertificatePin.hpp"
+#include "core/CheckedStart.hpp"
 #include "core/FilesViewState.hpp"
 #include "core/Format.hpp"
 #include "core/LibraryMatch.hpp"
@@ -203,6 +204,7 @@ App::App(QObject *parent)
         m_engine->problems()->noteStarted(hashes);
     });
     connect(this, &App::serverLeft, m_pauseHold, &PauseHold::leaveServer);
+    setupCheckedStart();
     connect(m_pauseHold, &PauseHold::paused, this, [this](int, const QString &error) {
         if (!error.isEmpty())
             qWarning().noquote() << QStringLiteral("pause torrents failed: %1").arg(error);
@@ -4318,8 +4320,12 @@ void App::stopStart(const QStringList &hashes)
     const bool stopped =
         index >= 0 && startsOnToggle(m_engine->torrents()->torrent(hashes.constFirst()));
 
-    if (stopped)
+    if (stopped) {
         m_engine->problems()->noteStarted(hashes); // DECISIONS C39
+        m_checkedStart->fill(hashes);
+    } else {
+        m_checkedStart->drop(hashes);
+    }
     auto *reply = stopped ? m_client->start(hashes) : m_client->stop(hashes);
     // C18 D2: the strip says which way it went.
     auto answer = tableAnswer(stopped ? QStringLiteral("start") : QStringLiteral("stop"), hashes);
@@ -4341,6 +4347,7 @@ bool App::startTorrents(const QStringList &hashes, const AgentAct &act)
         return false;
     auto answer = tableAnswer(QStringLiteral("start"), hashes, QString(), 1, agentOrNone(act));
     m_engine->problems()->noteStarted(hashes); // DECISIONS C39
+    m_checkedStart->fill(hashes);
     m_client->start(hashes)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
@@ -4359,6 +4366,7 @@ bool App::stopTorrents(const QStringList &hashes, const AgentAct &act)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("stop"), hashes.size()) || !m_hasServer)
         return false;
     auto answer = tableAnswer(QStringLiteral("stop"), hashes, QString(), 1, agentOrNone(act));
+    m_checkedStart->drop(hashes); // it stays stopped once its check is over (C88 PE1)
     m_client->stop(hashes)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
@@ -4434,6 +4442,7 @@ bool App::retryTorrents(const QStringList &hashes, const AgentAct &act)
         return false;
     auto answer = tableAnswer(QStringLiteral("retry"), hashes, QString(), 1, agentOrNone(act));
     m_engine->problems()->noteStarted(hashes); // DECISIONS C39
+    m_checkedStart->fill(hashes);
     m_client->start(hashes)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
@@ -4448,100 +4457,12 @@ void App::forceStart(const QStringList &hashes)
         return;
     auto answer = tableAnswer(QStringLiteral("forceStart"), hashes);
     m_engine->problems()->noteStarted(hashes); // DECISIONS C39
+    m_checkedStart->fill(hashes);
     m_client->setForceStart(hashes, true)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
             m_engine->readErrorStops(); // a forced start starts a stopped torrent
     });
-}
-
-void App::recheck(const QStringList &hashes)
-{
-    recheck(hashes, AgentAct());
-}
-
-bool App::recheck(const QStringList &hashes, const AgentAct &act)
-{
-    if (hashes.isEmpty() || demoGuard(QStringLiteral("recheck"), hashes.size()) || !m_hasServer)
-        return false;
-    // Board 44 §2: a hybrid that errors after this is libtorrent's hybrid error (C17 D3).
-    m_engine->problems()->noteRechecked(hashes);
-    m_client->recheck(hashes)->then(
-        this, tableAnswer(QStringLiteral("recheck"), hashes, QString(), 1, agentOrNone(act)));
-    return true;
-}
-
-bool App::locate(const QStringList &hashes, const QString &path, const AgentAct &act)
-{
-    if (hashes.isEmpty() || demoGuard(QStringLiteral("locate"), hashes.size()) || !m_hasServer)
-        return false;
-    // C50 GT2: nothing moves; the engine's progress after a re-point isn't to be read
-    // (research/294-locate), so the recheck always follows, and says.
-    auto answer = tableAnswer(QStringLiteral("locate"), hashes, path, 1, agentOrNone(act));
-    // The story says it was located, not moved outside omaseed: the poll that sees the new
-    // save path may come before pointAt's answer, so it is marked before it is sent.
-    QHash<QString, QString> was;
-    const QString server = storyServerId();
-    for (const QString &hash : hashes) {
-        was.insert(hash, m_engine->torrents()->torrent(hash).savePath);
-        m_locatedAt.insert(server + QLatin1Char('\n') + hash, QDateTime::currentDateTimeUtc());
-    }
-    const bool byAgent = !act.word.isEmpty();
-    const auto fail = [this, hashes, answer, server](const ApiError &error) {
-        for (const QString &hash : hashes)
-            m_locatedAt.remove(server + QLatin1Char('\n') + hash);
-        answer(Result<Done>(error));
-    };
-    const auto point = [this, hashes, answer, was, path, byAgent, fail](const QStringList &start) {
-        m_client->pointAt(hashes, path)
-            ->then(this,
-                   [this, hashes, answer, was, path, byAgent, fail, start](
-                       const Result<Done> &result) {
-                       if (result.isError()) {
-                           fail(result.error());
-                           return;
-                       }
-                       recordLocated(was, path, byAgent);
-                       m_engine->problems()->noteRechecked(hashes);
-                       if (start.isEmpty()) {
-                           m_client->recheck(hashes)->then(this, answer);
-                           return;
-                       }
-                       m_client->recheck(hashes)->then(
-                           this, [this, answer, start](const Result<Done> &result) {
-                               if (result.isError()) {
-                                   answer(result);
-                                   return;
-                               }
-                               m_engine->problems()->noteStarted(start); // DECISIONS C39
-                               m_client->start(start)->then(this, answer);
-                           });
-                   });
-    };
-    // #415: qBittorrent's check of a torrent in error and not stopped never ends, until a start
-    // clears the error: it then reads the files and runs, as one missing its files does. Stopped
-    // first, it would stay stopped after (scripts/dev/research/415-point-in-error).
-    QStringList errored;
-    if (addEngine() == EngineKind::Qbittorrent)
-        for (const QString &hash : hashes)
-            if (m_engine->torrents()->torrent(hash).status.phase == TorrentPhase::Errored)
-                errored << hash;
-    if (errored.isEmpty()) {
-        point({});
-        return true;
-    }
-    // Its state says only "error"; one a person stopped is asked for, and stays stopped.
-    m_client->stoppedAmong(errored)->then(
-        this, [errored, point, fail](const Result<QStringList> &stopped) {
-            if (stopped.isError()) {
-                fail(stopped.error());
-                return;
-            }
-            QStringList start = errored;
-            start.removeIf([&](const QString &hash) { return stopped.value().contains(hash); });
-            point(start);
-        });
-    return true;
 }
 
 bool App::removeForAgent(const QStringList &hashes, const AgentAct &act)
@@ -5382,7 +5303,8 @@ void App::downloadRestThere(const QString &hash)
     const MoveController::CopyShort copy = m_move->copyShortOf(hash);
     if (copy.isEmpty() || m_engine->torrents()->indexOfHash(hash) < 0)
         return;
-    if (locate({hash}, copy.to, AgentAct()))
+    // FT5: what differs is filled in, so it starts whatever the check reads.
+    if (locate({hash}, copy.to, AgentAct(), true))
         m_move->dismissCopyShort(hash);
 }
 

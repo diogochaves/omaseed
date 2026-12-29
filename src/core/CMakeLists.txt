@@ -58,6 +58,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     CategoryModel.hpp
     CheckReading.cpp
     CheckReading.hpp
+    CheckedStart.cpp
+    CheckedStart.hpp
     CertificatePin.cpp
     CertificatePin.hpp
     Redirects.cpp

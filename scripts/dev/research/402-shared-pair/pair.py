@@ -50,11 +50,11 @@ def watch(label, digest, seconds):
     return last
 
 
-def add(torrent, save):
+def add(torrent, save, least=1):
     known = {t["hash"] for t in qbt("torrents/info")}
     qbt("torrents/add", {"savepath": save, "autoTMM": "false"}, {"torrents": torrent})
     return rpc.wait(lambda: next((t["hash"] for t in qbt("torrents/info")
-                                  if t["hash"] not in known and t["progress"] == 1), None),
+                                  if t["hash"] not in known and t["progress"] >= least), None),
                     20, 0.2, "the add")
 
 

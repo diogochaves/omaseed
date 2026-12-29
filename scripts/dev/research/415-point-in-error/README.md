@@ -5,8 +5,12 @@ answered. [402-shared-pair](../402-shared-pair/README.md) saw such a check never
 error and not stopped. Which order ends it, and does the torrent run after?
 
     scripts/dev/test-server.sh start                  # qBittorrent :8081
-    scripts/dev/research/415-point-in-error/point.py [asis|start|late|damaged|recheck|stop|restart|stopped ...]
+    scripts/dev/research/415-point-in-error/point.py [asis|start|late|damaged|recheck|stop|restart|stopped|
+                                                         halt|short|part|missing|missingshort|settled|
+                                                         settledshort|gone|back|backshort ...]
     scripts/dev/test-server.sh stop
+    scripts/dev/research/415-point-in-error/transmission.py [asis|first|between|twice|cycle|settled|waited|home|person ...]
+    scripts/dev/research/415-point-in-error/deluge.py [seeding|gone|person ...]   # :8085 and :8086, started the same way
 
 One 256 KiB file in RAM (/dev/shm), put in error by a recheck while it can't be read; all removed at the end.
 
@@ -25,3 +29,49 @@ One 256 KiB file in RAM (/dev/shm), put in error by a recheck while it can't be 
    read and the torrent runs.
 2. **Stopped, the check ends and the torrent stays stopped.** A start sent during that check is lost.
 3. **A plain recheck of a torrent in error waits for ever too**, with no re-point at all.
+
+## Stopped first, started once read (2026-12-29, the same version)
+
+    halt          stop, recheck, where it was          error 0 → 1.0 s: stoppedUP 1 → start → stalledUP 1
+    short         as stop, one byte changed            error 0 → 0.9 s: stoppedDL 0.938, the copy untouched
+    part          halt, a torrent that had 94 %        error 0 → stoppedDL 0.938 → start → stalledDL 0.938
+    missing       missingFiles: stop, set location,    checkingResumeData 0 → stoppedDL 0 (twice; its file is
+                  recheck at once                      whole) → start → stalledUP 1
+    missingshort  the same, one byte changed           checkingResumeData 0 → stoppedDL 0 → start → stalledDL 0.938
+    settled       missing, the recheck 3 s later       checkingResumeData 0 → stoppedUP 1 → recheck → stoppedUP 1
+    settledshort  the same, one byte changed           checkingResumeData 0 → stoppedUP 1 (!) → recheck → stoppedDL 0.938
+    gone          missingFiles, a recheck alone        1.3 s: stalledDL 0: it runs, with nothing there
+    back          missingFiles, the file back: stop,   1.4 s: stoppedUP 1 → start → stalledUP 1
+                  recheck
+    backshort     the same, one byte changed           1.4 s: stoppedDL 0.938
+
+4. **Stopped, checked, then started works**, for a torrent in error and for one missing its files.
+5. **Re-pointed, one missing its files first reads 100 % without having read anything** (settledshort). Only a
+   recheck asked after that says the truth; one asked before reads 0 %.
+6. **In error or missing it reads 0 %, whatever it had.** Its completion date tells one that was whole from one
+   that was downloading (set in every case but `part`).
+
+## Transmission 4.1.4 (2026-12-29)
+
+The file gone, noticed by a verify or by a start, then the re-point (`move: false`) at a changed copy. What
+it reads after the verify (0 stopped, 4 downloading):
+
+                                               noticed by a verify    by a start ("No data found!")
+    asis     set, verify                       0 0.938                4 0.938
+    first    stop, set, verify                 0 0.938                4 0.938
+    between  set, stop, verify                 0 0.938                4 0.938
+    waited   stop, set, 0.7 s, verify          0 0.938                4 0.938
+    cycle    set, start, stop, verify          4 0.938                4 0.938
+    settled  the same, the verify once it      0 0.938                0 0.938
+             reads stopped (0.1 to 0.4 s)
+    home     settled with no re-point          0 0.938                0 0.938
+
+7. **One that was asked to start while its files were gone starts by itself after the verify**, whatever it
+   read. A stop doesn't change that; a start and a stop do, if the verify waits for the stop to land.
+
+## Deluge 2.2.0 (2026-12-29)
+
+    as it is      move_storage, recheck            Downloading 93.8, over the changed copy
+    paused first  pause, move_storage, recheck     Downloading 93.8 for 50 ms, then Paused 93.8
+
+8. **Paused first, it is paused again after the check.**
