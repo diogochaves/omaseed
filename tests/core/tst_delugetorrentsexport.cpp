@@ -91,7 +91,8 @@ private Q_SLOTS:
     void aHybridsIdIsQbittorrents();
     void theFolderGivenIsReadByFileName();
     void anUnreadableOrForeignTorrentIsALink();
-    void withoutTheDaemonsLinkOmaseedMakesOne();
+    void aLinkIsTheDaemonsOrNone();
+    void aHybridsLinkSaysItsHashes();
     void aTorrentRemovedMeanwhileIsLeftOut();
     void oneTorrentAlone();
     void twentyAtATime();
@@ -125,6 +126,7 @@ private:
     QStringList m_goneAfterList; ///< ids the daemon no longer has once listed
     bool m_failBatches = false;
     bool m_noMagnets = false;
+    QString m_magnetError; ///< core.get_magnet_uri fails with these words
     QString m_pack, m_single, m_private, m_wrong, m_magnet;
 };
 
@@ -137,6 +139,7 @@ void TestDelugeTorrentsExport::init()
     QVERIFY(QDir().mkpath(m_folder));
     m_goneAfterList.clear();
     m_failBatches = false;
+    m_magnetError.clear();
     m_noMagnets = false;
     m_daemon = std::make_unique<RecordedDeluge>();
     m_config = result("core_get_config.json").toObject();
@@ -170,6 +173,8 @@ void TestDelugeTorrentsExport::init()
             return m_config;
         if (method == QLatin1String("core.get_magnet_uri")) {
             const QString hash = params.at(0).toString();
+            if (!m_magnetError.isEmpty())
+                return errorOf(4, m_magnetError);
             if (m_noMagnets || !m_daemon->torrents.contains(hash))
                 return errorOf(4, QStringLiteral("'%1'").arg(hash));
             return daemonMagnet(hash);
@@ -727,21 +732,47 @@ void TestDelugeTorrentsExport::anUnreadableOrForeignTorrentIsALink()
     QVERIFY(Export::readTorrent(v2Path, m_single).isEmpty());
 }
 
-void TestDelugeTorrentsExport::withoutTheDaemonsLinkOmaseedMakesOne()
+// #404: Deluge's id is a hybrid's v2 hash cut short, so a link omaseed made of it (`btih:` and the
+// id) named no torrent. The daemon's own link is the only one that goes in.
+void TestDelugeTorrentsExport::aLinkIsTheDaemonsOrNone()
 {
-    // core.get_magnet_uri refused: the id, the name and the trackers the status gave.
+    // The daemon hasn't the torrent any more: left out and counted.
     m_noMagnets = true;
-    const Export::Outcome outcome = run();
+    Export::Outcome outcome = run();
     QVERIFY2(outcome.ok, qPrintable(outcome.error));
-    QCOMPARE(outcome.torrents, 5);
-    QCOMPARE(outcome.magnets, 3);
-    const TorrentRecord m = record(read(), m_magnet);
-    QCOMPARE(m.magnet,
-             QStringLiteral("magnet:?xt=urn:btih:%1&dn=fixture-magnet"
-                            "&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce")
-                 .arg(m_magnet));
-    QCOMPARE(Export::magnetOf(row(m_magnet)), m.magnet);
-    QCOMPARE(Export::magnetOf({}), QString());
+    QCOMPARE(outcome.torrents, 2);
+    QCOMPARE(outcome.magnets, 0);
+    QCOMPARE(outcome.gone, 3);
+    TorrentsBackup::Contents contents = read();
+    QCOMPARE(contents.records.size(), 2);
+    for (const TorrentRecord &r : contents.records)
+        QVERIFY(!r.isMagnet());
+    QVERIFY(!Export::recordFrom(row(m_magnet), true, 0, {}).isMagnet());
+
+    // Any other refusal fails the export, as every answer it can't get does.
+    m_noMagnets = false;
+    m_magnetError = QStringLiteral("the daemon fell over");
+    outcome = run();
+    QVERIFY(!outcome.ok);
+    QVERIFY2(outcome.error.contains(m_magnetError), qPrintable(outcome.error));
+}
+
+// #404: a link's record has the hashes its link says, a hybrid's v1 one never the id.
+void TestDelugeTorrentsExport::aHybridsLinkSaysItsHashes()
+{
+    const QString v1(40, QLatin1Char('1'));
+    const QString v2 = m_pack + QString(24, QLatin1Char('2'));
+    const QString both = QStringLiteral("magnet:?xt=urn:btih:%1&xt=urn:btmh:1220%2").arg(v1, v2);
+    TorrentRecord r = Export::recordFrom(row(m_pack), true, 0, {}, both);
+    QCOMPARE(r.magnet, both);
+    QCOMPARE(r.id, m_pack);
+    QCOMPARE(r.infohashV1, v1);
+    QCOMPARE(r.infohashV2, v2);
+    const QString v2Only = QStringLiteral("magnet:?xt=urn:btmh:1220") + v2;
+    r = Export::recordFrom(row(m_pack), true, 0, {}, v2Only);
+    QCOMPARE(r.id, m_pack);
+    QCOMPARE(r.infohashV1, QString());
+    QCOMPARE(r.infohashV2, v2);
 }
 
 void TestDelugeTorrentsExport::aTorrentRemovedMeanwhileIsLeftOut()

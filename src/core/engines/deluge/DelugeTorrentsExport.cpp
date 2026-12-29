@@ -1,5 +1,6 @@
 #include "core/engines/deluge/DelugeTorrentsExport.hpp"
 
+#include "core/MagnetLink.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/engines/deluge/DelugeEngine.hpp"
 #include "core/engines/deluge/DelugeRpc.hpp"
@@ -11,7 +12,6 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
@@ -158,20 +158,6 @@ QStringList DelugeTorrentsExport::recordFields()
             QStringLiteral("trackers")};
 }
 
-QString DelugeTorrentsExport::magnetOf(const QJsonObject &json)
-{
-    const QString id = text(json, "hash").toLower();
-    if (id.isEmpty())
-        return {};
-    QString link = QStringLiteral("magnet:?xt=urn:btih:") + id;
-    const QString name = text(json, "name");
-    if (!name.isEmpty())
-        link += QStringLiteral("&dn=") + QString::fromLatin1(QUrl::toPercentEncoding(name));
-    for (const QString &url : DT::trackerUrls(json))
-        link += QStringLiteral("&tr=") + QString::fromLatin1(QUrl::toPercentEncoding(url));
-    return link;
-}
-
 TorrentRecord DelugeTorrentsExport::recordFrom(const QJsonObject &json,
                                                bool labelPlugin,
                                                int queuePosition,
@@ -179,9 +165,9 @@ TorrentRecord DelugeTorrentsExport::recordFrom(const QJsonObject &json,
                                                const QString &magnet)
 {
     TorrentRecord r;
-    // Deluge's id for a torrent: its v1 info hash, or its v2 one cut short (put right below).
+    // Deluge's id for a torrent: its v1 info hash, or its v2 one cut short. The hashes themselves
+    // come from the .torrent or the link, below (#404).
     r.id = text(json, "hash").toLower();
-    r.infohashV1 = r.id;
     r.name = text(json, "name");
     r.size = std::max<qint64>(0, integer(json, "total_wanted"));
     r.progress = std::clamp(json.value(QLatin1String("progress")).toDouble() / 100.0, 0.0, 1.0);
@@ -252,7 +238,12 @@ TorrentRecord DelugeTorrentsExport::recordFrom(const QJsonObject &json,
         // C40 X3: a link, with everything above. Deluge keeps the .torrent's own names
         // (`orig_files`) beside the current ones, so a link's renames are told from those,
         // as they read under the layout "Original".
-        r.magnet = magnet.startsWith(QLatin1String("magnet:?")) ? magnet : magnetOf(json);
+        if (magnet.startsWith(QLatin1String("magnet:?"))) {
+            const MagnetLink hashes = MagnetLink::parse(magnet);
+            r.magnet = magnet;
+            r.infohashV1 = hashes.infoHashV1;
+            r.infohashV2 = hashes.infoHashV2;
+        }
         const QStringList original =
             numbers.toFiles(paths(json, "orig_files")).value_or(QStringList());
         const QStringList now = numbers.toFiles(names).value_or(QStringList());
@@ -266,7 +257,7 @@ TorrentRecord DelugeTorrentsExport::recordFrom(const QJsonObject &json,
     }
     // The id is qBittorrent's (TorrentFile::torrentIdFor), so a hybrid's is its v2 hash cut
     // short: what a qBittorrent will call it once it is added there.
-    r.infohashV1 = parsed.infoHashV1; // the daemon's id may be the v2 hash cut short
+    r.infohashV1 = parsed.infoHashV1;
     r.infohashV2 = parsed.infoHashV2;
     r.id = parsed.torrentId();
     if (const auto files = numbers.toFiles(names); files && !files->isEmpty()) {
@@ -587,13 +578,18 @@ void DelugeTorrentsExport::nextMagnet()
     const int generation = m_generation;
     const QString id = text(m_pending.at(m_magnetAt).row, "hash");
     m_rpc->call(QStringLiteral("core.get_magnet_uri"), {id}, Retry::OnTransient)
-        ->then(this, [this, generation](const Result<QJsonValue> &r) {
+        ->then(this, [this, generation, id](const Result<QJsonValue> &r) {
             if (!m_busy || generation != m_generation)
                 return;
-            // No answer (the torrent just went, a daemon that has no such method): the link
-            // recordFrom makes of what the status said.
+            // Never a link of omaseed's own (#404): the id may be a v2 hash cut short, and
+            // `btih:` with that names no torrent. A daemon that no longer has the torrent
+            // refuses with the id alone, and writeBatch leaves it out; anything else fails the
+            // export, as every answer it can't get.
             if (r.isValid())
                 m_pending[m_magnetAt].magnet = r.value().toString();
+            else if (r.error().kind() != ApiError::Kind::Conflict ||
+                     !r.error().toString().contains(id, Qt::CaseInsensitive))
+                return fail(r.error().toString());
             ++m_magnetAt;
             nextMagnet();
         });
@@ -609,7 +605,7 @@ void DelugeTorrentsExport::writeBatch()
         const TorrentRecord record = recordFrom(
             pending.row, m_labelPlugin, m_queue.value(id), pending.torrent, pending.magnet);
         if (!TorrentsBackup::isTorrentId(record.id) ||
-            (record.isMagnet() && !record.magnet.startsWith(QLatin1String("magnet:?")))) {
+            (pending.torrent.isEmpty() && !record.isMagnet())) {
             ++m_outcome.gone; // nothing we could add back
             continue;
         }

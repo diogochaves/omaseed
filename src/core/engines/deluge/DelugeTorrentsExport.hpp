@@ -119,13 +119,10 @@ public:
     static QByteArray readTorrent(const QString &path, const QString &hash);
     /// The status keys a record is made of.
     static QStringList recordFields();
-    /// The link omaseed makes of a torrent's status itself (its id, name and trackers), for
-    /// when core.get_magnet_uri gives none.
-    static QString magnetOf(const QJsonObject &json);
     /// One torrent's record from its status (recordFields(), with its id as `hash`).
     /// `labelPlugin`: the Label plugin is on, so `label` is read; `queuePosition` its place
     /// among the unfinished torrents from 1, 0 for none; `torrent` its .torrent, empty to make
-    /// it a link, which is then `magnet` (magnetOf() when that is empty too).
+    /// it a link, which is then `magnet`, core.get_magnet_uri's (no link at all without one).
     static TorrentRecord recordFrom(const QJsonObject &json,
                                     bool labelPlugin,
                                     int queuePosition,

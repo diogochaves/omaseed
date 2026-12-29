@@ -124,6 +124,8 @@ before it will tag a release.
   refused it, and a move didn't recognise its whole copy at the destination.
 - On Deluge, the details of a hybrid or v2-only torrent showed its v2 hash, cut short, as "Hash v1". They now
   show each hash it has, in full. The table's Hash column is no longer blank for a v2-only torrent.
+- On Deluge, a torrents export that couldn't read a torrent's `.torrent` nor get its link from Deluge made a
+  link itself, wrong for a hybrid or v2-only torrent. It now uses Deluge's link or says that it failed.
 
 ## v0.30.2 — 2026-12-23
 
