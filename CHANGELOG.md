@@ -9,6 +9,10 @@ before it will tag a release.
 
 ### Fixed
 
+- With two saved servers that use the same folders, a delete with files, "Free the space…", the loose files
+  a folder's move carries and the old copy a move deletes could take files the other server still
+  seeds. omaseed now remembers where each saved server's torrents have their files, as it last saw them,
+  and keeps those files.
 - A library imported into a Deluge whose disks omaseed can't see could put a half-downloaded file in the
   place of a whole one: a link's files were renamed while it was downloading. omaseed now stops the
   torrent as soon as its details arrive, renames its files only if nothing was downloaded yet, and

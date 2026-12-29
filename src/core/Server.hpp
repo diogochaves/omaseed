@@ -113,6 +113,8 @@ public:
     /// qBittorrent in a container on 127.0.0.1 does, so it reads a URL, not a path here. Only
     /// the file-picking meaning of "local": localhost's auth bypass is the server's own call.
     bool readsThisComputersFiles() const;
+    /// Its address is this computer: a loopback address, or its own name.
+    bool isThisComputer() const;
     /// The engine's name for a sentence: "Transmission", "Deluge", an engine this build
     /// doesn't know as servers.json spells it; empty for a qBittorrent or an unreadable value.
     QString engineName() const;

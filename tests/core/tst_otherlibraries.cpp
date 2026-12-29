@@ -1,0 +1,488 @@
+// DECISIONS C85 RC1 (#400): OtherLibraries, each saved server's content paths as last seen. What is
+// kept of a torrent and where it is on this machine, the file (private, small, written only when it
+// changes), what makes a list another server's, and which servers can't be told.
+
+#include "core/DeleteKeeps.hpp"
+#include "core/FreeSpace.hpp"
+#include "core/OtherLibraries.hpp"
+#include "core/TorrentModel.hpp"
+#include "core/engines/TorrentPatch.hpp"
+
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <memory>
+#include <sys/stat.h>
+
+using namespace omaseed::core;
+
+namespace {
+
+struct Item
+{
+    QString hash;
+    QString save;
+    QString content;
+    QString incomplete = {};
+    QString name = {};
+};
+
+void fill(TorrentModel &model, const QList<Item> &items)
+{
+    QList<TorrentPatch> patches;
+    for (const Item &item : items) {
+        TorrentPatch patch(item.hash);
+        patch.set(&Torrent::name, TorrentField::Name, item.name);
+        patch.set(&Torrent::savePath, TorrentField::SavePath, item.save);
+        patch.set(&Torrent::contentPath, TorrentField::ContentPath, item.content);
+        patch.set(&Torrent::downloadPath, TorrentField::DownloadPath, item.incomplete);
+        patches << patch;
+    }
+    model.applyFullUpdate(patches);
+}
+
+Server server(const char *id, const char *url, const QList<PathMapping> &map = {})
+{
+    Server out;
+    out.id = QString::fromLatin1(id);
+    out.name = out.id;
+    out.url = QUrl(QString::fromLatin1(url));
+    out.pathMap = map;
+    return out;
+}
+
+/// A probe that sees the disks of `one` (its default folder there, 100 GB free on both sides) or
+/// not.
+FreeSpaceProbe probeOf(const Server &one, bool seen)
+{
+    FreeSpaceProbe probe([seen](const QString &) {
+        StorageReading reading;
+        reading.valid = reading.exists = seen;
+        reading.bytesFree = 100LL << 30;
+        return reading;
+    });
+    PathMap map;
+    for (const PathMapping &mapping : one.pathMap)
+        map.addMapping(mapping.remote, mapping.local);
+    probe.setServer(QStringLiteral("/data"), 100LL << 30, map, true);
+    return probe;
+}
+
+OtherLibraries::Library readOf(const Server &one,
+                               const QList<Item> &items,
+                               bool seen = true,
+                               const QHash<QString, QStringList> &alsoAt = {},
+                               const QHash<QString, QStringList> &lists = {},
+                               const OtherLibraries::Library *before = nullptr)
+{
+    TorrentModel model;
+    fill(model, items);
+    return OtherLibraries::read(&model,
+                                alsoAt,
+                                probeOf(one, seen),
+                                one,
+                                true,
+                                lists,
+                                before,
+                                QDateTime::fromSecsSinceEpoch(1000));
+}
+
+const QString a = QStringLiteral("a");
+const QString b = QStringLiteral("b");
+
+QStringList contentsOf(const QList<OwnershipTorrent> &users)
+{
+    QStringList out;
+    for (const OwnershipTorrent &one : users)
+        out << one.contentPath;
+    out.sort();
+    return out;
+}
+
+} // namespace
+
+class TestOtherLibraries : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init()
+    {
+        m_dir = std::make_unique<QTemporaryDir>();
+        m_first = server("first", "http://127.0.0.1:18081");
+        m_second = server("second", "http://127.0.0.1:18082");
+    }
+
+    void keepsWhereEachTorrentsFilesAre_data();
+    void keepsWhereEachTorrentsFilesAre();
+    void aTorrentWithoutAFolderKeepsItsFiles();
+    void disksSeenOnceStaySeen();
+    void theFileIsPrivateAndWrittenOnlyWhenItChanges();
+    void anotherAddressOrPathMapIsAnotherServer();
+    void theSameTorrentOnTwoServersIsTwoOwners();
+    void oneServerSavedTwiceIsNoOther_data();
+    void oneServerSavedTwiceIsNoOther();
+    void whatCantBeRuledOut_data();
+    void whatCantBeRuledOut();
+    void aLargeLibraryIsSmallAndQuick();
+
+private:
+    std::unique_ptr<QTemporaryDir> m_dir;
+    Server m_first;
+    Server m_second;
+};
+
+void TestOtherLibraries::keepsWhereEachTorrentsFilesAre_data()
+{
+    QTest::addColumn<QList<PathMapping>>("map");
+    QTest::addColumn<bool>("seen");
+    QTest::addColumn<QString>("save");
+    QTest::addColumn<QString>("content");
+    QTest::addColumn<QString>("incomplete");
+    QTest::addColumn<QStringList>("alsoAt");
+    QTest::addColumn<QStringList>("here");
+    QTest::addColumn<QStringList>("there");
+    using S = QStringList;
+    using M = QList<PathMapping>;
+    const QString no;
+    QTest::newRow("a folder") << M() << true << "/data/films/" << "/data/films/Night Train" << no
+                              << S() << S{"/data/films|Night Train"} << S();
+    QTest::newRow("a file in a folder") << M() << true << "/data" << "/data/Pack/one.mkv" << no
+                                        << S() << S{"/data|Pack/one.mkv"} << S();
+    QTest::newRow("no content yet")
+        << M() << true << "/data" << no << no << S() << S{"/data|NAME"} << S();
+    QTest::newRow("in the incomplete folder") << M() << true << "/data" << "/temp/Film" << "/temp"
+                                              << S() << S{"/data|Film", "/temp|Film"} << S();
+    QTest::newRow("a move under way") << M() << true << "/data" << "/data/Film" << no << S{"/far"}
+                                      << S{"/data|Film", "/far|Film"} << S();
+    QTest::newRow("mapped") << M{{"/data", "/mnt/nas"}} << true << "/data/films"
+                            << "/data/films/Film" << no << S() << S{"/mnt/nas/films|Film"} << S();
+    QTest::newRow("outside the map") << M{{"/data", "/mnt/nas"}} << true << "/other"
+                                     << "/other/Film" << no << S() << S() << S{"/other|Film"};
+    QTest::newRow("disks not seen")
+        << M() << false << "/data" << "/data/Film" << no << S() << S() << S{"/data|Film"};
+}
+
+void TestOtherLibraries::keepsWhereEachTorrentsFilesAre()
+{
+    QFETCH(const QList<PathMapping>, map);
+    QFETCH(const bool, seen);
+    QFETCH(const QString, save);
+    QFETCH(const QString, content);
+    QFETCH(const QString, incomplete);
+    QFETCH(const QStringList, alsoAt);
+    QFETCH(const QStringList, here);
+    QFETCH(const QStringList, there);
+    m_second.pathMap = map;
+    const OtherLibraries::Library library =
+        readOf(m_second, {{a, save, content, incomplete, "NAME"}}, seen, {{a, alsoAt}});
+    const auto flat = [](const QMap<QString, QStringList> &folders) {
+        QStringList out;
+        for (auto it = folders.cbegin(); it != folders.cend(); ++it)
+            for (const QString &name : it.value())
+                out << it.key() + u'|' + name;
+        return out;
+    };
+    QCOMPARE(flat(library.here), here);
+    QCOMPARE(flat(library.there), there);
+    QCOMPARE(library.seesDisks, seen);
+    QVERIFY(library.rootless.isEmpty());
+}
+
+// Its content is its save folder: only a file list says what in it is its own. Until there is one
+// it may use anything there; the one kept before stays while it isn't read again.
+void TestOtherLibraries::aTorrentWithoutAFolderKeepsItsFiles()
+{
+    const QList<Item> items{{a, "/data", "/data"}, {b, "/data", "/temp", "/temp"}};
+    OtherLibraries others(m_dir->path());
+    others.keep("second", readOf(m_second, items));
+    QList<OwnershipTorrent> users = others.users(m_first, {m_first, m_second}, true);
+    QCOMPARE(contentsOf(users), (QStringList{"/data", "/data", "/temp"}));
+    for (const OwnershipTorrent &one : std::as_const(users))
+        QVERIFY(!one.filesKnown);
+
+    const OtherLibraries::Library listed =
+        readOf(m_second, items, true, {}, {{a, {"x.mkv"}}, {b, {"y.mkv"}}});
+    others.keep("second", readOf(m_second, items, true, {}, {}, &listed));
+    users = others.users(m_first, {m_first, m_second}, true);
+    QCOMPARE(users.size(), 3);
+    for (const OwnershipTorrent &one : std::as_const(users)) {
+        QVERIFY(one.filesKnown);
+        QCOMPARE(one.files.size(), 1);
+    }
+}
+
+// A drive not mounted, or a figure read a moment too late: what is kept only ever adds owners.
+void TestOtherLibraries::disksSeenOnceStaySeen()
+{
+    const QList<Item> items{{a, "/data", "/data/Film"}};
+    const OtherLibraries::Library before = readOf(m_second, items);
+    QVERIFY(!readOf(m_second, items, false).seesDisks);
+    const OtherLibraries::Library after = readOf(m_second, items, false, {}, {}, &before);
+    QVERIFY(after.seesDisks);
+    QVERIFY(after.sameFiles(before));
+    // At another address nothing was seen.
+    Server moved = m_second;
+    moved.url = QUrl(QStringLiteral("http://127.0.0.1:18099"));
+    QVERIFY(!readOf(moved, items, false, {}, {}, &before).seesDisks);
+}
+
+void TestOtherLibraries::theFileIsPrivateAndWrittenOnlyWhenItChanges()
+{
+    const QString folder = m_dir->filePath(QStringLiteral("libraries"));
+    const QList<Item> items{{a, "/data", "/data/Film"}, {b, "/data", "/data"}};
+    const OtherLibraries::Library library = readOf(m_second, items, true, {}, {{b, {"x.mkv"}}});
+    const auto inode = [&]() {
+        struct stat info{};
+        const QString path = folder + QStringLiteral("/second.json");
+        return ::stat(QFile::encodeName(path).constData(), &info) == 0 ? info.st_ino : 0;
+    };
+    {
+        OtherLibraries others(folder);
+        others.keep("second", library);
+        others.waitForWrites();
+        QCOMPARE(QFile::permissions(others.pathFor("second")) & 0x0077, QFileDevice::Permissions());
+        QCOMPARE(QFile::permissions(folder) & 0x0077, QFileDevice::Permissions());
+        const auto first = inode();
+        QVERIFY(first != 0);
+        OtherLibraries::Library later = library;
+        later.at = later.at.addDays(1);
+        others.keep("second", later);
+        others.waitForWrites();
+        QCOMPARE(inode(), first); // the same files: not written again
+        QCOMPARE(others.find(m_second, true)->at, later.at);
+    }
+    OtherLibraries others(folder); // omaseed started again
+    const OtherLibraries::Library *read = others.find(m_second, true);
+    QVERIFY(read != nullptr);
+    QVERIFY(read->sameFiles(library));
+    QCOMPARE(read->at, library.at);
+    others.keep("second", readOf(m_second, {{a, "/data", "/data/Other"}}));
+    others.waitForWrites();
+    QCOMPARE(contentsOf(OtherLibraries(folder).users(m_first, {m_second}, true)),
+             QStringList{"/data/Other"});
+    others.forget("second");
+    QVERIFY(!QFile::exists(others.pathFor("second")));
+    QVERIFY(others.find(m_second, true) == nullptr);
+
+    // A damaged file is no list.
+    QFile damaged(others.pathFor("second"));
+    QVERIFY(damaged.open(QIODevice::WriteOnly));
+    damaged.write("{\"version\":1,\"addr");
+    damaged.close();
+    QVERIFY(OtherLibraries(folder).find(m_second, true) == nullptr);
+}
+
+void TestOtherLibraries::anotherAddressOrPathMapIsAnotherServer()
+{
+    m_second.pathMap = {{"/data", "/mnt/nas"}};
+    OtherLibraries others(m_dir->path());
+    others.keep("second", readOf(m_second, {{a, "/data", "/data/Film"}}));
+    const auto found = [&](const Server &one, bool map = true) {
+        return others.find(one, map) != nullptr;
+    };
+    QVERIFY(found(m_second));
+    Server renamed = m_second;
+    renamed.name = QStringLiteral("attic");
+    renamed.username = QStringLiteral("someone");
+    QVERIFY(found(renamed));
+    Server port = m_second;
+    port.url.setPort(18083);
+    QVERIFY(!found(port));
+    Server mapped = m_second;
+    mapped.pathMap = {{"/data", "/mnt/other"}};
+    QVERIFY(!found(mapped));
+    QVERIFY(!found(m_second, false)); // path maps turned off
+    Server engine = m_second;
+    engine.engine = EngineKind::Transmission;
+    QVERIFY(!found(engine));
+}
+
+// The very case of #400: one torrent on both servers, its files shared. The other's is one owner
+// more, never taken for the one being deleted.
+void TestOtherLibraries::theSameTorrentOnTwoServersIsTwoOwners()
+{
+    const QString save = m_dir->filePath(QStringLiteral("films"));
+    QVERIFY(QDir().mkpath(save + QStringLiteral("/Film")));
+    QFile film(save + QStringLiteral("/Film/film.mkv"));
+    QVERIFY(film.open(QIODevice::WriteOnly));
+    film.write(QByteArray(100, 'x'));
+    film.close();
+    OtherLibraries others(m_dir->path());
+    others.keep("second", readOf(m_second, {{a, save, save + "/Film"}}));
+
+    OwnershipTorrent own;
+    own.hash = a;
+    own.name = QStringLiteral("Film");
+    own.savePath = save;
+    own.contentPath = save + QStringLiteral("/Film");
+    own.files = {{QStringLiteral("Film/film.mkv"), 100, 100}};
+    own.filesKnown = true;
+    const FileOwnership::LocalFor local = [](const QString &path) { return path; };
+    const QList<OwnershipTorrent> library =
+        QList<OwnershipTorrent>{own} + others.users(m_first, {m_first, m_second}, true);
+    const FileOwnership bare(library, local);
+    const DeleteKeeps check = DeleteKeeps::check(
+        FileOwnership(library, local, bare.readPlacesFor({a})), library, {a}, {});
+    QCOMPARE(check.torrents.size(), 1);
+    QCOMPARE(check.torrents.first().name, QStringLiteral("Film"));
+    QVERIFY(check.torrents.first().sharesFiles);
+    QCOMPARE(check.torrents.first().otherServers, QStringList{"second"});
+    QCOMPARE(check.keeping(), QStringList{a});
+    QCOMPARE(DeleteKeeps::deleteOwn(check.library, {a}, local).files, 0);
+    QVERIFY(film.exists());
+
+    // No other server uses it: the engine's delete, as before.
+    others.keep("second", readOf(m_second, {{a, save, save + "/Another"}}));
+    const QList<OwnershipTorrent> apart =
+        QList<OwnershipTorrent>{own} + others.users(m_first, {m_first, m_second}, true);
+    const DeleteKeeps free = DeleteKeeps::check(FileOwnership(apart, local), apart, {a}, {});
+    QVERIFY(free.keeping().isEmpty());
+    QVERIFY(free.torrents.first().otherServers.isEmpty());
+    QCOMPARE(DeleteKeeps::deleteOwn(free.library, {a}, local).files, 1);
+}
+
+void TestOtherLibraries::oneServerSavedTwiceIsNoOther_data()
+{
+    QTest::addColumn<QString>("url");
+    QTest::addColumn<bool>("other");
+    QTest::newRow("the same address") << "http://127.0.0.1:18081/" << false;
+    QTest::newRow("by another name") << "http://localhost:18081" << false;
+    QTest::newRow("another port") << "http://localhost:18082" << true;
+    QTest::newRow("another machine") << "http://nas.test:18081" << true;
+    QTest::newRow("another path") << "http://localhost:18081/two" << true;
+}
+
+void TestOtherLibraries::oneServerSavedTwiceIsNoOther()
+{
+    QFETCH(const QString, url);
+    QFETCH(const bool, other);
+    m_second.url = QUrl(url);
+    OtherLibraries others(m_dir->path());
+    others.keep("second", readOf(m_second, {{a, "/data", "/data/Film"}}));
+    QCOMPARE(others.users(m_first, {m_first, m_second}, true).size(), other ? 1 : 0);
+}
+
+void TestOtherLibraries::whatCantBeRuledOut_data()
+{
+    QTest::addColumn<QString>("current");
+    QTest::addColumn<bool>("currentSeen");
+    QTest::addColumn<QString>("other");
+    QTest::addColumn<QList<PathMapping>>("map");
+    QTest::addColumn<int>("list"); // 0: none, 1: its disks not seen, 2: seen
+    QTest::addColumn<QString>("content");
+    QTest::addColumn<QString>("why");
+    using M = QList<PathMapping>;
+    const M map{{"/data", "/mnt/nas"}};
+    const QString here = QStringLiteral("http://127.0.0.1:18081");
+    const QString hereToo = QStringLiteral("http://127.0.0.1:18082");
+    const QString far = QStringLiteral("http://seedbox.test:18082");
+    const QString film = QStringLiteral("/data/Film");
+    QTest::newRow("no list, this machine") << here << true << hereToo << M() << 0 << "" << "none";
+    QTest::newRow("no list, another machine") << here << true << far << M() << 0 << "" << "";
+    QTest::newRow("no list, its folders mapped here")
+        << here << true << far << map << 0 << "" << "none";
+    QTest::newRow("no list, both on one far machine")
+        << "http://seedbox.test:18081" << false << far << M() << 0 << "" << "none";
+    QTest::newRow("a container, the same content")
+        << here << true << hereToo << M() << 1 << film << "unseen";
+    QTest::newRow("a container, other content")
+        << here << true << hereToo << M() << 1 << "/data/Other" << "";
+    QTest::newRow("a container, a film in the pack")
+        << here << true << hereToo << M() << 1 << "/data/Film/film.mkv" << "unseen";
+    QTest::newRow("another machine, the same content")
+        << here << true << far << M() << 1 << film << "";
+    QTest::newRow("seen on both sides") << here << true << hereToo << M() << 2 << film << "";
+    QTest::newRow("this server's disks not seen")
+        << here << false << hereToo << M() << 2 << film << "unseen";
+}
+
+void TestOtherLibraries::whatCantBeRuledOut()
+{
+    QFETCH(const QString, current);
+    QFETCH(const bool, currentSeen);
+    QFETCH(const QString, other);
+    QFETCH(const QList<PathMapping>, map);
+    QFETCH(const int, list);
+    QFETCH(const QString, content);
+    QFETCH(const QString, why);
+    m_first.url = QUrl(current);
+    m_second.url = QUrl(other);
+    m_second.pathMap = map;
+    OtherLibraries others(m_dir->path());
+    if (list > 0)
+        others.keep("second", readOf(m_second, {{a, "/data", content}}, list == 2));
+    const QList<OtherLibraries::Unsure> unsure =
+        others.unsure(m_first, currentSeen, {m_first, m_second}, true, {"/srv/dl/Film"});
+    QString said;
+    for (const OtherLibraries::Unsure &one : unsure) {
+        QCOMPARE(one.name, QStringLiteral("second"));
+        said += one.why == OtherLibraries::Unsure::Why::NoList ? QStringLiteral("none")
+                                                               : QStringLiteral("unseen");
+    }
+    QCOMPARE(said, why);
+}
+
+// 3,500 torrents on each server: the file stays small, and a delete's check quick (#314, #323).
+void TestOtherLibraries::aLargeLibraryIsSmallAndQuick()
+{
+    constexpr int kTorrents = 3500;
+    const auto folderOf = [](int i) { return QStringLiteral("/data/section-%1").arg(i % 40); };
+    const auto nameOf = [](int i) {
+        return QStringLiteral("A.Fairly.Long.Release.Name.%1.1080p.WEB.x264-GROUP").arg(i);
+    };
+    QList<Item> items;
+    QList<OwnershipTorrent> library;
+    for (int i = 0; i < kTorrents; ++i) {
+        const QString hash = QString::number(i);
+        items << Item{hash, folderOf(i), folderOf(i) + u'/' + nameOf(i)};
+        OwnershipTorrent one;
+        one.hash = hash;
+        one.name = nameOf(i);
+        one.savePath = folderOf(i);
+        one.contentPath = folderOf(i) + u'/' + nameOf(i);
+        library << one;
+    }
+    TorrentModel model;
+    fill(model, items);
+    QElapsedTimer timer;
+    timer.start();
+    const OtherLibraries::Library read = OtherLibraries::read(
+        &model, {}, probeOf(m_second, true), m_second, true, {}, nullptr, QDateTime());
+    const qint64 readMs = timer.restart();
+    OtherLibraries others(m_dir->path());
+    others.keep("second", read);
+    others.waitForWrites();
+    const qint64 bytes = QFileInfo(others.pathFor("second")).size();
+    QVERIFY2(bytes < 400 * 1024, qPrintable(QString::number(bytes)));
+
+    timer.restart();
+    OtherLibraries again(m_dir->path());
+    library += again.users(m_first, {m_second}, true);
+    const qint64 usersMs = timer.restart();
+    QCOMPARE(library.size(), 2 * kTorrents);
+    library[7].filesKnown = true;
+    library[7].files = {{nameOf(7) + QStringLiteral("/film.mkv"), 1, 1}};
+    const FileOwnership::LocalFor local = [](const QString &path) { return path; };
+    const FilePlaces places = FileOwnership(library, local).readPlacesFor({QStringLiteral("7")});
+    const FileOwnership ownership(library, local, places);
+    // Only this server is asked for lists.
+    QCOMPARE(ownership.missingFilesForDelete({QStringLiteral("7")}), QStringList());
+    const DeleteKeeps check = DeleteKeeps::check(ownership, library, {QStringLiteral("7")}, {});
+    const qint64 checkMs = timer.elapsed();
+    QVERIFY(check.torrents.first().sharesFiles);
+    qInfo("%lld bytes; read %lld ms, load and users %lld ms, check %lld ms",
+          bytes,
+          readMs,
+          usersMs,
+          checkMs);
+    QVERIFY2(readMs + usersMs < 500, "too slow for the window's thread");
+    QVERIFY2(checkMs < 5000, "too slow");
+}
+
+QTEST_GUILESS_MAIN(TestOtherLibraries)
+#include "tst_otherlibraries.moc"

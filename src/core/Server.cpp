@@ -138,8 +138,11 @@ bool Server::isQbittorrent() const
 
 bool Server::readsThisComputersFiles() const
 {
-    if (!pathMap.isEmpty())
-        return false;
+    return pathMap.isEmpty() && isThisComputer();
+}
+
+bool Server::isThisComputer() const
+{
     const QString host = url.host();
     if (host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0)
         return true;

@@ -43,6 +43,7 @@
 #include "core/OmarchyMenuBlock.hpp"
 #include "core/OmarchyMenuFile.hpp"
 #include "core/OmaseedBackup.hpp"
+#include "core/OtherLibraries.hpp"
 #include "core/PauseHold.hpp"
 #include "core/PrivateTrackers.hpp"
 #include "core/RemovedKeep.hpp"
@@ -3570,6 +3571,34 @@ private:
                          std::optional<AgentAct> act,
                          DeleteOwnDone own = nullptr);
     // --- end #346 ------------------------------------------------------------------------------
+
+    // --- #400: files another saved server uses (AppOtherServers.cpp; DECISIONS C85 RC1) --------
+public:
+    /// The other saved servers' torrents as last seen, where they are on this machine, for
+    /// fileUsers(); none while this machine doesn't see the current server's disks.
+    QList<core::OwnershipTorrent> otherUsers() const;
+    /// The saved servers that may use `paths` (the current server's: the content of what is
+    /// deleted, the folder moved and what is loose in it) though nothing says whether.
+    QList<core::OtherLibraries::Unsure> unsureServers(const QStringList &paths) const;
+    /// When a saved server's list was last known to be so; invalid without one.
+    QDateTime otherListAt(const QString &serverId) const;
+
+private:
+    void setUpOtherServers();
+    /// The current server's list into its file, when it changed.
+    void keepLibrary();
+    /// The same before the server is left, and what was read of it forgotten.
+    void leaveLibrary();
+    void askRootless();
+    std::unique_ptr<core::OtherLibraries> m_otherLibraries;
+    bool m_libraryKept = false; ///< the current server's, in this session
+    bool m_librarySeen = false; ///< with its disks seen here
+    /// The file lists of torrents with no folder of their own, read once a session.
+    QHash<QString, QStringList> m_rootlessLists;
+    QSet<QString> m_rootlessAsked;
+    QStringList m_rootlessQueue;
+    int m_rootlessInFlight = 0;
+    // --- end #400 ------------------------------------------------------------------------------
 
     // --- #328: when the drive is the bottleneck (AppDrives.cpp; DECISIONS C60 BZ1, BZ4) --------
     /// The hard disks and SSDs under the active torrents' folders, as DriveRead::drives.

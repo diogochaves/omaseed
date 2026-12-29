@@ -76,6 +76,11 @@ struct OwnershipTorrent
     /// a torrent still to be pointed at the files another took (MoveJob::filesAlsoAt). A file there
     /// is used by it. Its own files and roots (filesOf, rootsOf) stay those of `savePath`.
     QStringList alsoAt;
+    /// Not "": a torrent of another saved server, by that server's name, from the list omaseed
+    /// last had of it (core::OtherLibraries, C85 RC1). It uses its files as any other does, but its
+    /// paths are this machine's, compared by place alone; its `hash` is a key of its own, never a
+    /// torrent's here (the same torrent may be on both); and there is nobody to ask for its files.
+    QString otherServer = {};
 };
 
 class FileOwnership
@@ -129,7 +134,8 @@ public:
     /// Its roots (see above), server paths, sorted; from its content path while its list is
     /// unknown (the parent of a single file in a subfolder can't be told then).
     QStringList rootsOf(const QString &hash) const;
-    /// The torrents whose files overlap its own (board 26), in library order.
+    /// The torrents whose files overlap its own (board 26), in library order; none of another
+    /// server's (otherServersUsing).
     QStringList sharesWith(const QString &hash) const;
     /// The torrents whose file lists sharesWith needs to settle a pair and doesn't have
     /// (SharedData's NeedsFiles: one added without a subfolder beside it).
@@ -163,6 +169,9 @@ public:
                             ///< use them; or its own list is unknown and another is beside it
     };
     Use usedOutside(const QString &hash, const Outside &outside) const;
+    /// The other servers, by name, with a torrent that uses a file of each of `hashes`, or may, or
+    /// has files under its roots. A hash none uses is left out.
+    QHash<QString, QStringList> otherServersUsing(const QStringList &hashes) const;
     /// Whether one of them has files at or under the server path `path`, or may: its list is
     /// unknown and its content path holds `path`.
     bool isOutsideAt(const QString &path, const Outside &outside) const;
@@ -240,6 +249,9 @@ private:
     /// SharedData::find for `hash` alone, with every known file list.
     QStringList sharing(const QString &hash, bool needed) const;
     QString localOf(const QString &serverPath) const;
+    /// localOf and placeOf for a path of `torrent`, which another server's has on this machine.
+    QString localOf(const OwnershipTorrent &torrent, const QString &path) const;
+    QString placeOf(const OwnershipTorrent &torrent, const QString &path) const;
     void buildOwned() const;
 
     QList<OwnershipTorrent> m_library;
@@ -248,8 +260,8 @@ private:
     FilePlaces m_places;
     mutable QHash<QString, QString> m_localCache;
     mutable bool m_ownedBuilt = false;
-    mutable QSet<QString> m_owned;    ///< local paths of every known file, and their places
-    mutable QStringList m_ownedWhole; ///< local content paths of unknown lists, and their places
+    mutable QSet<QString> m_owned;      ///< local paths of every known file, and their places
+    mutable QSet<QString> m_ownedWhole; ///< local content paths of unknown lists, and their places
 };
 
 } // namespace omaseed::core

@@ -133,6 +133,8 @@ public:
         /// C56 RF6 (#343): where a selection's or a move back's sweep of empty folders stops,
         /// never included; this machine's mount points and the home folder when unset.
         std::function<QStringList()> sweepBounds;
+        /// The other saved servers' torrents, as last seen (App::otherUsers, C85 RC1).
+        std::function<QList<core::OwnershipTorrent>()> otherUsers;
     };
 
     explicit MoveController(QObject *parent = nullptr);

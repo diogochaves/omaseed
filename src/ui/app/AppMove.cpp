@@ -33,6 +33,7 @@ void App::setUpMove()
         if (!m_notifier.isNull() && !m_demoMode)
             m_notifier->notifyMove(m_move->serverId(), summary, body);
     };
+    hooks.otherUsers = [this]() { return otherUsers(); };
     // C16 L4: the last destinations, per server, in state.json's "moves".
     hooks.loadRecents = [this](const QString &serverId) {
         return stateSection(QStringLiteral("moves"))

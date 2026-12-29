@@ -129,6 +129,10 @@ Three static libraries and the executable. Each layer only depends on the ones a
   `LibraryMatch`,
   `FreeSpace` and `SharedData` (what the add and delete sheets know about files already on
   disk), `RenamePlan`, `RenameRun` (its order and waits) and `RenameDisk` (what a rename would land on).
+- Who uses a file ([DECISIONS.md](DECISIONS.md) C56, C68, C85 RC1): `FileOwnership` (the library's
+  torrents, by text and by place), `FilePlaces` (where folders really are), `DeleteKeeps` (a delete
+  that keeps what isn't its torrents') and `OtherLibraries` (what the other saved servers'
+  torrents use, as last seen, saved under `~/.config/omaseed/libraries/`).
 - Skipped files and the disk ([DECISIONS.md](DECISIONS.md) C17): `SkippedOnDisk` (what a
   torrent's skipped files hold on this machine's disk, and the plan to free it),
   `FreeSkippedJob` and `AddAgainJob` (`SkippedJobs`: the free, and a hybrid or a v2-only

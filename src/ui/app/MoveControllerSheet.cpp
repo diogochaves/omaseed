@@ -436,6 +436,16 @@ MoveController::LooseAsk MoveController::looseAsk(const QString &folder,
              m_filesAt.value(torrent.hash) < since))
             ask.unlisted.insert(torrent.hash, SharedData::normalize(save));
     }
+    // C85 RC1: what another saved server's torrents use there is no more loose than these.
+    if (m_hooks.otherUsers) {
+        for (const core::OwnershipTorrent &other : m_hooks.otherUsers()) {
+            ask.folders << other.savePath;
+            if (!other.filesKnown)
+                ask.owned << other.contentPath;
+            for (const core::OwnershipFile &file : other.files)
+                ask.owned << FolderTree::join(other.savePath, file.path);
+        }
+    }
     ask.folders.removeDuplicates();
     return ask;
 }

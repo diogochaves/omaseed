@@ -5,6 +5,7 @@
 
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QMap>
 
 #include <algorithm>
 
@@ -109,6 +110,17 @@ QString FileOwnership::localOf(const QString &serverPath) const
     return local;
 }
 
+QString FileOwnership::localOf(const OwnershipTorrent &torrent, const QString &path) const
+{
+    return torrent.otherServer.isEmpty() ? localOf(path) : SharedData::normalize(path);
+}
+
+QString FileOwnership::placeOf(const OwnershipTorrent &torrent, const QString &path) const
+{
+    return torrent.otherServer.isEmpty() ? placeOf(path)
+                                         : m_places.key(SharedData::normalize(path));
+}
+
 FilePlaces FileOwnership::readPlaces(const QList<OwnershipTorrent> &library,
                                      const LocalFor &localFor,
                                      const QStringList &folders,
@@ -118,6 +130,7 @@ FilePlaces FileOwnership::readPlaces(const QList<OwnershipTorrent> &library,
         return {};
     QStringList locals;
     QSet<QString> asked;
+    QSet<QString> others;
     const auto add = [&](const QString &serverPath) {
         const QString path = SharedData::normalize(serverPath);
         if (path.isEmpty() || asked.contains(path))
@@ -129,6 +142,12 @@ FilePlaces FileOwnership::readPlaces(const QList<OwnershipTorrent> &library,
     for (const QString &folder : folders)
         add(folder);
     for (const OwnershipTorrent &torrent : library) {
+        if (!torrent.otherServer.isEmpty()) {
+            if (!others.contains(torrent.savePath))
+                locals << torrent.savePath;
+            others.insert(torrent.savePath);
+            continue;
+        }
         add(torrent.savePath);
         for (const QString &save : torrent.alsoAt)
             add(save);
@@ -254,6 +273,8 @@ QStringList FileOwnership::sharing(const QString &hash, bool needed) const
     rows.reserve(m_library.size());
     QHash<QString, QStringList> files;
     for (const OwnershipTorrent &torrent : m_library) {
+        if (!torrent.otherServer.isEmpty())
+            continue;
         SharedDataRow row{torrent.hash, torrent.savePath, contentPath(torrent.hash), torrent.size};
         row.alsoAt = torrent.alsoAt;
         rows.append(row);
@@ -285,7 +306,7 @@ QStringList FileOwnership::missingFilesFor(const QStringList &folders) const
     };
     QStringList result;
     for (const OwnershipTorrent &torrent : m_library) {
-        if (torrent.filesKnown || walked.isEmpty())
+        if (torrent.filesKnown || walked.isEmpty() || !torrent.otherServer.isEmpty())
             continue;
         const QList<Spot> spots = spotsOf(torrent);
         if (std::any_of(spots.cbegin(), spots.cend(), [&](const Spot &at) {
@@ -318,7 +339,7 @@ QStringList FileOwnership::missingFilesForDelete(const QStringList &hashes) cons
     }
     QStringList result;
     for (const OwnershipTorrent &torrent : m_library) {
-        if (torrent.filesKnown)
+        if (torrent.filesKnown || !torrent.otherServer.isEmpty())
             continue;
         const QList<Spot> spots = spotsOf(torrent);
         if (underRoots.contains(torrent.hash) ||
@@ -345,9 +366,11 @@ void FileOwnership::addOutside(const QString &hash, Outside *outside) const
                              : at.content == at.save ? outside->loose
                                                      : outside->whole;
         for (const File &file : files) {
-            const QString place = placeOf(file.path);
-            own.insert(file.path);
-            addHolders(file.path, &outside->holders);
+            const QString place = placeOf(*torrent, file.path);
+            if (torrent->otherServer.isEmpty()) {
+                own.insert(file.path);
+                addHolders(file.path, &outside->holders);
+            }
             if (!place.isEmpty()) {
                 own.insert(place);
                 addHolders(place, &outside->holders);
@@ -362,13 +385,17 @@ bool FileOwnership::uses(const QString &hash, const QString &path) const
     if (!torrent)
         return false;
     const QList<Spot> spots = spotsOf(*torrent);
+    const bool ours = torrent->otherServer.isEmpty();
+    const QString place = placeOf(path);
     return std::any_of(spots.cbegin(), spots.cend(), [&](const Spot &at) {
         if (!torrent->filesKnown)
-            return isAt(path, at.content);
+            return ours ? isAt(path, at.content)
+                        : !place.isEmpty() &&
+                              SharedData::isUnder(place, placeOf(*torrent, at.content));
         const QList<File> files = filesAt(*torrent, at.save);
-        const QString place = placeOf(path);
         return std::any_of(files.cbegin(), files.cend(), [&](const File &file) {
-            return file.path == path || (!place.isEmpty() && placeOf(file.path) == place);
+            return (ours && file.path == path) ||
+                   (!place.isEmpty() && placeOf(*torrent, file.path) == place);
         });
     });
 }
@@ -402,6 +429,29 @@ FileOwnership::Use FileOwnership::usedOutside(const QString &hash, const Outside
     return use;
 }
 
+QHash<QString, QStringList> FileOwnership::otherServersUsing(const QStringList &hashes) const
+{
+    QHash<QString, QStringList> out;
+    QMap<QString, Outside> servers;
+    for (const OwnershipTorrent &torrent : m_library)
+        if (!torrent.otherServer.isEmpty())
+            addOutside(torrent.hash, &servers[torrent.otherServer]);
+    if (servers.isEmpty())
+        return out;
+    for (const QString &hash : hashes) {
+        const QStringList roots = rootsOf(hash);
+        for (auto it = servers.cbegin(); it != servers.cend(); ++it) {
+            const Use use = usedOutside(hash, *it);
+            if (use.used || use.doubt ||
+                std::any_of(roots.cbegin(), roots.cend(), [&](const QString &root) {
+                    return isOutsideAt(root, *it);
+                }))
+                out[hash] << it.key();
+        }
+    }
+    return out;
+}
+
 bool FileOwnership::isOutsideAt(const QString &path, const Outside &outside) const
 {
     const auto meets = [&outside](const QString &at) {
@@ -419,12 +469,12 @@ void FileOwnership::buildOwned() const
     for (const OwnershipTorrent &torrent : m_library) {
         for (const Spot &at : spotsOf(torrent)) {
             if (!torrent.filesKnown) {
-                const QString local = localOf(at.content);
+                const QString local = localOf(torrent, at.content);
                 if (!local.isEmpty())
                     m_ownedWhole << local << m_places.key(local);
                 continue;
             }
-            const QString save = localOf(at.save);
+            const QString save = localOf(torrent, at.save);
             if (save.isEmpty())
                 continue;
             for (const OwnershipFile &file : torrent.files) {
@@ -448,9 +498,7 @@ bool FileOwnership::owns(const QString &local) const
             if (path.endsWith(end) && m_owned.contains(path.chopped(end.size())))
                 return true;
         }
-        return std::any_of(m_ownedWhole.cbegin(), m_ownedWhole.cend(), [&](const QString &whole) {
-            return SharedData::isUnder(path, whole);
-        });
+        return isUnderOne(path, m_ownedWhole);
     };
     const QString name = local.mid(local.lastIndexOf(QLatin1Char('/')) + 1);
     if (name.startsWith(QLatin1Char('.')) && name.endsWith(QLatin1String(".parts")))

@@ -214,6 +214,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     OmarchyMenuFile.hpp
     OmaseedBackup.cpp
     OmaseedBackup.hpp
+    OtherLibraries.cpp
+    OtherLibraries.hpp
     PartialCopies.cpp
     PartialCopies.hpp
     PathMap.cpp

@@ -368,6 +368,8 @@ App::App(QObject *parent)
 
     // docs/33 (#69, #72): last seen per server, the refused sign-in, the palette's rows.
     setUpServers();
+    // #400: what the other saved servers' torrents use.
+    setUpOtherServers();
     // docs/33 §11 (#73): the one menu of the tray and the bar widget.
     setUpBarMenu();
     // Board 53 §6 (#216): the switch for Trigger › Torrents in Omarchy's menu.
@@ -624,6 +626,7 @@ bool App::configureFromEnvironment()
 
 void App::beginServerSession()
 {
+    leaveLibrary(); // while its list and its moves are still the ones on show
     m_sessions.next();
     m_agentAsk->withdraw();
     // An import sheet's plan is for that server (#385). A run, or a read for the sheet, still on

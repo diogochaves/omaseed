@@ -1,0 +1,313 @@
+// DECISIONS C85 RC1 (#400): two saved qBittorrents whose torrents use the same files, both
+// stand-ins saving in a temporary folder of this machine. omaseed keeps the list of the server it
+// leaves, and a delete with files on the other keeps what that list uses; with nothing shared the
+// engine deletes them, as before. "Free the space…" is in tst_app_skipped.
+
+#include "FakeHttp.hpp"
+
+#include "core/GlobalState.hpp"
+#include "core/OtherLibraries.hpp"
+#include "core/ServerListModel.hpp"
+#include "core/SyncEngine.hpp"
+#include "core/TorrentModel.hpp"
+#include "ui/app/App.hpp"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QStorageInfo>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrlQuery>
+
+#include <memory>
+
+using fakehttp::FakeServer;
+using fakehttp::httpResponse;
+using fakehttp::Recorded;
+using omaseed::app::App;
+using omaseed::core::OtherLibraries;
+
+namespace {
+
+const QString kFilm = QString(40, QLatin1Char('a'));
+const QString kFlat = QString(40, QLatin1Char('b'));
+constexpr int kBytes = 1000;
+
+struct Item
+{
+    QString content;   ///< below its folder; "" for one with no folder of its own
+    QStringList files; ///< below its folder
+};
+
+struct Qbt
+{
+    FakeServer server;
+    QString folder;  ///< its default save path and every torrent's, as it writes it
+    QString measure; ///< the folder of this machine its free space is
+    QMap<QString, Item> items;
+    QByteArrayList deletes; ///< torrents/delete's bodies
+    int lists = 0;          ///< torrents/files asked
+
+    Qbt()
+    {
+        server.setHandler([this](const Recorded &request, int) { return answer(request); });
+    }
+
+    static QByteArray json(const QJsonDocument &document)
+    {
+        return httpResponse(200, "OK", document.toJson(QJsonDocument::Compact));
+    }
+
+    QByteArray answer(const Recorded &request)
+    {
+        const QByteArray path = request.target.mid(8);
+        if (path.startsWith("app/version"))
+            return httpResponse(200, "OK", "v5.2.3");
+        if (path.startsWith("app/webapiVersion"))
+            return httpResponse(200, "OK", "2.15.1");
+        if (path.startsWith("app/preferences"))
+            return json(QJsonDocument(QJsonObject{{QStringLiteral("save_path"), folder}}));
+        if (path.startsWith("sync/maindata")) {
+            QJsonObject torrents;
+            for (auto it = items.cbegin(); it != items.cend(); ++it)
+                torrents.insert(
+                    it.key(),
+                    QJsonObject{{QStringLiteral("name"), QStringLiteral("Film")},
+                                {QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                                {QStringLiteral("progress"), 1.0},
+                                {QStringLiteral("total_size"), kBytes},
+                                {QStringLiteral("save_path"), folder},
+                                {QStringLiteral("content_path"),
+                                 it->content.isEmpty() ? folder : folder + u'/' + it->content}});
+            return json(QJsonDocument(QJsonObject{
+                {QStringLiteral("rid"), 1},
+                {QStringLiteral("full_update"), true},
+                {QStringLiteral("server_state"),
+                 QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
+                             {QStringLiteral("free_space_on_disk"),
+                              QStorageInfo(measure).bytesAvailable()}}},
+                {QStringLiteral("torrents"), torrents}}));
+        }
+        if (path.startsWith("torrents/files")) {
+            ++lists;
+            const QString hash =
+                QUrlQuery(QUrl(QString::fromUtf8(request.target)).query()).queryItemValue("hash");
+            QJsonArray files;
+            for (const QString &file : items.value(hash).files)
+                files << QJsonObject{{QStringLiteral("index"), files.size()},
+                                     {QStringLiteral("name"), file},
+                                     {QStringLiteral("size"), kBytes},
+                                     {QStringLiteral("progress"), 1.0},
+                                     {QStringLiteral("priority"), 1}};
+            return json(QJsonDocument(files));
+        }
+        if (path.startsWith("torrents/delete")) {
+            deletes << request.body;
+            items.remove(QUrlQuery(QString::fromUtf8(request.body)).queryItemValue("hashes"));
+            return httpResponse(200, "OK", "Ok.");
+        }
+        if (path.startsWith("torrents/categories"))
+            return httpResponse(200, "OK", "{}");
+        if (path.startsWith("log/") || path.startsWith("torrents/"))
+            return httpResponse(200, "OK", "[]");
+        return httpResponse(200, "OK", "{}");
+    }
+};
+
+} // namespace
+
+class TestAppOtherServers : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+    void cleanup();
+
+    void aDeleteKeepsWhatTheOtherServerUses_data();
+    void aDeleteKeepsWhatTheOtherServerUses();
+    void theListFollowsTheServer();
+
+private:
+    QString add(App &app, const char *name, const Qbt &qbt, const QVariantMap &more = {});
+    bool switchTo(App &app, const QString &id);
+    QString listPath(const QString &id) const;
+
+    std::unique_ptr<QTemporaryDir> m_home;
+    std::unique_ptr<QTemporaryDir> m_disk;
+    std::unique_ptr<Qbt> m_first;
+    std::unique_ptr<Qbt> m_second;
+};
+
+void TestAppOtherServers::init()
+{
+    m_home = std::make_unique<QTemporaryDir>();
+    m_disk = std::make_unique<QTemporaryDir>();
+    qputenv("XDG_CONFIG_HOME", m_home->filePath(QStringLiteral("config")).toUtf8());
+    qputenv("XDG_DATA_HOME", m_home->filePath(QStringLiteral("data")).toUtf8());
+    m_first = std::make_unique<Qbt>();
+    m_second = std::make_unique<Qbt>();
+    for (Qbt *one : {m_first.get(), m_second.get()})
+        one->folder = one->measure = m_disk->path();
+    m_first->items.insert(kFilm, {QStringLiteral("Film"), {QStringLiteral("Film/film.mkv")}});
+    QVERIFY(QDir(m_disk->path()).mkpath(QStringLiteral("Film")));
+    QFile film(m_disk->filePath(QStringLiteral("Film/film.mkv")));
+    QVERIFY(film.open(QIODevice::WriteOnly));
+    QCOMPARE(film.write(QByteArray(kBytes, 'x')), kBytes);
+}
+
+void TestAppOtherServers::cleanup()
+{
+    m_first.reset();
+    m_second.reset();
+    m_disk.reset();
+    m_home.reset();
+}
+
+QString
+TestAppOtherServers::add(App &app, const char *name, const Qbt &qbt, const QVariantMap &more)
+{
+    QVariantMap fields{{QStringLiteral("name"), QString::fromLatin1(name)},
+                       {QStringLiteral("url"), qbt.server.url().toString()},
+                       {QStringLiteral("authMode"), QStringLiteral("none")}};
+    fields.insert(more);
+    return app.addServer(fields);
+}
+
+bool TestAppOtherServers::switchTo(App &app, const QString &id)
+{
+    return app.switchServer(id) && QTest::qWaitFor(
+                                       [&app]() {
+                                           return app.engine()->globalState()->connected() &&
+                                                  app.freeSpaceProbe().isCalibrated();
+                                       },
+                                       5000);
+}
+
+QString TestAppOtherServers::listPath(const QString &id) const
+{
+    return m_home->filePath(QStringLiteral("config/omaseed/libraries/%1.json").arg(id));
+}
+
+void TestAppOtherServers::aDeleteKeepsWhatTheOtherServerUses_data()
+{
+    QTest::addColumn<QString>("content");
+    QTest::addColumn<QStringList>("files");
+    QTest::addColumn<QString>("folder"); // "" for this machine's
+    QTest::addColumn<bool>("mapped");
+    QTest::addColumn<bool>("kept");
+    QTest::addColumn<bool>("unsure");
+    using S = QStringList;
+    const QString no;
+    QTest::newRow("the same torrent") << "Film" << S() << no << false << true << false;
+    QTest::newRow("its one file") << "Film/film.mkv" << S() << no << false << true << false;
+    QTest::newRow("one with no folder of its own")
+        << no << S{"Film/film.mkv"} << no << false << true << false;
+    QTest::newRow("through its path map") << "Film" << S() << "/downloads" << true << true << false;
+    QTest::newRow("nothing shared") << "Other" << S() << no << false << false << false;
+    QTest::newRow("no folder of its own, nothing shared")
+        << no << S{"other.mkv"} << no << false << false << false;
+    // Another place this machine can't see is never an owner; that nothing says so is told.
+    QTest::newRow("its disks not seen") << "Film" << S() << "/downloads" << false << false << true;
+}
+
+void TestAppOtherServers::aDeleteKeepsWhatTheOtherServerUses()
+{
+    QFETCH(const QString, content);
+    QFETCH(const QStringList, files);
+    QFETCH(const QString, folder);
+    QFETCH(const bool, mapped);
+    QFETCH(const bool, kept);
+    QFETCH(const bool, unsure);
+    // The same torrent has the same hash on both.
+    m_second->items.insert(content.isEmpty() ? kFlat : kFilm, {content, files});
+    if (!folder.isEmpty())
+        m_second->folder = folder;
+    using namespace std::chrono_literals;
+    App app;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    QVariantMap more;
+    if (mapped)
+        more = {{QStringLiteral("pathMapRemote"), folder},
+                {QStringLiteral("pathMapLocal"), m_disk->path()}};
+    const QString second = add(app, "second", *m_second, more);
+    const QString first = add(app, "first", *m_first);
+    QVERIFY(switchTo(app, second));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(second)), 5000);
+    if (content.isEmpty())
+        QTRY_COMPARE_WITH_TIMEOUT(m_second->lists, 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        app.freeSpaceProbe().seesServerDisks(), folder.isEmpty() || mapped, 5000);
+    QTest::qWait(250); // a poll or two: the list of files is in
+    QVERIFY(switchTo(app, first));
+    QTRY_VERIFY_WITH_TIMEOUT(app.freeSpaceProbe().seesServerDisks(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(kFilm) >= 0, 5000);
+
+    const QList<OtherLibraries::Unsure> said =
+        app.unsureServers({m_disk->filePath(QStringLiteral("Film"))});
+    QCOMPARE(said.size(), unsure ? 1 : 0);
+    if (unsure) {
+        QCOMPARE(said.first().name, QStringLiteral("second"));
+        QVERIFY(said.first().at.isValid());
+    }
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.remove({kFilm}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(m_first->deletes.size(), 1, 5000);
+    QVERIFY(m_first->deletes.first().contains(kept ? "deleteFiles=false" : "deleteFiles=true"));
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(kFilm) < 0, 5000);
+    QTest::qWait(100); // omaseed's own delete, which has nothing to take
+    QVERIFY(QFile::exists(m_disk->filePath(QStringLiteral("Film/film.mkv"))));
+    QCOMPARE(failed.size(), 0);
+    app.engine()->stop();
+}
+
+// What changed is written on leaving; nothing while nothing did; an edited address has no list yet;
+// a removed server's file goes.
+void TestAppOtherServers::theListFollowsTheServer()
+{
+    m_second->items.insert(kFilm, {QStringLiteral("Film"), {}});
+    using namespace std::chrono_literals;
+    App app;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    const QString second = add(app, "second", *m_second);
+    const QString first = add(app, "first", *m_first);
+    QVERIFY(switchTo(app, second));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(second)), 5000);
+    QVERIFY(QFile::remove(listPath(second)));
+    QTest::qWait(500);
+    QVERIFY(!QFile::exists(listPath(second))); // polls write nothing
+    QVERIFY(switchTo(app, first));
+    QTRY_COMPARE_WITH_TIMEOUT(app.otherUsers().size(), 1, 5000);
+    QVERIFY(!QFile::exists(listPath(second))); // nor does leaving, unchanged
+    QVERIFY(app.otherListAt(second).isValid());
+
+    // Deleted on the second, then left: the first may delete the files.
+    QVERIFY(switchTo(app, second));
+    m_second->items.clear();
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(kFilm) < 0, 5000);
+    QVERIFY(switchTo(app, first));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(second)), 5000);
+    QCOMPARE(app.otherUsers().size(), 0);
+    QCOMPARE(app.unsureServers({QStringLiteral("/srv/Film")}).size(), 0);
+
+    QVariantMap fields = app.serverList()->serverMap(second);
+    fields.insert(QStringLiteral("url"), QStringLiteral("http://127.0.0.1:1"));
+    QVERIFY(app.updateServer(fields));
+    const QList<OtherLibraries::Unsure> said = app.unsureServers({QStringLiteral("/srv/Film")});
+    QCOMPARE(said.size(), 1);
+    QCOMPARE(said.first().why, OtherLibraries::Unsure::Why::NoList);
+    QVERIFY(!app.otherListAt(second).isValid());
+    QVERIFY(app.removeServer(second));
+    QVERIFY(!QFile::exists(listPath(second)));
+    QCOMPARE(app.unsureServers({QStringLiteral("/srv/Film")}).size(), 0);
+    app.engine()->stop();
+}
+
+QTEST_MAIN(TestAppOtherServers)
+#include "tst_app_otherservers.moc"

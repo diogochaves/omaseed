@@ -51,7 +51,7 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
             SharedData::normalize(torrent.downloadPath) != SharedData::normalize(torrent.savePath))
             elsewhere.insert(hash);
     }
-    auto read = std::make_shared<OwnershipRead>(model, filesAlsoAt());
+    auto read = std::make_shared<OwnershipRead>(model, filesAlsoAt(), otherUsers());
     QPointer<App> self(this);
     QPointer<QObject> guard(context);
     // Their own lists first: their roots come from them. Then where the library's folders really

@@ -24,18 +24,22 @@ namespace omaseed::app {
 /// Who may use a file: every torrent of `torrents`, each where its save path says and where its
 /// files are, or are about to be, besides (`alsoAt`, MoveJob::filesAlsoAt). The one library a
 /// delete, a plan and a move's source delete ask, the window's and an agent's; every file list
-/// still unknown.
+/// still unknown. `others`: the other saved servers' (App::otherUsers), after them.
 QList<core::OwnershipTorrent> fileUsers(const core::TorrentModel *torrents,
-                                        const QHash<QString, QStringList> &alsoAt);
+                                        const QHash<QString, QStringList> &alsoAt,
+                                        const QList<core::OwnershipTorrent> &others = {});
 
 class OwnershipRead
 {
 public:
     /// fileUsers() now.
-    OwnershipRead(const core::TorrentModel *torrents, const QHash<QString, QStringList> &alsoAt);
+    OwnershipRead(const core::TorrentModel *torrents,
+                  const QHash<QString, QStringList> &alsoAt,
+                  const QList<core::OwnershipTorrent> &others = {});
 
     QList<core::OwnershipTorrent> library;
-    QHash<QString, qsizetype> rowOf; ///< hash → its index in `library`
+    /// hash → its index in `library`; the server's own torrents only.
+    QHash<QString, qsizetype> rowOf;
 
     /// What `then` gets: true once every list asked was answered (a refusal included), false
     /// when the client went away first (#346: the caller answers "the server went away").

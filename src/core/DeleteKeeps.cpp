@@ -124,6 +124,10 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
         torrent.capped = walk.capped;
         out.torrents << torrent;
     }
+    const QHash<QString, QStringList> elsewhereUsed = ownership.otherServersUsing(hashes);
+    for (Torrent &torrent : out.torrents)
+        if (!torrent.elsewhere)
+            torrent.otherServers = elsewhereUsed.value(torrent.hash);
     // One left alone is outside the delete too: the rest are looked at again beside it, until no
     // other is.
     for (bool again = true; again;) {

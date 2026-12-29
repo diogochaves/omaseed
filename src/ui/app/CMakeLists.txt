@@ -14,6 +14,7 @@ qt_add_library(omaseed-app ${OMASEED_LIBRARY_TYPE}
     AppCreate.cpp
     AppMove.cpp
     AppOmarchyMenu.cpp
+    AppOtherServers.cpp
     AppRoom.cpp
     AppScope.cpp
     AppSearch.cpp

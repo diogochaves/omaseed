@@ -991,6 +991,12 @@ omaseed_add_test(tst_fileownership
     LIBRARIES omaseed::core
 )
 
+# DECISIONS C85 RC1 (#400): each saved server's content paths, as last seen.
+omaseed_add_test(tst_otherlibraries
+    SOURCES tst_otherlibraries.cpp
+    LIBRARIES omaseed::core
+)
+
 # DECISIONS C56 RF1 (#327): files, its word, its JSON and its lines.
 omaseed_add_test(tst_agentfiles
     SOURCES tst_agentfiles.cpp

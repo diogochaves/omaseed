@@ -18,10 +18,11 @@ constexpr int kFilesInFlight = 8;
 } // namespace
 
 QList<core::OwnershipTorrent> fileUsers(const core::TorrentModel *torrents,
-                                        const QHash<QString, QStringList> &alsoAt)
+                                        const QHash<QString, QStringList> &alsoAt,
+                                        const QList<core::OwnershipTorrent> &others)
 {
     QList<core::OwnershipTorrent> library;
-    library.reserve(torrents->count());
+    library.reserve(torrents->count() + others.size());
     for (int row = 0; row < torrents->count(); ++row) {
         const core::Torrent &torrent = torrents->torrentAt(row);
         core::OwnershipTorrent out;
@@ -33,14 +34,16 @@ QList<core::OwnershipTorrent> fileUsers(const core::TorrentModel *torrents,
         out.alsoAt = alsoAt.value(torrent.hash);
         library.append(out);
     }
+    library.append(others);
     return library;
 }
 
 OwnershipRead::OwnershipRead(const core::TorrentModel *torrents,
-                             const QHash<QString, QStringList> &alsoAt)
-    : library(fileUsers(torrents, alsoAt))
+                             const QHash<QString, QStringList> &alsoAt,
+                             const QList<core::OwnershipTorrent> &others)
+    : library(fileUsers(torrents, alsoAt, others))
 {
-    for (qsizetype row = 0; row < library.size(); ++row)
+    for (qsizetype row = 0; row < torrents->count(); ++row)
         rowOf.insert(library.at(row).hash, row);
 }
 

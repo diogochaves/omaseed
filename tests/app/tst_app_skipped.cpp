@@ -252,6 +252,8 @@ private slots:
     void aHybridOnlyFreesByAddingItAgain();
     void addingAgainFreesWhatIsSkippedNow();
     void aSharerThroughASymlinkKeepsItsFile();
+    void whatAnotherServerUsesIsNotFreed_data(); // C85 RC1
+    void whatAnotherServerUsesIsNotFreed();
     void aServerSwitchStopsTheFree();
     void inErrorItIsStoppedBeforeItsCheck_data();
     void inErrorItIsStoppedBeforeItsCheck();
@@ -570,6 +572,57 @@ void TestAppSkipped::inErrorItIsStoppedBeforeItsCheck()
     QVERIFY(outcome.value(QStringLiteral("rechecked")).toBool());
     QTRY_VERIFY_WITH_TIMEOUT(server.order.size() >= order.size(), 5000);
     QCOMPARE(server.order.first(order.size()), order);
+    app.engine()->stop();
+}
+
+void TestAppSkipped::whatAnotherServerUsesIsNotFreed_data()
+{
+    QTest::addColumn<QString>("folder");
+    QTest::addColumn<int>("deletes");
+    QTest::newRow("the same files") << QString() << 0;
+    QTest::newRow("nothing shared") << QStringLiteral("elsewhere") << 1;
+}
+
+// DECISIONS C85 RC1 (#400): big.bin is skipped here, and the same torrent on another saved server,
+// left a moment ago, seeds it from the same folder.
+void TestAppSkipped::whatAnotherServerUsesIsNotFreed()
+{
+    QFETCH(const QString, folder);
+    QFETCH(const int, deletes);
+    SkippedServer server;
+    server.dir = m_data->path();
+    server.priorities = {0, 1};
+    SkippedServer other;
+    other.dir = folder.isEmpty() ? m_data->path() : m_data->filePath(folder);
+    QVERIFY(QDir().mkpath(other.dir));
+    App app;
+    using namespace std::chrono_literals;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    QStringList ids;
+    for (SkippedServer *one : {&other, &server}) {
+        QVERIFY(one->listen(QHostAddress::LocalHost));
+        ids << app.addServer(
+            {{QStringLiteral("name"), QStringLiteral("server %1").arg(ids.size())},
+             {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(one->serverPort())},
+             {QStringLiteral("authMode"), QStringLiteral("none")}});
+    }
+    QVERIFY(app.setDefaultServer(ids.at(0)));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        QFile::exists(m_home->filePath(QStringLiteral("omaseed/libraries/%1.json").arg(ids.at(0)))),
+        5000);
+    QTRY_VERIFY_WITH_TIMEOUT(app.freeSpaceProbe().seesServerDisks(), 5000);
+    QTest::qWait(250); // a poll with the disks seen
+    QVERIFY(app.setDefaultServer(ids.at(1)));
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(server.hash) >= 0, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(app.freeSpaceProbe().seesServerDisks(), 5000);
+    QCOMPARE(app.otherUsers().size(), 1);
+    QSignalSpy planned(&app, &App::freeSkippedPlanned);
+    app.planFreeSkipped(server.hash);
+    QTRY_COMPARE_WITH_TIMEOUT(planned.count(), 1, 3000);
+    const QVariantMap plan = planned.constFirst().constFirst().toMap();
+    QCOMPARE(plan.value(QStringLiteral("deletes")).toInt(), deletes);
+    QCOMPARE(plan.value(QStringLiteral("kept")).toInt(), 1 - deletes);
     app.engine()->stop();
 }
 

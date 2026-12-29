@@ -40,6 +40,9 @@ struct DeleteKeeps
         bool sharesFiles = false;   ///< a torrent outside the delete uses a file of its own
         bool doubt = false;         ///< an unread list that could say so (FileOwnership::Use)
         bool filesKnown = true;     ///< the server gave its file list
+        /// The other saved servers (by name) whose torrents, as last seen, use its files or
+        /// have some under its roots: counted in the three above (C85 RC1).
+        QStringList otherServers = {};
         /// Its folder wasn't checked: what else is in it isn't known.
         bool unchecked() const { return !seen || capped || elsewhere; }
         /// Its folder holds what isn't its own: the engine mustn't delete its files.

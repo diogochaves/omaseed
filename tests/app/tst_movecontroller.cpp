@@ -285,11 +285,23 @@ private:
             m_history.insert(server, moves);
         };
         hooks.probe = m_probe;
+        hooks.otherUsers = [this]() { return m_others; };
         makeChecks();
         hooks.checks = m_checks;
         if (m_at.isValid())
             hooks.clock = [this]() { return m_at; };
         m_move->setHooks(std::move(hooks));
+    }
+    QList<omaseed::core::OwnershipTorrent> m_others; ///< the other saved servers' (C85 RC1)
+    /// Another server's torrent, its content at `content` on this machine.
+    static omaseed::core::OwnershipTorrent onOther(const QString &content)
+    {
+        omaseed::core::OwnershipTorrent one;
+        one.hash = QStringLiteral("second/0");
+        one.otherServer = QStringLiteral("second");
+        one.savePath = QFileInfo(content).path();
+        one.contentPath = content;
+        return one;
     }
     QDateTime m_at; ///< the controller's clock when set (make() reads it), the real one if not
 
@@ -617,6 +629,7 @@ private slots:
         m_recents.clear();
         m_history.clear();
         m_probe = nullptr;
+        m_others.clear();
         m_at = QDateTime();
         delete m_engine;
         m_engine = new SyncEngine(this);
@@ -1370,6 +1383,85 @@ private slots:
         QCOMPARE(known.value(QStringLiteral("count")).toInt(), 1); // manual.pdf
         server.refused.insert(QStringLiteral("f1"));
         QCOMPARE(loose().value(QStringLiteral("state")).toString(), QStringLiteral("incomplete"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void anotherServersFilesAreNotLoose_data()
+    {
+        QTest::addColumn<QString>("uses");
+        QTest::addColumn<bool>("listed");
+        QTest::addColumn<bool>("stays");
+        QTest::newRow("nothing there")
+            << QStringLiteral("archive/games/other.pdf") << true << false;
+        QTest::newRow("the file") << QStringLiteral("archive/games/manual.pdf") << true << true;
+        QTest::newRow("one with no folder of its own")
+            << QStringLiteral("archive/games") << true << true;
+        QTest::newRow("the same, its list unknown")
+            << QStringLiteral("archive/games") << false << true;
+    }
+
+    // C85 RC1: a file only another saved server's torrent uses isn't loose: it stays where it is.
+    void anotherServersFilesAreNotLoose()
+    {
+        QFETCH(const QString, uses);
+        QFETCH(const bool, listed);
+        QFETCH(const bool, stays);
+        FlatGames at;
+        omaseed::core::OwnershipTorrent other = onOther(at.disks.filePath(uses));
+        if (other.contentPath == at.games) {
+            other.savePath = at.games;
+            other.filesKnown = listed;
+            if (listed)
+                other.files.append({QStringLiteral("manual.pdf"), 8, 8});
+        }
+        m_others = {other};
+        lay(at);
+        QTRY_COMPARE(looseOf(at).value(QStringLiteral("state")).toString(), QStringLiteral("done"));
+        QCOMPARE(looseOf(at).value(QStringLiteral("count")).toInt(), stays ? 0 : 1);
+        QVERIFY(m_move->start(at.games, at.fast, true));
+        landAllButFlat();
+        landSent();
+        QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
+        QCOMPARE(QFile::exists(at.games + u"/manual.pdf"), stays);
+        QCOMPARE(QFile::exists(at.fast + u"/manual.pdf"), !stays);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    void anotherServersFilesKeepTheSource_data()
+    {
+        QTest::addColumn<QString>("uses");
+        QTest::addColumn<bool>("stays");
+        QTest::newRow("nothing there") << QStringLiteral("src/Unrelated") << false;
+        QTest::newRow("the same folder") << QStringLiteral("src/Album") << true;
+    }
+
+    // C85 RC1: a source copy another saved server's torrent uses stays, as one of this server's
+    // would keep it (C61 FT6).
+    void anotherServersFilesKeepTheSource()
+    {
+        QFETCH(const QString, uses);
+        QFETCH(const bool, stays);
+        Copies at;
+        m_others = {onOther(at.disks.filePath(uses))};
+        lay(at);
+        const bool albumFirst =
+            m_move->job()->entry(QStringLiteral("c1"))->step == MoveJob::Step::Pointing;
+        for (const bool album : {albumFirst, !albumFirst})
+            passCopy(at,
+                     album ? QStringLiteral("c1") : QStringLiteral("k1"),
+                     album ? QStringLiteral("Album") : QStringLiteral("Single"));
+        QTRY_VERIFY(!QFile::exists(at.src + u"/Single/f.bin"));
+        const auto line = [this]() {
+            return m_move->band().value(QStringLiteral("line")).toString();
+        };
+        if (stays) {
+            QTRY_VERIFY(line().contains(QStringLiteral("1 copy stays: another torrent seeds it")));
+            QVERIFY(QFile::exists(at.src + u"/Album/f.bin"));
+        } else {
+            QTRY_VERIFY(!QFile::exists(at.src + u"/Album/f.bin"));
+        }
         m_probe = nullptr;
         m_engine->setClient(nullptr);
     }

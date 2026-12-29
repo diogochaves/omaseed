@@ -4824,6 +4824,26 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   known content paths in a small file, written rarely, and a delete, a folder move's carry and a source
   delete count them as owned. The ticks of C15 M17 and C61 FT4 stay on. Where a saved server has no list
   yet and its folders may be the same ones, the ticks start off, with a line naming that server.
+  The store and who owns a file built 2026-12-29 (`OtherLibraries`). Assumed:
+  - Kept: the save folders and the names of the torrents' content in them, no torrent's name nor
+    tracker. An incomplete one's both places, a move's both ends. For a torrent with no folder of its
+    own its file list, by its hash, read once a session; until then it may use all of its folder.
+    `~/.config/omaseed/libraries/<server id>.json`, 0600, about 200 KB for 3,500 torrents.
+  - Written only when it changed: after the first full list, at most every 5 minutes, on leaving the
+    server and on quitting. A server not saved (the environment's) isn't kept.
+  - Paths are this machine's, through that server's own path map, once its disks were seen here (C14
+    E11); seen once at an address, they stay seen. Only those are owners, compared by place (C68 FP1),
+    never by the server's text. Elsewhere nothing is owned: that server is "can't be ruled out"
+    when it is on the same machine, or both reach this one, and has content of the same name.
+  - A server with no list is "can't be ruled out" by the same rule of machines. Another machine's,
+    with no path map, never is.
+  - Another address, engine, daemon or path map is another server: its old list isn't used. Two
+    entries of one server (the same port, two names of this computer) aren't two users of a file.
+  - The same torrent on two servers is two owners. A torrent whose files another server uses is
+    removed without them, as one of this server's would keep it (C56 RF2, C68 FP5).
+  - Out of date, a list only keeps a file too many until that server is visited again. A torrent added
+    there since by another program isn't known.
+  - Not covered: moving the torrents themselves, which takes their files from the other server.
 - **RC2** (#409; completes C74 IM6). A Deluge import's link is paused once its details arrive, and its
   renames are sent only if nothing was downloaded yet. Where that can't be known, C74 IM6's rule holds:
   the renames aren't sent, and the strip says so.

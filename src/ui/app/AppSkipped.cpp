@@ -284,7 +284,8 @@ FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
     input.contentLocal = m_freeSpace.localPathFor(torrent.contentPath);
     // Board 26's guard: what every other torrent of the library uses, and the folders all of
     // it is in, to compare by where they really are (C68, #398).
-    const QList<OwnershipTorrent> users = fileUsers(m_engine->torrents(), filesAlsoAt());
+    const QList<OwnershipTorrent> users =
+        fileUsers(m_engine->torrents(), filesAlsoAt(), otherUsers());
     QSet<QString> seen;
     const auto addFolder = [this, &input, &seen](const QString &serverPath) {
         if (serverPath.isEmpty() || seen.contains(serverPath))
@@ -294,6 +295,16 @@ FreeSkippedJob::Input App::freeInputFor(const Torrent &torrent) const
             input.folders.append(local);
     };
     for (const OwnershipTorrent &other : users) {
+        if (!other.otherServer.isEmpty()) { // its paths are this machine's (C85 RC1)
+            if (!seen.contains(other.savePath))
+                input.folders.append(other.savePath);
+            seen.insert(other.savePath);
+            if (!other.filesKnown)
+                input.sharedRoots.append(other.contentPath);
+            for (const OwnershipFile &file : other.files)
+                input.sharedRoots.append(other.savePath + QLatin1Char('/') + file.path);
+            continue;
+        }
         addFolder(other.savePath);
         // Content outside the save path (the incomplete folder): the folder it is in.
         const QString content = SharedData::normalize(other.contentPath);

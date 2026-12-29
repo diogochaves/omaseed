@@ -2929,7 +2929,10 @@ void MoveController::deleteSourceOf(const QString &hash)
     };
     // FT3: who owns what, read again now: the library as it is after the re-point, with the
     // file lists of the torrents that could own something there.
-    auto read = std::make_shared<OwnershipRead>(m_hooks.engine->torrents(), m_job->filesAlsoAt());
+    auto read = std::make_shared<OwnershipRead>(
+        m_hooks.engine->torrents(),
+        m_job->filesAlsoAt(),
+        m_hooks.otherUsers ? m_hooks.otherUsers() : QList<core::OwnershipTorrent>());
     QPointer<MoveController> self(this);
     const QString server = m_serverId;
     const auto run = [self, server, read, hash, from, to, used, files, localFor, bounds, keep]() {

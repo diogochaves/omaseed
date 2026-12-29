@@ -1,0 +1,144 @@
+#pragma once
+
+// OtherLibraries — where each saved server's torrents have their files, as last seen (DECISIONS
+// C85 RC1, #400). omaseed knows the torrents of the server it is on; two saved servers may save in
+// the same folders, and a file only the other one uses must count as used. So each server's
+// content paths are kept in `~/.config/omaseed/libraries/<server id>.json` (0600), and users()
+// gives the other servers' torrents to whatever asks who uses a file (FileOwnership,
+// app::fileUsers).
+//
+// - Kept: the save folders, and in each the top names of the torrents' content; for a torrent with
+// no
+//   folder of its own (its content is its save folder) its file list, by its hash. Both ends
+//   of a move under way, and both places of a download in an incomplete folder. No tracker, no
+//   torrent's name.
+// - `here`: this machine's paths, through that server's own path map, once its disks were seen here
+//   (FreeSpaceProbe). `there`: as the server writes them, where they weren't. Only `here` is ever
+//   an owner: a folder of another machine says nothing of one here. unsure() says when that
+//   can't be told.
+// - It is the last known list. A torrent gone since only keeps a file that could have gone; one
+// added
+//   since by another program isn't known. `at` is when it was read.
+// - Another address, engine, daemon or path map is another server: its list isn't used (address()).
+// - A file is written only when what is in it changed, off the main thread; App decides when.
+//
+// Main thread only; users() gives plain data, safe to hand to a worker.
+
+#include "core/FileOwnership.hpp"
+#include "core/Server.hpp"
+
+#include <QDateTime>
+#include <QHash>
+#include <QList>
+#include <QMap>
+#include <QString>
+#include <QStringList>
+#include <QThreadPool>
+
+#include <optional>
+
+namespace omaseed::core {
+
+class FreeSpaceProbe;
+class TorrentModel;
+
+class OtherLibraries
+{
+public:
+    /// A torrent whose content is its save folder itself.
+    struct Rootless
+    {
+        QStringList here;  ///< the folders, on this machine
+        QStringList there; ///< those not seen here
+        QStringList files; ///< under each of them
+        bool listed = false;
+
+        bool operator==(const Rootless &other) const = default;
+    };
+
+    struct Library
+    {
+        QString address; ///< address() of the server it was read from
+        QDateTime at;
+        bool seesDisks = false;          ///< that server's disks were seen here once
+        QMap<QString, QStringList> here; ///< folder → the contents in it, below it
+        QMap<QString, QStringList> there;
+        QMap<QString, Rootless> rootless; ///< by hash
+
+        bool sameFiles(const Library &other) const;
+    };
+
+    /// A saved server that may have files here, and nothing says whether.
+    struct Unsure
+    {
+        enum class Why {
+            NoList, ///< never read at this address
+            Unseen, ///< it has content of these names, in folders this machine can't place
+        };
+        QString id;
+        QString name;
+        Why why = Why::NoList;
+        QDateTime at; ///< its list's; invalid without one
+    };
+
+    explicit OtherLibraries(QString folder = defaultFolder());
+    ~OtherLibraries();
+    OtherLibraries(const OtherLibraries &) = delete;
+    OtherLibraries &operator=(const OtherLibraries &) = delete;
+
+    static QString defaultFolder();
+    QString pathFor(const QString &id) const;
+
+    /// What tells one server from another in its file: its address, engine and daemon, and its path
+    /// map while maps are on. Not its name nor its login.
+    static QString address(const Server &server, bool mapEnabled);
+    /// Whether two saved entries are one server, by two names of this computer or by the same one:
+    /// it isn't another user of its own files.
+    static bool isSameServer(const Server &a, const Server &b);
+
+    /// `torrents` as they are now. `alsoAt`: MoveJob::filesAlsoAt. `lists`: the file lists of
+    /// the rootless ones read so far, by hash; one not there keeps `before`'s. `before`: the
+    /// list there was (find()): disks it saw stay seen, whatever `probe` reads now.
+    static Library read(const TorrentModel *torrents,
+                        const QHash<QString, QStringList> &alsoAt,
+                        const FreeSpaceProbe &probe,
+                        const Server &server,
+                        bool mapEnabled,
+                        const QHash<QString, QStringList> &lists,
+                        const Library *before,
+                        const QDateTime &at);
+
+    /// The list of `server`, or nullptr without one for it as it is saved now.
+    const Library *find(const Server &server, bool mapEnabled);
+    /// `library` is the server's now; written only when it changed.
+    void keep(const QString &id, const Library &library);
+    /// The server was removed: its list and its file go.
+    void forget(const QString &id);
+
+    /// The torrents of every server of `saved` but `current`, where they are on this machine: each
+    /// with a `hash` of its own, never one of the current server's, and `otherServer` its server's
+    /// name.
+    QList<OwnershipTorrent>
+    users(const Server &current, const QList<Server> &saved, bool mapEnabled);
+
+    /// The servers of `saved` that may use `paths` (the current server's, as it writes them: the
+    /// content of what is deleted, the folder moved and the loose files in it) though users()
+    /// can't say so. `currentSeen`: this machine sees the current server's disks. A server on
+    /// another machine, with nothing of it here, is never one.
+    QList<Unsure> unsure(const Server &current,
+                         bool currentSeen,
+                         const QList<Server> &saved,
+                         bool mapEnabled,
+                         const QStringList &paths);
+
+    /// Waits for the files being written.
+    void waitForWrites() { m_writer.waitForDone(); }
+
+private:
+    /// nullopt once looked for and not there.
+    QHash<QString, std::optional<Library>> m_libraries;
+    QString m_folder;
+    QThreadPool m_writer; ///< one thread: one server's files are written in order
+};
+
+} // namespace omaseed::core

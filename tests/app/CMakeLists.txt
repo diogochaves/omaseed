@@ -433,6 +433,13 @@ omaseed_add_test(tst_app_ownershipread
     LIBRARIES omaseed::app omaseed::core Qt6::Network
 )
 
+# DECISIONS C85 RC1 (#400): two saved servers whose torrents use the same files: a delete and
+# "Free the space…" on the one keep them.
+omaseed_add_test(tst_app_otherservers
+    SOURCES tst_app_otherservers.cpp
+    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+)
+
 # DECISIONS C60 BZ1 (#328, A3): the drives under the active torrents, on the three engines'
 # fakes and A1's fixture sysfs.
 omaseed_add_test(tst_app_drives
