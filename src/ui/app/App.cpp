@@ -3694,9 +3694,13 @@ bool App::removeServer(const QString &id)
         return false;
     }
     qInfo().noquote() << QStringLiteral("server removed: %1").arg(id);
+    const std::optional<Server> next = m_servers->defaultServer();
+    // #403: one switch, not a teardown and then one: what the removed server's end says stays.
+    if (wasLive && next && !m_demoMode)
+        return setDefaultServer(next->id);
     if (wasLive) {
-        // Same teardown as a switch: nothing of the removed server may keep running, reach
-        // the next one, or stay on screen when there is no next one.
+        // Same teardown as a switch: nothing of the removed server may keep running or stay on
+        // screen when there is no next one.
         beginServerSession();
         m_engine->stop();
         m_engine->setClient(nullptr);
@@ -3711,7 +3715,6 @@ bool App::removeServer(const QString &id)
         m_hasServer = false;
         m_server = Server();
         updateTray();
-        const std::optional<Server> next = m_servers->defaultServer();
         if (next)
             setDefaultServer(next->id);
     }

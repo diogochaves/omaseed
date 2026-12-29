@@ -150,6 +150,7 @@ private slots:
     void aCopyAskedIntoOneServerIsNotOfferedToAnother();
     void aMoveWaitingForItsListEndsWithItsServer();
     void aMoveWaitingForItsListEndsWithAnEdit();
+    void aServersRemovalSaysTheMoveItEnded();     // #403
     void aNewNameKeepsWhatRuns();                 // C85 RC5
     void aNewNameKeepsAMoveWaitingForItsList();   // C85 RC5
     void anythingButTheNameEndsTheSession_data(); // C85 RC5
@@ -623,6 +624,26 @@ void TestAppTransferSwitch::aMoveWaitingForItsListEndsWithAnEdit()
     QTRY_VERIFY_WITH_TIMEOUT(m_second->posts.contains("torrents/setLocation"), 3000);
     QCOMPARE(said.value(QStringLiteral("line")).toString(),
              QStringLiteral("the server was switched"));
+    app.engine()->stop();
+}
+
+// #403: the server on show is removed: the next one comes on show, and the strip about the move
+// that ended with it was gone at once.
+void TestAppTransferSwitch::aServersRemovalSaysTheMoveItEnded()
+{
+    m_first->present = m_second->present = true;
+    m_first->checking = m_second->checking = false;
+    App app;
+    QVERIFY(startOnFirst(app));
+    QTRY_COMPARE_WITH_TIMEOUT(app.torrents()->count(), 1, 5000);
+    m_first->server.hold = true;
+    QVERIFY(app.move()->startSelection(
+        {m_first->hash}, QStringLiteral("/data/elsewhere"), QStringLiteral("oneFolder")));
+    QVERIFY(app.removeServer(m_firstId));
+    QCOMPARE(app.serverId(), m_secondId);
+    QTRY_VERIFY_WITH_TIMEOUT(app.engine()->globalState()->connected(), 5000);
+    QCOMPARE(app.outcomes()->current().value(QStringLiteral("headline")).toString(),
+             QStringLiteral("Single.bin didn't move"));
     app.engine()->stop();
 }
 

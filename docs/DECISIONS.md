@@ -5042,3 +5042,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **LK6** (completes LK2; #421). A magnet is known by either of its hashes: a hybrid's link and one by its v1
   hash alone wait for each other. A link by the v1 hash and one by the v2 can't be told to be one torrent.
   A hybrid that waited for the v1 link's list still stops once its own is in (C5 D5).
+
+## C91 — What a switch cut off says (#403; assumed 2026-12-29)
+
+- **CU1** (completes C70 SS2). Removing the server on show with another one saved is one switch to it, not an
+  end and then a switch: what ended with the removed server is said on the next one, as after a switch.

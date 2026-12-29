@@ -110,6 +110,8 @@ before it will tag a release.
 - Giving the server you are on another name no longer ends what runs there: an import, a move that waits for
   its list, an agent's plan. They go on, under the new name. Saving another server no longer clears the last
   action's strip, nor stops a torrent being created.
+- With the server you are on removed while a move waited for its list, the strip that said the move didn't
+  happen went away at once. It now stays, as after a switch.
 
 ## v0.30.2 — 2026-12-23
 
