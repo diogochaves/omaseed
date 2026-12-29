@@ -961,6 +961,43 @@ private slots:
         QCOMPARE(m_job->state(), MoveJob::State::Done);
     }
 
+    void aSharerInErrorFailsWhereItCannotBeChecked_data()
+    {
+        QTest::addColumn<bool>("later");
+        QTest::newRow("as the first lands") << false;
+        QTest::newRow("while it waits its turn") << true;
+    }
+    void aSharerInErrorFailsWhereItCannotBeChecked()
+    {
+        // Deluge never ends such a check (research/294-locate (5)): failed as C55 SF2 says,
+        // left as it was. One that isn't in error goes as anywhere.
+        QFETCH(const bool, later);
+        m_job->setChecksInError(false);
+        if (!later) {
+            pairMoved();
+        } else {
+            m_library.add(1, kMiB);
+            m_library.add(2, 3 * kMiB);
+            m_library.add(3, 2 * kMiB);
+            poll();
+            probePair(1);
+            QVERIFY(m_job->startJson(copyPlan({3}, {1, 2}), QStringLiteral("home")));
+            pointCopy(3);
+            m_library.land(1);
+            poll();
+            QVERIFY(m_job->entry(hashOf(2))->rejoins);
+            m_library.state(2, QStringLiteral("error"));
+            checkingPoll(3, 0.9);
+            stoppedPoll(3);
+        }
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Failed);
+        QCOMPARE(m_job->entry(hashOf(2))->causeKey, QStringLiteral("filesGone"));
+        QCOMPARE(m_job->entry(hashOf(2))->reason, QStringLiteral("its files are gone"));
+        QVERIFY(!m_stopped.contains(QStringList({hashOf(2)})));
+        QCOMPARE(m_pointed.size(), later ? 1 : 0);
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+    }
+
     void aJournalFromBeforeLeavesNoSharerStopped()
     {
         // v0.30.2 wrote no word of a waiting one's running, and its pair took the files while

@@ -256,6 +256,9 @@ public:
     {
         m_sharersProbe = std::move(probe);
     }
+    /// Whether the engine can check a torrent in error at all. Deluge can't (it sits in Checking
+    /// for good, research/294-locate (5)): the second of a pair fails there as C55 SF2 ruled.
+    void setChecksInError(bool can) { m_checksInError = can; }
     void setLowDiskThreshold(qint64 bytes) { m_lowDiskThreshold = bytes; }
     /// The server's engine by name, for a torrent it didn't take ("Transmission didn't take
     /// it"); "" is qBittorrent.
@@ -544,6 +547,7 @@ private:
     qint64 m_lowDiskThreshold = 2LL * 1024 * 1024 * 1024;
     QString m_engineName;
     int m_ahead = 3;
+    bool m_checksInError = true;
     QString m_filePath;
 
     State m_state = State::Idle;

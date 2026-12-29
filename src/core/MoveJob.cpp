@@ -884,7 +884,7 @@ bool MoveJob::filesGone(Entry &entry)
         entry.sends == 0 && m_sourceProbe ? m_sourceProbe(entry.hash, entry.from) : QString();
     if (why.isEmpty())
         return false;
-    if (takenByThisMove(entry)) {
+    if (takenByThisMove(entry) && (m_checksInError || !inError(m_torrents->torrent(entry.hash)))) {
         // #402: pumpCopies() points it at them; no file is its own to delete.
         entry.rejoins = true;
         entry.useCopy = true;
@@ -916,8 +916,13 @@ void MoveJob::pumpCopies()
             (next == nullptr || entry.bytes < next->bytes))
             next = &entry;
     }
-    if (next != nullptr)
-        sendCopy(*next);
+    if (next == nullptr)
+        return;
+    sendCopy(*next);
+    if (next->step == Step::Failed) {
+        settle();
+        pumpCopies();
+    }
 }
 
 void MoveJob::sendCopy(Entry &entry)
@@ -926,6 +931,13 @@ void MoveJob::sendCopy(Entry &entry)
     if (entry.sends == 0 && !entry.rejoins)
         entry.wasRunning = isRunningNow(entry.hash);
     if (entry.sends == 0 && entry.rejoins) {
+        // It may have gone into error while it waited its turn.
+        if (!m_checksInError && inError(m_torrents->torrent(entry.hash))) {
+            const QString why = m_sourceProbe ? m_sourceProbe(entry.hash, entry.from) : QString();
+            failGone(entry,
+                     why.isEmpty() ? tr("its copy in %1 couldn't be checked").arg(entry.to) : why);
+            return;
+        }
         if (!tellRan(entry))
             return; // onRanResult() goes on
     }

@@ -158,8 +158,10 @@ void MoveFeed::setFeatures(const EngineFeatures &features)
     m_showsAtOnce = features.movesShowAtOnce && m_failures == Failures::Torrent;
     if (!m_showsAtOnce)
         m_unseen.clear();
-    if (!m_job.isNull())
+    if (!m_job.isNull()) {
         m_job->setAhead(m_holdsAnswers ? kAheadHolding : kAhead);
+        m_job->setChecksInError(!features.pausesOnError);
+    }
     watch();
 }
 

@@ -25,6 +25,7 @@ before it will tag a release.
   downloading the same files move too, and go on downloading. A second one in error by then was called
   moved with no check, and stayed in error; it is checked as well.
   The second runs again unless you stopped it, even while it waited for the first.
+  On Deluge, which can't check a torrent in error, a second one in error still fails.
 - On Transmission with its default folder missing (a drive not mounted, for example), a new move went
   without a look at the names where it goes, and one that waited its turn was dropped. Both are now
   checked at the destination, where omaseed can tell that it is the server's own folder: a torrent
