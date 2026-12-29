@@ -127,7 +127,70 @@ private Q_SLOTS:
     void theHoldOutlivesARestart();
     void aRefusedStopForgetsAMaybeLandedOneKeeps();
     void whatCantBeSent();
+    void whatOmaseedStoppedIsHeldButLeftToItsOwner();
+    void oneKnownToBeStoppedIsNotHeld();
 };
+
+// DECISIONS C88 PE1: a torrent under a check of omaseed's (qBittorrent lists it as running) is
+// held, without the stop that would cut its check, and the resume leaves its start to the check.
+void TestPauseHold::whatOmaseedStoppedIsHeldButLeftToItsOwner()
+{
+    FakeServer server;
+    FakeQbt qbt(server);
+    qbt.torrents.insert(QStringLiteral("aa"), {});
+    qbt.torrents.insert(QStringLiteral("bb"), {});
+    qbt.torrents.insert(QStringLiteral("cc"), {true, false}); // stopped, its check not asked yet
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    PauseHold hold;
+    hold.setClient(&client);
+    hold.setServer(QStringLiteral("public"));
+    QStringList owned = list({"bb", "cc"});
+    hold.setOwned([&owned]() { return owned; });
+    QSignalSpy paused(&hold, &PauseHold::paused);
+    QSignalSpy resumed(&hold, &PauseHold::resumed);
+
+    QVERIFY(hold.pause());
+    QTRY_COMPARE(paused.count(), 1);
+    QCOMPARE(paused.at(0).at(0).toInt(), 3);
+    QCOMPARE(qbt.stops, QList<QStringList>{list({"aa"})});
+    QCOMPARE(hold.hashes(), list({"aa", "bb", "cc"}));
+    // The check of one read short: it leaves the hold.
+    owned = list({"cc"});
+    hold.release(list({"bb"}));
+    QCOMPARE(hold.hashes(), list({"aa", "cc"}));
+    qbt.torrents[QStringLiteral("bb")].stopped = true;
+
+    QVERIFY(hold.resume());
+    QTRY_COMPARE(resumed.count(), 1);
+    QCOMPARE(qbt.starts, QList<QStringList>{list({"aa"})});
+    QVERIFY(!hold.held());
+
+    // Nothing else runs: it is a pause all the same.
+    qbt.torrents[QStringLiteral("aa")].stopped = true;
+    QVERIFY(hold.pause());
+    QTRY_COMPARE(paused.count(), 2);
+    QCOMPARE(hold.hashes(), list({"cc"}));
+    QCOMPARE(qbt.stops.size(), 1);
+}
+
+void TestPauseHold::oneKnownToBeStoppedIsNotHeld()
+{
+    FakeServer server;
+    FakeQbt qbt(server);
+    qbt.torrents.insert(QStringLiteral("aa"), {});
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    PauseHold hold;
+    hold.setClient(&client);
+    hold.setServer(QStringLiteral("public"));
+    hold.setStopped([](const QString &) { return true; });
+    QSignalSpy paused(&hold, &PauseHold::paused);
+    QVERIFY(hold.pause());
+    QTRY_COMPARE(paused.count(), 1);
+    QVERIFY(!hold.held());
+    QVERIFY(qbt.stops.isEmpty());
+}
 
 void TestPauseHold::pauseHoldsWhatRunsAndResumeStartsExactlyThose()
 {

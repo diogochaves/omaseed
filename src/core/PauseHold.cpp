@@ -128,6 +128,25 @@ void PauseHold::setEntry(const QString &server, const Entry &entry)
     Q_EMIT changed();
 }
 
+QSet<QString> PauseHold::owned() const
+{
+    const QStringList hashes = m_owned ? m_owned() : QStringList();
+    QSet<QString> out;
+    for (const QString &hash : hashes)
+        out.insert(hash.toLower());
+    return out;
+}
+
+void PauseHold::release(const QStringList &hashes)
+{
+    Entry left = entry(m_server);
+    const qsizetype before = left.hashes.size();
+    for (const QString &hash : hashes)
+        left.hashes.remove(hash.toLower());
+    if (left.hashes.size() != before)
+        setEntry(m_server, left);
+}
+
 void PauseHold::finish()
 {
     m_busy = false;
@@ -156,10 +175,13 @@ void PauseHold::pauseListed(const QString &server, const QList<RunningTorrent> &
 {
     Entry after = entry(server);
     QSet<QString> stopping;
-    QSet<QString> added;
+    const QSet<QString> owned = this->owned();
+    // They run once their check is over, whatever the server says of them now.
+    QSet<QString> added = owned - after.hashes;
+    after.hashes += owned;
     for (const RunningTorrent &torrent : running) {
         const QString hash = torrent.hash.toLower();
-        if (hash.isEmpty())
+        if (hash.isEmpty() || owned.contains(hash) || (m_stopped && m_stopped(hash)))
             continue;
         stopping.insert(hash);
         if (!after.hashes.contains(hash))
@@ -170,33 +192,34 @@ void PauseHold::pauseListed(const QString &server, const QList<RunningTorrent> &
         else
             after.forced.remove(hash);
     }
+    // Held before the stop is sent, so a crash between the two can't lose them.
+    if (!stopping.isEmpty() || !added.isEmpty())
+        setEntry(server, after);
     if (stopping.isEmpty()) {
         finish();
-        Q_EMIT paused(0, QString());
+        Q_EMIT paused(int(owned.size()), QString());
         return;
     }
-
-    // Held before the stop is sent, so a crash between the two can't lose them.
-    setEntry(server, after);
     const QStringList hashes = sorted(stopping);
-    m_client->stop(hashes)->then(
-        this, [this, server, added, count = int(hashes.size())](const Result<Done> &result) {
-            if (result.isError()) {
-                if (refused(result.error().kind())) {
-                    Entry back = entry(server);
-                    back.hashes -= added;
-                    back.forced -= added;
-                    setEntry(server, back);
-                }
-                finish();
-                Q_EMIT paused(0, result.error().toString());
-                return;
-            }
-            m_sinceStop.start();
-            m_stoppedOn = server;
-            finish();
-            Q_EMIT paused(count, QString());
-        });
+    m_client->stop(hashes)->then(this,
+                                 [this, server, added, count = int(hashes.size() + owned.size())](
+                                     const Result<Done> &result) {
+                                     if (result.isError()) {
+                                         if (refused(result.error().kind())) {
+                                             Entry back = entry(server);
+                                             back.hashes -= added;
+                                             back.forced -= added;
+                                             setEntry(server, back);
+                                         }
+                                         finish();
+                                         Q_EMIT paused(0, result.error().toString());
+                                         return;
+                                     }
+                                     m_sinceStop.start();
+                                     m_stoppedOn = server;
+                                     finish();
+                                     Q_EMIT paused(count, QString());
+                                 });
 }
 
 bool PauseHold::resume()
@@ -227,7 +250,8 @@ void PauseHold::askStopped(const QString &server)
 
 void PauseHold::resumeListed(const QString &server, const QStringList &stopped)
 {
-    const Entry holding = entry(server);
+    Entry holding = entry(server);
+    holding.hashes -= owned(); // not ours to start; forgotten with the rest
     // A stop of ours still landing (see the header): ask again in a moment rather than skip.
     if (m_stoppedOn == server && m_sinceStop.isValid() && m_sinceStop.elapsed() < m_settleMs) {
         QSet<QString> stoppedSet;

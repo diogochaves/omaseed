@@ -23,6 +23,12 @@
 // doesn't read stopped yet, and only then skips it. App sets the window per engine; 0 (none)
 // for qBittorrent, whose stop has landed when it answers.
 //
+// What omaseed stopped itself and is to start (setOwned: a check under way, DECISIONS C88 PE1) is
+// held with the rest, but neither stopped again (that would cut its check) nor started by the
+// resume: whoever stopped it starts it once the hold is gone, or takes it out (release()). One
+// known to be stopped under what it reads (setStopped: qBittorrent lists a stopped torrent as
+// running while it is checked) isn't held.
+//
 // Per server: the store keeps `{ "<server id>": { "hashes": [...], "forced": [...] } }`; App
 // writes it to state.json, so a hold outlives a restart. A reply is booked to the server the
 // call was made on, whatever server omaseed is on when it comes.
@@ -36,6 +42,8 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+
+#include <functional>
 
 namespace omaseed::core {
 
@@ -68,6 +76,14 @@ public:
     /// Every server's held torrents, as state.json keeps them.
     QJsonObject store() const { return m_store; }
     void setStore(const QJsonObject &store);
+
+    void setOwned(std::function<QStringList()> owned) { m_owned = std::move(owned); }
+    void setStopped(std::function<bool(const QString &)> stopped)
+    {
+        m_stopped = std::move(stopped);
+    }
+    /// They are to stay stopped: the current server's hold forgets them.
+    void release(const QStringList &hashes);
 
     bool held() const { return count() > 0; }
     int count() const;
@@ -109,6 +125,7 @@ private:
         QSet<QString> forced;
     };
 
+    QSet<QString> owned() const;
     Entry entry(const QString &server) const;
     void setEntry(const QString &server, const Entry &entry);
     void finish();
@@ -121,6 +138,8 @@ private:
     QPointer<EngineClient> m_client;
     QJsonObject m_store;
     QString m_server;
+    std::function<QStringList()> m_owned;
+    std::function<bool(const QString &)> m_stopped;
     bool m_busy = false;
     int m_settleMs = 0;
     /// Since this hold's last stop was answered, and on which server.
