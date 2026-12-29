@@ -140,6 +140,10 @@ before it will tag a release.
   link itself, wrong for a hybrid or v2-only torrent. It now uses Deluge's link or says that it failed.
 - On Transmission and Deluge, the Files tab no longer lists a torrent's padding, invisible filler between its
   files, nor counts it, as on qBittorrent.
+- A torrent whose files were renamed in a chain (01 to 02, 02 to 03), or traded names, came into qBittorrent
+  from an import with some of the names refused, and stayed stopped. All its names now go back. Where
+  omaseed can't see the server's disks it leaves those names alone and says so: the renames could have
+  put one file over another.
 
 ## v0.30.2 — 2026-12-23
 

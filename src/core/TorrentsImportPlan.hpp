@@ -22,6 +22,7 @@
 
 #include "core/LibraryCrossing.hpp"
 #include "core/PathMap.hpp"
+#include "core/RenameRun.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
 
@@ -177,6 +178,34 @@ public:
     /// `localBase` sees nothing and allows it.
     static bool
     renameWouldReplace(const QString &localBase, const QString &from, const QString &to);
+
+    /// `renamed`'s names chase each other or trade places (01 to 02, 02 to 03): one starts from the
+    /// name another gives (#410). On disk that name may well be the other's file.
+    static bool chained(const QList<TorrentRecord::Rename> &renamed);
+
+    /// What of `renamed` to send a qBittorrent that has the files as `current` (by index), in the
+    /// order to send it, or why not: `refused` when some would, or could, move another file or put
+    /// one over it. Those stay out, and so does what waits for their names. `localBase` as for
+    /// renameWouldReplace(); `blind`: none may go, whatever is seen.
+    struct NamesToSend
+    {
+        RenameRun::Moves moves;
+        bool refused = false;
+    };
+    static NamesToSend namesToSend(const QList<TorrentRecord::Rename> &renamed,
+                                   const QStringList &current,
+                                   const QString &localBase,
+                                   bool blind);
+
+    /// #410: a `record` with chained names, its files already under the new ones, is given a layout
+    /// (with or without the torrent's own folder) under which no name it starts from is on disk,
+    /// and its renames from there, one for each file: none then moves a file, and names that trade
+    /// places go too (research/410-names-already-there). Before its add; the same again for a later
+    /// run of it. False, and nothing changes, when no name chases another, when the files are there
+    /// under the .torrent's own names, when a name it would start from is taken, or when one of
+    /// `localBases` (its folder and its incomplete one, as this machine sees them) isn't seen.
+    static bool
+    startApart(TorrentRecord &record, const QByteArray &torrent, const QStringList &localBases);
 
     /// `record` as its .torrent (`torrent`) can take it, before anything of it is sent (#383).
     /// An older omaseed's export from a Deluge or a Transmission paired the padding they list

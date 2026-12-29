@@ -32,7 +32,10 @@
 // Renames never replace a file on the target's disk (#64, #67): where this
 // machine sees the server's folders (`localPathFor`), a rename whose old and new names are both
 // files there is not sent, and its torrent is never started. Elsewhere the renames are sent,
-// as the rename sheets do (#64: where the disk can't be seen, nothing new is said).
+// as the rename sheets do (#64: where the disk can't be seen, nothing new is said), but for names
+// that chase each other (01 to 02, 02 to 03), whose files are most likely there under the new ones
+// (#410). Those are added in the other layout, so that no name they start from is on disk
+// (TorrentsImportPlan::startApart).
 //
 // A journal (`Journal`, one file per server) records each torrent between its add and its
 // last step, saved before and after every batch (`Journal::sending`: an add whose answer never
@@ -201,6 +204,9 @@ private:
     /// #387: `m_plan.finish` without the torrents an unanswered add doesn't make the import's.
     void confirmSent();
     void followUps(int at);
+    /// `item`'s record as its .torrent can take it (#383), and as its files on disk let its names
+    /// go back (#410).
+    void fitRecord(const Item &item, const QByteArray &torrent);
     void moveQueue(int at);
     void startCheck();
     void poll();

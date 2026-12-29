@@ -1,8 +1,9 @@
 #include "core/RenamePlan.hpp"
 
+#include "core/RenameRun.hpp"
+
 #include <QHash>
 #include <QRegularExpression>
-#include <QSet>
 
 namespace omaseed::core {
 
@@ -141,35 +142,21 @@ RenamePlan RenamePlan::make(const QStringList &paths,
             row.status = RenameRow::Status::Collides;
     }
 
-    // Order the renames so each target is free when its turn comes: a rename waits while its
-    // target is still some other changing file's current path. What never frees up is a
-    // cycle, and collides.
-    QList<int> pending;
+    // Each target must be free when its turn comes; what never frees up collides.
+    QList<int> changed;
+    RenameRun::Moves moves;
     for (int i = 0; i < plan.m_rows.size(); ++i) {
-        if (plan.m_rows.at(i).status == RenameRow::Status::Changed)
-            pending.append(i);
+        if (plan.m_rows.at(i).status != RenameRow::Status::Changed)
+            continue;
+        changed.append(i);
+        moves.append({plan.m_rows.at(i).path, plan.m_rows.at(i).newPath});
     }
-    QSet<QString> occupied;
-    for (int i : std::as_const(pending))
-        occupied.insert(plan.m_rows.at(i).path);
-    QList<int> order;
-    bool moved = true;
-    while (!pending.isEmpty() && moved) {
-        moved = false;
-        for (auto it = pending.begin(); it != pending.end();) {
-            const RenameRow &row = plan.m_rows.at(*it);
-            if (occupied.contains(row.newPath)) {
-                ++it;
-                continue;
-            }
-            occupied.remove(row.path);
-            order.append(*it);
-            it = pending.erase(it);
-            moved = true;
-        }
-    }
-    for (int i : std::as_const(pending))
-        plan.m_rows[i].status = RenameRow::Status::Collides;
+    QList<int> stuck;
+    QList<int> order = RenameRun::order(moves, &stuck);
+    for (int &at : order)
+        at = changed.at(at);
+    for (const int at : std::as_const(stuck))
+        plan.m_rows[changed.at(at)].status = RenameRow::Status::Collides;
 
     for (const RenameRow &row : std::as_const(plan.m_rows)) {
         switch (row.status) {

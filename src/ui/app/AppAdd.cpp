@@ -10,6 +10,7 @@
 #include "core/MetadataLookup.hpp"
 #include "core/PrivateTrackers.hpp"
 #include "core/ProgramCheck.hpp"
+#include "core/RenameRun.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentFolderScan.hpp"
 #include "core/TorrentShapes.hpp"
@@ -894,7 +895,8 @@ void App::sendAddRename(const QString &id,
             const auto again = [=, this](int waitedNow) {
                 sendAddRename(id, renames, at, root, priorities, keepStopped, session, waitedNow);
             };
-            if (waitForRunsName(result.error(), moves, at, waited, again))
+            if (RenameRun::askAgain(
+                    this, result.error(), moves.first(at), moves.at(at), waited, again))
                 return;
             qWarning().noquote() << QStringLiteral("add: rename %1 -> %2 failed: %3")
                                         .arg(from, to, result.error().toString());

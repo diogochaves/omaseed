@@ -13,6 +13,7 @@
 #include "core/ProblemLog.hpp"
 #include "core/RemovedKeep.hpp"
 #include "core/RenamePlan.hpp"
+#include "core/RenameRun.hpp"
 #include "core/ServerLog.hpp"
 #include "core/SharedData.hpp"
 #include "core/StateFile.hpp"
@@ -82,8 +83,6 @@ App *s_defaultInstance = nullptr;
 
 /// docs/30 D7: how many commands the command palette lists first with nothing typed.
 constexpr qsizetype kRecentCommands = 5;
-/// How long a chained rename waits for the name an earlier one of its run gives up (#396).
-constexpr int kNameFreeWaitMs = 30 * 1000;
 
 /// "127.0.0.1:8081" — what the hero prints next to the server's name.
 QString hostPort(const QUrl &url)
@@ -5284,33 +5283,11 @@ void App::sendFileRename(const QString &serverId,
         const auto again = [=, this](int waitedNow) {
             sendFileRename(serverId, hash, moves, at, watchId, session, waitedNow);
         };
-        if (!runFailed && waitForRunsName(result.error(), moves, at, waited, again))
+        if (!runFailed &&
+            RenameRun::askAgain(this, result.error(), moves.first(at), moves.at(at), waited, again))
             return;
         stop(result.error().toString());
     });
-}
-
-bool App::waitForRunsName(const ApiError &error,
-                          const QList<std::pair<QString, QString>> &moves,
-                          int at,
-                          int waited,
-                          const std::function<void(int)> &again)
-{
-    // research/396-chained-renames: qBittorrent renames after its OK, and until then lists the name
-    // an earlier one of the run gives up and not the one it gives. Either may be a folder's.
-    if (error.kind() != ApiError::Kind::Conflict || waited >= kNameFreeWaitMs)
-        return false;
-    const auto within = [](const QString &path, const QString &name) {
-        return path == name || path.startsWith(name + QLatin1Char('/'));
-    };
-    const auto &[from, to] = moves.at(at);
-    if (std::none_of(moves.cbegin(), moves.cbegin() + at, [&](const auto &move) {
-            return within(to, move.first) || within(from, move.second);
-        }))
-        return false;
-    const int delay = std::clamp(waited, 50, 1000);
-    QTimer::singleShot(delay, this, [again, waited, delay]() { again(waited + delay); });
-    return true;
 }
 
 // --- end N1 ----------------------------------------------------------------------------------

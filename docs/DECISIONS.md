@@ -5110,3 +5110,20 @@ writes it, and its id for a hybrid or v2-only torrent is the v2 hash cut short, 
   that link has. omaseed makes none itself: from the id alone it can't tell which hash it would name. A daemon
   that refuses because it no longer has the torrent leaves it out, counted as deleted meanwhile; any other
   failure ends the export, as for every answer it can't get.
+
+## C93 — Names that chase each other, put back (#410; assumed 2026-12-29)
+
+A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on disk under the new names, so
+"02 to 03" would move the file that is 01's (`scripts/dev/research/410-names-already-there`).
+
+- **CN1** (completes C83 LF1). The order and the wait for a name to be let go are one piece of code (`RenameRun`)
+  for the rename sheet, the add sheet, an import into qBittorrent and an add again. What waits for the name
+  of a rename that was refused isn't waited for.
+- **CN2** (completes C9). An import into qBittorrent adds such a torrent in the other layout, with or without its
+  own folder, under which none of its names is on disk, and gives every file its name from there. No file is
+  moved, names that trade places go too, and a run cut halfway goes on from the names the server has.
+- **CN3** (completes C9). Files still under the .torrent's own names are renamed on disk, in order.
+- **CN4** (amends C9's "where the disk can't be seen the renames are sent", for these names alone). Where this
+  machine doesn't see the folder, or another's file has a name they would start from, and for a link, whose
+  layout is set before its names are known, the renames that could move another file aren't sent. The
+  torrent stays stopped and is named, in the words for a rename that would replace a file.

@@ -5,14 +5,18 @@
 
 #include "core/Bencode.hpp"
 #include "core/PathMap.hpp"
+#include "core/RenameRun.hpp"
 #include "core/TarArchive.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentsBackup.hpp"
+#include "core/engines/qbt/QbtClient.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/TorrentsExport.hpp"
 #include "core/engines/qbt/TorrentsImport.hpp"
 
 #include <QBuffer>
+#include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -31,9 +35,11 @@
 #include <utility>
 
 namespace bencode = omaseed::core::bencode;
+using omaseed::core::ApiError;
 using omaseed::core::EngineKind;
 using omaseed::core::PathMap;
 using omaseed::core::QbtEngine;
+using omaseed::core::RenameRun;
 using omaseed::core::TarArchive;
 using omaseed::core::TarReader;
 using omaseed::core::TarWriter;
@@ -161,6 +167,21 @@ QByteArray threeHashes()
     return QByteArray(32, '1') + QByteArray(32, '2') + QByteArray(32, '3');
 }
 
+/// A v1 .torrent named "Pack" of three files, "01", "02" and "03", one byte each.
+QByteArray packOfThree()
+{
+    bencode::List files;
+    for (const char *name : {"01", "02", "03"})
+        files.append(bencode::Value(bencode::Dict{
+            {"length", bencode::Value(qint64(1))},
+            {"path", bencode::Value(bencode::List{bencode::Value(QByteArray(name))})}}));
+    const bencode::Value info(bencode::Dict{{"files", bencode::Value(files)},
+                                            {"name", bencode::Value(QByteArray("Pack"))},
+                                            {"piece length", bencode::Value(qint64(16384))},
+                                            {"pieces", bencode::Value(QByteArray(20, 'p'))}});
+    return bencode::encode(bencode::Value(bencode::Dict{{"info", info}}));
+}
+
 /// What libtorrent checks before it loads a v2 .torrent, and qBittorrent's torrents/add with
 /// it (415 otherwise): each piece layer is ceil(length / piece length) hashes of its files.
 bool loadsLikeLibtorrent(const QByteArray &bytes)
@@ -284,6 +305,8 @@ public:
     std::function<QJsonObject(const QString &id, int poll)> checked;
     QStringList started;
     QStringList files; ///< what torrents/files answers
+    /// Takes a rename of (from, to): "" is its OK, anything else the words of a 409. None: OK.
+    std::function<QByteArray(const QString &, const QString &)> onRename;
     QByteArray preferences = R"({"save_path":"/d"})";
     QByteArray categories = "{}";
     std::function<void()> onAdd; ///< runs once, as an add arrives, before its answer
@@ -450,8 +473,16 @@ private:
                 return httpResponse(200, "OK", duplicates);
             return any ? httpResponse(200, "OK", "Ok.") : httpResponse(409, "Conflict", "Conflict");
         }
+        const QUrlQuery form(QString::fromUtf8(body));
+        if (onRename && path.endsWith(u"/torrents/renameFile")) {
+            const QByteArray no =
+                onRename(form.queryItemValue(QStringLiteral("oldPath"), QUrl::FullyDecoded),
+                         form.queryItemValue(QStringLiteral("newPath"), QUrl::FullyDecoded));
+            if (!no.isEmpty())
+                return httpResponse(409, "Conflict", no);
+        }
         if (!body.isEmpty())
-            posts.append({path.section(QLatin1Char('/'), -2), QUrlQuery(QString::fromUtf8(body))});
+            posts.append({path.section(QLatin1Char('/'), -2), form});
         return httpResponse(200, "OK", "");
     }
 
@@ -1977,6 +2008,187 @@ private Q_SLOTS:
                 skipped.append(form.queryItemValue(QStringLiteral("id"), QUrl::FullyDecoded));
         }
         QCOMPARE(skipped, QStringList({QStringLiteral("1")}));
+    }
+
+    // #410 (research/410-names-already-there): names that shift or trade places. qBittorrent does a
+    // rename after its OK, and moves the file that has the old name: with the files already under
+    // their new names, 02 to 03 would take 01's file there.
+    void chainedNamesGoBack_data()
+    {
+        QTest::addColumn<QStringList>("to");     // the names 01, 02 and 03 had
+        QTest::addColumn<QStringList>("onDisk"); // what is there: a file's bytes, then its name
+        QTest::addColumn<bool>("seen");
+        QTest::addColumn<bool>("sent"); // the names go back; if not, it stays stopped
+        QTest::addColumn<int>("some");  // how many go when not all do, or before a cut
+        const auto pack = [](const QStringList &names) {
+            QStringList out;
+            for (const QString &name : names)
+                out.append(QStringLiteral("Pack/") + name);
+            return out;
+        };
+        const QStringList chain = pack({"02", "03", "04"});
+        const QStringList swap = pack({"02", "01", "03"});
+        QTest::newRow("their first names on disk")
+            << chain << QStringList{"1 Pack/01", "2 Pack/02", "3 Pack/03"} << true << true << 0;
+        QTest::newRow("their new names on disk")
+            << chain << QStringList{"1 Pack/02", "2 Pack/03", "3 Pack/04"} << true << true << 0;
+        QTest::newRow("some of them on disk")
+            << chain << QStringList{"1 Pack/02"} << true << true << 0;
+        QTest::newRow("a swap") << swap << QStringList{"1 Pack/02", "2 Pack/01", "3 Pack/03"}
+                                << true << true << 0;
+        QTest::newRow("a swap, cut after one name")
+            << swap << QStringList{"1 Pack/02", "2 Pack/01", "3 Pack/03"} << true << true << 1;
+        // Another's file has a name they would start from without their folder.
+        QTest::newRow("no way round")
+            << chain << QStringList{"1 Pack/02", "2 Pack/03", "3 Pack/04", "x 02"} << true << false
+            << 0;
+        QTest::newRow("no way round, some on disk") << chain << QStringList{"1 Pack/02", "x 02"}
+                                                    << true << false << 1; // 03's, not there yet
+        QTest::newRow("a disk nobody sees")
+            << chain << QStringList{"1 Pack/02", "2 Pack/03", "3 Pack/04"} << false << false << 0;
+    }
+
+    void chainedNamesGoBack()
+    {
+        QFETCH(QStringList, to);
+        QFETCH(QStringList, onDisk);
+        QFETCH(bool, seen);
+        QFETCH(bool, sent);
+        QFETCH(int, some);
+        QTemporaryDir dir;
+        const QDir there(dir.filePath(QStringLiteral("d")));
+        QVERIFY(there.mkpath(QStringLiteral("Pack")));
+        QHash<QString, QString> before; // name -> bytes
+        for (const QString &one : std::as_const(onDisk)) {
+            const QString name = one.section(u' ', 1);
+            QFile file(there.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(one.left(1).toLatin1()) == 1);
+            before.insert(name, one.left(1));
+        }
+        const QByteArray bytes = packOfThree();
+        const TorrentFile parsed = TorrentFile::parse(bytes);
+        TorrentRecord r = record(parsed.torrentId(), QStringLiteral("/d"));
+        const QStringList first = TorrentsBackup::namesUnder(parsed, QStringLiteral("Original"));
+        for (int i = 0; i < first.size(); ++i) {
+            if (first.at(i) != to.at(i))
+                r.renamed.append({i, first.at(i), to.at(i)});
+        }
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        QVERIFY(writeExport(path, manifest(), {r}, bytes));
+        const auto contents = TorrentsBackup::read(path);
+        QVERIFY(contents.has_value());
+
+        FakeQbt server;
+        server.onAdd = [&] {
+            server.files = TorrentsBackup::namesUnder(
+                parsed, QString::fromUtf8(server.addFields.constLast().value("contentLayout")));
+        };
+        int renames = 0;
+        int cutAt = sent ? some : 0; // the run ends as this one is answered
+        std::function<void()> cut;
+        server.onRename = [&](const QString &from, const QString &name) -> QByteArray {
+            if (++renames == cutAt)
+                QTimer::singleShot(0, &server, cut);
+            if (server.files.contains(name))
+                return "The file already exists";
+            QTimer::singleShot(60, &server, [&, from, name] {
+                // libtorrent moves the file of the old name; over another, it fails (2.0.12 on).
+                if (QFile::exists(there.filePath(from)) &&
+                    !QFile::rename(there.filePath(from), there.filePath(name)))
+                    return;
+                server.files.replace(server.files.indexOf(from), name);
+            });
+            return {};
+        };
+        server.checked = [](const QString &, int) {
+            return QJsonObject{{QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                               {QStringLiteral("progress"), 1.0},
+                               {QStringLiteral("amount_left"), 0}};
+        };
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsImport::Options options;
+        options.pollMs = 20;
+        options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
+        options.localPathFor = [&](const QString &folder) {
+            return seen && folder == QLatin1String("/d") ? there.path() : QString();
+        };
+        TorrentsImport::Plan plan = TorrentsImport::plan(*contents, {});
+        if (cutAt > 0) {
+            TorrentsImport import(&client);
+            QSignalSpy finished(&import, &TorrentsImport::finished);
+            cut = [&import] { import.cancel(); };
+            import.start(*contents, plan, options);
+            QVERIFY(finished.wait(20000));
+            cutAt = 0;
+            QTest::qWait(100); // the one on its way lands
+            QVERIFY(server.files != to);
+            TorrentsImport::Here here;
+            here.ids = {r.id};
+            plan = TorrentsImport::plan(
+                *contents, here, TorrentsImport::Journal::load(options.journalPath));
+        }
+        TorrentsImport import(&client);
+        QSignalSpy finished(&import, &TorrentsImport::finished);
+        import.start(*contents, plan, options);
+        QVERIFY(finished.wait(20000));
+        const auto outcome = finished.constFirst().constFirst().value<TorrentsImport::Outcome>();
+        QVERIFY2(outcome.complete && outcome.errors.isEmpty(),
+                 qPrintable(outcome.errors.join(u"; ")));
+        QCOMPARE(outcome.refused, sent ? QStringList() : QStringList{r.name});
+        QCOMPARE(server.started, sent ? QStringList{r.id} : QStringList());
+        if (sent)
+            QTRY_COMPARE(server.files, to);
+        else
+            QCOMPARE(renames, some);
+        // The first names on disk are moved; new ones stay where they are, bytes and all.
+        QHash<QString, QString> after = before;
+        if (QTest::currentDataTag() == QByteArray("their first names on disk"))
+            after = {{to.at(0), QStringLiteral("1")},
+                     {to.at(1), QStringLiteral("2")},
+                     {to.at(2), QStringLiteral("3")}};
+        QHash<QString, QString> found;
+        QDirIterator walk(there.path(), QDir::Files, QDirIterator::Subdirectories);
+        while (walk.hasNext()) {
+            QFile file(walk.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            found.insert(there.relativeFilePath(file.fileName()),
+                         QString::fromUtf8(file.readAll()));
+        }
+        QCOMPARE(found, after);
+    }
+
+    // A name never freed (its rename failed on disk) is waited for once: what waits on it in
+    // turn is refused at once.
+    void aNameNeverFreedIsWaitedForOnce()
+    {
+        const RenameRun::Moves moves{{"3", "4"}, {"2", "3"}, {"1", "2"}, {"a", "b"}};
+        QStringList asked;
+        QStringList refused;
+        FakeQbt server;
+        server.onRename = [&](const QString &from, const QString &to) -> QByteArray {
+            asked.append(from);
+            return to == QLatin1String("3") || to == QLatin1String("2") ? "The file already exists"
+                                                                        : "";
+        };
+        QbtEngine engine;
+        engine.setBaseUrl(server.url());
+        bool over = false;
+        RenameRun::send(
+            this,
+            [&](const QString &from, const QString &to) {
+                return engine.client()->torrentsRenameFile(hashOf('a'), from, to);
+            },
+            moves,
+            [] { return true; },
+            [&](const RenameRun::Move &move, const ApiError &) { refused.append(move.first); },
+            [&] { over = true; },
+            400);
+        QTRY_VERIFY_WITH_TIMEOUT(over, 5000);
+        QCOMPARE(refused, QStringList({"2", "1"}));
+        QVERIFY(asked.count(QStringLiteral("2")) > 1);
+        QCOMPARE(asked.count(QStringLiteral("1")), 1);
+        QCOMPARE(asked.count(QStringLiteral("a")), 1);
     }
 
     // ---- what an export must hold (#389) -----------------------------------------------

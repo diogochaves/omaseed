@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QSet>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -364,6 +365,126 @@ bool TorrentsImportPlan::renameWouldReplace(const QString &localBase,
         return false;
     const RenameDisk disk(localBase, {});
     return disk.fileTaken(from) && disk.fileTaken(to);
+}
+
+namespace {
+
+QSet<QString> namesGiven(const QList<TorrentRecord::Rename> &renamed)
+{
+    QSet<QString> given;
+    for (const TorrentRecord::Rename &rename : renamed)
+        given.insert(rename.to);
+    return given;
+}
+
+/// A file is there under a name the .torrent gives and no rename does: the files haven't their new
+/// names yet.
+bool underFirstNames(const QList<TorrentRecord::Rename> &renamed, const RenameDisk &disk)
+{
+    const QSet<QString> given = namesGiven(renamed);
+    return std::any_of(renamed.cbegin(), renamed.cend(), [&](const TorrentRecord::Rename &rename) {
+        return !given.contains(rename.from) && disk.fileTaken(rename.from);
+    });
+}
+
+} // namespace
+
+bool TorrentsImportPlan::chained(const QList<TorrentRecord::Rename> &renamed)
+{
+    const QSet<QString> given = namesGiven(renamed);
+    return std::any_of(
+        renamed.cbegin(), renamed.cend(), [&given](const TorrentRecord::Rename &rename) {
+            return given.contains(rename.from);
+        });
+}
+
+TorrentsImportPlan::NamesToSend
+TorrentsImportPlan::namesToSend(const QList<TorrentRecord::Rename> &renamed,
+                                const QStringList &current,
+                                const QString &localBase,
+                                bool blind)
+{
+    RenameRun::Moves moves;
+    for (const TorrentRecord::Rename &rename : renamed) {
+        // Another name: done already, or not the file it was.
+        if (current.value(rename.index) == rename.from)
+            moves.append({rename.from, rename.to});
+    }
+    NamesToSend out;
+    QList<int> stuck;
+    const QList<int> order = RenameRun::order(moves, &stuck);
+    out.refused = !stuck.isEmpty();
+    QSet<QString> kept; // the names the refused ones don't give up
+    for (const int at : std::as_const(stuck))
+        kept.insert(moves.at(at).first);
+
+    const RenameDisk disk(localBase, {});
+    const QSet<QString> given = namesGiven(renamed);
+    const bool first = underFirstNames(renamed, disk);
+    QHash<QString, bool> after; // what the renames before have moved
+    const auto there = [&](const QString &name) { return after.value(name, disk.fileTaken(name)); };
+    for (const int at : order) {
+        const auto &[from, to] = moves.at(at);
+        // The file of that name is the other's, unless they are all under their first names.
+        const bool anothers = given.contains(from) && (disk.sees() ? there(from) && !first : true);
+        if (blind || anothers || kept.contains(to) || (there(from) && there(to))) {
+            out.refused = true;
+            kept.insert(from);
+            continue;
+        }
+        if (there(from)) {
+            after.insert(from, false);
+            after.insert(to, true);
+        }
+        out.moves.append(moves.at(at));
+    }
+    return out;
+}
+
+bool TorrentsImportPlan::startApart(TorrentRecord &record,
+                                    const QByteArray &torrent,
+                                    const QStringList &localBases)
+{
+    if (!chained(record.renamed) || localBases.isEmpty() || localBases.contains(QString()))
+        return false;
+    const TorrentFile parsed = TorrentFile::parse(torrent);
+    if (!parsed.isValid() || !parsed.multiFile)
+        return false;
+    const QString layout = record.layout == QLatin1String("NoSubfolder")
+                               ? QStringLiteral("Original")
+                               : QStringLiteral("NoSubfolder");
+    const QStringList first = TorrentsBackup::namesUnder(parsed, record.layout);
+    const QStringList apart = TorrentsBackup::namesUnder(parsed, layout);
+    QStringList wanted = first;
+    for (const TorrentRecord::Rename &rename : std::as_const(record.renamed)) {
+        if (first.value(rename.index) != rename.from)
+            return false;
+        wanted[rename.index] = rename.to;
+    }
+    for (const QString &base : localBases) {
+        const RenameDisk disk(base, {});
+        if (underFirstNames(record.renamed, disk) ||
+            std::any_of(apart.cbegin(), apart.cend(), [&disk](const QString &name) {
+                // A qBittorrent may add its ending to a file it hasn't whole.
+                return disk.fileTaken(name) || disk.fileTaken(name + QStringLiteral(".!qB"));
+            }))
+            return false;
+    }
+    QList<TorrentRecord::Rename> renamed;
+    RenameRun::Moves moves;
+    for (int i = 0; i < apart.size(); ++i) {
+        if (apart.at(i) == wanted.at(i))
+            continue;
+        renamed.append({i, apart.at(i), wanted.at(i)});
+        moves.append({apart.at(i), wanted.at(i)});
+    }
+    QList<int> stuck;
+    RenameRun::order(moves, &stuck);
+    if (!stuck.isEmpty())
+        return false;
+    record.layout = layout;
+    record.renamed = renamed;
+    return true;
 }
 
 namespace {

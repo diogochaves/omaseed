@@ -242,6 +242,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     RenameDisk.hpp
     RenamePlan.cpp
     RenamePlan.hpp
+    RenameRun.cpp
+    RenameRun.hpp
     RowWords.cpp
     RowWords.hpp
     ScopeSentence.cpp

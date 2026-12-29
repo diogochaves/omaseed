@@ -537,16 +537,13 @@ void TorrentsImport::next()
         for (const int i : std::as_const(m_plan.finish)) {
             const TorrentRecord &r = record(i);
             const QString stage = m_journal.stages.value(r.id);
-            if (!r.isMagnet())
-                TorrentsImportPlan::fit(
-                    m_contents.records[i],
-                    TorrentsBackup::torrentBytes(m_file.get(), m_contents, r.id),
-                    &m_outcome.errors);
             Item item;
             item.index = i;
             item.savePath = mapPath(r.savePath, m_options.rows);
             item.downloadPath = TorrentsImportPlan::incompleteFolder(r, m_options.rows);
             item.keepStopped = stage == QLatin1String("hold");
+            if (!r.isMagnet())
+                fitRecord(item, TorrentsBackup::torrentBytes(m_file.get(), m_contents, r.id));
             m_byId.insert(r.id, item);
             if (stage == QLatin1String("added"))
                 m_items.append(item);
@@ -607,7 +604,7 @@ void TorrentsImport::addBatch()
                 return fail(error);
             // A file exported before #71 may carry piece layers libtorrent refuses.
             bytes = TorrentFile::repairPieceLayers(bytes);
-            TorrentsImportPlan::fit(m_contents.records[i], bytes, &m_outcome.errors); // #383
+            fitRecord(item, bytes);
             const QStringList own = TorrentFile::parse(bytes).trackers();
             for (const QString &url : r.trackers) {
                 if (!own.contains(url))
@@ -932,6 +929,18 @@ void TorrentsImport::confirmSent()
         });
 }
 
+void TorrentsImport::fitRecord(const Item &item, const QByteArray &torrent)
+{
+    TorrentRecord &r = m_contents.records[item.index];
+    TorrentsImportPlan::fit(r, torrent, &m_outcome.errors);
+    if (!m_options.localPathFor)
+        return;
+    QStringList seen{m_options.localPathFor(item.savePath)};
+    if (!item.downloadPath.isEmpty())
+        seen.append(m_options.localPathFor(item.downloadPath));
+    TorrentsImportPlan::startApart(r, torrent, seen);
+}
+
 void TorrentsImport::followUps(int at)
 {
     const int generation = m_generation;
@@ -975,34 +984,25 @@ void TorrentsImport::followUps(int at)
         // theirs is there (#393).
         const bool blind = item.inHand && local.isEmpty();
         steps.append([this, id, names, local, blind, generation, &r](std::function<void()> go) {
-            QList<std::function<void(std::function<void()>)>> renames;
-            bool refused = false;
-            for (const TorrentRecord::Rename &rename : r.renamed) {
-                const QString now = names->value(rename.index);
-                if (now != rename.from)
-                    continue; // done already, or not the file it was
-                if (blind || renameWouldReplace(local, rename.from, rename.to)) {
-                    refused = true;
-                    continue;
-                }
-                renames.append([this, id, rename, generation](std::function<void()> on) {
-                    m_client->torrentsRenameFile(id, rename.from, rename.to)
-                        ->then(this, [this, on, generation, rename](const Result<QByteArray> &x) {
-                            if (!live(generation))
-                                return;
-                            if (x.isError())
-                                m_outcome.errors.append(QStringLiteral("rename %1: %2")
-                                                            .arg(rename.to, x.error().toString()));
-                            on();
-                        });
-                });
-            }
-            if (refused) {
+            const TorrentsImportPlan::NamesToSend send =
+                TorrentsImportPlan::namesToSend(r.renamed, *names, local, blind);
+            if (send.refused) {
                 m_byId[id].keepStopped = true;
                 if (!m_outcome.refused.contains(r.name))
                     m_outcome.refused.append(r.name);
             }
-            runSteps(renames, go);
+            RenameRun::send(
+                this,
+                [this, id](const QString &from, const QString &to) {
+                    return m_client->torrentsRenameFile(id, from, to);
+                },
+                send.moves,
+                [this, generation] { return live(generation); },
+                [this](const RenameRun::Move &move, const ApiError &error) {
+                    m_outcome.errors.append(
+                        QStringLiteral("rename %1: %2").arg(move.second, error.toString()));
+                },
+                go);
         });
     }
     if (!r.isMagnet() && !r.priorities.isEmpty()) {
