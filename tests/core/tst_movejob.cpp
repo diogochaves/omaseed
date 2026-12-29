@@ -1360,6 +1360,24 @@ private slots:
 
     // ---- DECISIONS C61: a copy already there (board 72 FT2, FT3, FT5, FT8; #330) ----------
 
+    void aCopyOfOneInErrorIsStoppedFirst()
+    {
+        // #415: qBittorrent never ends the check of one in error and not stopped. It wasn't
+        // running, so nothing starts it after (C20).
+        m_library.add(1, kMiB);
+        m_library.state(1, QStringLiteral("error"));
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        QCOMPARE(m_stopped, QList<QStringList>({{hashOf(1)}}));
+        QCOMPARE(m_pointed.size(), 1);
+        pointCopy(1);
+        checkingPoll(1, 0.9);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
+        QVERIFY(m_started.isEmpty());
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+    }
+
     void aCopyIsPointedCheckedAndStarted()
     {
         // FT2: no wave and no room: the move goes out as ever, the copies one at a time,

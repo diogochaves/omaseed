@@ -34,6 +34,10 @@ before it will tag a release.
   its size now, and the choice says "NAME keeps its own files".
 - A torrent deleted with its files just as its server's list came in could stay where it was, with
   nothing said. The list is now read and the delete goes on, keeping what other torrents use.
+- On qBittorrent, a torrent in error and not stopped, pointed at its files by an agent's `locate` or by
+  "download the rest there", stayed at "checking" for good. It is now checked there and runs again; one
+  you had stopped stays stopped. A move that uses a copy already there checks such a torrent too, and leaves
+  it stopped.
 
 ## v0.30.2 — 2026-12-23
 

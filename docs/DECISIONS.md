@@ -4883,3 +4883,10 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 
 - **LL1** (completes C56 RF2). A torrent the server's list didn't hold when a delete's check began, and holds
   when it ends, wasn't looked at: everything is read again with it, and the delete goes on from that.
+- **PE1** (completes C50 GT2). On qBittorrent, a torrent in error and not stopped is started once its re-point
+  and recheck were taken: its check never ends otherwise (research/415-point-in-error), and it then runs, as
+  one missing its files does. It isn't stopped first: qBittorrent loses a start sent during the check, and
+  "download the rest there" would download nothing. One a person stopped is found by `stoppedAmong` and
+  stays stopped. Transmission clears the error by itself and remembers the start; Deluge isn't changed.
+- **PE2** (completes C61 FT2). A copy's torrent in error is stopped before its re-point, on every engine. It
+  wasn't running (C20), so it stays stopped after the check.

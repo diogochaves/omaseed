@@ -4483,19 +4483,60 @@ bool App::locate(const QStringList &hashes, const QString &path, const AgentAct 
         m_locatedAt.insert(server + QLatin1Char('\n') + hash, QDateTime::currentDateTimeUtc());
     }
     const bool byAgent = !act.word.isEmpty();
-    m_client->pointAt(hashes, path)
-        ->then(this,
-               [this, hashes, answer, was, path, server, byAgent](const Result<Done> &result) {
-                   if (result.isError()) {
-                       for (const QString &hash : hashes)
-                           m_locatedAt.remove(server + QLatin1Char('\n') + hash);
-                       answer(result);
-                       return;
-                   }
-                   recordLocated(was, path, byAgent);
-                   m_engine->problems()->noteRechecked(hashes);
-                   m_client->recheck(hashes)->then(this, answer);
-               });
+    const auto fail = [this, hashes, answer, server](const ApiError &error) {
+        for (const QString &hash : hashes)
+            m_locatedAt.remove(server + QLatin1Char('\n') + hash);
+        answer(Result<Done>(error));
+    };
+    const auto point = [this, hashes, answer, was, path, byAgent, fail](const QStringList &start) {
+        m_client->pointAt(hashes, path)
+            ->then(this,
+                   [this, hashes, answer, was, path, byAgent, fail, start](
+                       const Result<Done> &result) {
+                       if (result.isError()) {
+                           fail(result.error());
+                           return;
+                       }
+                       recordLocated(was, path, byAgent);
+                       m_engine->problems()->noteRechecked(hashes);
+                       if (start.isEmpty()) {
+                           m_client->recheck(hashes)->then(this, answer);
+                           return;
+                       }
+                       m_client->recheck(hashes)->then(
+                           this, [this, answer, start](const Result<Done> &result) {
+                               if (result.isError()) {
+                                   answer(result);
+                                   return;
+                               }
+                               m_engine->problems()->noteStarted(start); // DECISIONS C39
+                               m_client->start(start)->then(this, answer);
+                           });
+                   });
+    };
+    // #415: qBittorrent's check of a torrent in error and not stopped never ends, until a start
+    // clears the error: it then reads the files and runs, as one missing its files does. Stopped
+    // first, it would stay stopped after (scripts/dev/research/415-point-in-error).
+    QStringList errored;
+    if (addEngine() == EngineKind::Qbittorrent)
+        for (const QString &hash : hashes)
+            if (m_engine->torrents()->torrent(hash).status.phase == TorrentPhase::Errored)
+                errored << hash;
+    if (errored.isEmpty()) {
+        point({});
+        return true;
+    }
+    // Its state says only "error"; one a person stopped is asked for, and stays stopped.
+    m_client->stoppedAmong(errored)->then(
+        this, [errored, point, fail](const Result<QStringList> &stopped) {
+            if (stopped.isError()) {
+                fail(stopped.error());
+                return;
+            }
+            QStringList start = errored;
+            start.removeIf([&](const QString &hash) { return stopped.value().contains(hash); });
+            point(start);
+        });
     return true;
 }
 

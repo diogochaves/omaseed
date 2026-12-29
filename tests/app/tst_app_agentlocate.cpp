@@ -66,6 +66,7 @@ struct Qbt
     QString localSavePath;        ///< the same folder on this machine (its free space)
     bool unfinishedNames = false; ///< "Append .!qB to unfinished files"
     QHash<QString, Item> items;
+    QStringList stopped; ///< the ones a person stopped
 
     QByteArray answer(const Recorded &request)
     {
@@ -134,8 +135,14 @@ struct Qbt
             }
             return httpResponse(200, "OK", "");
         }
-        if (target.startsWith("/api/v2/torrents/info"))
-            return httpResponse(200, "OK", "[]");
+        if (target.startsWith("/api/v2/torrents/info")) {
+            // qBittorrent's own test of the stop: the state says only "error".
+            QJsonArray rows;
+            if (target.contains("filter=stopped"))
+                for (const QString &hash : stopped)
+                    rows.append(QJsonObject{{QStringLiteral("hash"), hash}});
+            return httpResponse(200, "OK", QJsonDocument(rows).toJson(QJsonDocument::Compact));
+        }
         if (target.startsWith("/api/v2/torrents/categories"))
             return httpResponse(200, "OK", "{}");
         if (target.startsWith("/api/v2/log/") || target.startsWith("/api/v2/torrents/tags"))
@@ -219,6 +226,8 @@ private slots:
 
     void fixesOffIsNotAllowed();
     void foundRepointsAndRechecks();
+    void oneInErrorIsStartedOnceRechecked_data();
+    void oneInErrorIsStartedOnceRechecked();
     void noneFoundIsNotFound();
     void partialFindIsNotFound();
     void unfinishedNamesAreFound();
@@ -382,6 +391,43 @@ void TestAppAgentLocate::foundRepointsAndRechecks()
     const QStringList story = titles();
     QVERIFY2(!story.join(QLatin1Char('\n')).contains(QStringLiteral("moved outside omaseed")),
              qPrintable(story.join(QLatin1Char('\n'))));
+}
+
+void TestAppAgentLocate::oneInErrorIsStartedOnceRechecked_data()
+{
+    QTest::addColumn<QString>("state");
+    QTest::addColumn<bool>("stopped");
+    QTest::addColumn<QStringList>("asked");
+    const QStringList pointed{QStringLiteral("setLocation"), QStringLiteral("recheck")};
+    QTest::newRow("in error") << QStringLiteral("error") << false
+                              << pointed + QStringList{QStringLiteral("start")};
+    QTest::newRow("in error, stopped by a person") << QStringLiteral("error") << true << pointed;
+    QTest::newRow("missing its files") << QStringLiteral("missingFiles") << false << pointed;
+}
+
+// #415: qBittorrent 5.3.1 never ends the check of a torrent in error and not stopped, unless it is
+// started after (research/415-point-in-error). One that a person stopped stays stopped.
+void TestAppAgentLocate::oneInErrorIsStartedOnceRechecked()
+{
+    QFETCH(QString, state);
+    QFETCH(bool, stopped);
+    QFETCH(QStringList, asked);
+    m_qbt.items[kLantern].state = state;
+    if (stopped)
+        m_qbt.stopped << kLantern;
+    start();
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    const QJsonObject object = run(*m_service, locateJson(kLantern, path(QStringLiteral("found"))));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QStringList sent;
+    for (const Recorded &request : std::as_const(m_server->requests)) {
+        const QString word = QString::fromUtf8(request.target).section(QLatin1Char('/'), -1);
+        if (request.method == "POST" &&
+            (word == QLatin1String("stop") || word == QLatin1String("start") ||
+             word == QLatin1String("setLocation") || word == QLatin1String("recheck")))
+            sent << word;
+    }
+    QCOMPARE(sent, asked);
 }
 
 // docs/67 §2: found 0 → not-found (exit 5), found and files on the line, nothing sent.

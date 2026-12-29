@@ -887,8 +887,11 @@ void MoveJob::sendCopy(Entry &entry)
     touch();
     const QString hash = entry.hash;
     const QString to = entry.to;
-    // In error and not stopped, qBittorrent's recheck there can hang (research/402-shared-pair).
-    const bool stop = entry.wasRunning || entry.rejoins;
+    // In error and not stopped, qBittorrent's recheck there never ends (research/402-shared-pair).
+    // It wasn't running, so it stays stopped after (C20).
+    const bool inError = m_torrents->indexOfHash(hash) >= 0 &&
+                         m_torrents->torrent(hash).status.phase == TorrentPhase::Errored;
+    const bool stop = entry.wasRunning || entry.rejoins || inError;
     // C61 FT2: stopped, re-pointed without moving (locate's way, C50 GT2), rechecked while
     // stopped once a poll shows it there.
     if (stop)
