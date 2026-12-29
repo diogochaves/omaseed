@@ -338,6 +338,7 @@ private slots:
     void aRecheckPressedTooEarlyIsNoPersonsStop_data();
     void aRecheckPressedTooEarlyIsNoPersonsStop();
     void aStartedOneIsNoLongerKeptAsStopped();
+    void aRemovedServersStoppedOnesAreSaid();
     void aRecheckAfterAMoveOutlivesAQuit();
     void aRecheckInErrorEnds_data();
     void aRecheckInErrorEnds();
@@ -861,6 +862,29 @@ void TestAppAgentLocate::aStartedOneIsNoLongerKeptAsStopped()
     QTRY_COMPARE(kept(), (QStringList{kLantern, kHarbour}));
     m_qbt.act(QStringLiteral("start"), kLantern);
     QTRY_COMPARE(kept(), QStringList{kHarbour});
+}
+
+// Its server removed while omaseed has it stopped for its check: nothing will start it there.
+void TestAppAgentLocate::aRemovedServersStoppedOnesAreSaid()
+{
+    saveServer();
+    m_qbt.items[kLantern].state = QStringLiteral("error");
+    m_qbt.items[kLantern].slow = 0.01;
+    start(false);
+    m_app->recheck({kLantern});
+    QTRY_VERIFY_WITH_TIMEOUT(midCheck(), 5000);
+    const auto kept = [](const char *section) {
+        return omaseed::core::StateFile::readSection(QLatin1String(section))
+            .contains(QStringLiteral("home"));
+    };
+    QVERIFY(kept("checkedStart"));
+    QVERIFY(m_app->removeServer(QStringLiteral("home")));
+    QTRY_COMPARE(m_app->outcomes()->current().value(QStringLiteral("headline")).toString(),
+                 QStringLiteral("1 torrent stopped for its check stays stopped"));
+    const QVariantMap said = m_app->outcomes()->current();
+    QCOMPARE(said.value(QStringLiteral("line")).toString(), QStringLiteral("home was removed"));
+    QVERIFY(!kept("checkedStart"));
+    QVERIFY(!kept("stoppedUnder"));
 }
 
 // C88 PE3: a recheck after a move stops one in error, as any other; so it is started after a quit.

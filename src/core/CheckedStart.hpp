@@ -111,6 +111,8 @@ public:
     bool stoppedRunning(const QString &hash) const;
     /// It waits, and is started once its files are read whole.
     bool starts(const QString &hash) const { return waits(hash) && m_items.value(hash).starts; }
+    /// The server is gone for good: how many waited there to be started.
+    int forgetServer(const QString &id);
 
     void onSynced(bool fullUpdate);
     void onRecheckResult(const QStringList &hashes, const ApiError &error);

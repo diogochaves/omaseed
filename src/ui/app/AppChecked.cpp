@@ -336,6 +336,20 @@ void App::runsAgain(const QStringList &hashes)
     m_move->noteStarted(hashes);
 }
 
+void App::sayLeftStopped(const QString &id, const QString &name)
+{
+    QJsonObject stops = StateFile::readSection(kStoppedUnder);
+    if (stops.contains(id)) {
+        stops.remove(id);
+        writeStateSection(kStoppedUnder, stops);
+    }
+    if (m_server.id == id)
+        m_stoppedUnder.clear();
+    if (const int left = m_checkedStart->forgetServer(id); left > 0)
+        sayCutOff(tr("%n torrents stopped for their check stay stopped", "", left),
+                  tr("%1 was removed").arg(name));
+}
+
 void App::sayStaysStopped(const QString &hash, bool failed, int percent)
 {
     const Torrent torrent = m_engine->torrents()->torrent(hash);

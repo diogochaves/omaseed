@@ -3690,12 +3690,14 @@ void App::sayServersNotSaved()
 bool App::removeServer(const QString &id)
 {
     const bool wasLive = m_hasServer && m_server.id == id;
+    const std::optional<Server> gone = m_servers->byId(id);
     m_servers->clearSaveError();
     if (!m_serverList->remove(id)) {
         sayServersNotSaved();
         return false;
     }
     qInfo().noquote() << QStringLiteral("server removed: %1").arg(id);
+    sayLeftStopped(id, gone ? gone->name : id);
     const std::optional<Server> next = m_servers->defaultServer();
     // #403: one switch, not a teardown and then one: what the removed server's end says stays.
     if (wasLive && next && !m_demoMode)

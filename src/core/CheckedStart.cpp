@@ -146,6 +146,18 @@ bool CheckedStart::reads(const QString &hash) const
            !(item.startsItself && held()); // its start and its stop wait for the pause too
 }
 
+int CheckedStart::forgetServer(const QString &id)
+{
+    const QJsonObject kept = m_store.take(id).toObject();
+    if (id == m_server)
+        m_items.clear();
+    if (!kept.isEmpty())
+        Q_EMIT storeChanged();
+    return int(std::count_if(kept.begin(), kept.end(), [](const QJsonValue &item) {
+        return item[QStringLiteral("starts")].toBool() && !item[QStringLiteral("left")].toBool();
+    }));
+}
+
 QStringList CheckedStart::starting() const
 {
     QStringList out;

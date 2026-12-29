@@ -4948,7 +4948,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
     One read whole that waits for the pause's end doesn't hold up the rechecks after a move. What a move
     that ended gave back isn't its to start any more: a pause stops it.
   - A start with no answer is sent again until there is one; refused three times, that is said. A torrent
-    removed meanwhile is forgotten.
+    removed meanwhile is forgotten. With its server removed, nothing starts it there: the strip says
+    "2 torrents stopped for their check stay stopped".
 - **LL1** (completes C56 RF2). A torrent the server's list didn't hold when a delete's check began, and holds
   when it ends, wasn't looked at: everything is read again with it, and the delete goes on from that.
 - **PE1** (completes C50 GT2; rewritten the same day, after a review). A torrent never runs over files

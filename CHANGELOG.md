@@ -68,6 +68,7 @@ before it will tag a release.
     rechecked it again. The same for the second of two torrents that share their files in a move.
   - A recheck pressed while the drive was still away kept every later one from starting the torrent again.
   - A torrent you started while a move was checking its copy was left stopped.
+  - With its server removed during a check, nothing said that the torrent stays stopped.
   - Quitting omaseed, or switching servers, during a recheck after a move left the torrent stopped.
   - A torrent removed during its check, and added again stopped, could be started.
   - When the server refused to start one again, nothing was said.

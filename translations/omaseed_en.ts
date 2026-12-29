@@ -243,7 +243,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+5640"/>
+        <location filename="../src/ui/app/App.cpp" line="+5646"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -1536,7 +1536,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+299"/>
+        <location line="+302"/>
         <location line="+29"/>
         <source>found %n of %n files</source>
         <translation>
@@ -1548,8 +1548,8 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-4729"/>
-        <location line="+1499"/>
+        <location filename="../src/ui/app/App.cpp" line="-4735"/>
+        <location line="+1505"/>
         <location line="+35"/>
         <location line="+33"/>
         <location filename="../src/ui/app/AppServers.cpp" line="+419"/>
@@ -1560,7 +1560,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1053"/>
+        <location line="+1049"/>
         <source>%n files</source>
         <translation>
             <numerusform>%n file</numerusform>
@@ -1568,7 +1568,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1885"/>
+        <location line="+1889"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1645,6 +1645,14 @@
         <translation>
             <numerusform>%n save path doesn&apos;t start with %1 and is kept as it is</numerusform>
             <numerusform>%n save paths don&apos;t start with %1 and are kept as they are</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/ui/app/AppChecked.cpp" line="+349"/>
+        <source>%n torrents stopped for their check stay stopped</source>
+        <translation>
+            <numerusform>%n torrent stopped for its check stays stopped</numerusform>
+            <numerusform>%n torrents stopped for their check stay stopped</numerusform>
         </translation>
     </message>
 </context>

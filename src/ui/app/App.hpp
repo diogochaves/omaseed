@@ -3520,6 +3520,8 @@ private:
     void staysStopped(const QStringList &hashes);
     /// A person started `hashes`: a check under way ends in their start.
     void runsAgain(const QStringList &hashes);
+    /// The server `id`, called `name`, was removed with torrents stopped for their check: said.
+    void sayLeftStopped(const QString &id, const QString &name);
     /// A check that didn't read `hash` whole, in its story and in the footer.
     void sayStaysStopped(const QString &hash, bool failed, int percent);
     // --- end #236/#248 -------------------------------------------------------------------------
