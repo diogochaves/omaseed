@@ -128,7 +128,7 @@ Three static libraries and the executable. Each layer only depends on the ones a
   backup files a file is, by its contents), `TorrentsBackup` (the torrents file's format),
   `LibraryMatch`,
   `FreeSpace` and `SharedData` (what the add and delete sheets know about files already on
-  disk), `RenamePlan` and `RenameDisk` (what a rename would land on).
+  disk), `RenamePlan`, `RenameRun` (its order and waits) and `RenameDisk` (what a rename would land on).
 - Skipped files and the disk ([DECISIONS.md](DECISIONS.md) C17): `SkippedOnDisk` (what a
   torrent's skipped files hold on this machine's disk, and the plan to free it),
   `FreeSkippedJob` and `AddAgainJob` (`SkippedJobs`: the free, and a hybrid or a v2-only
