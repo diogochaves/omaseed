@@ -45,6 +45,8 @@ before it will tag a release.
   qBittorrent.
 - A refusal from Transmission or Deluge no longer starts with the name of an internal call, as in
   "refused: torrent_add: …". The call is in the notice's details.
+- On Transmission and Deluge, an add whose speed limits or label the server refused was shown as a failed
+  add, though the torrent was in. It is now an add, and the footer says what wasn't set, and why.
 
 ## v0.30.2 — 2026-12-23
 

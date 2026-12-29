@@ -1306,6 +1306,28 @@ void TestDelugeEngine::oneRefusedOfSeveralLeavesTheRestAdded()
     QCOMPARE(m_web->calls.at(3).params, QJsonArray({kPack, QStringLiteral("films")}));
     QCOMPARE(m_web->calls.at(4).params, QJsonArray({other, QStringLiteral("films")}));
 
+    // #405: one's label refused: both are in all the same.
+    const auto taken = m_web->answer;
+    m_web->answer = [taken, other](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method == QLatin1String("label.set_torrent") && params.at(0).toString() == other)
+            return errorOf(4, QStringLiteral("Unknown Label"));
+        return taken(method, params);
+    };
+    const Result<AddResult> unset =
+        wait(m_engine->addMany({file("one"), file("two")}, {}, options));
+    QVERIFY2(unset.isValid(), qPrintable(unset.error().toString()));
+    QCOMPARE(unset.value().addedIds, QStringList({kPack, other}));
+    QCOMPARE(unset.value().unset, AddResult::FollowUp::Label);
+    QCOMPARE(unset.value().unsetIds, QStringList({other}));
+    QVERIFY(unset.value().unsetWhy.message().contains(QStringLiteral("Unknown Label")));
+    QCOMPARE(added.value().unset, AddResult::FollowUp::None);
+
+    // What became of each, in the order sent.
+    using Took = AddResult::Took;
+    const Result<AddResult> mixed =
+        wait(m_engine->addMany({file("bad"), file("one"), file("here")}, {}, {}));
+    QCOMPARE(mixed.value().each, QList<Took>({Took::Refused, Took::Added, Took::AlreadyThere}));
+
     // Nothing new: the refusal is the answer, whatever else was already there.
     m_web->calls.clear();
     const Result<AddResult> none =

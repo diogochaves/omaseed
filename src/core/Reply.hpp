@@ -102,12 +102,11 @@ private:
     Result<T> m_result;
 };
 
-/// A reply that settles when `source` does, its value passed through `convert` (an error
-/// passes as it is). Aborting it aborts `source`. An engine uses it to hand out omaseed's
-/// types for its transport's answers (docs/DECISIONS.md C14): `convert` takes the source's
-/// value and returns a `U` or a `Result<U>`.
+/// A reply that settles when `source` does, its answer passed through `convert`, an error's too:
+/// for a step whose failure isn't the call's (an add's limits, #405). `convert` takes a `Result<T>`
+/// and returns a `U` or a `Result<U>`. Aborting it aborts `source`.
 template<class U, class T, class Fn>
-Reply<U> *mapReply(Reply<T> *source, QObject *parent, Fn &&convert)
+Reply<U> *mapResult(Reply<T> *source, QObject *parent, Fn &&convert)
 {
     auto *mapped = new Reply<U>(parent);
     QPointer<Reply<T>> from(source);
@@ -116,12 +115,22 @@ Reply<U> *mapReply(Reply<T> *source, QObject *parent, Fn &&convert)
             from->abort();
     });
     source->then(mapped, [mapped, convert = std::forward<Fn>(convert)](const Result<T> &result) {
-        if (result.isError())
-            mapped->complete(Result<U>(result.error()));
-        else
-            mapped->complete(Result<U>(convert(result.value())));
+        mapped->complete(Result<U>(convert(result)));
     });
     return mapped;
+}
+
+/// mapResult() for a value: an error passes as it is. An engine uses it to hand out omaseed's
+/// types for its transport's answers (docs/DECISIONS.md C14): `convert` takes the source's
+/// value and returns a `U` or a `Result<U>`.
+template<class U, class T, class Fn>
+Reply<U> *mapReply(Reply<T> *source, QObject *parent, Fn &&convert)
+{
+    return mapResult<U>(
+        source, parent, [convert = std::forward<Fn>(convert)](const Result<T> &result) {
+            return result.isError() ? Result<U>(result.error())
+                                    : Result<U>(convert(result.value()));
+        });
 }
 
 } // namespace omaseed::core

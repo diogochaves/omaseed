@@ -530,6 +530,43 @@ void App::failAddInPart(const AddResult &added, const QVariantMap &request)
     finishAdd(request, false, words.sentence(), QString());
 }
 
+void App::sayAddUnset(const AddResult &added, const QVariantMap &request)
+{
+    if (added.unset == AddResult::FollowUp::None)
+        return;
+    const bool limits = added.unset == AddResult::FollowUp::SpeedLimits;
+    const qsizetype count = added.unsetIds.size();
+    QString name = request.value(QStringLiteral("name")).toString();
+    for (const QVariant &value : request.value(QStringLiteral("items")).toList()) {
+        const QVariantMap item = value.toMap();
+        const QString id =
+            TorrentFile::torrentIdFor(item.value(QStringLiteral("infoHashV1")).toString(),
+                                      item.value(QStringLiteral("infoHashV2")).toString());
+        if (count == 1 && added.unsetIds.first().compare(id, Qt::CaseInsensitive) == 0)
+            name = item.value(QStringLiteral("name")).toString();
+    }
+    if (name.isEmpty())
+        name = tr("The torrent");
+    ErrorWords::Text words;
+    words.kind = QStringLiteral("request");
+    if (count > 1)
+        words.headline = (limits ? tr("%1 torrents were added, but their speed limits were not set")
+                                 : tr("%1 torrents were added, but their label was not set"))
+                             .arg(count);
+    else
+        words.headline = (limits ? tr("%1 was added, but its speed limits were not set")
+                                 : tr("%1 was added, but its label was not set"))
+                             .arg(name);
+    const ErrorWords::Text reason = ErrorWords::forRequest(added.unsetWhy, errorSubject());
+    words.details = reason.details;
+    words.line = added.unsetWhy.kind() == ApiError::Kind::Cancelled ? tr("the server was switched")
+                                                                    : reason.headline;
+    qWarning().noquote() << QStringLiteral("add: %1").arg(words.sentence());
+    m_actionFailure = words.toMap();
+    Q_EMIT actionFailureChanged();
+    Q_EMIT actionFailed(QString(), words.sentence());
+}
+
 void App::failAddLeft(const QVariantMap &request)
 {
     const QString torrent = request.value(QStringLiteral("name")).toString();

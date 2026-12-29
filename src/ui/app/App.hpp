@@ -1430,6 +1430,10 @@ public:
     /// Builds the client's options from the sheet's payload; the bar widget's add builds its
     /// own through it too, so both meet the server's temp folder the same way (#278).
     omaseed::core::AddOptions addOptionsFrom(const QVariantMap &request) const;
+    /// #405: an add that went in, and what the engine sets after it that wasn't (its limits, its
+    /// label): the footer says it, as a failed step after the add (`failAfterAdd`). Nothing when
+    /// all of it was. `request` is the add's, for the torrents' names.
+    void sayAddUnset(const omaseed::core::AddResult &added, const QVariantMap &request);
 
     /// docs/DECISIONS.md C35: the one entry for an add from outside the window (a hand-off,
     /// this process's own URIs, the shared menu's add, the Status bus's OpenAddSheet). Asks

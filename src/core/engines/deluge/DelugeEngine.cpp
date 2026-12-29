@@ -1551,12 +1551,14 @@ Reply<AddResult> *DelugeEngine::add(const QList<Addition> &calls, const AddOptio
             if (answer.isError()) {
                 if (isDuplicate(answer.error())) {
                     ++duplicates;
+                    result.each.append(AddResult::Took::AlreadyThere);
                     continue;
                 }
                 // Dropped by a switch: nothing more goes on after it (C70).
                 if (answer.error().kind() == ApiError::Kind::Cancelled)
                     return Result<AddResult>(answer.error());
                 // #387: the others stand, label and all.
+                result.each.append(AddResult::Took::Refused);
                 if (++result.missing == 1)
                     result.why = answer.error();
                 continue;
@@ -1564,6 +1566,7 @@ Reply<AddResult> *DelugeEngine::add(const QList<Addition> &calls, const AddOptio
             const QString id = answer.value().toString().toLower();
             if (!id.isEmpty())
                 result.addedIds.append(id);
+            result.each.append(id.isEmpty() ? AddResult::Took::Unsaid : AddResult::Took::Added);
         }
         if (result.addedIds.isEmpty() && result.missing > 0)
             return Result<AddResult>(result.why);
@@ -1579,8 +1582,19 @@ Reply<AddResult> *DelugeEngine::add(const QList<Addition> &calls, const AddOptio
         QList<Reply<QJsonValue> *> labels;
         for (const QString &id : result.addedIds)
             labels.append(m_rpc->call(QStringLiteral("label.set_torrent"), {id, label}));
-        return mapReply<AddResult>(
-            doneAll(all(labels)), this, [result](const Done &) { return result; });
+        return mapReply<AddResult>(all(labels), this, [result](const Results &set) {
+            // #405: refused, or never answered, the torrents are in all the same.
+            AddResult out = result;
+            for (qsizetype i = 0; i < set.size(); ++i) {
+                if (!set.at(i).isError())
+                    continue;
+                if (out.unsetIds.isEmpty())
+                    out.unsetWhy = set.at(i).error();
+                out.unset = AddResult::FollowUp::Label;
+                out.unsetIds.append(out.addedIds.at(i));
+            }
+            return out;
+        });
     });
 }
 

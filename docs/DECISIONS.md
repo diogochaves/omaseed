@@ -4897,3 +4897,13 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **LM1** (completes C56 RF5). A plan's `move-back` lands its torrents as a `move` does, each in its own folder:
   one of each that meet on a file are refused together, `lands-on-same-file`, in the same words. Two
   moves back that meet aren't: what may refuse a way back is #417's open question.
+
+## C89 — What an add answers (#405, #403; assumed 2026-12-29)
+
+- **AN1.** An add's answer (`AddResult`) is about the torrents in it. What became of each one sent is in
+  `each`, in the order sent, where the engine answers one by one (Transmission, Deluge); qBittorrent
+  gives ids and counts, and `each` stays empty.
+- **AN2.** What an engine sets by a call of its own once the torrents are in (Transmission's speed limits,
+  Deluge's label) is not the add: refused, or never answered, the torrents are in, the sheet is done
+  with them, and the footer says it as it says a failed name or start (C20): "NAME was added, but its
+  label was not set", or "N torrents were added, but their …", then why. The bar widget's add too.

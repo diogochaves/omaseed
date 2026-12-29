@@ -29,6 +29,7 @@ private slots:
     void init();
     void aBatchAddedInPartSaysSo();
     void aRefusalAmongSeveralComesInTheEnginesWords();
+    void limitsRefusedAfterAnAddLeaveItAdded();
 
 private:
     /// An empty config directory: App only ever finds the server a test puts in the environment.
@@ -149,6 +150,63 @@ void TestAppAddBatch::aRefusalAmongSeveralComesInTheEnginesWords()
              QStringLiteral("home refused: unrecognized info. The rest are on home."));
     QCOMPARE(finished.first().at(1).toString(),
              QStringLiteral("Two wasn't added: home refused: unrecognized info"));
+    app.engine()->stop();
+}
+
+// #405: Transmission takes the limits in a call of their own, after the add. Refused, the torrents
+// are in all the same: the sheet is done with them, and the footer says what wasn't set.
+void TestAppAddBatch::limitsRefusedAfterAnAddLeaveItAdded()
+{
+    const faketransmission::PollAnswers poll;
+    faketransmission::FakeTransmission daemon;
+    fakehttp::FakeServer server;
+    server.setHandler(daemon.handler());
+    daemon.answer = [&](const QString &method, const QJsonObject &params) -> QJsonObject {
+        if (method == QLatin1String("torrent_set"))
+            return {{QStringLiteral("__error"),
+                     QJsonObject{{QStringLiteral("code"), 7},
+                                 {QStringLiteral("message"), QStringLiteral("invalid argument")}}}};
+        if (method != QLatin1String("torrent_add"))
+            return poll.answer(method, params);
+        const QString link = params.value(QStringLiteral("filename")).toString();
+        return {{QStringLiteral("torrent_added"),
+                 QJsonObject{{QStringLiteral("hash_string"),
+                              QString(40, link.contains(QLatin1String("One")) ? u'a' : u'b')}}}};
+    };
+    qputenv("OMASEED_SERVER_URL", server.url().toString().toUtf8());
+    qputenv("OMASEED_SERVER_NAME", QByteArrayLiteral("home"));
+    qputenv("OMASEED_SERVER_ENGINE", QByteArrayLiteral("transmission"));
+    App app;
+    app.start();
+    const QVariantMap one = app.parseAddable(
+        QStringLiteral("magnet:?xt=urn:btih:%1&dn=One").arg(QString(40, QLatin1Char('a'))));
+    const QVariantMap two = app.parseAddable(
+        QStringLiteral("magnet:?xt=urn:btih:%1&dn=Two").arg(QString(40, QLatin1Char('b'))));
+    QSignalSpy finished(&app, &App::addFinished);
+    QSignalSpy failed(&app, &App::actionFailed);
+
+    QVariantMap single = one;
+    single[QStringLiteral("dlLimitKb")] = 500;
+    app.addTorrent(single);
+    QVERIFY(finished.wait(10000));
+    QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(1).toString()));
+    QCOMPARE(finished.first().at(2).toString(), QString(40, QLatin1Char('a')));
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.first().at(1).toString(),
+             QStringLiteral("One was added, but its speed limits were not set: home refused: "
+                            "invalid argument"));
+    QCOMPARE(app.actionFailure().value(QStringLiteral("sentence")), failed.first().at(1));
+
+    finished.clear();
+    failed.clear();
+    app.addTorrent(
+        {{QStringLiteral("items"), QVariantList{one, two}}, {QStringLiteral("dlLimitKb"), 500}});
+    QVERIFY(finished.wait(10000));
+    QVERIFY(finished.first().at(0).toBool());
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.first().at(1).toString(),
+             QStringLiteral("2 torrents were added, but their speed limits were not set: home "
+                            "refused: invalid argument"));
     app.engine()->stop();
 }
 

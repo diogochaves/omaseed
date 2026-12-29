@@ -322,7 +322,7 @@ void StatusService::addSources(const QStringList &sources,
                     ? m_app->client()->addFile(source.fileName, source.bytes, options)
                     : m_app->client()->addUrls(QStringList{source.value}, options);
             ++run->pending;
-            request->then(this, [run, source](const Result<AddResult> &result) {
+            request->then(this, [this, run, source](const Result<AddResult> &result) {
                 if (result.isError()) {
                     // 5.x answers 409 for a torrent it already has.
                     if (result.error().kind() == ApiError::Kind::Conflict)
@@ -338,6 +338,7 @@ void StatusService::addSources(const QStringList &sources,
                     if (!result.value().addedIds.isEmpty())
                         added.hash = result.value().addedIds.first();
                     run->added.append(entry(added));
+                    m_app->sayAddUnset(result.value(), {{QStringLiteral("name"), source.name}});
                 }
                 run->finishOne();
             });

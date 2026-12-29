@@ -1187,6 +1187,29 @@ void TestTransmissionEngine::oneRefusedOfSeveralLeavesTheRestAdded()
     QCOMPARE(m_daemon->last().params.value(QStringLiteral("ids")).toArray(),
              QJsonArray({kPack, kSingle}));
 
+    // #405: the limits refused: the two are in all the same.
+    const auto taken = m_daemon->answer;
+    m_daemon->answer = [taken](const QString &m, const QJsonObject &p) -> QJsonObject {
+        if (m == QLatin1String("torrent_set"))
+            return {{QStringLiteral("__error"),
+                     QJsonObject{{QStringLiteral("code"), 7},
+                                 {QStringLiteral("message"), QStringLiteral("invalid argument")}}}};
+        return taken(m, p);
+    };
+    const Result<AddResult> unset = add({file("one"), file("bad"), file("two")}, options);
+    QVERIFY2(unset.isValid(), qPrintable(unset.error().toString()));
+    QCOMPARE(unset.value().addedIds, QStringList({kPack, kSingle}));
+    QCOMPARE(unset.value().missing, 1);
+    QCOMPARE(unset.value().unset, AddResult::FollowUp::SpeedLimits);
+    QCOMPARE(unset.value().unsetIds, unset.value().addedIds);
+    QVERIFY(unset.value().unsetWhy.message().contains(QStringLiteral("invalid argument")));
+    QCOMPARE(added.value().unset, AddResult::FollowUp::None);
+
+    // What became of each, in the order sent.
+    using Took = AddResult::Took;
+    const Result<AddResult> mixed = add({file("bad"), file("one"), file("here")}, options);
+    QCOMPARE(mixed.value().each, QList<Took>({Took::Refused, Took::Added, Took::AlreadyThere}));
+
     // Nothing new: the refusal is the answer, whatever else was already there.
     const Result<AddResult> none = add({file("here"), file("bad")}, options);
     QVERIFY(none.isError());

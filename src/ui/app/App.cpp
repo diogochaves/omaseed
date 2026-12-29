@@ -2982,6 +2982,7 @@ void App::addTorrent(const QVariantMap &request)
         // choices and start below go on without it, and say in the footer if one fails.
         finishAdd(request, true, QString(), id);
         noticeAdds(request, {id});
+        sayAddUnset(result.value(), request);
         if (!withPriorities && !withRenames)
             return;
         m_addsInFollowUp.insert(id, request.value(QStringLiteral("name")).toString());
@@ -3063,6 +3064,7 @@ void App::addBatch(const QVariantMap &request)
         if (result.value().missing > 0) {
             failAddInPart(result.value(), request);
             noticeAdds(request, result.value().addedIds);
+            sayAddUnset(result.value(), request);
             return;
         }
         for (const QString &token : tokens)
@@ -3074,6 +3076,7 @@ void App::addBatch(const QVariantMap &request)
         // metainfo's own ids stand in.
         const QStringList &taken = result.value().addedIds;
         noticeAdds(request, taken.isEmpty() ? ids : taken);
+        sayAddUnset(result.value(), request);
     });
 }
 
@@ -3878,6 +3881,7 @@ void App::afterUrlAdd(const AddResult &added,
     // fails.
     finishAdd(request, true, QString(), id);
     noticeAdds(request, {id});
+    sayAddUnset(added, request);
     if (!renames.isEmpty() || !AddFilesModel::priorityGroups(laterPriorities).isEmpty())
         m_addsInFollowUp.insert(id, request.value(QStringLiteral("name")).toString());
     if (!renames.isEmpty()) {

@@ -67,9 +67,20 @@ struct AddFile
     QByteArray bytes;
 };
 
-/// What an add answered when it went through.
+/// What an add answered when it went through: every torrent in it, or some of several. What was
+/// asked and didn't follow is in the answer too, never an error (DECISIONS C89).
 struct AddResult
 {
+    /// What became of one torrent sent.
+    enum class Took {
+        Added,
+        AlreadyThere,
+        Refused,
+        Unsaid, ///< the call was taken and named no torrent
+    };
+    /// What an engine sets by a call of its own once the torrents are in.
+    enum class FollowUp { None, SpeedLimits, Label };
+
     /// The server took the request and refused the torrents in it (qBittorrent 4.x answers
     /// "Fails." with a 200 for that; 5.x answers 409, which is an error).
     bool refused = false;
@@ -81,6 +92,14 @@ struct AddResult
     /// Why the first of the `missing` wasn't taken, when the engine answers one by one
     /// (Transmission, Deluge); no error when the server doesn't say.
     ApiError why;
+    /// One for each torrent sent, in the order sent (the `.torrent`s, then the magnets and links),
+    /// when the engine answers one by one (Transmission, Deluge); empty when it doesn't.
+    QList<Took> each;
+    /// The torrents are in and this wasn't set on `unsetIds` (among `addedIds`), for `unsetWhy`,
+    /// the first refusal: Transmission's limits, Deluge's label.
+    FollowUp unset = FollowUp::None;
+    QStringList unsetIds;
+    ApiError unsetWhy;
 };
 
 } // namespace omaseed::core

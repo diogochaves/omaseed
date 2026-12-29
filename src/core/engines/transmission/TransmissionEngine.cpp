@@ -1215,17 +1215,23 @@ Reply<AddResult> *TransmissionEngine::add(const QList<QJsonObject> &sources,
                 if (answer.error().kind() == ApiError::Kind::Cancelled)
                     return Result<AddResult>(answer.error());
                 // #387: the others stand, limits and all.
+                result.each.append(AddResult::Took::Refused);
                 if (++result.missing == 1)
                     result.why = answer.error();
                 continue;
             }
             const QJsonObject value = answer.value();
             const QJsonObject torrent = value.value(QStringLiteral("torrent_added")).toObject();
-            if (!torrent.isEmpty())
+            if (!torrent.isEmpty()) {
                 result.addedIds.append(
                     torrent.value(QStringLiteral("hash_string")).toString().toLower());
-            else if (value.contains(QStringLiteral("torrent_duplicate")))
+                result.each.append(AddResult::Took::Added);
+            } else if (value.contains(QStringLiteral("torrent_duplicate"))) {
                 ++duplicates;
+                result.each.append(AddResult::Took::AlreadyThere);
+            } else {
+                result.each.append(AddResult::Took::Unsaid);
+            }
         }
         if (result.addedIds.isEmpty() && result.missing > 0)
             return Result<AddResult>(result.why);
@@ -1253,9 +1259,18 @@ Reply<AddResult> *TransmissionEngine::add(const QList<QJsonObject> &sources,
                 params.insert(QStringLiteral("upload_limit"),
                               TT::speedUnits(*upLimit, m_session.speedBytes));
         }
-        return mapReply<AddResult>(m_rpc->call(QStringLiteral("torrent_set"), params),
-                                   this,
-                                   [result](const QJsonObject &) { return result; });
+        // #405: refused, or never answered, the torrents are in all the same.
+        return mapResult<AddResult>(m_rpc->call(QStringLiteral("torrent_set"), params),
+                                    this,
+                                    [result](const Result<QJsonObject> &set) {
+                                        AddResult out = result;
+                                        if (set.isError()) {
+                                            out.unset = AddResult::FollowUp::SpeedLimits;
+                                            out.unsetIds = out.addedIds;
+                                            out.unsetWhy = set.error();
+                                        }
+                                        return out;
+                                    });
     });
 }
 

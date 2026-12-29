@@ -75,6 +75,8 @@ public:
     QSet<QString> forced;
     /// core.conf once Settings changed it (empty: the recorded one).
     QJsonObject config;
+    /// label.set_torrent is refused (the label removed meanwhile, elsewhere).
+    bool refuseLabels = false;
 
     Daemon()
     {
@@ -194,6 +196,8 @@ private:
             return prefetch.toArray().at(0); // the looked-up magnet's own
         if (method == QLatin1String("core.prefetch_magnet_metadata"))
             return prefetch;
+        if (method == QLatin1String("label.set_torrent") && refuseLabels)
+            return errorOf(4, QStringLiteral("Unknown Label"));
         if (method == QLatin1String("label.set_torrent") || method == QLatin1String("label.add"))
             return {};
         // core.conf, as Settings › Deluge changes it.
@@ -241,6 +245,7 @@ private Q_SLOTS:
     void theLabelPluginOffAndOnIsNoLine();
     void aTorrentKeepsARatioOfItsOwn();
     void anAddTakesDelugesOptions();
+    void aLabelRefusedAfterAnAddLeavesItAdded();
     void anAddEndsInSaveToWithMoveCompletedOn();
     void theWidgetsAddEndsInItsLabelsFolderWithMoveCompletedOn();
     void aMagnetsFilesComeFromThePrefetch();
@@ -836,6 +841,45 @@ void TestAppDeluge::anAddTakesDelugesOptions()
     QTRY_VERIFY_WITH_TIMEOUT(daemon.lastOf(QStringLiteral("label.set_torrent")).has_value(), 3000);
     QCOMPARE(daemon.lastOf(QStringLiteral("label.set_torrent"))->params,
              QJsonArray({kMagnet, QStringLiteral("fixtures")}));
+    app.engine()->stop();
+}
+
+// #405: the label is a call of its own after the add. Refused, the torrent is in all the same, from
+// the sheet and from the bar widget, and the footer says what wasn't set.
+void TestAppDeluge::aLabelRefusedAfterAnAddLeavesItAdded()
+{
+    Daemon daemon;
+    daemon.refuseLabels = true;
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy finished(&app, &App::addFinished);
+    QSignalSpy failed(&app, &App::actionFailed);
+    const QString said =
+        QStringLiteral("new was added, but its label was not set: %1 refused: Unknown Label")
+            .arg(app.serverName());
+    app.addTorrent(
+        {{QStringLiteral("kind"), QStringLiteral("magnet")},
+         {QStringLiteral("value"), QStringLiteral("magnet:?xt=urn:btih:%1&dn=new").arg(kMagnet)},
+         {QStringLiteral("infoHashV1"), kMagnet},
+         {QStringLiteral("name"), QStringLiteral("new")},
+         {QStringLiteral("category"), QStringLiteral("fixtures")}});
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 3000);
+    QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(1).toString()));
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.first().at(1).toString(), said);
+
+    failed.clear();
+    omaseed::app::StatusService service(&app);
+    QString answer;
+    service.addSources({QStringLiteral("magnet:?xt=urn:btih:%1&dn=new").arg(QString(40, u'b'))},
+                       QStringLiteral("fixtures"),
+                       false,
+                       [&answer](const QString &json) { answer = json; });
+    QTRY_VERIFY_WITH_TIMEOUT(!answer.isEmpty(), 3000);
+    const QJsonObject told = QJsonDocument::fromJson(answer.toUtf8()).object();
+    QVERIFY2(told.value(QStringLiteral("added")).toArray().size() == 1, qPrintable(answer));
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.first().at(1).toString(), said);
     app.engine()->stop();
 }
 
