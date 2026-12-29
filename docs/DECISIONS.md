@@ -4518,6 +4518,7 @@ in, the refusal is the answer, as it was.
   stopped (ST1), stays so, and the footer says the choices weren't set.
 - **ST3.** Any magnet whose list omaseed has looked up is added that way, choices or not: added
   stopped it has its files at once, so new names go on (#392) and the Files tab can choose.
+  The list is its hash's, whichever text of the magnet asked for it (#408; assumed 2026-12-29).
 
 ## C73 — One number per file, whatever the engine counts (#383, #386; assumed 2026-12-22, ruled 2026-12-29)
 

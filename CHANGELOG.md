@@ -97,6 +97,8 @@ before it will tag a release.
   after the switch. So does an add that was still waiting for its file list.
 - An add that waited for its file list, its sheet closed, sent qBittorrent one request with no magnet in it
   when it went after a minute. It no longer does.
+- On Deluge, a magnet whose file list had come and whose text was then changed (its name, say) went in
+  without that list, and names given to its files in the add sheet weren't applied. The list now goes with it.
 
 ## v0.30.2 — 2026-12-23
 

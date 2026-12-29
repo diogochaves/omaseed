@@ -283,7 +283,7 @@ private:
     QHash<QString, QStringList> m_trackers;    ///< hash → its trackers' URLs
     QMap<QString, CategoryPatch> m_labels;     ///< the labels and their paths, last read
     QMap<QString, CategoryPatch> m_sentLabels; ///< what the last delta handed out
-    QHash<QString, std::shared_ptr<Prefetch>> m_prefetches; ///< magnet → its lookup
+    QHash<QString, std::shared_ptr<Prefetch>> m_prefetches; ///< v1 hash → its lookup
 };
 
 } // namespace omaseed::core

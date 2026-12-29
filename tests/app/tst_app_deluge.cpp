@@ -251,6 +251,7 @@ private Q_SLOTS:
     void aMagnetsFilesComeFromThePrefetch();
     void aMagnetsChoicesGoWithItsList();
     void aMagnetsChoicesWithoutTheirListNeverStartIt();
+    void aMagnetsListIsItsHashs(); // #408
     void aMagnetsNewNamesAreApplied();
     void aPaddedMagnetsNumbersAreDeluges();
     void aMoveShowsDelugesOwnPercent();
@@ -1063,6 +1064,35 @@ void TestAppDeluge::aMagnetsChoicesWithoutTheirListNeverStartIt()
              QJsonValue(true));
     QTest::qWait(500);
     QVERIFY(!daemon.lastOf(QStringLiteral("core.resume_torrents")).has_value());
+    app.engine()->stop();
+}
+
+// #408: the list is the torrent's, whichever text of its magnet asked for it: another one of the
+// same hash went in without it, as a magnet, whose new names Deluge can't take (#392).
+void TestAppDeluge::aMagnetsListIsItsHashs()
+{
+    Daemon daemon;
+    const QString hash =
+        QString::fromLatin1(QCryptographicHash::hash(kTwoFiles, QCryptographicHash::Sha1).toHex());
+    daemon.prefetch = QJsonArray{hash, QString::fromLatin1(kTwoFiles.toBase64())};
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QSignalSpy fetched(&app, &App::metadataFetched);
+    app.lookUpMetadata(
+        app.parseAddable(QStringLiteral("magnet:?xt=urn:btih:%1&dn=pack").arg(hash)));
+    QTRY_COMPARE_WITH_TIMEOUT(fetched.count(), 1, 5000);
+    const QString other = QStringLiteral("magnet:?xt=urn:btih:%1&dn=the%20pack").arg(hash);
+    app.lookUpMetadata(app.parseAddable(other));
+    QTRY_COMPARE_WITH_TIMEOUT(fetched.count(), 2, 5000);
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(fetched.last().first().toMap());
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 6000);
+    QVERIFY(finished.first().at(0).toBool());
+    QVERIFY(!daemon.lastOf(QStringLiteral("core.add_torrent_magnet")).has_value());
+    const std::optional<Call> add = daemon.lastOf(QStringLiteral("core.add_torrent_file"));
+    QVERIFY(add.has_value());
+    QCOMPARE(add->params.at(0).toString(), other); // the magnet it is added by names it
+    QCOMPARE(daemon.web.callsOf(QStringLiteral("core.prefetch_magnet_metadata")).size(), 1);
     app.engine()->stop();
 }
 

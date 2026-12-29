@@ -836,13 +836,14 @@ Reply<FetchedMetadata> *DelugeEngine::fetchMetadata(const QString &source, const
     if (!source.trimmed().startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive))
         // Deluge prefetches magnets only; a link's .torrent is read once it is added.
         return unsupported<FetchedMetadata>(QStringLiteral("a link's files before the add"));
-    if (MagnetLink::parse(source).infoHashV1.isEmpty())
+    const QString hash = MagnetLink::parse(source).infoHashV1;
+    if (hash.isEmpty())
         return settled<FetchedMetadata>(
             ApiError(ApiError::Kind::Parse,
                      QStringLiteral("core.prefetch_magnet_metadata: Deluge looks up magnets "
                                     "with a v1 hash only")));
 
-    std::shared_ptr<Prefetch> &slot = m_prefetches[source];
+    std::shared_ptr<Prefetch> &slot = m_prefetches[hash];
     if (!slot)
         slot = std::make_shared<Prefetch>();
     const std::shared_ptr<Prefetch> lookup = slot;
@@ -854,7 +855,7 @@ Reply<FetchedMetadata> *DelugeEngine::fetchMetadata(const QString &source, const
     }
     if (lookup->refused) {
         const ApiError error = *lookup->refused;
-        m_prefetches.remove(source); // said once; asked again, it is tried again
+        m_prefetches.remove(hash); // said once; asked again, it is tried again
         return settled<FetchedMetadata>(error);
     }
     if (!lookup->inFlight) {
@@ -1626,7 +1627,8 @@ Reply<AddResult> *DelugeEngine::addMany(const QList<AddFile> &files,
         // magnet never gets it, so its files can't be renamed. With its list looked up, the
         // magnet goes in as that .torrent, its files there from the start; named by the magnet,
         // as Deluge's own clients do, which it then keeps as its magnet.
-        const std::shared_ptr<Prefetch> lookup = magnet ? m_prefetches.value(url) : nullptr;
+        const std::shared_ptr<Prefetch> lookup =
+            magnet ? m_prefetches.value(MagnetLink::parse(url).infoHashV1) : nullptr;
         if (lookup && lookup->metadata) {
             calls.append({QStringLiteral("core.add_torrent_file"),
                           {url.trimmed(),
