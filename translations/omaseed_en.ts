@@ -87,6 +87,22 @@
             <numerusform>%n without a size yet</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <location line="+17"/>
+        <source>Add %n torrents to</source>
+        <translation>
+            <numerusform>Add %n torrent to</numerusform>
+            <numerusform>Add %n torrents to</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
+        <source>Add %n torrents</source>
+        <translation>
+            <numerusform>Add %n torrent</numerusform>
+            <numerusform>Add %n torrents</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>App</name>
@@ -1536,7 +1552,7 @@
         <location line="+1497"/>
         <location line="+35"/>
         <location line="+33"/>
-        <location filename="../src/ui/app/AppServers.cpp" line="+406"/>
+        <location filename="../src/ui/app/AppServers.cpp" line="+419"/>
         <source>%n torrents</source>
         <translation>
             <numerusform>%n torrent</numerusform>

@@ -2527,6 +2527,18 @@ TestCase {
         verify(request.rename === undefined, "a batch carries no name");
     }
 
+    // #419: with one torrent left of the batch, the title says one torrent.
+    function test_a_batch_with_one_left_says_one_torrent() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        const known = "magnet:?xt=urn:btih:" + testCase.knownHash() + "&dn=already-here";
+        sheet.openList([testCase.freshMagnet, known], "drop");
+        compare(sheet.batchCount, 1);
+        compare(sheet.title, "Add 1 torrent");
+        testCase._twoServers();
+        compare(sheet.title, "Add 1 torrent to");
+        testCase._noServers();
+    }
+
     // #405: a link has no hash to find it by in the library, so one the server took of a batch it
     // took in part is left out by the answer, and never sent again: not by the next add, one by
     // one, or as the last row left. On another server it is new.

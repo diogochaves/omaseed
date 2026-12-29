@@ -78,6 +78,7 @@ before it will tag a release.
 - An add sent through omaseed's D-Bus interface (`AddSources`) to Transmission or Deluge answered that a
   refused torrent was a duplicate, and that one already there was refused. It now says which is which, and
   every failure comes in words, not as the name of an internal call.
+- With one torrent left in its list, the add sheet's title says "Add 1 torrent", not "Add 1 torrents".
 - On Transmission, the add sheet now says before the add that a `.torrent` whose padding repeats a name
   can't be added there, as it does for a v2-only one. It was sent, and Transmission refused it.
 - An add cut off by a switch to another server said "POST torrents/add: cancelled", or nothing with the

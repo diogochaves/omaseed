@@ -1527,9 +1527,9 @@ Sheet {
                         parts.push(sheet.sourceText);
                     return parts.join(" · ");
                 }
-                title: sheet.multiServer ? (sheet.batchMode ? qsTr("Add %1 torrents to").arg(sheet.batchCount)
+                title: sheet.multiServer ? (sheet.batchMode ? qsTr("Add %n torrents to", "", sheet.batchCount)
                                                             : qsTr("Add torrent to"))
-                                         : sheet.batchMode ? qsTr("Add %1 torrents").arg(sheet.batchCount) : qsTr("Add torrent")
+                                         : sheet.batchMode ? qsTr("Add %n torrents", "", sheet.batchCount) : qsTr("Add torrent")
                 titleId: "add"
 
                 // AX11: no guess in a batch; one made for the first source is taken back.
