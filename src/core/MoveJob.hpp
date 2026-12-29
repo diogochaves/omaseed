@@ -48,6 +48,7 @@
 // whose spec says `useCopies` gets these (planJson); any other leaves them out as before.
 
 #include "core/ApiError.hpp"
+#include "core/CheckReading.hpp"
 #include "core/MovePlan.hpp"
 
 #include <QDateTime>
@@ -117,7 +118,8 @@ public:
     };
     Q_ENUM(Step)
 
-    struct Entry
+    /// With CheckReading for the recheck of a copy already there.
+    struct Entry : CheckReading
     {
         QString hash;
         QString name;
@@ -171,32 +173,6 @@ public:
         qint64 deletedBytes = -1;
         /// FT8: when it was first rechecked at `to` (the story's "Checking in TO"). Saved.
         QDateTime checkingAt;
-        bool checkSeen = false; ///< the recheck was seen running, not only queued (not saved)
-        // #379: whether the check ended or was cut, told by its pace (MoveJob::checkEnded).
-        // Not saved: a resume asks the check again. But checkOwnPace and checksCut (#407): a
-        // check cut before omaseed stopped is no more to be believed after it.
-        double checkRead = -1;     ///< how far it had read when last seen running
-        QDateTime checkReadAt;     ///< when that was
-        double checkPace = 0;      ///< the fastest seen, of the whole per ms
-        bool checkPaced = false;   ///< seen running at two polls, so that pace is its own
-        QDateTime checkQuietAt;    ///< the ask, or the last poll it wasn't running in
-        qint64 checkGapMs = 0;     ///< the longest between two polls, none seeing it run
-        bool checkUnseen = false;  ///< the check before this one was never seen running
-        bool checkCutOnce = false; ///< the check before this one was cut, seen running once
-        /// The fastest of any check seen at two polls, this one too. Saved, from the first one
-        /// on: a journal without it (an omaseed before #407) reads as the slowest there is, and
-        /// no check is then believed unseen.
-        double checkOwnPace = 0;
-        int checksCut = 0;      ///< checks that left early, or too early to tell (saved)
-        bool checkLost = false; ///< the server was lost since it was asked
-        /// The stuck clock (#330's B2): the reading last taken while it checks, and when it
-        /// last changed. A check that reads the same for kCheckStuckSeconds never ends
-        /// (Deluge's hang, research/294-locate (5)). Not saved: a resume asks it again.
-        double checkProgress = -1;
-        QDateTime checkChangedAt;
-        int checkPolls = 0; ///< polls since the recheck was asked, none seen (not saved)
-        /// The recheck's answer: 0 none yet, 1 taken, -1 none to trust, asked again (not saved).
-        int checkAnswer = 0;
     };
 
     /// What the summary band and the notice say (E1, E2).
@@ -231,7 +207,7 @@ public:
     /// this long is taken as one that never ends: the copy goes Short, cause "copyStuck",
     /// nothing deleted. Half an hour: a check reads on, piece by piece, even on a slow disk,
     /// and one queued behind another check waits rarely that long.
-    static constexpr qint64 kCheckStuckSeconds = 30 * 60;
+    static constexpr qint64 kCheckStuckSeconds = CheckReading::kCheckStuckSeconds;
 
     explicit MoveJob(QObject *parent = nullptr);
 
@@ -514,14 +490,8 @@ private:
     /// percentage.
     enum class ShortWhy { Read, Stuck, Cut };
     void goShort(Entry &entry, const Torrent &torrent, ShortWhy why = ShortWhy::Read);
-    /// The stuck clock: true once `entry`'s check has read the same for kCheckStuckSeconds.
-    static bool checkStuck(Entry &entry, const Torrent &torrent, const QDateTime &at);
     /// FT5: the way back is over: started again if it ran, automatic management back on.
     void finishBack(Entry &entry);
-    /// #379: one poll of a check: how far it has read, or that it only waits.
-    static void noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &at);
-    /// #379: no longer checking: whether it read to its end, as far as the polls can tell.
-    static bool checkEnded(const Entry &entry, const Torrent &torrent, const QDateTime &at);
     void restoreCopies();
     void settle();
     /// "End the move" can take effect: nothing of the job's is under way with the server.

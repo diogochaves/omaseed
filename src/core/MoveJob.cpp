@@ -33,26 +33,9 @@ constexpr qint64 kStuckFloorSeconds = 600;
 constexpr qint64 kSpeedWindowSeconds = 600;
 /// M15: errors and missing files are tied to the job for 24 h after its end.
 constexpr qint64 kAfterSeconds = 24 * 3600;
-/// DECISIONS C61 FT3: a recheck taken but never seen running is done after this many polls (a
-/// small one can start and end between two), as the window's rechecks after a move do.
-constexpr int kCheckQuietPolls = 4;
-/// #379: an engine says the same after a check that passed and after one that was cut (stopped,
-/// or its daemon restarted), so its pace tells them apart. No check reads faster than this,
-/// per ms (one core hashes 2 to 3 GB/s).
-constexpr double kFastestCheckPerMs = 4.0e6;
-/// It ended when what it still had to read fits in this many times what it could have read
-/// since the last poll, at the fastest pace seen: a pace isn't even.
-constexpr double kCheckSlack = 2;
-/// Polls are at least this far apart, whatever the clock says between two of them.
-constexpr qint64 kCheckGapFloorMs = 1000;
-/// One this small, never seen running, ended between two polls; a bigger one is believed when
-/// it happens twice in a row. So is one this small seen once, early: too early for a pace.
-constexpr qint64 kQuickCheckBytes = 256LL * 1024 * 1024;
 /// #407: the pace of a check whose journal doesn't say one was cut: so slow that none ends
 /// between two polls. One seen at its own pace is faster, and takes its place.
 constexpr double kPaceNotKept = 1e-15;
-/// A check that left early, or too early to tell, is asked again this many times.
-constexpr int kCheckRepeats = 3;
 
 template<class E>
 QString keyOf(E value)
@@ -147,13 +130,7 @@ QList<ContentFile> filesOf(const QJsonValue &json)
 
 bool checking(TorrentPhase phase)
 {
-    return phase == TorrentPhase::Checking || phase == TorrentPhase::Loading;
-}
-
-/// How far the running check has read: Transmission says it apart from `progress`.
-double checkReading(const Torrent &torrent)
-{
-    return torrent.recheckProgress >= 0 ? torrent.recheckProgress : torrent.progress;
+    return CheckReading::checking(phase);
 }
 
 int percentOf(double progress)
@@ -925,18 +902,7 @@ void MoveJob::sendCopy(Entry &entry)
 void MoveJob::askRecheck(Entry &entry)
 {
     entry.sentAt = now();
-    entry.checkSeen = false;
-    entry.checkRead = -1;
-    entry.checkReadAt = QDateTime();
-    entry.checkPace = 0;
-    entry.checkPaced = false;
-    entry.checkQuietAt = entry.sentAt;
-    entry.checkGapMs = 0;
-    entry.checkLost = false;
-    entry.checkProgress = -1;
-    entry.checkChangedAt = QDateTime();
-    entry.checkPolls = 0;
-    entry.checkAnswer = 0;
+    entry.askCheck(entry.sentAt);
     const QString hash = entry.hash;
     Q_EMIT recheckRequested({hash});
 }
@@ -974,74 +940,6 @@ void MoveJob::goShort(Entry &entry, const Torrent &torrent, ShortWhy why)
     const QString from = entry.from;
     Q_EMIT copyShort(hash);
     Q_EMIT pointAtRequested({hash}, from);
-}
-
-bool MoveJob::checkStuck(Entry &entry, const Torrent &torrent, const QDateTime &at)
-{
-    // #330's B2: a check reads on, piece by piece; one whose reading stands still this long
-    // never ends (Deluge's, research/294-locate (5): Checking at 0 % for good).
-    const double read = checkReading(torrent);
-    if (!entry.checkChangedAt.isValid() || read != entry.checkProgress) {
-        entry.checkProgress = read;
-        entry.checkChangedAt = at;
-        return false;
-    }
-    return entry.checkChangedAt.secsTo(at) >= kCheckStuckSeconds;
-}
-
-void MoveJob::noteCheck(Entry &entry, const Torrent &torrent, const QDateTime &at)
-{
-    const double read = checkReading(torrent);
-    const bool running = torrent.status.phase == TorrentPhase::Checking &&
-                         !torrent.status.has(TorrentFlag::Queued) && read > 0;
-    if (!running || read < entry.checkRead) {
-        // Waiting behind another check, or begun again: nothing it read before counts.
-        entry.checkSeen = false;
-        entry.checkRead = -1;
-        entry.checkPace = 0;
-        entry.checkPaced = false;
-        entry.checkGapMs = 0;
-        entry.checkPolls = 0;
-    }
-    if (!running) {
-        entry.checkQuietAt = at;
-        return;
-    }
-    const bool first = entry.checkRead < 0;
-    const qint64 ms = (first ? entry.checkQuietAt : entry.checkReadAt).msecsTo(at);
-    if (ms > 0)
-        entry.checkPace =
-            std::max(entry.checkPace, (read - (first ? 0 : entry.checkRead)) / double(ms));
-    entry.checkPaced = !first;
-    if (entry.checkPaced)
-        entry.checkOwnPace = std::max(entry.checkOwnPace, entry.checkPace);
-    entry.checkSeen = true;
-    entry.checkRead = read;
-    entry.checkReadAt = at;
-}
-
-bool MoveJob::checkEnded(const Entry &entry, const Torrent &torrent, const QDateTime &at)
-{
-    const double bytes = double(torrent.size);
-    if (!entry.checkSeen) {
-        // It ran within one gap between polls. Once one was seen at its pace, that pace says
-        // whether the whole of it fits there.
-        const auto ms = double(std::max(entry.checkGapMs, kCheckGapFloorMs));
-        return bytes <= kFastestCheckPerMs * ms &&
-               (entry.checkOwnPace <= 0 || entry.checkOwnPace * ms >= 1.0) &&
-               (bytes <= double(kQuickCheckBytes) || entry.checkUnseen);
-    }
-    const double left = 1.0 - entry.checkRead;
-    if (left <= 0)
-        return true;
-    const auto ms = double(std::max(entry.checkReadAt.msecsTo(at), kCheckGapFloorMs));
-    if (left * bytes > kFastestCheckPerMs * ms)
-        return false;
-    // A first reading is mostly the wait for it to start, and may come at the same point each
-    // time it is asked. Not after one whose pace said it had far to go.
-    return left <= entry.checkPace * ms * kCheckSlack ||
-           (bytes <= double(kQuickCheckBytes) && !entry.checkPaced && entry.checkCutOnce &&
-            entry.checkOwnPace <= 0);
 }
 
 bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at)
@@ -1113,32 +1011,23 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
         }
         if (checking(phase)) {
             const bool paced = entry.checkOwnPace > 0;
-            noteCheck(entry, torrent, at);
+            entry.noteCheck(torrent, at);
             // #407: written down once known, so a kill during the check keeps it.
-            if (!checkStuck(entry, torrent, at))
+            if (!entry.checkStuck(CheckReading::readingOf(torrent), at))
                 return !paced && entry.checkOwnPace > 0;
             // DECISIONS C61 FT5 (#330's B2): a check that never ends proves nothing: back to
             // its old folder as a short one, in its own words; nothing deleted.
             goShort(entry, torrent, ShortWhy::Stuck);
             return true;
         }
-        // The engine keeps the old progress until its check (research/294-locate (2)): no
-        // reading counts before the check was seen, or taken and then quiet for a while.
-        if (!entry.checkSeen) {
-            if (entry.checkAnswer == 0)
-                return false;
-            entry.checkGapMs = std::max(entry.checkGapMs, entry.checkQuietAt.msecsTo(at));
-            entry.checkQuietAt = at;
-            if (++entry.checkPolls < kCheckQuietPolls)
-                return false;
-        }
+        // No reading counts before the check was seen, or taken and then quiet for a while.
+        if (!entry.checkSettled(at))
+            return false;
         // #379: stopped by someone, it reads as one that passed: asked again, a few times.
         // Still no telling after that: nothing is deleted.
         if (phase != TorrentPhase::Errored && phase != TorrentPhase::Missing &&
-            !checkEnded(entry, torrent, at)) {
-            entry.checkUnseen = !entry.checkSeen;
-            entry.checkCutOnce = entry.checkSeen && !entry.checkPaced;
-            if (++entry.checksCut <= kCheckRepeats)
+            !entry.checkEnded(torrent, at)) {
+            if (entry.checkAgain())
                 askRecheck(entry);
             else
                 goShort(entry, torrent, ShortWhy::Cut);
@@ -1209,13 +1098,13 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
                 return true;
             }
             if (checking(phase)) {
-                noteCheck(entry, torrent, at);
-                if (!checkStuck(entry, torrent, at))
+                entry.noteCheck(torrent, at);
+                if (!entry.checkStuck(CheckReading::readingOf(torrent), at))
                     return false;
                 // #330's B2: its check at home never ends either: left as it is, said.
                 entry.line = tr("its recheck in %1 didn't end").arg(entry.from);
-            } else if (!entry.checkSeen &&
-                       (entry.checkAnswer == 0 || ++entry.checkPolls < kCheckQuietPolls))
+            } else if (!entry.checkSeen && (entry.checkAnswer == 0 ||
+                                            ++entry.checkPolls < CheckReading::kCheckQuietPolls))
                 return false;
             finishBack(entry);
             return true;

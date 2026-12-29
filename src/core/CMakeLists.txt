@@ -56,6 +56,8 @@ qt_add_library(omaseed-core ${OMASEED_LIBRARY_TYPE}
     Bencode.hpp
     CategoryModel.cpp
     CategoryModel.hpp
+    CheckReading.cpp
+    CheckReading.hpp
     CertificatePin.cpp
     CertificatePin.hpp
     Redirects.cpp
