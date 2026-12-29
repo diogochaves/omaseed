@@ -495,9 +495,9 @@ void TestTransmissionTorrentsExport::theManifestSaysTheSession()
     QCOMPARE(manifest.downloadPath, QString()); // the folder is named, but not in use
     QCOMPARE(manifest.tags, QStringList({"fixtures", "pack"}));
     QVERIFY(manifest.categories.isEmpty());
-    // Known before the torrents are read: no metadata, or no file to open. The one whose
-    // file is another torrent's is found when it is read (the outcome counts it).
-    QCOMPARE(manifest.magnets, 2);
+    // As the outcome has them: no metadata, no file to open, or another torrent's.
+    QCOMPARE(manifest.magnets, 3);
+    QCOMPARE(manifest.leftOut, 0);
 
     m_session.insert(QStringLiteral("incomplete_dir_enabled"), true);
     QVERIFY(run().ok);
@@ -731,7 +731,8 @@ void TestTransmissionTorrentsExport::theFolderGivenIsReadByFileName()
 
 void TestTransmissionTorrentsExport::anUnreadableOrForeignTorrentIsALink()
 {
-    QVERIFY(run().ok);
+    const Export::Outcome outcome = run();
+    QVERIFY(outcome.ok);
     const TorrentsBackup::Contents contents = read();
     // Not in the folder.
     const TorrentRecord missing = record(contents, m_private);
@@ -744,6 +745,8 @@ void TestTransmissionTorrentsExport::anUnreadableOrForeignTorrentIsALink()
     // There, but another torrent's.
     const TorrentRecord wrong = record(contents, m_wrong);
     QVERIFY(wrong.isMagnet());
+    QCOMPARE(outcome.damagedLinks, QStringList{wrong.name}); // named (C85 RC6)
+    QCOMPARE(outcome.damaged, QStringList());
     QVERIFY(!contents.torrents.contains(m_wrong));
 
     QVERIFY(
@@ -763,6 +766,7 @@ void TestTransmissionTorrentsExport::aTorrentRemovedMeanwhileIsLeftOut()
     QCOMPARE(outcome.gone, 1);
     const TorrentsBackup::Contents contents = read();
     QCOMPARE(contents.records.size(), 4);
+    QCOMPARE(contents.manifest.count, 4);
     for (const TorrentRecord &r : contents.records)
         QVERIFY(r.id != m_single);
 }

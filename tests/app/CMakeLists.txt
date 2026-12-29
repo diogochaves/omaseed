@@ -395,7 +395,8 @@ omaseed_add_test(tst_app_search
 # #32: export and import of a qBittorrent's settings, on the demo's offline server.
 omaseed_add_test(tst_app_qbtbackup
     SOURCES tst_app_qbtbackup.cpp
-    LIBRARIES omaseed::app omaseed::core omaseed::integration
+    LIBRARIES omaseed::app omaseed::core omaseed::integration Qt6::Network
+    DEFINES OMASEED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
 )
 
 # #33 (docs/24 §4–§5): torrents exported and imported through App, between two throwaway

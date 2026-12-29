@@ -63,6 +63,7 @@ private Q_SLOTS:
 
     void theExportIsTransmissionsOwn();
     void filesOutOfSightAreSaidAndGoInAsLinks();
+    void aDamagedTorrentFileIsNamed();
     void aFolderGivenIsCheckedAndRemembered();
     void aRememberedFolderThatWentFallsBack();
     void aQbittorrentAsksNothing();
@@ -338,6 +339,24 @@ void TestAppTransmissionBackup::filesOutOfSightAreSaidAndGoInAsLinks()
     QVERIFY(contents.has_value());
     QCOMPARE(contents->manifest.count, 3);
     QCOMPARE(contents->manifest.magnets, 3);
+    app.engine()->stop();
+}
+
+// C85 RC6: a .torrent there and damaged is named; its link goes in, as for one out of sight.
+void TestAppTransmissionBackup::aDamagedTorrentFileIsNamed()
+{
+    fill(m_folder);
+    const TorrentFile single = TorrentFile::parse(torrentBytes("single_file_v1.torrent"));
+    QFile file(QDir(m_folder).filePath(single.infoHashV1 + QStringLiteral(".torrent")));
+    QVERIFY(file.resize(file.size() - 20));
+    App app;
+    QVERIFY(!startOn(app).isEmpty());
+    const QString path = m_home->filePath(QStringLiteral("out.omaseed-torrents"));
+    QCOMPARE(exportTo(app, path),
+             QStringLiteral("ok: Exported seedbox's 3 torrents to %1. 1 magnet went in as a link."
+                            " %2 went in as a link: its .torrent is damaged.")
+                 .arg(path, single.name));
+    QCOMPARE(TorrentsBackup::read(path)->manifest.magnets, 2);
     app.engine()->stop();
 }
 

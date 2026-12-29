@@ -171,6 +171,8 @@ bool TarWriter::put(const QByteArray &bytes, QString *error)
 bool TarWriter::add(const QString &name, const QByteArray &data, qint64 mtime, QString *error)
 {
     const QByteArray header = headerFor(name, data.size(), mtime, error);
+    if (m_firstSize < 0)
+        m_firstSize = data.size();
     return !header.isEmpty() && put(header, error) && put(data, error) &&
            put(QByteArray(padOf(data.size()), '\0'), error);
 }
@@ -178,6 +180,17 @@ bool TarWriter::add(const QString &name, const QByteArray &data, qint64 mtime, Q
 bool TarWriter::finish(QString *error)
 {
     return put(QByteArray(2 * kBlock, '\0'), error);
+}
+
+bool TarWriter::rewriteFirst(const QByteArray &data, QString *error)
+{
+    const qint64 end = m_device->pos();
+    if (data.size() != m_firstSize || !m_device->seek(kBlock)) {
+        if (error)
+            *error = QStringLiteral("the first entry can't be written again");
+        return false;
+    }
+    return put(data, error) && m_device->seek(end);
 }
 
 TarReader::TarReader(QIODevice *device)

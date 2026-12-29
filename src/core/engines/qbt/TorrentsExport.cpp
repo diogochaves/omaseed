@@ -188,11 +188,7 @@ void TorrentsExport::step()
         m_file->setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
         m_writer = std::make_unique<TarWriter>(m_file.get());
         QString error;
-        const qint64 now = m_manifest.created.toSecsSinceEpoch();
-        if (!m_writer->add(TorrentsBackup::kManifest,
-                           QJsonDocument(m_manifest.toJson()).toJson(QJsonDocument::Indented),
-                           now,
-                           &error))
+        if (!TorrentsBackup::writeManifest(*m_writer, m_manifest, &error))
             return fail(error);
         Q_EMIT progress(0, m_manifest.count);
         nextBatch();
@@ -206,8 +202,20 @@ void TorrentsExport::step()
 void TorrentsExport::nextBatch()
 {
     if (m_next >= m_infos.size()) {
+        // C85 RC6: nothing but damaged ones, and there is nothing to write.
+        const QStringList &damaged = m_outcome.damaged;
+        if (m_outcome.torrents == 0 && !damaged.isEmpty())
+            return fail(damaged.size() == 1
+                            ? QStringLiteral("%1's .torrent came damaged").arg(damaged.constFirst())
+                            : QStringLiteral("every .torrent came damaged: %1")
+                                  .arg(damaged.join(QStringLiteral(", "))));
         QString error;
-        if (!m_writer->finish(&error))
+        if (!m_writer->finish(&error) || !TorrentsBackup::settleManifest(*m_writer,
+                                                                         m_manifest,
+                                                                         m_outcome.torrents,
+                                                                         m_outcome.magnets,
+                                                                         int(damaged.size()),
+                                                                         &error))
             return fail(error);
         Outcome outcome = m_outcome;
         outcome.ok = true;
@@ -216,7 +224,7 @@ void TorrentsExport::nextBatch()
     m_batch.clear();
     const int end = std::min<int>(m_next + kBatch, int(m_infos.size()));
     for (int i = m_next; i < end; ++i)
-        m_batch.append(Item{m_infos.at(i).toObject(), {}, {}, {}, false, 0});
+        m_batch.append(Item{m_infos.at(i).toObject(), {}, {}, {}, false, false, 0});
     m_next = end;
     m_waiting = 0;
 
@@ -247,10 +255,9 @@ void TorrentsExport::nextBatch()
                         else if (kind != ApiError::Kind::Conflict) // 409: a magnet, kept as a link
                             return fail(r.error().toString());
                     } else if (!TorrentsBackup::isTorrentOf(r.value(), hash)) {
-                        // #389: a file that can't bring it back is no backup of it.
-                        const QString name =
-                            m_batch.at(i).info.value(QStringLiteral("name")).toString();
-                        return fail(QStringLiteral("%1's .torrent came damaged").arg(name));
+                        // #389: a file that can't bring it back is no backup of it. It is left
+                        // out and named (C85 RC6).
+                        m_batch[i].damaged = true;
                     } else {
                         // Its piece layers as libtorrent can load them again (#71).
                         m_batch[i].torrent = TorrentFile::repairPieceLayers(r.value());
@@ -294,6 +301,12 @@ void TorrentsExport::writeBatch()
     for (const Item &item : std::as_const(m_batch)) {
         if (item.gone) {
             ++m_outcome.gone;
+            continue;
+        }
+        if (item.damaged) {
+            m_outcome.damaged.append(item.info.value(QStringLiteral("name")).toString());
+            qWarning().noquote() << QStringLiteral("torrents: %1's .torrent came damaged, left out")
+                                        .arg(m_outcome.damaged.constLast());
             continue;
         }
         const TorrentRecord record =

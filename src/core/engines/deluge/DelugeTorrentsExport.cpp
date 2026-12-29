@@ -117,8 +117,11 @@ QString DelugeTorrentsExport::localTorrentPath(const QString &id,
     return QDir(folder).filePath(id + QStringLiteral(".torrent"));
 }
 
-QByteArray DelugeTorrentsExport::readTorrent(const QString &path, const QString &hash)
+QByteArray
+DelugeTorrentsExport::readTorrent(const QString &path, const QString &hash, bool *damaged)
 {
+    if (damaged)
+        *damaged = false;
     if (path.isEmpty() || hash.isEmpty())
         return {};
     QFile file(path);
@@ -129,8 +132,11 @@ QByteArray DelugeTorrentsExport::readTorrent(const QString &path, const QString 
     // A hybrid or a v2 torrent goes by its v2 hash cut short on a Deluge with libtorrent 2,
     // as on qBittorrent (TorrentFile::torrentId).
     const QString id = hash.toLower();
-    if (!parsed.isValid() || (parsed.infoHashV1 != id && parsed.torrentId() != id))
+    if (!parsed.isValid() || (parsed.infoHashV1 != id && parsed.torrentId() != id)) {
+        if (damaged)
+            *damaged = true;
         return {};
+    }
     return bytes;
 }
 
@@ -479,13 +485,6 @@ void DelugeTorrentsExport::readList()
                 if (!m_only.isEmpty() && !m_only.contains(id.toLower()))
                     continue; // C50 GT6: one torrent alone
                 m_ids.append(id);
-                // What the manifest says before the torrents are read: a link for want of
-                // metadata, or of a file to open. One that turns out to be another torrent's
-                // is only known when it is read, and counted in the outcome.
-                const QString path = localTorrentPath(id, m_daemonFolder, m_torrentsFolder);
-                const QFileInfo file(path);
-                if (!hasMetadata(row) || path.isEmpty() || !file.isFile() || !file.isReadable())
-                    ++m_manifest.magnets;
             }
             m_manifest.count = int(m_ids.size());
             // qBittorrent's queue: the unfinished ones, from 1.
@@ -508,10 +507,7 @@ void DelugeTorrentsExport::open()
     m_file->setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     m_writer = std::make_unique<TarWriter>(m_file.get());
     QString error;
-    if (!m_writer->add(TorrentsBackup::kManifest,
-                       QJsonDocument(m_manifest.toJson()).toJson(QJsonDocument::Indented),
-                       m_manifest.created.toSecsSinceEpoch(),
-                       &error))
+    if (!TorrentsBackup::writeManifest(*m_writer, m_manifest, &error))
         return fail(error);
     Q_EMIT progress(0, m_manifest.count);
     nextBatch();
@@ -523,7 +519,9 @@ void DelugeTorrentsExport::nextBatch()
         return;
     if (m_next >= m_ids.size()) {
         QString error;
-        if (!m_writer->finish(&error))
+        if (!m_writer->finish(&error) ||
+            !TorrentsBackup::settleManifest(
+                *m_writer, m_manifest, m_outcome.torrents, m_outcome.magnets, 0, &error))
             return fail(error);
         Outcome outcome = m_outcome;
         outcome.ok = true;
@@ -558,7 +556,9 @@ void DelugeTorrentsExport::nextBatch()
                 // C40 X3: in the daemon's state folder, or under the folder given.
                 if (hasMetadata(pending.row))
                     pending.torrent =
-                        readTorrent(localTorrentPath(id, m_daemonFolder, m_torrentsFolder), id);
+                        readTorrent(localTorrentPath(id, m_daemonFolder, m_torrentsFolder),
+                                    id,
+                                    &pending.damaged);
                 m_pending.append(pending);
             }
             m_magnetAt = 0;
@@ -620,6 +620,8 @@ void DelugeTorrentsExport::writeBatch()
         ++m_outcome.torrents;
         if (record.isMagnet())
             ++m_outcome.magnets;
+        if (pending.damaged)
+            m_outcome.damagedLinks.append(record.name);
     }
     Q_EMIT progress(m_next, int(m_ids.size()));
     nextBatch();

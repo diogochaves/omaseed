@@ -116,7 +116,9 @@ public:
     localTorrentPath(const QString &id, const QString &daemonFolder, const QString &torrentsFolder);
     /// The .torrent at `path` when it can be read and is `hash`'s (Deluge's id for a torrent:
     /// its v1 info hash, or for a hybrid or v2 torrent its v2 hash cut short); empty otherwise.
-    static QByteArray readTorrent(const QString &path, const QString &hash);
+    /// `damaged`: there and read, but not `hash`'s.
+    static QByteArray
+    readTorrent(const QString &path, const QString &hash, bool *damaged = nullptr);
     /// The status keys a record is made of.
     static QStringList recordFields();
     /// One torrent's record from its status (recordFields(), with its id as `hash`).
@@ -140,6 +142,7 @@ private:
         QJsonObject row;
         QByteArray torrent;
         QString magnet;
+        bool damaged = false;
     };
 
     void readVersion();

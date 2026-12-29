@@ -227,8 +227,11 @@ QString TransmissionTorrentsExport::localTorrentPath(const QString &torrentFile,
     return name.isEmpty() ? QString() : QDir(torrentsFolder).filePath(name);
 }
 
-QByteArray TransmissionTorrentsExport::readTorrent(const QString &path, const QString &hash)
+QByteArray
+TransmissionTorrentsExport::readTorrent(const QString &path, const QString &hash, bool *damaged)
 {
+    if (damaged)
+        *damaged = false;
     if (path.isEmpty() || hash.isEmpty())
         return {};
     QFile file(path);
@@ -236,8 +239,11 @@ QByteArray TransmissionTorrentsExport::readTorrent(const QString &path, const QS
         return {};
     const QByteArray bytes = file.readAll();
     const TorrentFile parsed = TorrentFile::parse(bytes);
-    if (!parsed.isValid() || parsed.infoHashV1 != hash.toLower())
+    if (!parsed.isValid() || parsed.infoHashV1 != hash.toLower()) {
+        if (damaged)
+            *damaged = true;
         return {};
+    }
     return bytes;
 }
 
@@ -755,12 +761,6 @@ void TransmissionTorrentsExport::readList()
                     if (!m_manifest.tags.contains(label.toString()))
                         m_manifest.tags.append(label.toString());
                 }
-                // What the manifest says before the torrents are read: a link for want of
-                // metadata, or of a file to open. One that turns out to be another torrent's
-                // is only known when it is read, and counted in the outcome.
-                const QFileInfo file(localTorrentPath(text(row, "torrent_file"), m_torrentsFolder));
-                if (!metadata || !file.isFile() || !file.isReadable())
-                    ++m_manifest.magnets;
             }
             m_manifest.tags.sort(Qt::CaseInsensitive);
             m_manifest.count = int(m_hashes.size());
@@ -784,10 +784,7 @@ void TransmissionTorrentsExport::open()
     m_file->setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     m_writer = std::make_unique<TarWriter>(m_file.get());
     QString error;
-    if (!m_writer->add(TorrentsBackup::kManifest,
-                       QJsonDocument(m_manifest.toJson()).toJson(QJsonDocument::Indented),
-                       m_manifest.created.toSecsSinceEpoch(),
-                       &error))
+    if (!TorrentsBackup::writeManifest(*m_writer, m_manifest, &error))
         return fail(error);
     Q_EMIT progress(0, m_manifest.count);
     nextBatch();
@@ -799,7 +796,9 @@ void TransmissionTorrentsExport::nextBatch()
         return;
     if (m_next >= m_hashes.size()) {
         QString error;
-        if (!m_writer->finish(&error))
+        if (!m_writer->finish(&error) ||
+            !TorrentsBackup::settleManifest(
+                *m_writer, m_manifest, m_outcome.torrents, m_outcome.magnets, 0, &error))
             return fail(error);
         Outcome outcome = m_outcome;
         outcome.ok = true;
@@ -858,9 +857,11 @@ void TransmissionTorrentsExport::writeBatch(const QList<QJsonObject> &rows)
     for (const QJsonObject &row : rows) {
         const QString hash = text(row, "hash_string").toLower();
         // C40 X3: where the daemon says it is, or under the folder given.
+        bool damaged = false;
         const QByteArray torrent =
             hasMetadata(row)
-                ? readTorrent(localTorrentPath(text(row, "torrent_file"), m_torrentsFolder), hash)
+                ? readTorrent(
+                      localTorrentPath(text(row, "torrent_file"), m_torrentsFolder), hash, &damaged)
                 : QByteArray();
         TorrentRecord record = recordFrom(row, m_speedBytes, m_queue.value(hash), torrent);
         if (inIncompleteFolder(row, record)) // #393
@@ -881,6 +882,8 @@ void TransmissionTorrentsExport::writeBatch(const QList<QJsonObject> &rows)
         ++m_outcome.torrents;
         if (record.isMagnet())
             ++m_outcome.magnets;
+        if (damaged)
+            m_outcome.damagedLinks.append(record.name);
     }
     Q_EMIT progress(m_next, int(m_hashes.size()));
     nextBatch();

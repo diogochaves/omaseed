@@ -4435,7 +4435,7 @@ server writes them" and C56 RF2.
 ## C69 — Adding again: nothing goes before it can come back (#389; assumed 2026-12-22, ruled 2026-12-29)
 
 Assumed while the maintainer was away; confirmed 2026-12-29, but
-AA1's export (C85 RC6). **Amends** C17 D3 and C29.
+AA1's export (C85 RC6: it leaves that torrent out). **Amends** C17 D3 and C29.
 
 - **AA1.** An exported `.torrent` counts only when it parses and its hash is the torrent's.
   "Add it again" stops before it removes anything ("its .torrent came damaged"); a torrents export
@@ -4875,6 +4875,13 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   keeps the name it was asked with.
 - **RC6** (#414; amends C69 AA1). A torrents export leaves out a torrent whose `.torrent` came damaged, and
   names it; the rest is written. "Add it again" still stops.
+  Built 2026-12-29. Assumed:
+  - On Transmission and Deluge it isn't left out: C40 X3's link goes in for it, as before, which can bring it back.
+    The result names it apart from those whose file couldn't be read.
+  - With nothing else to write the export fails as before and leaves no file: so an agent's remove, which
+    keeps one torrent, still stops.
+  - The manifest's counts are put right once every torrent is in: what is in the file, and `leftOut`, how many damaged
+    ones aren't. Those deleted meanwhile no longer count as in it. An import doesn't say `leftOut`.
 - **RC7** (#413, #401). A delete of "those too" takes a third torrent's kept file out of the total, and says
   "NAME keeps its own files" under the choice.
   Built 2026-12-29: both are in the choice's own line, so they show before it is picked; several read "NAME

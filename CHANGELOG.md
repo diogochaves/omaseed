@@ -141,6 +141,9 @@ before it will tag a release.
 - The alternative speed limits changed somewhere else (qBittorrent's Web UI, another app) while a burst ran were
   overwritten with the old ones when it ended. omaseed now looks first: limits someone chose meanwhile stay,
   and only burst's own are put back.
+- One torrent whose `.torrent` came damaged no longer stops a whole torrents export: it is left out and named
+  in the result, and the rest is written. On Transmission and Deluge its magnet link goes in, and the result
+  names it too.
 - On Deluge, a torrents export that couldn't read a torrent's `.torrent` nor get its link from Deluge made a
   link itself, wrong for a hybrid or v2-only torrent. It now uses Deluge's link or says that it failed.
 - On Transmission and Deluge, the Files tab no longer lists a torrent's padding, invisible filler between its

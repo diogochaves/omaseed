@@ -74,15 +74,18 @@ QJsonObject TorrentsManifest::toJson() const
     }
     if (!downloadPath.isEmpty())
         server.insert(QStringLiteral("downloadPath"), downloadPath);
-    return {{QStringLiteral("format"), TorrentsBackup::kFormat},
-            {QStringLiteral("version"), TorrentsBackup::kVersion},
-            {QStringLiteral("created"), created.toUTC().toString(Qt::ISODate)},
-            {QStringLiteral("app"), appVersion},
-            {QStringLiteral("server"), server},
-            {QStringLiteral("count"), count},
-            {QStringLiteral("magnets"), magnets},
-            {QStringLiteral("categories"), categories},
-            {QStringLiteral("tags"), stringArray(tags)}};
+    QJsonObject o{{QStringLiteral("format"), TorrentsBackup::kFormat},
+                  {QStringLiteral("version"), TorrentsBackup::kVersion},
+                  {QStringLiteral("created"), created.toUTC().toString(Qt::ISODate)},
+                  {QStringLiteral("app"), appVersion},
+                  {QStringLiteral("server"), server},
+                  {QStringLiteral("count"), count},
+                  {QStringLiteral("magnets"), magnets},
+                  {QStringLiteral("categories"), categories},
+                  {QStringLiteral("tags"), stringArray(tags)}};
+    if (leftOut > 0)
+        o.insert(QStringLiteral("leftOut"), leftOut);
+    return o;
 }
 
 std::optional<TorrentsManifest> TorrentsManifest::fromJson(const QJsonObject &object,
@@ -125,6 +128,7 @@ std::optional<TorrentsManifest> TorrentsManifest::fromJson(const QJsonObject &ob
     m.downloadPath = server.value(QStringLiteral("downloadPath")).toString();
     m.count = object.value(QStringLiteral("count")).toInt();
     m.magnets = object.value(QStringLiteral("magnets")).toInt();
+    m.leftOut = object.value(QStringLiteral("leftOut")).toInt();
     m.categories = object.value(QStringLiteral("categories")).toObject();
     m.tags = stringList(object.value(QStringLiteral("tags")));
     return m;
@@ -285,6 +289,41 @@ bool TorrentsBackup::isTorrentOf(const QByteArray &torrent, const QString &hash)
     const QString id = hash.toLower();
     // Its v1 hash too: libtorrent 1.2 keys a hybrid by it.
     return id == parsed.torrentId() || id == parsed.infoHashV1 || id == parsed.infoHashV2;
+}
+
+namespace {
+
+QByteArray manifestText(const TorrentsManifest &manifest)
+{
+    return QJsonDocument(manifest.toJson()).toJson(QJsonDocument::Indented);
+}
+
+/// The room a draft leaves after its text for longer counts and "leftOut".
+constexpr qsizetype kManifestRoom = 64;
+
+} // namespace
+
+bool TorrentsBackup::writeManifest(TarWriter &writer, const TorrentsManifest &draft, QString *error)
+{
+    return writer.add(kManifest,
+                      manifestText(draft) + QByteArray(kManifestRoom, ' '),
+                      draft.created.toSecsSinceEpoch(),
+                      error);
+}
+
+bool TorrentsBackup::settleManifest(TarWriter &writer,
+                                    const TorrentsManifest &draft,
+                                    int count,
+                                    int magnets,
+                                    int leftOut,
+                                    QString *error)
+{
+    TorrentsManifest manifest = draft;
+    manifest.count = count;
+    manifest.magnets = magnets;
+    manifest.leftOut = leftOut;
+    const qsizetype size = manifestText(draft).size() + kManifestRoom;
+    return writer.rewriteFirst(manifestText(manifest).leftJustified(size, ' '), error);
 }
 
 QStringList TorrentsBackup::namesUnder(const TorrentFile &parsed, const QString &layout)

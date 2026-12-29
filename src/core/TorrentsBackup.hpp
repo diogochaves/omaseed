@@ -8,14 +8,16 @@
 //   manifest.json            { "format": "omaseed-torrents", "version": 1, "created": ISO date,
 //                              "app": omaseed's version, "server": {"name", "url", "engine",
 //                              "qbittorrent", "webApi", "savePath", "downloadPath"},
-//                              "count", "magnets", "categories": {...}, "tags": [...] }
+//                              "count", "magnets", "leftOut" (only when some were),
+//                              "categories": {...}, "tags": [...] }
 //   torrents/<id>.json       one torrent: what the server keeps about it beyond its .torrent
 //   torrents/<id>.torrent    its .torrent (torrents/export), when it has its metadata
 //
 // <id> is qBittorrent's id for the torrent (TorrentFile::torrentIdFor). The manifest comes
 // first, then each torrent's record and its .torrent side by side, so an export is written in
 // one pass and a reader learns everything the import sheet needs from the headers and the
-// small records alone, fetching a .torrent only when it is sent (TarReader).
+// small records alone, fetching a .torrent only when it is sent (TarReader). What went in is only
+// known at the end: the manifest's counts are then put right in their place (settleManifest).
 //
 // A record holds what docs/24 §2 lists: the save path (and the incomplete folder), category,
 // tags, share and speed limits, started, stopped or forced, its queue position, renamed files
@@ -69,7 +71,8 @@ struct TorrentsManifest
     QString savePath;       ///< the server's default save path then
     QString downloadPath;   ///< its incomplete folder, when it used one
     int count = 0;          ///< torrents in the file
-    int magnets = 0;        ///< of which links without metadata
+    int magnets = 0;        ///< of which links
+    int leftOut = 0;        ///< the server's whose .torrent came damaged (C85 RC6): not in it
     QJsonObject categories; ///< torrents/categories, keyed by name
     QStringList tags;       ///< every tag the server had
 
@@ -145,6 +148,18 @@ public:
     /// Whether `torrent` is the whole .torrent of `hash` (any of its ids, in any case): what a
     /// server exported, before it is trusted as a way back (#389).
     static bool isTorrentOf(const QByteArray &torrent, const QString &hash);
+
+    /// The manifest as an export's first entry, before its torrents are read: with room for
+    /// settleManifest(), which puts what went in over it once they are. `draft` is the one
+    /// written.
+    static bool
+    writeManifest(TarWriter &writer, const TorrentsManifest &draft, QString *error = nullptr);
+    static bool settleManifest(TarWriter &writer,
+                               const TorrentsManifest &draft,
+                               int count,
+                               int magnets,
+                               int leftOut,
+                               QString *error = nullptr);
 
     /// The record for one torrent, from what the server says about it: its torrents/info
     /// object, torrents/files and torrents/trackers arrays, and its .torrent (empty for a

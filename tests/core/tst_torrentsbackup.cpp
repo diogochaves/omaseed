@@ -300,8 +300,9 @@ public:
     /// The add's fields (not its files), one hash per request.
     QList<QHash<QByteArray, QByteArray>> addFields;
     int adds = 0;
-    int addsTaken = 0;   ///< adds that arrived, those answered 500 while down too
-    QByteArray exported; ///< what torrents/export answers
+    int addsTaken = 0;                  ///< adds that arrived, those answered 500 while down too
+    QByteArray exported;                ///< what torrents/export answers
+    QHash<QString, QByteArray> exports; ///< the same for one torrent, before `exported`
     std::function<QJsonObject(const QString &id, int poll)> checked;
     QStringList started;
     QStringList files; ///< what torrents/files answers
@@ -410,7 +411,10 @@ private:
             return httpResponse(200, "OK", QJsonDocument(listed).toJson(QJsonDocument::Compact));
         }
         if (path.endsWith(u"/torrents/export"))
-            return httpResponse(200, "OK", exported);
+            return httpResponse(
+                200,
+                "OK",
+                exports.value(QUrlQuery(url).queryItemValue(QStringLiteral("hash")), exported));
         if (path.endsWith(u"/torrents/recheck")) {
             m_rechecked = true;
             posts.append({path.section(QLatin1Char('/'), -2), QUrlQuery(QString::fromUtf8(body))});
@@ -2193,9 +2197,9 @@ private Q_SLOTS:
 
     // ---- what an export must hold (#389) -----------------------------------------------
 
-    // A .torrent that came short, or another torrent's, is no way back: the export says so and
-    // writes no file, rather than leave the import to find out.
-    void aDamagedTorrentFailsTheExport()
+    // A .torrent that came short, or another torrent's, is no way back: with nothing else to
+    // write the export says so and writes no file, rather than leave the import to find out.
+    void aDamagedTorrentAloneFailsTheExport()
     {
         const QByteArray bytes = fixture(QStringLiteral("single_file_v1.torrent"));
         const QString id = TorrentFile::parse(bytes).torrentId();
@@ -2221,9 +2225,57 @@ private Q_SLOTS:
         outcome = run(fixture(QStringLiteral("multi_file_v1_unicode.torrent")), path);
         QVERIFY(!outcome.ok);
         QVERIFY(!QFile::exists(path));
+        // Two, and neither has one.
+        const QString second = QStringLiteral("cd").repeated(20);
+        server.added.insert(second, bytes);
+        server.rows[id].insert(QStringLiteral("name"), QStringLiteral("Alpha"));
+        server.rows[second].insert(QStringLiteral("name"), QStringLiteral("Beta"));
+        outcome = run(bytes.chopped(20), path);
+        QVERIFY(!outcome.ok);
+        QVERIFY2(outcome.error.contains(QStringLiteral("Alpha")) &&
+                     outcome.error.contains(QStringLiteral("Beta")),
+                 qPrintable(outcome.error));
+        QVERIFY(!QFile::exists(path));
+        server.added.remove(second);
         outcome = run(bytes, path);
         QVERIFY2(outcome.ok, qPrintable(outcome.error));
         QCOMPARE(outcome.torrents, 1);
+        QCOMPARE(outcome.damaged, QStringList());
+        QCOMPARE(TorrentsBackup::read(path)->manifest.leftOut, 0);
+    }
+
+    // C85 RC6: with others to write, it is left out and named, and the file says it lacks one.
+    void aDamagedTorrentIsLeftOutAndNamed()
+    {
+        const QByteArray good = fixture(QStringLiteral("single_file_v1.torrent"));
+        const QByteArray bad = fixture(QStringLiteral("multi_file_v1_unicode.torrent"));
+        const QString goodId = TorrentFile::parse(good).torrentId();
+        const QString badId = TorrentFile::parse(bad).torrentId();
+        QTemporaryDir dir;
+        FakeQbt server;
+        server.added = {{goodId, good}, {badId, bad}};
+        server.rows[badId].insert(QStringLiteral("name"), QStringLiteral("Damaged pack"));
+        server.exports = {{goodId, good}, {badId, bad.chopped(20)}};
+        QbtEngine client;
+        client.setBaseUrl(server.url());
+        TorrentsExport job(&client);
+        QSignalSpy finished(&job, &TorrentsExport::finished);
+        const QString path = dir.filePath(QStringLiteral("t.omaseed-torrents"));
+        job.start(path, QStringLiteral("home"), server.url().toString(), QStringLiteral("0"));
+        QVERIFY(finished.wait(10000));
+        const auto outcome = finished.value(0).value(0).value<TorrentsExport::Outcome>();
+        QVERIFY2(outcome.ok, qPrintable(outcome.error));
+        QCOMPARE(outcome.torrents, 1);
+        QCOMPARE(outcome.gone, 0);
+        QCOMPARE(outcome.damaged, QStringList{QStringLiteral("Damaged pack")});
+        QString error;
+        const auto contents = TorrentsBackup::read(path, &error);
+        QVERIFY2(contents.has_value(), qPrintable(error));
+        QCOMPARE(contents->records.size(), 1);
+        QCOMPARE(contents->records.constFirst().id, goodId);
+        QCOMPARE(contents->manifest.count, 1);
+        QCOMPARE(contents->manifest.leftOut, 1);
+        QCOMPARE(contents->manifest.serverName, QStringLiteral("home"));
     }
 
     // ---- the rename guard (#64, #67) ---------------------------------------------------

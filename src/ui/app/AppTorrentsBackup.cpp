@@ -681,19 +681,36 @@ void App::exportTorrents(const QString &path, bool nameBack)
                                  .arg(name)
                                  .arg(outcome.torrents)
                                  .arg(tilde(outcome.path));
-        if (outcome.magnets > bare)
+        const int links = outcome.magnets - int(outcome.damagedLinks.size());
+        if (links > bare)
             text += QLatin1Char(' ') +
-                    count(outcome.magnets,
+                    count(links,
                           "1 went in as a link: omaseed couldn't read its .torrent file.",
                           "%1 went in as links: omaseed couldn't read their .torrent files.");
-        else if (outcome.magnets > 0)
-            text += QLatin1Char(' ') + count(outcome.magnets,
-                                             "1 magnet went in as a link.",
-                                             "%1 magnets went in as links.");
+        else if (links > 0)
+            text += QLatin1Char(' ') +
+                    count(links, "1 magnet went in as a link.", "%1 magnets went in as links.");
         if (outcome.gone > 0)
             text += QLatin1Char(' ') + count(outcome.gone,
                                              "1 torrent deleted meanwhile was left out.",
                                              "%1 torrents deleted meanwhile were left out.");
+        // C85 RC6: a .torrent that came damaged, by name: out of the file, or its link in it.
+        const QStringList &damaged = outcome.damaged;
+        if (damaged.size() == 1)
+            text += QLatin1Char(' ') +
+                    tr("%1 was left out: its .torrent came damaged.").arg(damaged.constFirst());
+        else if (!damaged.isEmpty())
+            text +=
+                QLatin1Char(' ') + tr("%1 torrents were left out, their .torrent files "
+                                      "damaged: %2.")
+                                       .arg(QString::number(damaged.size()), firstNames(damaged));
+        const QStringList &linked = outcome.damagedLinks;
+        if (linked.size() == 1)
+            text += QLatin1Char(' ') +
+                    tr("%1 went in as a link: its .torrent is damaged.").arg(linked.constFirst());
+        else if (!linked.isEmpty())
+            text += QLatin1Char(' ') + tr("%1 went in as links, their .torrent files damaged: %2.")
+                                           .arg(QString::number(linked.size()), firstNames(linked));
         text = withNames(text);
         qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
         Q_EMIT torrentsExportFinished(text, true);

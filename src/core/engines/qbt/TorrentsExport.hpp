@@ -7,7 +7,8 @@
 // the manifest, then goes through the torrents 20 at a time (`kBatch`): each one's .torrent
 // (torrents/export), files and trackers, written as soon as its batch is in, so memory holds
 // one batch whatever the library's size. A magnet without metadata (409 Missing metadata) goes
-// in as its link; a torrent deleted while the export runs is left out and counted.
+// in as its link; a torrent deleted while the export runs is left out and counted, and one whose
+// .torrent came damaged is left out and named (C85 RC6). With nothing else to write it fails.
 //
 // The file is written to a temporary name beside the target and only takes its place when
 // every torrent is in: a failure or `cancel()` leaves no half file behind. It is private
@@ -24,6 +25,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 
@@ -48,6 +50,11 @@ public:
         int torrents = 0; ///< written, magnets included
         int magnets = 0;
         int gone = 0; ///< deleted on the server while the export ran
+        /// C85 RC6: the names of those left out, their .torrent damaged.
+        QStringList damaged;
+        /// The same on a Transmission or a Deluge, which has a link to put in instead (C40 X3):
+        /// in the file, among `magnets`.
+        QStringList damagedLinks;
         /// DECISIONS C66 PB2, PB4 (a Transmission's export only): the torrents checked so
         /// Transmission names their unfinished files back from NAME.part, and what became of
         /// its "Add .part to unfinished files" (C64 PN3's words). Untouched and 0 elsewhere.
@@ -83,6 +90,7 @@ private:
         QJsonArray files;
         QJsonArray trackers;
         bool gone = false;
+        bool damaged = false;
         int waiting = 0;
     };
 

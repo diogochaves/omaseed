@@ -53,11 +53,15 @@ public:
     bool add(const QString &name, const QByteArray &data, qint64 mtime, QString *error = nullptr);
     /// The end marker. Nothing may be added after it.
     bool finish(QString *error = nullptr);
+    /// Puts `data` in the place of the first entry's, on a seekable device. It must be as long:
+    /// the header stays.
+    bool rewriteFirst(const QByteArray &data, QString *error = nullptr);
 
 private:
     bool put(const QByteArray &bytes, QString *error);
 
     QIODevice *m_device = nullptr;
+    qint64 m_firstSize = -1;
 };
 
 /// Reads an archive's headers one by one from a seekable device and fetches an entry's data

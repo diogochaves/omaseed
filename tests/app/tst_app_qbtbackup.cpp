@@ -3,17 +3,28 @@
 // the machine-specific ones unticked and the keys this qBittorrent lacks counted; applying
 // changes the preferences the Settings panes read, at once; an omaseed backup's copy of the
 // settings is found by the server's address. The real servers are tst_qbtsettingsbackup_live.
+// And what a torrents export says it left out (C85 RC6), on a stand-in.
 
+#include "FakeHttp.hpp"
+
+#include "core/GlobalState.hpp"
 #include "core/OmaseedBackup.hpp"
+#include "core/SyncEngine.hpp"
+#include "core/TorrentFile.hpp"
+#include "core/TorrentModel.hpp"
+#include "core/TorrentsBackup.hpp"
 #include "core/engines/qbt/QbtSettingsExport.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
 #include "ui/app/App.hpp"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrlQuery>
 
 using omaseed::app::App;
 using omaseed::core::OmaseedBackup;
@@ -349,6 +360,101 @@ private Q_SLOTS:
         QVERIFY(OmaseedBackup::createFile(sources, backup, 1759500000, &error));
         QCOMPARE(app.readQbtSettings(backup),
                  QStringLiteral("This backup holds no qBittorrent settings for home."));
+    }
+
+    // C85 RC6: what the file lacks is said with what it holds, by name.
+    void aDamagedTorrentIsNamedInTheResult()
+    {
+        QFile fixture(QStringLiteral(OMASEED_FIXTURES_DIR "/single_file_v1.torrent"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const QByteArray good = fixture.readAll();
+        const QString goodId = omaseed::core::TorrentFile::parse(good).torrentId();
+        QHash<QString, QString> names{{goodId, QStringLiteral("Whole")}}; // hash -> name
+        const auto json = [](const auto &value) {
+            return fakehttp::httpResponse(
+                200, "OK", QJsonDocument(value).toJson(QJsonDocument::Compact));
+        };
+        fakehttp::FakeServer server;
+        server.setHandler([&](const fakehttp::Recorded &request, int) {
+            const QByteArray path = request.target.mid(8);
+            QJsonObject torrents;
+            QJsonArray list;
+            for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
+                QJsonObject t{{QStringLiteral("name"), it.value()},
+                              {QStringLiteral("infohash_v1"), it.key()},
+                              {QStringLiteral("state"), QStringLiteral("stoppedUP")},
+                              {QStringLiteral("total_size"), 1000}};
+                torrents.insert(it.key(), t);
+                t.insert(QStringLiteral("hash"), it.key());
+                list.append(t);
+            }
+            if (path.startsWith("app/version"))
+                return fakehttp::httpResponse(200, "OK", "v5.2.3");
+            if (path.startsWith("app/webapiVersion"))
+                return fakehttp::httpResponse(200, "OK", "2.15.1");
+            if (path.startsWith("sync/maindata"))
+                return json(QJsonObject{{QStringLiteral("rid"), 1},
+                                        {QStringLiteral("full_update"), true},
+                                        {QStringLiteral("server_state"),
+                                         QJsonObject{{QStringLiteral("connection_status"),
+                                                      QStringLiteral("connected")}}},
+                                        {QStringLiteral("torrents"), torrents}});
+            if (path.startsWith("torrents/info"))
+                return json(list);
+            if (path.startsWith("torrents/export")) {
+                const QString hash = QUrlQuery(QUrl(QString::fromUtf8(request.target)))
+                                         .queryItemValue(QStringLiteral("hash"));
+                return fakehttp::httpResponse(200, "OK", hash == goodId ? good : good.chopped(9));
+            }
+            if (path.startsWith("torrents/") && !path.startsWith("torrents/categories"))
+                return fakehttp::httpResponse(200, "OK", "[]");
+            return fakehttp::httpResponse(200, "OK", "{}");
+        });
+
+        App app;
+        using namespace std::chrono_literals;
+        app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+        app.start();
+        QVERIFY(!app.addServer({{QStringLiteral("name"), QStringLiteral("home")},
+                                {QStringLiteral("url"), server.url().toString()},
+                                {QStringLiteral("authMode"), QStringLiteral("none")}})
+                     .isEmpty());
+        const QString path = m_dir.filePath(QStringLiteral("out.omaseed-torrents"));
+        const auto exported = [&](int torrents) -> QString {
+            if (!QTest::qWaitFor(
+                    [&] {
+                        return app.engine()->globalState()->connected() &&
+                               app.torrents()->count() == torrents;
+                    },
+                    5000))
+                return QStringLiteral("not listed");
+            QSignalSpy finished(&app, &App::torrentsExportFinished);
+            app.exportTorrents(path);
+            if (finished.isEmpty() && !finished.wait(5000))
+                return QStringLiteral("never finished");
+            return (finished.at(0).at(1).toBool() ? QStringLiteral("ok: ")
+                                                  : QStringLiteral("failed: ")) +
+                   finished.at(0).at(0).toString();
+        };
+        names.insert(QStringLiteral("a1").repeated(20), QStringLiteral("Alpha"));
+        QCOMPARE(exported(2),
+                 QStringLiteral("ok: Exported home's 1 torrent to %1. Alpha was left out: its "
+                                ".torrent came damaged.")
+                     .arg(path));
+        QCOMPARE(omaseed::core::TorrentsBackup::read(path)->manifest.leftOut, 1);
+        names.insert(QStringLiteral("b2").repeated(20), QStringLiteral("Beta"));
+        const QString two = exported(3);
+        QVERIFY2(two.startsWith(QStringLiteral("ok: Exported home's 1 torrent to %1. 2 torrents "
+                                               "were left out, their .torrent files damaged: ")
+                                    .arg(path)) &&
+                     two.contains(QStringLiteral("Alpha")) && two.contains(QStringLiteral("Beta")),
+                 qPrintable(two));
+        // Nothing left to write: no file, as before.
+        names.remove(goodId);
+        QVERIFY(QFile::remove(path));
+        QVERIFY(exported(2).startsWith(QStringLiteral("failed: Not exported: ")));
+        QVERIFY(!QFile::exists(path));
+        app.engine()->stop();
     }
 
 private:

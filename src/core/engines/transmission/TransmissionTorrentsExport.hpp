@@ -176,7 +176,9 @@ public:
     static QString localTorrentPath(const QString &torrentFile, const QString &torrentsFolder);
     /// The .torrent at `path` when it can be read and is `hash`'s (its v1 info hash, which is
     /// what Transmission keys a torrent by); empty otherwise.
-    static QByteArray readTorrent(const QString &path, const QString &hash);
+    /// `damaged`: there and read, but not `hash`'s.
+    static QByteArray
+    readTorrent(const QString &path, const QString &hash, bool *damaged = nullptr);
     /// The torrent_get fields a record is made of.
     static QStringList recordFields();
     /// One torrent's record from its torrent_get object (recordFields()). `speedBytes` is the

@@ -316,9 +316,8 @@ void TestDelugeTorrentsExport::recordsRowByRow()
     const TorrentsBackup::Contents contents = read();
     QCOMPARE(contents.manifest.engine, EngineKind::Deluge);
     QCOMPARE(contents.manifest.count, 5);
-    // Counted before the torrents are read: the .torrent that is another torrent's is found
-    // out later, and is in the outcome.
-    QCOMPARE(contents.manifest.magnets, 2);
+    // As the outcome has them: no metadata, no file to open, or another torrent's.
+    QCOMPARE(contents.manifest.magnets, 3);
     QCOMPARE(contents.records.size(), 5);
     // By id, the order of the daemon's answer.
     QStringList ids{m_pack, m_single, m_private, m_wrong, m_magnet};
@@ -697,7 +696,8 @@ void TestDelugeTorrentsExport::theFolderGivenIsReadByFileName()
 
 void TestDelugeTorrentsExport::anUnreadableOrForeignTorrentIsALink()
 {
-    QVERIFY(run().ok);
+    const Export::Outcome outcome = run();
+    QVERIFY(outcome.ok);
     const TorrentsBackup::Contents contents = read();
     // Not in the folder.
     const TorrentRecord missing = record(contents, m_private);
@@ -709,6 +709,8 @@ void TestDelugeTorrentsExport::anUnreadableOrForeignTorrentIsALink()
     // There, but another torrent's.
     const TorrentRecord wrong = record(contents, m_wrong);
     QVERIFY(wrong.isMagnet());
+    QCOMPARE(outcome.damagedLinks, QStringList{wrong.name}); // named (C85 RC6)
+    QCOMPARE(outcome.damaged, QStringList());
     QVERIFY(!contents.torrents.contains(m_wrong));
 
     QVERIFY(
@@ -784,6 +786,7 @@ void TestDelugeTorrentsExport::aTorrentRemovedMeanwhileIsLeftOut()
     QCOMPARE(outcome.gone, 1);
     const TorrentsBackup::Contents contents = read();
     QCOMPARE(contents.records.size(), 4);
+    QCOMPARE(contents.manifest.count, 4);
     for (const TorrentRecord &r : contents.records)
         QVERIFY(r.id != m_single);
 }
