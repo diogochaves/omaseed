@@ -91,6 +91,9 @@ private:
     /// #320: MoveJob's source probe: why `hash` has none of its files at `from`, read on this
     /// machine when it sees the server's disks; "" when they are there or it can't tell.
     QString filesLeft(const QString &hash, const QString &from) const;
+    /// #402: MoveJob's sharers probe: the torrents of the same content and size as `hash` whose
+    /// files are at `to`, read on this machine.
+    QStringList sharersAt(const QString &hash, const QString &to) const;
     bool seesDisks() const;
 
     QPointer<SyncEngine> m_engine;

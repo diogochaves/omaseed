@@ -255,6 +255,33 @@ class TestMoveJob : public QObject
         poll(full);
     }
 
+    /// t1 and t2 share their files, both seeding; the job moved t1, the files with it, and asked
+    /// for t2 to be pointed at them (#402). `takenBy` is who has them at kTo.
+    void pairMoved(int takenBy = 1)
+    {
+        m_library.add(1, kMiB);
+        m_library.add(2, kMiB);
+        poll();
+        probePair(takenBy);
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        QCOMPARE(sentHashes(), QStringList({hashOf(1)}));
+        m_library.land(1);
+        m_library.state(2, QStringLiteral("error")); // its file left under it
+        poll();
+    }
+    void probePair(int takenBy)
+    {
+        m_job->setSourceProbe([this](const QString &hash, const QString &) {
+            return hash == hashOf(2) && m_library.rows.value(hashOf(1)).savePath == kTo
+                       ? QStringLiteral("its files are gone")
+                       : QString();
+        });
+        m_job->setSharersProbe([takenBy](const QString &hash, const QString &to) {
+            return hash == hashOf(2) && to == kTo && takenBy > 0 ? QStringList{hashOf(takenBy)}
+                                                                 : QStringList();
+        });
+    }
+
     /// A job whose one copy, t1, checked 90 %: it is being pointed back.
     void shortCopy()
     {
@@ -733,6 +760,105 @@ private slots:
         m_library.land(2);
         poll();
         QCOMPARE(sentHashes(), QStringList({hashOf(2), hashOf(3)}));
+    }
+
+    void aSharerFollowsTheFilesThisMoveTook()
+    {
+        // #402 (C55 SF2, amended): stopped, pointed at them, rechecked, and moved.
+        pairMoved();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Pointing);
+        QCOMPARE(sentHashes(), QStringList({hashOf(1)}));
+        QCOMPARE(m_stopped, QList<QStringList>({{hashOf(2)}}));
+        QCOMPARE(m_pointed.size(), 1);
+        QCOMPARE(m_pointed.constFirst(), qMakePair(QStringList({hashOf(2)}), kTo));
+
+        // There, and still in error for a moment after its recheck was taken (qBittorrent 5.3.1,
+        // research/402-shared-pair): not read as a short copy.
+        m_library.rows[hashOf(2)].savePath = kTo;
+        m_library.rows[hashOf(2)].progress = 0;
+        wait(1);
+        poll();
+        QCOMPARE(m_rechecked, QList<QStringList>({{hashOf(2)}}));
+        m_job->onRecheckResult({hashOf(2)}, ApiError());
+        wait(1);
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checking);
+        QCOMPARE(m_job->summary().copies, 0);
+        QCOMPARE(m_job->bytesTotal(), 2 * kMiB);
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Moved);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}})); // it ran before the move
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        const MoveJob::Summary summary = m_job->summary();
+        QCOMPARE(summary.moved, 2);
+        QCOMPARE(summary.failed, 0);
+        QCOMPARE(summary.copies, 0);
+        QVERIFY(m_checked.isEmpty()); // no source copy to delete
+        QCOMPARE(m_job->movedFrom().value(hashOf(2)), kRoot);
+    }
+
+    void aSharerThatChecksShortStaysThere()
+    {
+        // #402: pointed back, qBittorrent would take the files from the one that has them.
+        pairMoved();
+        m_library.rows[hashOf(2)].savePath = kTo;
+        poll();
+        m_job->onRecheckResult({hashOf(2)}, ApiError());
+        checkingPoll(2, 0.9);
+        wait(1);
+        m_library.state(2, QStringLiteral("stoppedDL"));
+        poll();
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Failed);
+        QCOMPARE(m_job->entry(hashOf(2))->reason,
+                 QStringLiteral("its copy in %1 checked 90 %").arg(kTo));
+        QCOMPARE(m_pointed.size(), 1);
+        QVERIFY(m_started.isEmpty());
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        QCOMPARE(m_job->summary().failed, 1);
+        QCOMPARE(m_job->summary().copiesShort, 0);
+    }
+
+    void filesTakenByNoneOfThisMoveFail_data()
+    {
+        QTest::addColumn<int>("takenBy");
+        QTest::newRow("nowhere at the target") << 0;
+        QTest::newRow("there by a torrent outside the move") << 9;
+    }
+    void filesTakenByNoneOfThisMoveFail()
+    {
+        // C55 SF2 as ruled.
+        QFETCH(const int, takenBy);
+        pairMoved(takenBy);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Failed);
+        QCOMPARE(m_job->entry(hashOf(2))->causeKey, QStringLiteral("filesGone"));
+        QVERIFY(m_pointed.isEmpty());
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+    }
+
+    void aSharerIsCheckedAgainAfterARestart()
+    {
+        QTemporaryDir tmp;
+        const QString file = tmp.filePath(QStringLiteral("home.json"));
+        m_job->setFilePath(file);
+        pairMoved();
+        m_library.rows[hashOf(2)].savePath = kTo;
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Checking);
+        m_job->saveNow();
+        m_rechecked.clear();
+        newJob();
+        m_job->setFilePath(file);
+        QVERIFY(m_job->restore());
+        poll(true);
+        QCOMPARE(m_rechecked, QList<QStringList>({{hashOf(2)}}));
+        m_job->onRecheckResult({hashOf(2)}, ApiError());
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Moved);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}}));
+        QVERIFY(m_checked.isEmpty());
     }
 
     void aRefusedSendPauses()

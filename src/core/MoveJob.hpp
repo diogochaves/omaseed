@@ -145,8 +145,8 @@ public:
         bool unsure = false;  ///< a send that got no answer: the next polls tell
         bool autoTmm = false; ///< it used automatic management before the move (L11)
         /// It was running (not stopped, errored or missing its files) when the job first sent
-        /// it: a recheck after the move starts only these (DECISIONS C20, #138). Saved with
-        /// the job, so a pause and quit keeps it.
+        /// it (when the job started, until then): a recheck after the move starts only these
+        /// (DECISIONS C20, #138). Saved with the job, so a pause and quit keeps it.
         bool wasRunning = false;
         QString later; ///< after the end: "error" or "missingFiles" within 24 h
 
@@ -163,6 +163,10 @@ public:
         int checkedPercent = -1; ///< the gate's reading at `to` (Checked, Short)
         /// Short: 1 pointing back at `from`, 2 rechecking there, 0 done (FT5).
         int backStage = 0;
+        /// C55 SF2 as amended (#402): its files went to `to` with another torrent of this move.
+        /// It is pointed and rechecked there as a copy (useCopy) until that ends: then it is
+        /// Moved, or Failed and left there, never pointed back.
+        bool rejoins = false;
         /// The source copy's bytes deleted after it checked (noteSourceDeleted), -1 none yet.
         qint64 deletedBytes = -1;
         /// FT8: when it was first rechecked at `to` (the story's "Checking in TO"). Saved.
@@ -262,6 +266,13 @@ public:
     void setSourceProbe(std::function<QString(const QString &hash, const QString &from)> probe)
     {
         m_sourceProbe = std::move(probe);
+    }
+    /// #402: the torrents of the same content as `hash` whose files are at `to`. Asked when the
+    /// source probe says its files left: taken there by a torrent this job moved, `hash` is
+    /// pointed at them and rechecked instead of failed.
+    void setSharersProbe(std::function<QStringList(const QString &hash, const QString &to)> probe)
+    {
+        m_sharersProbe = std::move(probe);
     }
     void setLowDiskThreshold(qint64 bytes) { m_lowDiskThreshold = bytes; }
     /// The server's engine by name, for a torrent it didn't take ("Transmission didn't take
@@ -518,6 +529,7 @@ private:
     void finishEnded();
     void checkStuck();
     void landed(Entry &entry);
+    bool takenByThisMove(const Entry &entry) const;
     void finishTorrents();
     void touch();
     void save();
@@ -532,6 +544,7 @@ private:
     std::function<qint64(const QString &, const QString &)> m_growthProbe;
     std::function<bool(const QString &)> m_movingHint;
     std::function<QString(const QString &, const QString &)> m_sourceProbe;
+    std::function<QStringList(const QString &, const QString &)> m_sharersProbe;
     Replan m_replan;
     qint64 m_lowDiskThreshold = 2LL * 1024 * 1024 * 1024;
     QString m_engineName;

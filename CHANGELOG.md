@@ -19,6 +19,8 @@ before it will tag a release.
   turn. After about 30 seconds omaseed called it failed, and it could land later without its check.
 - A torrent whose copy checked short no longer says "Being pointed back at" its old folder once it is
   back there and checked.
+- "Move both", for two torrents that share their files, now moves both. The first took the files and the
+  second was left behind in error; it is now pointed at them in the new folder and checked there.
 
 ## v0.30.2 — 2026-12-23
 

@@ -1281,7 +1281,7 @@ expect "$BIG is gone" "$BIGH" 't is None'
 expect_size "the file is still there, whole" "/tmp/elsewhere/$BIG" "$BIG_SIZE"
 expect "the twin still seeds it, complete" "$TWIN" "t['state'] in $SEEDING and t['progress'] == 1" 30
 
-step "Move both" "$BIG is added again beside the twin. The twin, m, /tmp/pair: the sheet names $BIG and picks \"move both\"; enter moves the two together."
+step "Move both" "$BIG is added again beside the twin. The twin, m, /tmp/pair: the sheet names $BIG and picks \"move both\"; enter moves the two together: the first takes the file, the other is pointed at it there and rechecked (#402)."
 api torrents/add -F "torrents=@$BOX_HOME/Downloads/$BIG.torrent" -F "savepath=/tmp/elsewhere" >/dev/null
 expect "$BIG is back, complete" "$BIGH" "t is not None and t['progress'] == 1" 120
 table_on "twin"
@@ -1293,7 +1293,7 @@ expect "the twin is in /tmp/pair" "$TWIN" "t['save_path'] == '/tmp/pair' and t['
 expect "$BIG is in /tmp/pair too" "$BIGH" "t['save_path'] == '/tmp/pair' and t['state'] != 'moving'" 120
 expect_size "the file is in /tmp/pair, whole" "/tmp/pair/$BIG" "$BIG_SIZE"
 expect_disk "…and gone from /tmp/elsewhere" ! "/tmp/elsewhere/$BIG"
-expect "both still seed it, complete" "$TWIN" "all(x['state'] in $SEEDING and x['progress'] == 1 for x in every if x['hash'] in ('$TWIN', '$BIGH'))" 30
+expect "both still seed it, complete" "$TWIN" "all(x['state'] in $SEEDING and x['progress'] == 1 for x in every if x['hash'] in ('$TWIN', '$BIGH'))" 120
 
 step "Move both by category" "Two categories with folders of their own: pair (/tmp/pair) and shelf (/tmp/shelf). The twin goes into pair with automatic management on, where it already is, so nothing moves; $BIG stays manual. The twin, C, \"shelf\", enter: \"Move to shelf?\" names $BIG and picks \"move both\"; enter gives $BIG the category and automatic management too, and the two move together."
 api torrents/createCategory -d category=pair --data-urlencode savePath=/tmp/pair >/dev/null

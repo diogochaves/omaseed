@@ -29,6 +29,7 @@ issue, with a README saying what it reproduces, how to run it and what it printe
 | [393-link-choices](393-link-choices/) | Can a link added to a qBittorrent wait for its details, so its file choices and renames are set before it downloads? | #393 |
 | [396-session-totals](396-session-totals/) | Which of Deluge's upload totals outlive a restart of its daemon? | #396 |
 | [396-chained-renames](396-chained-renames/) | Is a chained rename refused by qBittorrent when each request goes as soon as the last one is answered? | #396 |
+| [402-shared-pair](402-shared-pair/) | Two torrents share a file and the first moved with it: can the second, in error or missing it, be pointed at it and rechecked, and what does it read meanwhile? | #402 |
 
 They talk only to throwaway qBittorrents (the playground on `:8081`, or a profile made with
 `scripts/dev/test-server.sh`), the other engines' test servers (`--transmission` on `:8085`,

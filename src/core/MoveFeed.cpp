@@ -136,6 +136,8 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
     job->setRoomProbe([this](const QString &path) { return room(path); });
     job->setSourceProbe(
         [this](const QString &hash, const QString &from) { return filesLeft(hash, from); });
+    job->setSharersProbe(
+        [this](const QString &hash, const QString &to) { return sharersAt(hash, to); });
     job->setGrowthProbe(
         [this](const QString &hash, const QString &target) { return bytesAt(hash, target); });
     watch();
@@ -411,6 +413,32 @@ QString MoveFeed::filesLeft(const QString &hash, const QString &from) const
                 .arg(from, other.name, otherSave);
     }
     return QStringLiteral("its files had already left %1").arg(from);
+}
+
+QStringList MoveFeed::sharersAt(const QString &hash, const QString &to) const
+{
+    if (m_engine.isNull() || !seesDisks() || m_engine->torrents()->indexOfHash(hash) < 0)
+        return {};
+    const TorrentModel *torrents = m_engine->torrents();
+    const Torrent &torrent = torrents->torrent(hash);
+    const QString save = SharedData::normalize(torrent.savePath);
+    const QString content = SharedData::normalize(torrent.contentPath);
+    if (content == save || !SharedData::isUnder(content, save))
+        return {};
+    const QString there =
+        FolderTree::join(to, content.mid(save == QLatin1String("/") ? 1 : save.size() + 1));
+    const QString local = m_probe->localPathFor(there);
+    if (local.isEmpty() || !holdsAFile(local))
+        return {};
+    QStringList out;
+    for (int row = 0; row < torrents->count(); ++row) {
+        const Torrent &other = torrents->torrentAt(row);
+        if (other.hash != hash && other.size == torrent.size &&
+            SharedData::normalize(other.savePath) == to &&
+            SharedData::normalize(other.contentPath) == there)
+            out << other.hash;
+    }
+    return out;
 }
 
 qint64 MoveFeed::bytesAt(const QString &hash, const QString &target)

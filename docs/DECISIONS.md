@@ -3563,6 +3563,15 @@ WebUI. Amends C45 V14 and C50 GT3.
 *Amended by C61 (FT6, 2026-12-03): SF1's `splits-shared` doesn't apply to a torrent using a copy
 already at the destination; its sharers that stay keep the source copy.*
 
+*Amended by #402 (assumed 2026-12-29): SF2 doesn't fail a torrent whose files went to its own target
+with another torrent of the same move ("move both": the first takes the shared files). It is stopped,
+pointed at them and rechecked there (C61 FT2), and at 100 % counts as moved, started again if it ran when
+the move started. Nothing is deleted: it has no source copy. Below 100 % it fails, says what the check
+read, and stays at the target, stopped: pointed back, qBittorrent would take the files from the
+torrent that has them. Files anywhere else, or at the target through a torrent outside the move, still
+fail as SF2 says. It is always stopped first: qBittorrent 5.3.1 never ends the check of one pointed
+while in error and not stopped (research/402-shared-pair).*
+
 ## C56 — The reformat's fixes: files that aren't the torrent's, placeholders, sharers (#341–#346, #325, #327; assumed 2026-12-03, ruled as built 2026-12-04)
 
 **amends** C50 GT1 (remove only when the files are gone), C53 (delete), C55 SF1 (sharing checked

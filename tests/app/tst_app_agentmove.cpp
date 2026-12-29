@@ -76,6 +76,20 @@ struct Qbt
     /// #320: Harbour Bells is the same release as Lantern Festival (another tracker's), so
     /// both name the same folder.
     bool twins = false;
+    /// #402: both seed, and one whose folder isn't where it points is in error; only the first
+    /// poll is a full one, so a recheck isn't taken as cut.
+    bool seeding = false;
+
+    QString stateOf(const QString &hash, bool complete) const
+    {
+        if (!complete)
+            return QStringLiteral("stoppedDL");
+        if (!seeding)
+            return QStringLiteral("stoppedUP");
+        return QFileInfo::exists(savePath.value(hash) + QLatin1Char('/') + nameOf(hash))
+                   ? QStringLiteral("stalledUP")
+                   : QStringLiteral("error");
+    }
 
     QString nameOf(const QString &hash) const
     {
@@ -101,29 +115,29 @@ struct Qbt
             for (const QString &hash : {kLantern, kHarbour}) {
                 const QString name = nameOf(hash);
                 const qint64 size = fullSize.value(hash, kFileSize);
-                torrents.insert(hash,
-                                QJsonObject{{QStringLiteral("name"), name},
-                                            {QStringLiteral("state"),
-                                             size > kFileSize ? QStringLiteral("stoppedDL")
-                                                              : QStringLiteral("stoppedUP")},
-                                            {QStringLiteral("progress"), double(kFileSize) / size},
-                                            {QStringLiteral("size"), size},
-                                            {QStringLiteral("completed"), kFileSize},
-                                            {QStringLiteral("downloaded"), kFileSize},
-                                            {QStringLiteral("total_size"), size},
-                                            {QStringLiteral("save_path"), savePath.value(hash)},
-                                            {QStringLiteral("content_path"),
-                                             savePath.value(hash) + QLatin1Char('/') + name},
-                                            {QStringLiteral("added_on"), 1700000000}});
+                torrents.insert(
+                    hash,
+                    QJsonObject{{QStringLiteral("name"), name},
+                                {QStringLiteral("state"), stateOf(hash, size <= kFileSize)},
+                                {QStringLiteral("progress"), double(kFileSize) / size},
+                                {QStringLiteral("size"), size},
+                                {QStringLiteral("completed"), kFileSize},
+                                {QStringLiteral("downloaded"), kFileSize},
+                                {QStringLiteral("total_size"), size},
+                                {QStringLiteral("save_path"), savePath.value(hash)},
+                                {QStringLiteral("content_path"),
+                                 savePath.value(hash) + QLatin1Char('/') + name},
+                                {QStringLiteral("added_on"), 1700000000}});
             }
             QJsonObject state{{QStringLiteral("connection_status"), QStringLiteral("connected")}};
             if (freeOnDisk != -2)
                 state.insert(QStringLiteral("free_space_on_disk"),
                              freeOnDisk >= 0 ? freeOnDisk : QStorageInfo(lib).bytesAvailable());
-            const QJsonObject body{{QStringLiteral("rid"), 1},
-                                   {QStringLiteral("full_update"), true},
-                                   {QStringLiteral("server_state"), state},
-                                   {QStringLiteral("torrents"), torrents}};
+            const QJsonObject body{
+                {QStringLiteral("rid"), 1},
+                {QStringLiteral("full_update"), !seeding || target.contains("rid=0")},
+                {QStringLiteral("server_state"), state},
+                {QStringLiteral("torrents"), torrents}};
             return httpResponse(200, "OK", QJsonDocument(body).toJson(QJsonDocument::Compact));
         }
         if (target.startsWith("/api/v2/torrents/files")) {
@@ -264,6 +278,7 @@ private slots:
     void noRoomOnlyWherePreallocated();
     void aSharedPairSplitIsRefused();
     void aMoveWhoseFilesLeftFails();
+    void aSharedPairMovesTogether();
     void landingOnOneFileIsRefused();
     void aMovePausedForRoomEndedByAnAgent();
     void aCopyAlreadyThereIsUsed();
@@ -923,6 +938,38 @@ void TestAppAgentMove::aMoveWhoseFilesLeftFails()
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
     QVERIFY(m_app->move()->history().isEmpty());
     QCOMPARE(m_app->engine()->torrents()->torrent(kLantern).savePath, m_qbt.lib);
+}
+
+// #402 (C55 SF2, amended): both of a pair sharing its files, moved together: the first takes the
+// files, so the second is pointed at them there and rechecked, not failed.
+void TestAppAgentMove::aSharedPairMovesTogether()
+{
+    m_qbt.twins = true;
+    m_qbt.seeding = true;
+    const QString music = m_home->path() + QStringLiteral("/music");
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kHarbour).name,
+                              QStringLiteral("Lantern Festival"),
+                              5000);
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, compact(moveLine({kLantern, kHarbour}, music)));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move")));
+    ask->allow();
+    const QJsonObject object = finish(pending);
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+
+    QTRY_VERIFY_WITH_TIMEOUT(!m_app->move()->history().isEmpty(), 8000);
+    const omaseed::core::MoveRecord record = *m_app->move()->history().newest();
+    QCOMPARE(record.to, (QHash<QString, QString>{{kLantern, music}, {kHarbour, music}}));
+    QVERIFY(record.usedCopy.isEmpty()); // no copy of its own to delete or keep
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 2);
+    QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    QCOMPARE(sent("/api/v2/torrents/start"), 1);
+    for (const QString &hash : {kLantern, kHarbour})
+        QCOMPARE(m_app->engine()->torrents()->torrent(hash).savePath, music);
+    QVERIFY(QFile::exists(music + QStringLiteral("/Lantern Festival/a.flac")));
 }
 
 // C56 RF5 (#341): the same release from two folders (they share nothing where they are), moved
