@@ -26,6 +26,10 @@ constexpr int kFileVersion = 1;
 constexpr int kLostPolls = 2;
 constexpr qint64 kLostAfterSeconds = 10;
 constexpr int kMaxSends = 3;
+/// Transmission's stop lands a moment after its answer, and the first poll after it may have been
+/// asked before; one still running this long after is started and stopped again.
+constexpr int kCyclePolls = 2;
+constexpr qint64 kCycleSeconds = 5;
 /// M14: stuck after 4 × the expected time, and never before 10 min.
 constexpr qint64 kStuckFactor = 4;
 constexpr qint64 kStuckFloorSeconds = 600;
@@ -1021,9 +1025,77 @@ void MoveJob::onRanResult(const QString &hash, std::optional<bool> ran, const Ap
 
 void MoveJob::stopForCheck(Entry &entry)
 {
+    if (entry.startsItself || CheckReading::startsByItself(m_torrents->torrent(entry.hash))) {
+        startThenStop(entry);
+        return;
+    }
     entry.checkNext = true;
     const QString hash = entry.hash;
     Q_EMIT stopRequested({hash});
+}
+
+void MoveJob::startThenStop(Entry &entry)
+{
+    entry.startsItself = true;
+    entry.checkNext = false;
+    entry.cycleAskedAt = now();
+    entry.cycledAt = QDateTime();
+    ++entry.cycles;
+    touch();
+    const QString hash = entry.hash;
+    Q_EMIT startThenStopRequested(hash);
+}
+
+void MoveJob::onStartThenStopResult(const QString &hash, const ApiError &error)
+{
+    Entry *entry = find(hash);
+    if (entry == nullptr || entry->step != Step::Checking || !entry->cycleAskedAt.isValid())
+        return;
+    entry->cycleAskedAt = QDateTime();
+    if (error.isError())
+        return; // the next poll asks again
+    entry->startsItself = false;
+    entry->cycledAt = now();
+    entry->cyclePolls = 0;
+    touch();
+}
+
+bool MoveJob::followStartThenStop(Entry &entry, const Torrent &torrent, const QDateTime &at)
+{
+    if (m_restored) // restoreCopies() has just asked it again
+        return false;
+    if (entry.startsItself) {
+        if (entry.cycleAskedAt.isValid() && entry.cycleAskedAt.secsTo(at) < kLostAfterSeconds)
+            return false;
+    } else {
+        if (++entry.cyclePolls < kCyclePolls)
+            return false;
+        const TorrentPhase phase = torrent.status.phase;
+        if (CheckReading::startsByItself(torrent)) { // no file there either
+            entry.cycledAt = QDateTime();
+            goShort(entry, torrent);
+            return true;
+        }
+        if (phase == TorrentPhase::Stopped || inError(torrent)) {
+            entry.cycledAt = QDateTime();
+            askRecheck(entry);
+            return true;
+        }
+        if (entry.cycledAt.secsTo(at) < kCycleSeconds)
+            return false;
+    }
+    if (entry.cycles < kMaxSends) {
+        startThenStop(entry);
+        return true;
+    }
+    // Checked, it would run over a copy nobody has read: it stays there, stopped, both kept.
+    entry.step = Step::Failed;
+    entry.cycledAt = QDateTime();
+    entry.causeKey = QStringLiteral("copyShort");
+    entry.reason = tr("its copy in %1 couldn't be checked").arg(entry.to);
+    const QString hash = entry.hash;
+    Q_EMIT stopRequested({hash});
+    return true;
 }
 
 void MoveJob::pointCopy(Entry &entry)
@@ -1041,6 +1113,9 @@ void MoveJob::pointCopy(Entry &entry)
     const bool inError = m_torrents->indexOfHash(hash) >= 0 &&
                          m_torrents->torrent(hash).status.phase == TorrentPhase::Errored;
     const bool stop = entry.wasRunning || entry.rejoins || inError;
+    // Told now: once stopped, or where its files are, its error no longer says it.
+    entry.startsItself =
+        entry.startsItself || CheckReading::startsByItself(m_torrents->torrent(hash));
     // C61 FT2: stopped, re-pointed without moving (locate's way, C50 GT2), rechecked while
     // stopped once a poll shows it there.
     if (stop)
@@ -1111,7 +1186,10 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             entry.step = Step::Checking;
             if (!entry.checkingAt.isValid())
                 entry.checkingAt = at;
-            askRecheck(entry);
+            if (entry.startsItself || CheckReading::startsByItself(torrent))
+                startThenStop(entry);
+            else
+                askRecheck(entry);
             return true;
         }
         if (save != entry.from) {
@@ -1158,6 +1236,8 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
                 stopForCheck(entry);
             return false;
         }
+        if (entry.startsItself || entry.cycledAt.isValid())
+            return followStartThenStop(entry, torrent, at);
         if (entry.checkNext) {
             if (m_restored)
                 return false;
@@ -1313,7 +1393,10 @@ void MoveJob::restoreCopies()
             m_torrents->indexOfHash(entry.hash) >= 0 && inError(m_torrents->torrent(entry.hash));
         if (rechecking) {
             // In error it may not have been stopped yet; whether it ran is known, or was asked.
-            if (failed && entry.step == Step::Checking && !entry.rejoins)
+            const bool starts =
+                entry.startsItself ||
+                (failed && CheckReading::startsByItself(m_torrents->torrent(entry.hash)));
+            if (entry.step == Step::Checking && (starts || (failed && !entry.rejoins)))
                 stopForCheck(entry);
             else
                 askRecheck(entry);
@@ -2041,6 +2124,8 @@ QJsonObject MoveJob::toJson() const
                 json.insert(QStringLiteral("keepSource"), true);
             if (entry.rejoins)
                 json.insert(QStringLiteral("rejoins"), true);
+            if (entry.startsItself)
+                json.insert(QStringLiteral("startsItself"), true);
             if (!entry.sharedWith.isEmpty())
                 json.insert(QStringLiteral("sharedWith"),
                             QJsonArray::fromStringList(entry.sharedWith));
@@ -2157,6 +2242,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
             entry.copyBytes = item.value(QStringLiteral("copyBytes")).toInteger();
             entry.keepSource = item.value(QStringLiteral("keepSource")).toBool();
             entry.rejoins = item.value(QStringLiteral("rejoins")).toBool();
+            entry.startsItself = item.value(QStringLiteral("startsItself")).toBool();
             entry.sharedWith = item.value(QStringLiteral("sharedWith")).toVariant().toStringList();
             entry.checkedPercent = item.value(QStringLiteral("checkedPercent")).toInt(-1);
             entry.backStage = item.value(QStringLiteral("backStage")).toInt();

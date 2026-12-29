@@ -120,6 +120,7 @@ class TestMoveJob : public QObject
     // Whether one runs, asked of the server: stopped only by a person; `m_answers` false, the
     // test answers.
     QStringList m_asked;
+    QStringList m_cycled; ///< started and stopped, before a check of Transmission's
     QStringList m_byPerson;
     bool m_answers = true;
 
@@ -127,6 +128,18 @@ class TestMoveJob : public QObject
     {
         qbtfeed::full(*m_model, m_library.json());
         m_job->onSynced(full);
+    }
+    /// A poll of Transmission's: `i` was asked to start while its files were gone.
+    void pollLost(int i)
+    {
+        m_library.state(i, QStringLiteral("error"));
+        qbtfeed::full(*m_model, m_library.json());
+        Torrent values;
+        values.hash = hashOf(i);
+        values.errorMessage = QStringLiteral(
+            "No data found! Ensure your drives are connected or use \"Set Location\"");
+        m_model->applyPartial({TorrentPatch::of(values, TorrentField::ErrorMessage)}, {});
+        m_job->onSynced();
     }
     void wait(qint64 seconds) { m_now = m_now.addSecs(seconds); }
     MovePlan plan(const QString &to = kTo) const
@@ -190,6 +203,9 @@ class TestMoveJob : public QObject
                     m_autoOn += h;
             });
         connect(m_job, &MoveJob::copyChecked, m_job, [this](const QString &h) { m_checked << h; });
+        connect(m_job, &MoveJob::startThenStopRequested, m_job, [this](const QString &h) {
+            m_cycled << h;
+        });
         connect(m_job, &MoveJob::ranRequested, m_job, [this](const QString &h) {
             m_asked << h;
             if (m_answers)
@@ -335,6 +351,7 @@ private slots:
         m_now = QDateTime(QDate(2026, 10, 18), QTime(14, 0), QTimeZone::UTC);
         m_sent.clear();
         m_stopped.clear();
+        m_cycled.clear();
         m_pointed.clear();
         m_rechecked.clear();
         m_started.clear();
@@ -1709,6 +1726,71 @@ private slots:
         stoppedPoll(1);
         QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
         QVERIFY(m_started.isEmpty());
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+    }
+
+    void aCopyTransmissionWouldStartIsSettledFirst()
+    {
+        // Transmission starts a torrent that lost its files by itself once a check ended, whatever
+        // it read, a stop or not (research/415-point-in-error), and would download over the copy.
+        // It forgets that by a start and a stop, once it is pointed; the check goes after them.
+        m_library.add(1, kMiB);
+        pollLost(1);
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        QCOMPARE(m_pointed.size(), 1);
+        m_library.rows[hashOf(1)].savePath = kTo;
+        pollLost(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        QVERIFY(m_rechecked.isEmpty());
+        QCOMPARE(m_cycled, QStringList({hashOf(1)}));
+        // Nothing before the answer; omaseed restarted meanwhile asks both again.
+        const QJsonObject json = m_job->toJson();
+        newJob();
+        QVERIFY(m_job->fromJson(json));
+        m_library.state(1, QStringLiteral("stoppedUP"));
+        poll(true);
+        wait(1);
+        poll();
+        QCOMPARE(m_cycled, QStringList({hashOf(1), hashOf(1)}));
+        QVERIFY(m_rechecked.isEmpty());
+        // Taken: its stop lands a moment later.
+        m_job->onStartThenStopResult(hashOf(1), ApiError());
+        m_library.state(1, QStringLiteral("stalledUP"));
+        for (int i = 0; i < 3; ++i) {
+            wait(1);
+            poll();
+            QVERIFY(m_rechecked.isEmpty());
+        }
+        stoppedPoll(1);
+        QCOMPARE(m_rechecked, QList<QStringList>({{hashOf(1)}}));
+        QCOMPARE(m_cycled.size(), 2);
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.9);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
+        QVERIFY(m_started.isEmpty()); // in error, it wasn't running (C20)
+    }
+
+    void aCopyItCannotSettleIsNeverChecked()
+    {
+        m_library.add(1, kMiB);
+        pollLost(1);
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        m_library.rows[hashOf(1)].savePath = kTo;
+        for (int i = 1; i <= 3; ++i) {
+            pollLost(1);
+            QCOMPARE(m_cycled.size(), i);
+            m_job->onStartThenStopResult(
+                hashOf(1), ApiError(ApiError::Kind::Timeout, QStringLiteral("timed out")));
+        }
+        m_stopped.clear();
+        pollLost(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Failed);
+        QCOMPARE(m_job->entry(hashOf(1))->reason,
+                 QStringLiteral("its copy in %1 couldn't be checked").arg(kTo));
+        QCOMPARE(m_stopped, QList<QStringList>({{hashOf(1)}}));
+        QVERIFY(m_rechecked.isEmpty());
+        QVERIFY(m_checked.isEmpty());
         QCOMPARE(m_job->state(), MoveJob::State::Done);
     }
 

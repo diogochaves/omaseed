@@ -42,6 +42,12 @@ double CheckReading::readingOfAll(const TorrentModel &torrents)
     return all;
 }
 
+bool CheckReading::startsByItself(const Torrent &torrent)
+{
+    return torrent.status.phase == TorrentPhase::Errored &&
+           torrent.errorMessage.contains(QLatin1String("No data found"), Qt::CaseInsensitive);
+}
+
 void CheckReading::askCheck(const QDateTime &at)
 {
     checkSeen = false;

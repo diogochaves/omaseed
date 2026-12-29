@@ -133,6 +133,7 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
     });
     connect(job, &MoveJob::pointAtRequested, this, &MoveFeed::pointAt);
     connect(job, &MoveJob::recheckRequested, this, &MoveFeed::recheck);
+    connect(job, &MoveJob::startThenStopRequested, this, &MoveFeed::startThenStop);
     connect(job, &MoveJob::ranRequested, this, &MoveFeed::askRan);
     job->setRoomProbe([this](const QString &path) { return room(path); });
     job->setSourceProbe(
@@ -235,6 +236,34 @@ void MoveFeed::recheck(const QStringList &hashes)
     client->recheck(hashes)->then(this, [job, hashes](const Result<Done> &result) {
         if (!job.isNull())
             job->onRecheckResult(hashes, result.isError() ? result.error() : ApiError());
+    });
+}
+
+void MoveFeed::startThenStop(const QString &hash)
+{
+    EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client();
+    if (client == nullptr) {
+        m_job->onStartThenStopResult(
+            hash, ApiError(ApiError::Kind::Network, QStringLiteral("no server to send to")));
+        return;
+    }
+    m_engine->problems()->noteStarted({hash}); // DECISIONS C39
+    QPointer<MoveJob> job = m_job;
+    QPointer<EngineClient> same(client);
+    client->start({hash})->then(this, [this, job, same, hash](const Result<Done> &started) {
+        if (job.isNull())
+            return; // another server's by now: this job takes it up when it is back
+        if (started.isError() || same.isNull()) {
+            job->onStartThenStopResult(
+                hash,
+                started.isError() ? started.error()
+                                  : ApiError(ApiError::Kind::Network, QStringLiteral("gone")));
+            return;
+        }
+        same->stop({hash})->then(this, [job, hash](const Result<Done> &stopped) {
+            if (!job.isNull())
+                job->onStartThenStopResult(hash, stopped.isError() ? stopped.error() : ApiError());
+        });
     });
 }
 

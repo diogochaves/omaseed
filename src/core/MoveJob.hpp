@@ -178,6 +178,13 @@ public:
         /// It was stopped for a check and the next poll asks for that check: one that reaches
         /// qBittorrent before the stop never ends (#415; not saved).
         bool checkNext = false;
+        /// Transmission would start it by itself once checked (CheckReading::startsByItself): it is
+        /// started and stopped there before its check. Saved until it was.
+        bool startsItself = false;
+        QDateTime cycleAskedAt; ///< that was asked, no answer yet (not saved)
+        QDateTime cycledAt;     ///< it was taken; its stop may still have to land (not saved)
+        int cycles = 0;         ///< times it was asked (not saved)
+        int cyclePolls = 0;     ///< polls since cycledAt (not saved)
         /// The source copy's bytes deleted after it checked (noteSourceDeleted), -1 none yet.
         qint64 deletedBytes = -1;
         /// FT8: when it was first rechecked at `to` (the story's "Checking in TO"). Saved.
@@ -351,6 +358,9 @@ public:
     /// DECISIONS C61: the answer to a pointAtRequested() and to a recheckRequested().
     void onPointResult(const QStringList &hashes, const ApiError &error);
     void onRecheckResult(const QStringList &hashes, const ApiError &error);
+    /// The answer to a startThenStopRequested(): both were taken, or the error of the one that
+    /// wasn't.
+    void onStartThenStopResult(const QString &hash, const ApiError &error);
     /// The answer to a ranRequested(): whether `hash` runs, nullopt when the engine can't tell
     /// (then what the job knew holds).
     void
@@ -462,6 +472,9 @@ Q_SIGNALS:
     void pointAtRequested(const QStringList &hashes, const QString &path);
     void recheckRequested(const QStringList &hashes);
     void startRequested(const QStringList &hashes);
+    /// Start `hash`, and stop it as soon as the start was taken (Entry::startsItself). Answer with
+    /// onStartThenStopResult().
+    void startThenStopRequested(const QString &hash);
     /// Does `hash` run, or did a person stop it? Its state doesn't say (in error, checking), and
     /// the job is about to stop it. Answer with onRanResult().
     void ranRequested(const QString &hash);
@@ -512,6 +525,9 @@ private:
     /// the server. False while the answer is awaited.
     bool tellRan(Entry &entry);
     void stopForCheck(Entry &entry);
+    /// Entry::startsItself, for a torrent at its target; false until its check may be asked.
+    void startThenStop(Entry &entry);
+    bool followStartThenStop(Entry &entry, const Torrent &torrent, const QDateTime &at);
     /// One poll's reading of a copy; true when it changed.
     bool followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at);
     void askRecheck(Entry &entry);

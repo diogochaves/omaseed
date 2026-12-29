@@ -4903,7 +4903,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **PE2** (completes C61 FT2). A copy's torrent in error is stopped before its re-point, on every engine. It
   wasn't running (C20), so it stays stopped after the check. One that had passed and is in error when
   omaseed is back is stopped before it is checked again, a poll earlier; it ran after its first check, so it
-  runs again unless a person stopped it (`stoppedAmong`).
+  runs again unless a person stopped it (`stoppedAmong`). On Transmission one that says "No data found" is
+  started and stopped once it is pointed, before its check, as in PE1. If Transmission won't take that three
+  times, it isn't checked: it stays there, stopped, and both copies are kept.
 - **PE3** (#418). A recheck of a torrent in error or missing its files that nobody stopped goes the same
   way, from the window or an agent. It starts at 100 %, or whatever it reads when it was downloading before
   (never complete, or partly read now): what it lacks is its to fill. The recheck of a torrent that runs

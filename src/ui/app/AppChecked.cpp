@@ -3,6 +3,7 @@
 // are read whole (DECISIONS C88 PE1; #415, #418). Kept out of App.cpp so it reads as one piece.
 #include "ui/app/App.hpp"
 
+#include "core/CheckReading.hpp"
 #include "core/CheckedStart.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/StateFile.hpp"
@@ -16,15 +17,6 @@ namespace omaseed::app {
 using namespace omaseed::core;
 
 namespace {
-
-/// Transmission's error of a torrent asked to start while its files were gone. It still starts it
-/// by itself once a verify has read files there, whatever they read, a stop or not
-/// (research/415-point-in-error).
-bool startsByItself(const Torrent &torrent)
-{
-    return torrent.status.phase == TorrentPhase::Errored &&
-           torrent.errorMessage.contains(QLatin1String("No data found"), Qt::CaseInsensitive);
-}
 
 /// It was downloading, so what its files lack is its to fill. An error may read 0 % on
 /// qBittorrent, whatever it had, so one that was whole once is taken as whole.
@@ -102,7 +94,7 @@ void App::askWhichRan(const QStringList &hashes,
         const Torrent torrent = m_engine->torrents()->torrent(hash);
         if (torrent.status.phase == TorrentPhase::Stopped)
             continue;
-        if (addEngine() == EngineKind::Transmission && startsByItself(torrent))
+        if (addEngine() == EngineKind::Transmission && CheckReading::startsByItself(torrent))
             remembered << hash;
         else
             ask << hash;

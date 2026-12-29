@@ -210,6 +210,7 @@ private Q_SLOTS:
     void whatTransmissionLacksIsNotOffered();
     void theEverydayActionsAreTransmissionsMethods();
     void oneThatLostItsFilesIsStartedOnlyOnceVerified();
+    void aCopyOfOneThatLostItsFilesIsStoppedForItsCheck();
     void aRenameSeenOnTransmissionSaysItsFolderToo();
     void aRenameReadsInTheRowAtItsOk();
     void anAddCarriesItsFolderAndLabels();
@@ -1067,6 +1068,67 @@ void TestAppTransmission::oneThatLostItsFilesIsStartedOnlyOnceVerified()
                             QStringLiteral("torrent_stop"),
                             QStringLiteral("torrent_verify at 0"),
                             QStringLiteral("torrent_start")};
+    QTRY_COMPARE_WITH_TIMEOUT(asked.size(), words.size(), 8000);
+    QTest::qWait(500);
+    QCOMPARE(asked, words);
+}
+
+// C88 PE1, PE2: the same for a move that uses a copy already there. It wasn't running (C20), so
+// nothing starts it after.
+void TestAppTransmission::aCopyOfOneThatLostItsFilesIsStoppedForItsCheck()
+{
+    const QString copy = QStringLiteral("/srv/transmission/copy");
+    Daemon daemon;
+    daemon.stopLandsAfterMs = 300;
+    QJsonObject &single = daemon.library.byHash(kSingle);
+    single.insert(QStringLiteral("status"), 0);
+    single.insert(QStringLiteral("error"), 3);
+    single.insert(QStringLiteral("error_string"),
+                  QStringLiteral("No data found! Ensure your drives are connected"));
+    single.insert(QStringLiteral("percent_done"), 1.0);
+    const QString from = single.value(QStringLiteral("download_dir")).toString();
+    QStringList asked;
+    daemon.wire.answer = [&](const QString &method, const QJsonObject &params) {
+        QJsonObject &torrent = daemon.library.byHash(kSingle);
+        if (method == QLatin1String("torrent_start") || method == QLatin1String("torrent_stop"))
+            asked << method;
+        if (method == QLatin1String("torrent_start"))
+            torrent.insert(QStringLiteral("error"), 0);
+        if (method == QLatin1String("torrent_verify"))
+            asked << method + QStringLiteral(" at %1").arg(daemon.status(kSingle));
+        if (method == QLatin1String("torrent_set_location")) {
+            asked << method;
+            torrent.insert(QStringLiteral("download_dir"),
+                           params.value(QStringLiteral("location")).toString());
+            return QJsonObject();
+        }
+        return daemon.answer(method, params);
+    };
+    App app;
+    QVERIFY(startOn(app, daemon));
+    const QJsonObject file{{QStringLiteral("path"), QStringLiteral("single.bin")},
+                           {QStringLiteral("size"), 1024}};
+    const QJsonObject item{{QStringLiteral("hash"), kSingle},
+                           {QStringLiteral("name"), QStringLiteral("single.bin")},
+                           {QStringLiteral("from"), from},
+                           {QStringLiteral("to"), copy},
+                           {QStringLiteral("bytes"), 1024},
+                           {QStringLiteral("kind"), QStringLiteral("useCopy")},
+                           {QStringLiteral("copyFiles"), QJsonArray{file}},
+                           {QStringLiteral("copyBytes"), 1024}};
+    QVERIFY(app.move()->job()->startJson(
+        {{QStringLiteral("root"), from},
+         {QStringLiteral("newPath"), copy},
+         {QStringLiteral("items"), QJsonArray{item}},
+         {QStringLiteral("spec"),
+          QJsonObject{{QStringLiteral("kind"), QStringLiteral("selection")},
+                      {QStringLiteral("useCopies"), true}}}},
+        app.serverId()));
+    const QStringList words{QStringLiteral("torrent_stop"),
+                            QStringLiteral("torrent_set_location"),
+                            QStringLiteral("torrent_start"),
+                            QStringLiteral("torrent_stop"),
+                            QStringLiteral("torrent_verify at 0")};
     QTRY_COMPARE_WITH_TIMEOUT(asked.size(), words.size(), 8000);
     QTest::qWait(500);
     QCOMPARE(asked, words);

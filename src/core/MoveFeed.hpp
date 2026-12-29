@@ -79,6 +79,8 @@ private:
     /// DECISIONS C61 FT2: a copy already there, re-pointed and rechecked (MoveJob's asks).
     void pointAt(const QStringList &hashes, const QString &path);
     void recheck(const QStringList &hashes);
+    /// MoveJob::startThenStopRequested: the stop goes once the start was answered.
+    void startThenStop(const QString &hash);
     /// MoveJob::ranRequested: the engine's own record of the stop (EngineClient::stoppedAmong).
     void askRan(const QString &hash);
     void synced(bool fullUpdate);

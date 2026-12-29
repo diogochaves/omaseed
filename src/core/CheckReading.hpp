@@ -60,6 +60,12 @@ struct CheckReading
     /// nothing, so its stuck clock stands only when none of them reads on.
     static double readingOfAll(const TorrentModel &torrents);
 
+    /// Transmission's error of a torrent asked to start while its files were gone. It still starts
+    /// it by itself once a check has read files there, whatever they read, a stop or not
+    /// (research/415-point-in-error). It forgets that only by a start and a stop, the check after
+    /// that stop has landed (DECISIONS C88 PE1).
+    static bool startsByItself(const Torrent &torrent);
+
     /// The check is asked (again) now: nothing read of the one before counts.
     void askCheck(const QDateTime &at);
     /// One poll of a check: how far it has read, or that it only waits.
