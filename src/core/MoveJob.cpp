@@ -1030,8 +1030,16 @@ void MoveJob::stopForCheck(Entry &entry)
         return;
     }
     entry.checkNext = true;
+    touch();
+    saveBeforeStop(entry);
     const QString hash = entry.hash;
     Q_EMIT stopRequested({hash});
+}
+
+void MoveJob::saveBeforeStop(const Entry &entry)
+{
+    if ((entry.wasRunning || entry.startsItself) && m_saveTimer.isActive())
+        saveNow();
 }
 
 void MoveJob::startThenStop(Entry &entry)
@@ -1042,6 +1050,7 @@ void MoveJob::startThenStop(Entry &entry)
     entry.cycledAt = QDateTime();
     ++entry.cycles;
     touch();
+    saveBeforeStop(entry);
     const QString hash = entry.hash;
     Q_EMIT startThenStopRequested(hash);
 }
@@ -1118,8 +1127,10 @@ void MoveJob::pointCopy(Entry &entry)
         entry.startsItself || CheckReading::startsByItself(m_torrents->torrent(hash));
     // C61 FT2: stopped, re-pointed without moving (locate's way, C50 GT2), rechecked while
     // stopped once a poll shows it there.
-    if (stop)
+    if (stop) {
+        saveBeforeStop(entry);
         Q_EMIT stopRequested({hash});
+    }
     Q_EMIT pointAtRequested({hash}, to);
 }
 

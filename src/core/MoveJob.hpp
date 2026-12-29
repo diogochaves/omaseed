@@ -525,6 +525,9 @@ private:
     /// the server. False while the answer is awaited.
     bool tellRan(Entry &entry);
     void stopForCheck(Entry &entry);
+    /// Writes the file now when it doesn't say yet what a stop about to go must not lose: that
+    /// `entry` ran, so it is omaseed's to start again. One that didn't run waits for its second.
+    void saveBeforeStop(const Entry &entry);
     /// Entry::startsItself, for a torrent at its target; false until its check may be asked.
     void startThenStop(Entry &entry);
     bool followStartThenStop(Entry &entry, const Torrent &torrent, const QDateTime &at);

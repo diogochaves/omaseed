@@ -19,6 +19,8 @@ before it will tag a release.
   turn. After about 30 seconds omaseed called it failed, and it could land later without its check.
 - On Transmission, a torrent that had lost its files and was pointed at a copy already there started by
   itself after its check, even when the copy wasn't whole, and downloaded over it. It now stays stopped.
+- omaseed killed in the second after it stopped a torrent to check its copy no longer forgets to start it
+  again.
 - A torrent whose copy checked short no longer says "Being pointed back at" its old folder once it is
   back there and checked.
 - "Move both", for two torrents that share their files, now moves both. The first took the files and the

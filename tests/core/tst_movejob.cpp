@@ -1865,6 +1865,43 @@ private slots:
         QVERIFY(m_autoOn.isEmpty());
     }
 
+    void whatItStopsIsWrittenDownFirst()
+    {
+        // Killed right after the stop, omaseed must still know that it is the one that stopped it.
+        // One that wasn't running has nothing to remember, so nothing is written for it then.
+        QTemporaryDir tmp;
+        const QString path = tmp.filePath(QStringLiteral("home.json"));
+        QList<QJsonObject> atStop;
+        const auto stops = [&]() {
+            m_job->setFilePath(path);
+            connect(m_job, &MoveJob::stopRequested, m_job, [&]() {
+                QFile file(path);
+                atStop << (file.open(QIODevice::ReadOnly)
+                               ? QJsonDocument::fromJson(file.readAll()).object()
+                               : QJsonObject());
+            });
+        };
+        m_library.add(1, kMiB);
+        m_library.add(2, 2 * kMiB);
+        m_library.state(1, QStringLiteral("error"));
+        poll();
+        stops();
+        QVERIFY(m_job->startJson(copyPlan({1, 2}), QStringLiteral("home")));
+        QCOMPARE(atStop.size(), 1);
+        QVERIFY(atStop.constFirst().isEmpty());
+        pointCopy(1);
+        checkingPoll(1, 0.9);
+        stoppedPoll(1);
+        QCOMPARE(m_stopped.last(), QStringList({hashOf(2)}));
+        QCOMPARE(atStop.size(), 2);
+        const QJsonObject json = atStop.constLast();
+
+        newJob();
+        QVERIFY(m_job->fromJson(json));
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Pointing);
+        QVERIFY(m_job->entry(hashOf(2))->wasRunning);
+    }
+
     void aRePointBehindAnotherMoveWaits()
     {
         // #399: qBittorrent moves one at a time: a re-point behind a long move reads moving
