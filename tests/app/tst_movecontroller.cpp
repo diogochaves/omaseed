@@ -8,6 +8,7 @@
 #include "core/CheckedStart.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/MoveJob.hpp"
+#include "core/PauseHold.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
@@ -3476,6 +3477,47 @@ private slots:
         QCOMPARE(m_move->rechecksLeft(), 1);
         QVERIFY(!server.calls.contains(QStringLiteral("start a1")));
         QVERIFY(!server.calls.contains(QStringLiteral("stop c3"))); // it seeds: the engine's
+        m_engine->setClient(nullptr);
+    }
+
+    // Read whole, one waits only for a pause to end: the next one doesn't.
+    void aRecheckHeldByAPauseDoesntHoldTheOthers()
+    {
+        make();
+        omaseed::core::PauseHold hold;
+        hold.setServer(QStringLiteral("home"));
+        hold.setStore(
+            {{QStringLiteral("home"),
+              QJsonObject{{QStringLiteral("hashes"), QJsonArray{QStringLiteral("a1")}}}}});
+        m_checks->setPauseHold(&hold);
+        ActionServer server;
+        QVERIFY(server.isListening());
+        omaseed::core::QbtEngine client;
+        client.setBaseUrl(server.url());
+        m_engine->setClient(&client);
+        qbtfeed::full(*m_engine->torrents(), library());
+        const auto reads = [this](const char *state, double progress) {
+            qbtfeed::partial(
+                *m_engine->torrents(),
+                QJsonObject{{QStringLiteral("a1"),
+                             QJsonObject{{QStringLiteral("state"), QLatin1String(state)},
+                                         {QStringLiteral("progress"), progress}}}},
+                {});
+            Q_EMIT m_engine->synced(false);
+        };
+        reads("error", 0);
+        m_move->recheckListed({QVariantMap{{QStringLiteral("hash"), QStringLiteral("a1")},
+                                           {QStringLiteral("starts"), true}},
+                               QVariantMap{{QStringLiteral("hash"), QStringLiteral("c3")},
+                                           {QStringLiteral("starts"), true}}});
+        pollUntil(server, QStringLiteral("recheck a1"));
+        QTest::qWait(50);
+        reads("checkingUP", 0.9);
+        QVERIFY(!server.calls.contains(QStringLiteral("recheck c3")));
+        reads("stoppedUP", 1);
+        pollUntil(server, QStringLiteral("recheck c3"));
+        QVERIFY(m_checks->waits(QStringLiteral("a1")));
+        QVERIFY(!server.calls.contains(QStringLiteral("start a1")));
         m_engine->setClient(nullptr);
     }
 

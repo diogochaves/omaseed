@@ -3382,7 +3382,7 @@ void MoveController::recheckNext()
     core::TorrentModel *torrents = m_hooks.engine->torrents();
     if (!m_recheckHash.isEmpty() && torrents->indexOfHash(m_recheckHash) >= 0) {
         const core::Torrent &torrent = torrents->torrent(m_recheckHash);
-        if (m_recheckAsksRan || (m_recheckStopped && m_hooks.checks->waits(m_recheckHash)))
+        if (m_recheckAsksRan || (m_recheckStopped && m_hooks.checks->reads(m_recheckHash)))
             return; // it lets go of one that never ends, too
         if (!m_recheckStopped && isChecking(torrent.status)) {
             m_recheckSeenChecking = true;

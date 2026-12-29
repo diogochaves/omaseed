@@ -139,6 +139,13 @@ bool CheckedStart::waits(const QString &hash) const
     return it != m_items.cend() && !it->left;
 }
 
+bool CheckedStart::reads(const QString &hash) const
+{
+    const Item item = m_items.value(hash);
+    return waits(hash) && item.stage != Stage::Whole && item.stage != Stage::Starting &&
+           !(item.startsItself && held()); // its start and its stop wait for the pause too
+}
+
 QStringList CheckedStart::starting() const
 {
     QStringList out;

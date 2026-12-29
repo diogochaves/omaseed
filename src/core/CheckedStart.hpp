@@ -102,6 +102,8 @@ public:
     /// They were asked to start: they do, whatever the check reads.
     void fill(const QStringList &hashes);
     bool waits(const QString &hash) const;
+    /// It waits, and not only for a pause to end: its check is to come, or under way.
+    bool reads(const QString &hash) const;
     /// Those that wait here for their start, not sent yet.
     QStringList starting() const;
     /// It ran, and it was omaseed that stopped it: for a check, its last one ended in error too, or

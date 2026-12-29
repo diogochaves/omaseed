@@ -4945,7 +4945,7 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   - *4.* A pause holds what waits for its check with the rest, but doesn't stop it (that would cut the check),
     and the resume leaves its start to the check. What isn't to start leaves the hold. One the pause had
     stopped before its check counts as running. A stopped torrent that is only being rechecked isn't held.
-    What a move
+    One read whole that waits for the pause's end doesn't hold up the rechecks after a move. What a move
     that ended gave back isn't its to start any more: a pause stops it.
   - A start with no answer is sent again until there is one; refused three times, that is said. A torrent
     removed meanwhile is forgotten.
