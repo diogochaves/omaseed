@@ -100,8 +100,12 @@ public:
     /// Whether local readings are trusted for this server (the calibration above).
     bool seesServerDisks() const { return m_seesServerDisks; }
     /// Whether the server has said what the calibration needs (its default save path, its free
-    /// space): before that, seesServerDisks() is only not known yet (#388).
-    bool isCalibrated() const { return !m_defaultSavePath.isEmpty() && m_serverBytesFree > 0; }
+    /// space): before that, seesServerDisks() is only not known yet (#388). A full drive's 0 is
+    /// a figure like any other; -1 is none (#407).
+    bool isCalibrated() const { return !m_defaultSavePath.isEmpty() && m_serverBytesFree >= 0; }
+    /// The server says 0 for a folder this machine reads room in: another drive that is full,
+    /// or a qBittorrent before 5.2 that hasn't measured yet (it says 0 until it has).
+    bool isZeroDisputed() const { return m_zeroDisputed; }
     QString defaultSavePath() const { return m_defaultSavePath; }
 
     Answer answer(const QString &savePath) const;
@@ -129,10 +133,11 @@ private:
 
     StorageReader m_reader;
     QString m_defaultSavePath;
-    qint64 m_serverBytesFree = 0;
+    qint64 m_serverBytesFree = -1;
     PathMap m_pathMap;
     bool m_mapEnabled = false;
     bool m_seesServerDisks = false;
+    bool m_zeroDisputed = false;
     QHash<QString, QPair<qint64, QString>> m_serverReadings;
 };
 

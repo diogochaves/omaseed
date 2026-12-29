@@ -11,6 +11,8 @@ before it will tag a release.
 
 - On Transmission, when omaseed can't see the server's disks, an agent's question to move torrents
   now says that a file already at the destination may be replaced, as the window's sheet does.
+- A server whose default drive is full no longer holds back a move that waits its turn, the loose
+  files a move carries, or the deletes after it. On Transmission such a waiting move was dropped.
 
 ## v0.30.2 — 2026-12-23
 

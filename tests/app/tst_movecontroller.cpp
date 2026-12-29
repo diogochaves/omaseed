@@ -316,11 +316,12 @@ private:
         QString other = disks.filePath(QStringLiteral("archive/other"));
         FilesServer server;
         omaseed::core::QbtEngine client;
-        omaseed::core::FreeSpaceProbe probe{[](const QString &) {
+        qint64 free = 500LL << 30; ///< on the one drive, as this machine reads it
+        omaseed::core::FreeSpaceProbe probe{[this](const QString &) {
             omaseed::core::StorageReading reading;
             reading.valid = true;
             reading.exists = true;
-            reading.bytesFree = 500LL << 30;
+            reading.bytesFree = free;
             reading.bytesTotal = 1000LL << 30;
             reading.rootPath = QStringLiteral("/");
             return reading;
@@ -365,6 +366,13 @@ private:
     {
         return MoveJob::defaultFilePath(QStringLiteral("home"))
             .replace(QStringLiteral(".json"), QStringLiteral(".carry.json"));
+    }
+    /// The server's default drive with room, and full: 0 is a figure too (#407).
+    static void roomOrFull()
+    {
+        QTest::addColumn<qint64>("free");
+        QTest::newRow("room") << (500LL << 30);
+        QTest::newRow("a full default drive") << qint64(0);
     }
     /// other's move to fast/other as a queued job or a move back keeps it, loose files with it.
     static QJsonObject carryPlan(const FlatGames &at, const QString &kind)
@@ -421,11 +429,12 @@ private:
         QString home = disks.filePath(QStringLiteral("home"));
         ActionServer server;
         omaseed::core::QbtEngine client;
-        omaseed::core::FreeSpaceProbe probe{[](const QString &) {
+        qint64 free = 500LL << 30; ///< on the one drive, as this machine reads it
+        omaseed::core::FreeSpaceProbe probe{[this](const QString &) {
             omaseed::core::StorageReading reading;
             reading.valid = true;
             reading.exists = true;
-            reading.bytesFree = 500LL << 30;
+            reading.bytesFree = free;
             reading.bytesTotal = 1000LL << 30;
             reading.rootPath = QStringLiteral("/");
             return reading;
@@ -752,9 +761,11 @@ private slots:
     {
         QTest::addColumn<bool>("replaces");
         QTest::addColumn<bool>("known");
-        QTest::newRow("disks known late") << true << true;
-        QTest::newRow("never known, replaces") << true << false;
-        QTest::newRow("never known, keeps") << false << false;
+        QTest::addColumn<qint64>("free");
+        QTest::newRow("disks known late") << true << true << (500LL << 30);
+        QTest::newRow("a full default drive") << true << true << qint64(0); // #407
+        QTest::newRow("never known, replaces") << true << false << (500LL << 30);
+        QTest::newRow("never known, keeps") << false << false << (500LL << 30);
     }
 
     // #388: whether omaseed sees the server's disks isn't known with its first answer. Planned
@@ -763,8 +774,10 @@ private slots:
     {
         QFETCH(const bool, replaces);
         QFETCH(const bool, known);
+        QFETCH(const qint64, free);
         FlatGames at;
         lay(at);
+        at.free = free;
         omaseed::core::EngineFeatures features;
         features.moveReplacesFile = replaces;
         m_move->setFeatures(features);
@@ -787,7 +800,7 @@ private slots:
         QCOMPARE(m_move->queued().size(), 1);
         QVERIFY(m_move->job()->entry(QStringLiteral("o1")) == nullptr);
         if (known)
-            at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+            at.probe.setServer(at.games, free, omaseed::core::PathMap(), false);
         for (int poll = 0; poll < (known ? 1 : 31); ++poll)
             Q_EMIT m_engine->synced(false);
         QTRY_VERIFY(m_move->queued().isEmpty());
@@ -835,10 +848,13 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    void anEditForgetsNoSourceCopyStillToDelete_data() { roomOrFull(); }
     void anEditForgetsNoSourceCopyStillToDelete()
     {
+        QFETCH(const qint64, free);
         Copies at;
         lay(at);
+        at.free = free;
         at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false); // so the deletes wait
         const bool albumFirst =
             m_move->job()->entry(QStringLiteral("c1"))->step == MoveJob::Step::Pointing;
@@ -854,7 +870,7 @@ private slots:
         m_move->setServer(QStringLiteral("home"));
         m_move->closeSummary();
         QTest::qWait(50);
-        at.probe.setServer(at.home, 500LL << 30, omaseed::core::PathMap(), false);
+        at.probe.setServer(at.home, free, omaseed::core::PathMap(), false);
         qbtfeed::full(
             *m_engine->torrents(),
             QJsonObject{{QStringLiteral("c1"), torrent(QStringLiteral("Album"), at.dst, 8)},
@@ -873,8 +889,10 @@ private slots:
     {
         QFETCH(const bool, replaces);
         QFETCH(const bool, known);
+        QFETCH(const qint64, free);
         FlatGames at;
         lay(at);
+        at.free = free;
         const QString far = at.disks.filePath(QStringLiteral("far"));
         FlatGames::put(far + u"/Other");
         at.probe.setServer(QString(), 0, omaseed::core::PathMap(), false);
@@ -894,7 +912,7 @@ private slots:
         QVERIFY(pending()); // what an agent's move waits on
         QSignalSpy plans(m_move, &MoveController::planChanged);
         if (known)
-            at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+            at.probe.setServer(at.games, free, omaseed::core::PathMap(), false);
         for (int poll = 0; poll < (known ? 1 : 31); ++poll)
             Q_EMIT m_engine->synced(false);
         QTRY_VERIFY(!plans.isEmpty());
@@ -929,11 +947,33 @@ private slots:
         QFETCH(const qint64, free);
         FlatGames at;
         lay(at);
+        at.free = std::max<qint64>(0, free);
         at.probe.setServer(at.games, free, omaseed::core::PathMap(), false);
         qbtfeed::serverState(*m_engine->globalState(),
                              QJsonObject{{QStringLiteral("free_space_on_disk"), free}});
         QVERIFY(
             m_move->startSelection({QStringLiteral("o1")}, at.fast, QStringLiteral("oneFolder")));
+        QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    // #407: qBittorrent before 5.2 says 0 until it first measured. One this machine's own reading
+    // of that folder disputes is an answer only once the server has said it a few times.
+    void aZeroThisMachineDisputesWaitsAMoment()
+    {
+        FlatGames at;
+        lay(at);
+        at.probe.setServer(at.games, 0, omaseed::core::PathMap(), false);
+        qbtfeed::serverState(*m_engine->globalState(),
+                             QJsonObject{{QStringLiteral("free_space_on_disk"), 0}});
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("o1")}, at.fast, QStringLiteral("oneFolder")));
+        Q_EMIT m_engine->synced(false);
+        QTest::qWait(100);
+        QVERIFY(m_move->job()->entry(QStringLiteral("o1")) == nullptr);
+        for (int poll = 0; poll < 2; ++poll)
+            Q_EMIT m_engine->synced(false);
         QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);
         m_probe = nullptr;
         m_engine->setClient(nullptr);
@@ -1303,10 +1343,13 @@ private slots:
 
     // #388: after a kill the carry waits until omaseed knows whether it sees the server's disks
     // (its save path and free space come after the first answer), rather than end with nothing.
+    void aCarryTakenUpAfterARestartWaitsForTheDisks_data() { roomOrFull(); }
     void aCarryTakenUpAfterARestartWaitsForTheDisks()
     {
+        QFETCH(const qint64, free);
         FlatGames at;
         lay(at);
+        at.free = free;
         FlatGames::put(at.other + u"/notes.txt");
         QVERIFY(m_move->job()->startJson(carryPlan(at, QStringLiteral("folder")),
                                          QStringLiteral("home")));
@@ -1338,7 +1381,7 @@ private slots:
         QTest::qWait(200);
         QCOMPARE(m_move->stateName(), QStringLiteral("carrying"));
         QVERIFY(QFile::exists(at.other + u"/notes.txt"));
-        at.probe.setServer(at.games, 500LL << 30, omaseed::core::PathMap(), false);
+        at.probe.setServer(at.games, free, omaseed::core::PathMap(), false);
         Q_EMIT m_engine->synced(false);
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
         QVERIFY(QFile::exists(fast + u"/notes.txt"));

@@ -103,7 +103,8 @@ void FreeSpaceProbe::setServer(const QString &defaultSavePath,
     m_mapEnabled = mapEnabled;
 
     m_seesServerDisks = false;
-    if (m_defaultSavePath.isEmpty() || serverBytesFree <= 0)
+    m_zeroDisputed = false;
+    if (m_defaultSavePath.isEmpty() || serverBytesFree < 0)
         return;
     const QString local = localFor(m_defaultSavePath);
     if (local.isEmpty())
@@ -113,6 +114,7 @@ void FreeSpaceProbe::setServer(const QString &defaultSavePath,
         return;
     const qint64 slack = std::max(kCalibrationFloor, serverBytesFree / 100);
     m_seesServerDisks = std::llabs(reading.bytesFree - serverBytesFree) <= slack;
+    m_zeroDisputed = serverBytesFree == 0 && !m_seesServerDisks;
 }
 
 QString FreeSpaceProbe::localFor(const QString &serverPath) const
@@ -165,7 +167,9 @@ FreeSpaceProbe::Answer FreeSpaceProbe::answer(const QString &savePath) const
     server.bytesFree = m_serverBytesFree;
 
     if (isDefault) {
-        if (m_serverBytesFree <= 0)
+        // Full, on a server whose disks aren't seen: nothing here tells a move within that
+        // drive (a rename, which needs no room) from one to it, so no figure to block it by.
+        if (m_serverBytesFree < 0 || (m_serverBytesFree == 0 && !m_seesServerDisks))
             return Answer();
         // The server's own figure, and the drive's type when this machine sees it (C17 D8).
         if (m_seesServerDisks) {

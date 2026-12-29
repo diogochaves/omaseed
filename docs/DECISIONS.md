@@ -4634,8 +4634,10 @@ Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** C61 F
   selection, a move back and a retry, asked for before the disks are known, wait and end the same way;
   an agent's gets no ask before it. A folder's start doesn't wait: its sheet says the names can't be
   checked and that a file there may be replaced. Nor does one of these where the server has said that
-  its default folder is full, or isn't there (Transmission and Deluge then have no figure, for as
-  long as it is missing): nothing more would come, and it goes as one whose disks aren't seen.
+  its default folder isn't there (Transmission and Deluge then have no figure, for as long as it is
+  missing): nothing more would come, and it goes as one whose disks aren't seen. A full default folder
+  is an answer like any other (#407, amended 2026-12-29): 0 is a figure, compared with what this machine
+  reads there, so whether the disks are seen is known, for these, a queued move, a carry and the deletes.
 ## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22, ruled 2026-12-29)
 
 Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** C32 D8 a.
@@ -4825,3 +4827,11 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   a server always has another check it can't tell. An agent's ask left it out; it shows no notes, so
   it says the line and its note as one sentence.
 - **RC11** (#413). The plan window's line "also in its folder: … kept" stays.
+
+## C86 — A full drive, and a check across a restart (#407; assumed 2026-12-29)
+
+- **FD1** (completes C75 ME2, ME6). A 0 that this machine disputes, reading room in that same folder, counts
+  only from the server's third answer: qBittorrent before 5.2 says 0 until it has first measured, and
+  taken at its word then, a carry would end with nothing carried and a source copy would stay for good.
+- **FD2** (C75 ME5). A full default drive's 0 is shown and checked as room only where omaseed sees the disks.
+  Elsewhere it stays "can't tell": nothing there tells a move within that drive, which needs no room.

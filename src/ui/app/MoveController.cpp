@@ -440,7 +440,7 @@ void MoveController::onJobChanged()
 void MoveController::onSynced()
 {
     m_synced = true;
-    if (m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated())
+    if (m_hooks.probe != nullptr && !disksSaid())
         ++m_blindAnswers;
     // #388: queued, so the job reads this answer before a move starts.
     if (m_disksWait)
@@ -2318,15 +2318,22 @@ void MoveController::onPausedItself(MoveJob::PauseReason reason)
                    words.value(QStringLiteral("line")).toString());
 }
 
+bool MoveController::disksSaid() const
+{
+    constexpr int kSettled = 2; // answers with the same 0: the third one counts
+    return m_hooks.probe->isCalibrated() &&
+           (!m_hooks.probe->isZeroDisputed() || m_blindAnswers > kSettled);
+}
+
 bool MoveController::disksUnknown() const
 {
-    return m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated() && !disksNeverKnown();
+    return m_hooks.probe != nullptr && !disksSaid() && !disksNeverKnown();
 }
 
 bool MoveController::disksNeverKnown() const
 {
     constexpr int kAnswers = 30; // a minute or so of polls
-    return m_hooks.probe != nullptr && !m_hooks.probe->isCalibrated() && m_blindAnswers > kAnswers;
+    return m_hooks.probe != nullptr && !disksSaid() && m_blindAnswers > kAnswers;
 }
 
 bool MoveController::awaitDisks()
@@ -2334,7 +2341,7 @@ bool MoveController::awaitDisks()
     const core::GlobalState *state =
         m_hooks.engine != nullptr ? m_hooks.engine->globalState() : nullptr;
     if (!disksUnknown() ||
-        (state != nullptr && state->freeSpaceSaid() && state->freeSpaceOnDisk() <= 0))
+        (state != nullptr && state->freeSpaceSaid() && state->freeSpaceOnDisk() < 0))
         return false;
     m_disksWait = true;
     return true;

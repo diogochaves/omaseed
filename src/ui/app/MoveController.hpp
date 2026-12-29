@@ -599,9 +599,11 @@ private:
     /// path come after its first answer. Given up after a while (disksNeverKnown()).
     bool disksUnknown() const;
     bool disksNeverKnown() const;
+    /// The server has said what tells it. A full default drive (0 free) has; a 0 this machine's
+    /// own reading disputes only once it was said a few times (#407, DECISIONS C86 FD1).
+    bool disksSaid() const;
     /// disksUnknown() for a move not started yet: planChanged says when it is over. A default
-    /// drive said to be full (0 free), or a default folder that isn't there (-1), tells nothing of
-    /// the disks, and nothing more would come.
+    /// folder that isn't there (-1) tells nothing of the disks, and nothing more would come.
     bool awaitDisks();
     QString namesUnchecked() const; ///< why one is dropped when it is given up
     void disksAnswered();           ///< the end of that wait, known or given up

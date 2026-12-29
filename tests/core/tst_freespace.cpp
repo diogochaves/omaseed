@@ -72,6 +72,7 @@ private slots:
     void aFolderThatDoesNotExistYetReadsItsParent();
     void dockerOnLoopbackIsNotLocal();
     void calibrationAllowsSlack();
+    void aFullDefaultDriveIsAnAnswer();
     void pathMapTurnsServerPathsIntoLocalOnes();
     void pathMapLeavesUncoveredPathsUnknown();
     void remoteFolderUnderTheDefaultUsesItsFigure();
@@ -167,6 +168,37 @@ void TestFreeSpace::calibrationAllowsSlack()
     disks.add(QStringLiteral("/small"), QStringLiteral("/small"), kGiB);
     probe.setServer(QStringLiteral("/small"), kGiB + 100 * 1024 * 1024, PathMap(), false);
     QVERIFY(probe.seesServerDisks());
+}
+
+// #407: 0 bytes free is a figure, -1 is not.
+void TestFreeSpace::aFullDefaultDriveIsAnAnswer()
+{
+    FakeDisks disks;
+    disks.add(QStringLiteral("/srv"), QStringLiteral("/srv"), 0, 1000 * kGiB);
+    disks.add(QStringLiteral("/mnt/media"), QStringLiteral("/mnt/media"), 50 * kGiB);
+    FreeSpaceProbe probe(disks.reader());
+    probe.setServer(QStringLiteral("/srv"), -1, PathMap(), false);
+    QVERIFY(!probe.isCalibrated());
+    probe.setServer(QStringLiteral("/srv"), 0, PathMap(), false);
+    QVERIFY(probe.isCalibrated());
+    QVERIFY(probe.seesServerDisks());
+    QCOMPARE(probe.answer(QString()).source, FreeSpaceProbe::Source::Default);
+    QCOMPARE(probe.answer(QString()).bytesFree, 0);
+    QCOMPARE(probe.answer(QStringLiteral("/mnt/media/films")).source,
+             FreeSpaceProbe::Source::Local);
+
+    // No such folder here: an answer, and its disks aren't seen. No room is claimed for a folder
+    // under it, which may be a rename away (DECISIONS C75 ME5).
+    probe.setServer(QStringLiteral("/data"), 0, PathMap(), false);
+    QVERIFY(probe.isCalibrated());
+    QVERIFY(!probe.seesServerDisks());
+    QVERIFY(!probe.isZeroDisputed());
+    QCOMPARE(probe.answer(QStringLiteral("/data/films")).source, FreeSpaceProbe::Source::Unknown);
+
+    // Room here where the server says none: another drive, or one it hasn't measured yet.
+    probe.setServer(QStringLiteral("/mnt/media"), 0, PathMap(), false);
+    QVERIFY(!probe.seesServerDisks());
+    QVERIFY(probe.isZeroDisputed());
 }
 
 void TestFreeSpace::pathMapTurnsServerPathsIntoLocalOnes()
