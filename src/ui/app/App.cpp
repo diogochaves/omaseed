@@ -1120,7 +1120,9 @@ std::function<void(const ActionOutcome &)> App::holdAnswered(const AgentAct &act
         return act.answered;
     // C45 V18: the hold has no strip of its own; an agent's puts one up, with its count.
     // #385: named now; an answer a switch cancels comes once m_server is the next one.
-    return [this, act, server = m_server.name](const ActionOutcome &outcome) {
+    return [this, act, session = m_sessions.current(), was = m_server.name](
+               const ActionOutcome &outcome) {
+        const QString server = nameNow(session, was);
         const bool paused = outcome.action == QLatin1String("pause");
         const bool failed = !outcome.cause.isEmpty();
         const QString count = outcome.target;
@@ -3628,6 +3630,22 @@ QString App::addServer(const QVariantMap &fields, const QString &secret)
     return id;
 }
 
+namespace {
+
+/// `saved` is the server on show, `live`, with another name and nothing else of its connection
+/// changed: not its address, login, engine, certificate or path map. `fields` is what was saved:
+/// a password can come in its URL.
+bool onlyRenamed(const Server &live, const Server &saved, const QVariantMap &fields)
+{
+    return live.name != saved.name && live.url == saved.url && live.authMode == saved.authMode &&
+           live.username == saved.username && live.engine == saved.engine &&
+           live.daemon == saved.daemon && live.certificateSha256 == saved.certificateSha256 &&
+           live.pathMap == saved.pathMap &&
+           QUrl(fields.value(QStringLiteral("url")).toString()).password().isEmpty();
+}
+
+} // namespace
+
 bool App::updateServer(const QVariantMap &fields, const QString &secret)
 {
     m_servers->clearSaveError();
@@ -3636,9 +3654,19 @@ bool App::updateServer(const QVariantMap &fields, const QString &secret)
         return false;
     }
     const QString id = fields.value(QStringLiteral("id")).toString();
+    const bool live = m_hasServer && !m_demoMode && m_server.id == id;
+    const std::optional<Server> saved = live ? m_servers->byId(id) : std::nullopt;
+    // C85 RC5: a new name is the same server: what runs goes on, and says the new one.
+    if (saved && secret.isEmpty() && onlyRenamed(m_server, *saved, fields)) {
+        m_server = *saved;
+        m_engine->globalState()->setServerName(m_server.name);
+        Q_EMIT serverChanged();
+        Q_EMIT m_move->changed();
+        return true;
+    }
     // Editing the server the engine is on has to reach the live client, or the change only
     // shows after a restart.
-    if (m_hasServer && !m_demoMode && m_server.id == id)
+    if (live)
         setDefaultServer(id);
     else
         Q_EMIT serverChanged();
@@ -6197,8 +6225,8 @@ void App::exportQbtSettings(const QString &path)
     ++m_qbtBusy;
     Q_EMIT qbtBackupChanged();
     const QString name = m_server.name;
-    collectQbtSettings([this, path, name](std::optional<QbtSettingsSnapshot> s,
-                                          const QString &why) {
+    collectQbtSettings([this, path, name, session = m_sessions.current()](
+                           std::optional<QbtSettingsSnapshot> s, const QString &why) {
         --m_qbtBusy;
         Q_EMIT qbtBackupChanged();
         QString error = why;
@@ -6208,8 +6236,9 @@ void App::exportQbtSettings(const QString &path)
             qInfo().noquote() << QStringLiteral("qBittorrent settings: exported to %1").arg(path);
             Q_EMIT qbtBackupChanged();
             // docs/34 D2 a: the result names the server too.
-            Q_EMIT qbtExportFinished(tr("Exported %1's settings to %2.").arg(name, tildePath(path)),
-                                     true);
+            Q_EMIT qbtExportFinished(
+                tr("Exported %1's settings to %2.").arg(nameNow(session, name), tildePath(path)),
+                true);
             return;
         }
         Q_EMIT qbtExportFinished(tr("Not exported: %1").arg(error), false);
@@ -6308,7 +6337,8 @@ void App::readQbtImportHere(const QbtImportSource &source)
                 {{QStringLiteral("ok"), false},
                  {QStringLiteral("error"),
                   tr("Could not read %1's settings: %2")
-                      .arg(name, session.over() ? tr("the server was switched") : why)}});
+                      .arg(nameNow(session, name),
+                           session.over() ? tr("the server was switched") : why)}});
             return;
         }
         m_importHere = s;
@@ -6641,14 +6671,15 @@ void App::applyQbtImport(const QVariantMap &choice)
         new QbtSettingsImport(m_demoMode || !m_features.qbtSettings ? nullptr : qbtEngine(), this);
     import->setPreferences(m_prefs);
     import->setSession(m_sessions.current());
-    const QString name = m_server.name;
     ++m_qbtBusy;
     Q_EMIT qbtBackupChanged();
     connect(import,
             &QbtSettingsImport::finished,
             this,
-            [this, import, name](const QbtSettingsImport::Outcome &outcome) {
+            [this, import, session = m_sessions.current(), was = m_server.name](
+                const QbtSettingsImport::Outcome &outcome) {
                 import->deleteLater();
+                const QString name = nameNow(session, was);
                 --m_qbtBusy;
                 QStringList done;
                 if (outcome.preferences > 0)

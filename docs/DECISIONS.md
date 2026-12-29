@@ -4461,10 +4461,10 @@ SS2's name (C85 RC5).
   and nothing more is deleted, and it says so. What the server had already done stays done, and a
   delete it has answered OK still finishes that torrent's own files.
 - **SS2.** A session ends at a switch, when the server is removed, and at any edit of the current
-  server, its login or its name alone included: an edit cancels what is in flight and reads the list
-  again, and the address may now be another machine. Going back to the first server begins a new
-  session, so an action isn't taken up again. What omaseed keeps for a server across restarts goes
-  by the server, not by the session.
+  server but a new name alone (C85 RC5), its login alone included: an edit cancels what is in flight
+  and reads the list again, and the address may now be another machine. Going back to the first
+  server begins a new session, so an action isn't taken up again. What omaseed keeps for a server
+  across restarts goes by the server, not by the session.
 - **SS3.** An agent's ask closes when its server is left, and the call, or a plan that is running,
   answers `not-current` ("The server was switched or edited before this ran on NAME: not done."): an
   allow given then would have nothing to run on.
@@ -4846,6 +4846,11 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   Anything else is a person's choice: it stays, and only the alternative mode is turned off.
 - **RC5** (#414; amends C70 SS2). A new name alone doesn't end a server's session. An address, login, engine or
   certificate does, as before.
+  Built 2026-12-29: a path map and another daemon of a Deluge end it too, and so does a save that changes
+  nothing, which connects again. What runs goes on, and its result says the new name; so do a creation's
+  band and what "add back" lists for that server. The strip and the rows' marks stay; they, and a
+  creation's band, now stay too when another server is saved or edited. An agent's question already open
+  keeps the name it was asked with.
 - **RC6** (#414; amends C69 AA1). A torrents export leaves out a torrent whose `.torrent` came damaged, and
   names it; the rest is written. "Add it again" still stops.
 - **RC7** (#413, #401). A delete of "those too" takes a third torrent's kept file out of the total, and says

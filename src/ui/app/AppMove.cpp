@@ -86,8 +86,14 @@ void App::setUpMove()
     connect(m_move, &MoveController::outcome, m_outcomes, &core::ActionOutcomes::reportMap);
     connect(m_move, &MoveController::movesLeft, m_outcomes, &core::ActionOutcomes::reportWords);
     connect(this, &App::serverLeft, m_move, &MoveController::leaveServer);
-    // Another server's torrents: what the last one's strip and marks said means nothing there.
-    connect(this, &App::serverChanged, m_outcomes, &core::ActionOutcomes::clear);
+    // Another server's torrents: what the last one's strip and marks said means nothing there. A
+    // new name, or another server saved, leaves them (C85 RC5).
+    connect(this, &App::serverChanged, this, [this, shown = m_sessions.current()]() mutable {
+        if (!shown.over())
+            return;
+        shown = m_sessions.current();
+        m_outcomes->clear();
+    });
     connect(this, &App::serverChanged, this, &App::updateMoveServer);
     // J6 (M20): the tray's tooltip carries the job's line.
     connect(m_move, &MoveController::changed, this, [this]() {

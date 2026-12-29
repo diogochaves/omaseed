@@ -382,6 +382,11 @@ private:
     {
         connect(this, &App::serverLeft, run, &Run::cancel);
     }
+    /// `name`, the server's when `session` began, or the one it was given since (C85 RC5).
+    QString nameNow(const omaseed::core::ServerSession &session, const QString &name) const
+    {
+        return session.over() ? name : m_server.name;
+    }
 
     // --- T3.4: details -------------------------------------------------------------------
     // Everything the details pane (spec §2) adds to App lives in this one block, at the end

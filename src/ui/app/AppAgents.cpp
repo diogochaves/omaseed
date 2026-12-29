@@ -185,10 +185,12 @@ bool App::queueingForAgent(const QVariantMap &changes, const QString &said, cons
         bool over = false;
     };
     auto wait = std::make_shared<Wait>();
-    const QString serverName = m_server.name;
-    const auto finish = [this, wait, act, said, serverName](const QString &error) {
+    const core::ServerSession session = m_sessions.current();
+    const QString was = m_server.name;
+    const auto finish = [this, wait, act, said, session, was](const QString &error) {
         if (wait->over)
             return;
+        const QString serverName = nameNow(session, was);
         wait->over = true;
         for (const QMetaObject::Connection &connection : std::as_const(wait->connections))
             disconnect(connection);

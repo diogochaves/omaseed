@@ -35,6 +35,8 @@ ColumnLayout {
 
     /// The server omaseed is on, as its rows name it.
     property string serverName: ""
+    /// Which one it is: another starts with the switch on, a new name doesn't (C85 RC5).
+    property string serverId: ""
     property bool connected: false
     /// App.torrentsBackupRunning and its progress line.
     property string running: ""
@@ -99,7 +101,7 @@ ColumnLayout {
 
     spacing: Theme.space(8)
 
-    onServerNameChanged: root.nameBack = true
+    onServerIdChanged: root.nameBack = true
 
     ScopeLine {
         Layout.fillWidth: true

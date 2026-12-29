@@ -7,8 +7,8 @@
 // happens; whatever works in steps (an ask, a plan, a check then a delete, a job that polls)
 // takes a ServerSession when it begins and asks over() before each step that sends or deletes.
 //
-// A session is one stretch with one server's list. An edit of the current server ends it too, its
-// login alone included, and so does going back to a server left before (C70 SS2).
+// A session is one stretch with one server's list. An edit of the current server ends it too, but
+// for a new name alone (C85 RC5), and so does going back to a server left before (C70 SS2).
 //
 // A switch cancels what is in flight while the client still has the old address, so a callback
 // may run in the middle of it: over() is already true there, where the address isn't new yet.

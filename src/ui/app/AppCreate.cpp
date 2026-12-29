@@ -108,7 +108,16 @@ void App::setUpCreate()
         server.insert(QStringLiteral("task"), task);
         writeCreateState(server);
     });
-    connect(this, &App::serverChanged, this, &App::switchCreateServer);
+    connect(this, &App::serverChanged, this, [this, shown = m_sessions.current()]() mutable {
+        // C85 RC5: a new name, or another server saved, ends no job: its band says the name.
+        if (!shown.over() && m_createServerId == (m_hasServer ? m_server.id : QString())) {
+            if (!m_createBand.isEmpty())
+                updateCreateBand();
+            return;
+        }
+        shown = m_sessions.current();
+        switchCreateServer();
+    });
     connect(m_engine->globalState(), &core::GlobalState::apiVersionChanged, this, [this]() {
         Q_EMIT createChanged();
         resumeStoredCreate();

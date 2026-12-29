@@ -8,6 +8,7 @@
 
 #include "core/GlobalState.hpp"
 #include "core/ServerListModel.hpp"
+#include "core/ServerSession.hpp"
 #include "core/ServerStore.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TarArchive.hpp"
@@ -149,11 +150,17 @@ private slots:
     void aCopyAskedIntoOneServerIsNotOfferedToAnother();
     void aMoveWaitingForItsListEndsWithItsServer();
     void aMoveWaitingForItsListEndsWithAnEdit();
+    void aNewNameKeepsWhatRuns();                 // C85 RC5
+    void aNewNameKeepsAMoveWaitingForItsList();   // C85 RC5
+    void anythingButTheNameEndsTheSession_data(); // C85 RC5
+    void anythingButTheNameEndsTheSession();      // C85 RC5
 
 private:
     /// "first" and "second" saved, `app` on the first and connected.
     bool startOnFirst(App &app);
     bool switchTo(App &app, const QString &id);
+    /// The first server's fields with `changes` over them saved, as the server sheet saves them.
+    bool edit(App &app, const QVariantMap &changes, const QString &secret = QString());
     /// The file "attic" exported: the one torrent, complete and started.
     QString write(const QString &incomplete = QString());
     QVariantMap read(App &app, const QString &path);
@@ -200,6 +207,13 @@ bool TestAppTransferSwitch::switchTo(App &app, const QString &id)
 {
     return app.setDefaultServer(id) &&
            QTest::qWaitFor([&app]() { return app.engine()->globalState()->connected(); }, 5000);
+}
+
+bool TestAppTransferSwitch::edit(App &app, const QVariantMap &changes, const QString &secret)
+{
+    QVariantMap fields = app.serverList()->serverMap(m_firstId);
+    fields.insert(changes);
+    return app.updateServer(fields, secret);
 }
 
 QString TestAppTransferSwitch::write(const QString &incomplete)
@@ -609,6 +623,89 @@ void TestAppTransferSwitch::aMoveWaitingForItsListEndsWithAnEdit()
     QTRY_VERIFY_WITH_TIMEOUT(m_second->posts.contains("torrents/setLocation"), 3000);
     QCOMPARE(said.value(QStringLiteral("line")).toString(),
              QStringLiteral("the server was switched"));
+    app.engine()->stop();
+}
+
+// DECISIONS C85 RC5: a new name is not another server. What runs goes on, and says the new one.
+void TestAppTransferSwitch::aNewNameKeepsWhatRuns()
+{
+    const QString path = write();
+    App app;
+    QVERIFY(startOnFirst(app));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    QSignalSpy finished(&app, &App::torrentsImportFinished);
+    app.applyTorrentsImport({});
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrentsBackupProgress().startsWith(QStringLiteral("checking")),
+                             10000);
+    app.outcomes()->reportWords({{QStringLiteral("kind"), QStringLiteral("failed")},
+                                 {QStringLiteral("headline"), QStringLiteral("said before")}});
+    const ServerSession session = app.serverSession();
+    QSignalSpy left(&app, &App::serverLeft);
+    QVERIFY(edit(app, {{QStringLiteral("name"), QStringLiteral("cellar")}}));
+    QCOMPARE(left.count(), 0);
+    QVERIFY(!session.over());
+    QVERIFY(app.engine()->globalState()->connected());
+    QCOMPARE(app.serverName(), QStringLiteral("cellar"));
+    QCOMPARE(app.engine()->globalState()->serverName(), QStringLiteral("cellar"));
+    QCOMPARE(app.torrentsBackupRunning(), QStringLiteral("import"));
+    QCOMPARE(app.outcomes()->current().value(QStringLiteral("headline")).toString(),
+             QStringLiteral("said before"));
+    QCOMPARE(finished.count(), 0);
+    m_first->checking = false;
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15000);
+    const QString said = finished.at(0).at(0).toString();
+    QVERIFY2(finished.at(0).at(1).toBool(), qPrintable(said));
+    QVERIFY2(said.startsWith(QStringLiteral("Imported into cellar: 1 torrent.")), qPrintable(said));
+    app.engine()->stop();
+}
+
+void TestAppTransferSwitch::aNewNameKeepsAMoveWaitingForItsList()
+{
+    m_first->present = true;
+    m_first->checking = false;
+    App app;
+    QVERIFY(startOnFirst(app));
+    QTRY_COMPARE_WITH_TIMEOUT(app.torrents()->count(), 1, 5000);
+    m_first->server.hold = true;
+    QVERIFY(app.move()->startSelection(
+        {m_first->hash}, QStringLiteral("/data/elsewhere"), QStringLiteral("oneFolder")));
+    QVERIFY(edit(app, {{QStringLiteral("name"), QStringLiteral("cellar")}}));
+    QVERIFY(app.outcomes()->current().isEmpty());
+    m_first->server.hold = false;
+    m_first->server.release();
+    QTRY_VERIFY_WITH_TIMEOUT(m_first->posts.contains("torrents/setLocation"), 5000);
+    app.engine()->stop();
+}
+
+void TestAppTransferSwitch::anythingButTheNameEndsTheSession_data()
+{
+    QTest::addColumn<QVariantMap>("changes");
+    QTest::addColumn<QString>("secret");
+    const QVariantMap name{{QStringLiteral("name"), QStringLiteral("cellar")}};
+    const auto with = [&name](const char *key, const QVariant &value) {
+        QVariantMap map = name;
+        map.insert(QString::fromLatin1(key), value);
+        return map;
+    };
+    QTest::newRow("the address") << with("url", QStringLiteral("http://127.0.0.1:9")) << QString();
+    QTest::newRow("the login") << with("authMode", QStringLiteral("cookie")) << QString();
+    QTest::newRow("a password") << name << QStringLiteral("secret");
+    QTest::newRow("the engine") << with("engine", QStringLiteral("transmission")) << QString();
+    QTest::newRow("the certificate")
+        << with("certificateSha256", QString(64, QLatin1Char('a'))) << QString();
+    // Saved as it was: a reconnect, as before.
+    QTest::newRow("nothing") << QVariantMap() << QString();
+}
+
+void TestAppTransferSwitch::anythingButTheNameEndsTheSession()
+{
+    QFETCH(QVariantMap, changes);
+    QFETCH(QString, secret);
+    App app;
+    QVERIFY(startOnFirst(app));
+    const ServerSession session = app.serverSession();
+    QVERIFY(edit(app, changes, secret));
+    QVERIFY(session.over());
     app.engine()->stop();
 }
 

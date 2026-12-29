@@ -3527,6 +3527,7 @@ Item {
                             progress: App.torrentsBackupProgress
                             reach: App.torrentFilesReach
                             running: App.torrentsBackupRunning
+                            serverId: App.serverId
                             serverName: App.serverName
                             summary: App.torrentsExportSummary
                             visible: root.inEngineBackup

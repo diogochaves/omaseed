@@ -403,11 +403,13 @@ TestCase {
         compare(exportSpy.signalArguments[3][0], false);
         compare(pane.cursorCount, 2);
 
-        // Another server: on again.
+        // A new name leaves it (C85 RC5). Another server: on again.
         pane.partialCount = 2;
         pane.toggleNameBack();
         verify(!pane.nameBack);
         pane.serverName = "cellar";
+        verify(!pane.nameBack);
+        pane.serverId = "second";
         verify(pane.nameBack);
     }
 }

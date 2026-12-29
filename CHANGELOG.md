@@ -107,6 +107,9 @@ before it will tag a release.
   list; it now waits for it, or for a minute. After a switch the lookup's minute went on from the last
   server; it starts again. And a link with both of a torrent's hashes now waits for one with only the
   first, and the other way round.
+- Giving the server you are on another name no longer ends what runs there: an import, a move that waits for
+  its list, an agent's plan. They go on, under the new name. Saving another server no longer clears the last
+  action's strip, nor stops a torrent being created.
 
 ## v0.30.2 — 2026-12-23
 

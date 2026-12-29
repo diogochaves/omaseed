@@ -196,6 +196,7 @@ private slots:
     void aQuickPublicOneIsTheStrip();
     void aPrivateOneIsSavedAndRemembered();
     void theBandAndACancel();
+    void aNewNameKeepsItsBand(); // C85 RC5
     void aRunningTaskIsTakenUpByTheNextRun();
     void theSiteCopyComesBack();
 
@@ -421,6 +422,43 @@ void TestAppCreate::aPrivateOneIsSavedAndRemembered()
                 .value(QStringLiteral("name"))
                 .toString()
                 .endsWith(QStringLiteral("[tracker-a.example] (2).torrent")));
+    app.engine()->stop();
+}
+
+// DECISIONS C85 RC5: the server gets a new name, and another is saved, while it hashes: it goes on,
+// its band with the new name.
+void TestAppCreate::aNewNameKeepsItsBand()
+{
+    CreateServer server;
+    server.runningPolls = -1;
+    App app;
+    app.start();
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QVariantMap fields{
+        {QStringLiteral("name"), QStringLiteral("first")},
+        {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())},
+        {QStringLiteral("authMode"), QStringLiteral("none")}};
+    fields.insert(QStringLiteral("id"), app.addServer(fields));
+    app.setCreateTimings(10, 50);
+    QTRY_VERIFY_WITH_TIMEOUT(app.createOffered(), 5000);
+    QVERIFY(app.startCreate({{QStringLiteral("folder"), QStringLiteral("/srv/share/photo-walks")},
+                             {QStringLiteral("forWhom"), QStringLiteral("anyone")},
+                             {QStringLiteral("totalBytes"), double(1000000000)}}));
+    const auto line = [&app]() {
+        return app.createBand().value(QStringLiteral("line")).toString();
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        line().contains(QStringLiteral(" on first ")), qPrintable(line()), 5000);
+    fields.insert(QStringLiteral("name"), QStringLiteral("cellar"));
+    QVERIFY(app.updateServer(fields));
+    QVERIFY2(line().contains(QStringLiteral(" on cellar ")), qPrintable(line()));
+    QVERIFY(!app.addServer({{QStringLiteral("name"), QStringLiteral("other")},
+                            {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:9")},
+                            {QStringLiteral("authMode"), QStringLiteral("none")}})
+                 .isEmpty());
+    QTest::qWait(100);
+    QVERIFY2(line().contains(QStringLiteral(" on cellar ")), qPrintable(line()));
+    QVERIFY(app.createShown());
     app.engine()->stop();
 }
 

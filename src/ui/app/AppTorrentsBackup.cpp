@@ -650,9 +650,11 @@ void App::exportTorrents(const QString &path, bool nameBack)
     // result's words when it was off.
     nameBack = nameBack && transmission != nullptr;
     const int partial = transmission != nullptr ? m_torrentsPartialCount : 0;
-    const auto finished = [this, name = m_server.name, bare, nameBack, partial](
+    const ServerSession session = m_sessions.current();
+    const auto finished = [this, session, was = m_server.name, bare, nameBack, partial](
                               QObject *exporter, const TorrentsExport::Outcome &outcome) {
         exporter->deleteLater();
+        const QString name = nameNow(session, was);
         setTorrentsRunning(QString());
         const QString names = torrentsExportNames(outcome, nameBack, partial);
         const auto withNames = [&names](const QString &text) {
@@ -803,10 +805,10 @@ QString App::readTorrentsImport(const QString &path)
             setTorrentsRunning(QString());
             if (!pending->failure.isEmpty()) {
                 m_torrentsFile.reset();
-                Q_EMIT torrentsImportRead(
-                    {{QStringLiteral("ok"), false},
-                     {QStringLiteral("error"),
-                      tr("Could not read %1's torrents: %2").arg(name, pending->failure)}});
+                Q_EMIT torrentsImportRead({{QStringLiteral("ok"), false},
+                                           {QStringLiteral("error"),
+                                            tr("Could not read %1's torrents: %2")
+                                                .arg(nameNow(session, name), pending->failure)}});
                 return;
             }
             m_torrentsShapes = std::move(pending->shapes);
@@ -1397,10 +1399,12 @@ void App::applyTorrentsImport(const QVariantMap &choice)
                                ? tr("checking files: %1 of %2…").arg(done).arg(of)
                                : tr("adding %1 of %2…").arg(done).arg(of));
     };
-    const auto finished = [this, name, engine = m_server.engine, total, old](
+    const ServerSession session = m_sessions.current();
+    const auto finished = [this, session, was = name, engine = m_server.engine, total, old](
                               QObject *import, const TorrentsImport::Outcome &o) {
         import->deleteLater();
         setTorrentsRunning(QString());
+        const QString name = nameNow(session, was);
         const QString text = torrentsImportResult(o, name, engine, total, old);
         qInfo().noquote() << QStringLiteral("torrents: %1").arg(text);
         m_torrentsFile.reset();
@@ -1734,7 +1738,8 @@ QVariantList App::removedKept() const
             {QStringLiteral("hash"), entry.hash},
             {QStringLiteral("name"), entry.name},
             {QStringLiteral("savePath"), entry.savePath},
-            {QStringLiteral("server"), entry.serverName},
+            {QStringLiteral("server"),
+             m_hasServer && entry.serverUrl == here ? m_server.name : entry.serverName},
             {QStringLiteral("here"), m_hasServer && entry.serverUrl == here},
             {QStringLiteral("removed"), Format::relativeTime(entry.removedAt.toLocalTime())},
             {QStringLiteral("until"),
