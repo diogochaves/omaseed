@@ -45,7 +45,8 @@ struct Library
         qint64 bytes = 0;
         bool autoTmm = false;
         double progress = 1.0;
-        qint64 addedOn = 1792075500; ///< three days before the tests' clock
+        qint64 completionOn = 1700000000; ///< -1 never complete
+        qint64 addedOn = 1792075500;      ///< three days before the tests' clock
     };
     QMap<QString, Row> rows;
 
@@ -81,6 +82,7 @@ struct Library
                                    {QStringLiteral("size"), it->bytes},
                                    {QStringLiteral("progress"), it->progress},
                                    {QStringLiteral("auto_tmm"), it->autoTmm},
+                                   {QStringLiteral("completion_on"), it->completionOn},
                                    {QStringLiteral("added_on"), it->addedOn}});
         }
         return out;
@@ -280,6 +282,19 @@ class TestMoveJob : public QObject
             return hash == hashOf(2) && to == kTo && takenBy > 0 ? QStringList{hashOf(takenBy)}
                                                                  : QStringList();
         });
+    }
+
+    /// t2 of pairMoved() is where the first took the files, its recheck asked and taken.
+    void rejoined()
+    {
+        QVERIFY(!m_pointed.isEmpty());
+        QCOMPARE(m_pointed.last(), qMakePair(QStringList({hashOf(2)}), kTo));
+        m_library.rows[hashOf(2)].savePath = kTo;
+        m_library.state(2, QStringLiteral("stoppedDL"));
+        wait(1);
+        poll();
+        QCOMPARE(m_rechecked.last(), QStringList({hashOf(2)}));
+        m_job->onRecheckResult({hashOf(2)}, ApiError());
     }
 
     /// A job whose one copy, t1, checked 90 %: it is being pointed back.
@@ -856,6 +871,47 @@ private slots:
         QCOMPARE(m_job->state(), MoveJob::State::Done);
         QCOMPARE(m_job->summary().failed, 1);
         QCOMPARE(m_job->summary().copiesShort, 0);
+    }
+
+    void anIncompletePairLands_data()
+    {
+        QTest::addColumn<double>("read");
+        QTest::addColumn<bool>("lands");
+        QTest::newRow("as much as it had") << 0.4 << true;
+        QTest::newRow("a piece half downloaded lost") << 0.395 << true;
+        QTest::newRow("half of it") << 0.2 << false;
+        QTest::newRow("nothing") << 0.0 << false;
+    }
+    void anIncompletePairLands()
+    {
+        // 40 % each: 40 % in the new folder is whole. In error it reads 0 % meanwhile
+        // (qBittorrent 5.3.1, research/415-point-in-error), so what it had is from before.
+        QFETCH(const double, read);
+        QFETCH(const bool, lands);
+        for (int i : {1, 2}) {
+            m_library.add(i, 1000 * kMiB);
+            m_library.state(i, QStringLiteral("stalledDL"));
+            m_library.rows[hashOf(i)].progress = 0.4;
+            m_library.rows[hashOf(i)].completionOn = -1;
+        }
+        poll();
+        probePair(1);
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        m_library.land(1);
+        m_library.state(2, QStringLiteral("error"));
+        m_library.rows[hashOf(2)].progress = 0;
+        poll();
+        rejoined();
+        for (double at : {0.6, 0.99})
+            checkingPoll(2, at);
+        wait(1);
+        m_library.state(2, QStringLiteral("stoppedDL"));
+        m_library.rows[hashOf(2)].progress = read;
+        poll();
+        QCOMPARE(m_job->entry(hashOf(2))->step,
+                 lands ? MoveJob::Step::Moved : MoveJob::Step::Failed);
+        QCOMPARE(m_started, lands ? QList<QStringList>({{hashOf(2)}}) : QList<QStringList>());
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
     }
 
     void filesTakenByNoneOfThisMoveFail_data()

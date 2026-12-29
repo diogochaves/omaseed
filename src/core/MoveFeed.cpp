@@ -387,7 +387,10 @@ QString MoveFeed::filesLeft(const QString &hash, const QString &from) const
     // under its save path (no subfolder) can't be told from its neighbours.
     const QString save = SharedData::normalize(torrent.savePath);
     const QString content = SharedData::normalize(torrent.contentPath);
-    if (torrent.completed <= 0 || save != from || content.isEmpty() || content == save ||
+    // In error it reads nothing downloaded, whatever it has (research/402-shared-pair).
+    const MoveJob::Entry *entry = m_job.isNull() ? nullptr : m_job->entry(hash);
+    const bool nothing = torrent.completed <= 0 && (entry == nullptr || entry->had <= 0);
+    if (nothing || save != from || content.isEmpty() || content == save ||
         !SharedData::isUnder(content, save))
         return QString();
     // Its folder must be there (a drive not mounted is another story, the error block's).

@@ -27,3 +27,5 @@ The second one's state and progress, each case pointed as it was and stopped fir
    recheck was taken it still reads what it did before, so a reading counts only once the check was seen,
    or after a few quiet polls (MoveJob's kCheckQuietPolls).
 4. Nothing was left at the old folder, and the first one kept seeding.
+5. **In error or missing its files it says 0 bytes downloaded too** (`completed`), from the moment it goes into
+   error to its check in the new folder.

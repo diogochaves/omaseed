@@ -150,6 +150,9 @@ public:
         /// it (when the job started, until then): a recheck after the move starts only these
         /// (DECISIONS C20, #138). Saved with the job, so a pause and quit keeps it.
         bool wasRunning = false;
+        /// How much of it there was while its files were where it is, 0 to 1; -1 not known. In
+        /// error it reads 0 % whatever it has (qBittorrent, research/415-point-in-error).
+        double had = -1;
         QString later; ///< after the end: "error" or "missingFiles" within 24 h
 
         // ---- DECISIONS C61: a copy already there ----
@@ -500,6 +503,10 @@ private:
     void checkStuck();
     void landed(Entry &entry);
     bool takenByThisMove(const Entry &entry) const;
+    /// C55 SF2: `entry` has no file left where it is. True once dealt with: it rejoins the one
+    /// of this move that took them, or fails.
+    bool filesGone(Entry &entry);
+    void failGone(Entry &entry, const QString &why);
     /// #415: whether a torrent of the same content and size is with the server now, on its way
     /// from the same folder to the same one: its files go with that one.
     bool takenByOneSent(const Entry &entry) const;

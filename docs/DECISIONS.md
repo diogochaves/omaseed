@@ -4912,6 +4912,12 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   one folder to one folder, never go in the same wave: the second waits while the first is with the
   server, and others go in its place. Torrents that share only some files still can: SF2's check would
   fail the second, not follow it.
+- **SW2** (amends C55 SF2 as amended by #402). The second of such a pair has moved once its check reads
+  what it had before the move, not only 100 %. That is its progress while its files were still where it
+  was, kept in the job: in error it reads 0 %, whatever it has. One still downloading may read less by its
+  half-downloaded pieces, which a check drops (64 MiB, never under 1 % nor over 10 % of it). It then fills
+  the rest, as before the move. In error it is no longer taken for one with nothing downloaded, which was
+  sent, and landed with no check.
 - **LM1** (completes C56 RF5). A plan's `move-back` lands its torrents as a `move` does, each in its own folder:
   one of each that meet on a file are refused together, `lands-on-same-file`, in the same words. Two
   moves back that meet aren't: what may refuse a way back is #417's open question.

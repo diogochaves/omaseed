@@ -36,6 +36,11 @@ constexpr qint64 kAfterSeconds = 24 * 3600;
 /// #407: the pace of a check whose journal doesn't say one was cut: so slow that none ends
 /// between two polls. One seen at its own pace is faster, and takes its place.
 constexpr double kPaceNotKept = 1e-15;
+/// What a check may read less than the torrent had, one still downloading: its pieces half
+/// downloaded are lost to it. So many bytes, from 1 to 10 % of it.
+constexpr double kHalfPiecesBytes = 64.0 * 1024 * 1024;
+constexpr double kHalfPiecesLeast = 0.01;
+constexpr double kHalfPiecesMost = 0.1;
 
 template<class E>
 QString keyOf(E value)
@@ -136,6 +141,38 @@ bool checking(TorrentPhase phase)
 int percentOf(double progress)
 {
     return int(std::clamp(progress, 0.0, 1.0) * 100.0);
+}
+
+bool inError(const Torrent &torrent)
+{
+    return torrent.status.phase == TorrentPhase::Errored ||
+           torrent.status.phase == TorrentPhase::Missing;
+}
+
+/// MoveJob::Entry::had, as this poll reads it; what is known holds where the poll can't say: in
+/// error, checking, or 0 % (its files may have left already).
+double hadNow(const Torrent &torrent, double known)
+{
+    if (checking(torrent.status.phase))
+        return known;
+    if (torrent.progress > 0 && (known < 0 || !inError(torrent)))
+        return torrent.progress;
+    // One that was whole once is taken as whole.
+    return known < 0 && inError(torrent) && torrent.completionOn.isValid() ? 1.0 : known;
+}
+
+/// The second of a pair checked where the first took their files: it is as it was. One still
+/// downloading lacks what it lacked before (#402).
+bool readsWhatItHad(const Torrent &torrent, double had)
+{
+    if (torrent.progress >= 1.0)
+        return true;
+    if (had < 0 || had >= 1.0 || torrent.progress <= 0)
+        return false;
+    const double lost = std::clamp(kHalfPiecesBytes / double(std::max<qint64>(1, torrent.size)),
+                                   kHalfPiecesLeast,
+                                   kHalfPiecesMost);
+    return torrent.progress >= had - lost;
 }
 
 } // namespace
@@ -342,6 +379,9 @@ void MoveJob::startPlan(const QJsonObject &plan)
         }
         if (entry.step == Step::Waiting)
             entry.wasRunning = isRunningNow(entry.hash);
+        if (entry.step == Step::Waiting && !m_torrents.isNull() &&
+            m_torrents->indexOfHash(entry.hash) >= 0)
+            entry.had = hadNow(m_torrents->torrent(entry.hash), entry.had);
         m_entries << entry;
     }
     const QDateTime at = now();
@@ -771,28 +811,9 @@ void MoveJob::pump()
         if (takenByOneSent(entry))
             continue;
         // C55 SF2 (#320): none of its files where it is; a send would only change its path.
-        if (entry.sends == 0 && m_sourceProbe) {
-            const QString why = m_sourceProbe(entry.hash, entry.from);
-            if (!why.isEmpty() && takenByThisMove(entry)) {
-                // #402: pumpCopies() points it at them; no file is its own to delete.
-                // The move may have put it in error already: then as it was at the start (C20).
-                const TorrentPhase phase = m_torrents->torrent(entry.hash).status.phase;
-                if (phase != TorrentPhase::Errored && phase != TorrentPhase::Missing)
-                    entry.wasRunning = isRunningNow(entry.hash);
-                entry.rejoins = true;
-                entry.useCopy = true;
-                entry.keepSource = true;
-                touch();
-                continue;
-            }
-            if (!why.isEmpty()) {
-                entry.step = Step::Failed;
-                entry.reason = why;
-                entry.causeKey = QStringLiteral("filesGone");
-                gone = true;
-                touch();
-                continue;
-            }
+        if (filesGone(entry)) {
+            gone = gone || entry.step == Step::Failed;
+            continue;
         }
         bool known = false;
         const qint64 after = freeAfter(entry, &known);
@@ -855,6 +876,35 @@ bool MoveJob::takenByOneSent(const Entry &entry) const
         const Torrent &sent = m_torrents->torrent(other.hash);
         return sent.size == torrent.size && !name(sent).isEmpty() && name(sent) == name(torrent);
     });
+}
+
+bool MoveJob::filesGone(Entry &entry)
+{
+    const QString why =
+        entry.sends == 0 && m_sourceProbe ? m_sourceProbe(entry.hash, entry.from) : QString();
+    if (why.isEmpty())
+        return false;
+    if (takenByThisMove(entry)) {
+        // #402: pumpCopies() points it at them; no file is its own to delete.
+        // The move may have put it in error already: then as it was at the start (C20).
+        if (!inError(m_torrents->torrent(entry.hash)))
+            entry.wasRunning = isRunningNow(entry.hash);
+        entry.rejoins = true;
+        entry.useCopy = true;
+        entry.keepSource = true;
+        touch();
+    } else {
+        failGone(entry, why);
+    }
+    return true;
+}
+
+void MoveJob::failGone(Entry &entry, const QString &why)
+{
+    entry.step = Step::Failed;
+    entry.reason = why;
+    entry.causeKey = QStringLiteral("filesGone");
+    touch();
 }
 
 void MoveJob::pumpCopies()
@@ -1034,9 +1084,9 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             return true;
         }
         // DECISIONS C61 FT3's gate: omaseed's own reading at the target, 100 %, not checking,
-        // no error.
-        if (phase == TorrentPhase::Errored || phase == TorrentPhase::Missing ||
-            torrent.progress < 1.0) {
+        // no error. One that follows its files (#402) is as whole as it was before the move.
+        if (inError(torrent) ||
+            !(entry.rejoins ? readsWhatItHad(torrent, entry.had) : torrent.progress >= 1.0)) {
             goShort(entry, torrent);
         } else if (entry.rejoins) {
             // #402: with the files it shares, as any torrent moved.
@@ -1490,6 +1540,8 @@ void MoveJob::onSynced(bool fullUpdate)
             entry.step = Step::Elsewhere; // its category moved it, or someone else did
             dirty = true;
         }
+        if (entry.step == Step::Waiting && entry.sends == 0)
+            entry.had = hadNow(torrent, entry.had);
     }
 
     // The one moving now: the first sent that hasn't landed and reads moving.
@@ -1813,6 +1865,8 @@ QJsonObject MoveJob::toJson() const
             json.insert(QStringLiteral("autoTmm"), true);
         if (entry.wasRunning)
             json.insert(QStringLiteral("wasRunning"), true);
+        if (entry.had > 0 && (entry.step == Step::Waiting || entry.rejoins))
+            json.insert(QStringLiteral("had"), entry.had);
         if (entry.rename)
             json.insert(QStringLiteral("rename"), true);
         if (!entry.drive.isEmpty())
@@ -1930,6 +1984,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
         entry.later = item.value(QStringLiteral("later")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
         entry.wasRunning = item.value(QStringLiteral("wasRunning")).toBool();
+        entry.had = item.value(QStringLiteral("had")).toDouble(-1);
         entry.rename = item.value(QStringLiteral("rename")).toBool();
         entry.drive = item.value(QStringLiteral("drive")).toString();
         entry.sentAt = dateOf(item.value(QStringLiteral("sentAt")));

@@ -79,7 +79,6 @@ struct Qbt
     /// #402: both seed, and one whose folder isn't where it points is in error; only the first
     /// poll is a full one, so a recheck isn't taken as cut.
     bool seeding = false;
-
     QString stateOf(const QString &hash, bool complete) const
     {
         if (!complete)
@@ -115,19 +114,21 @@ struct Qbt
             for (const QString &hash : {kLantern, kHarbour}) {
                 const QString name = nameOf(hash);
                 const qint64 size = fullSize.value(hash, kFileSize);
-                torrents.insert(
-                    hash,
-                    QJsonObject{{QStringLiteral("name"), name},
-                                {QStringLiteral("state"), stateOf(hash, size <= kFileSize)},
-                                {QStringLiteral("progress"), double(kFileSize) / size},
-                                {QStringLiteral("size"), size},
-                                {QStringLiteral("completed"), kFileSize},
-                                {QStringLiteral("downloaded"), kFileSize},
-                                {QStringLiteral("total_size"), size},
-                                {QStringLiteral("save_path"), savePath.value(hash)},
-                                {QStringLiteral("content_path"),
-                                 savePath.value(hash) + QLatin1Char('/') + name},
-                                {QStringLiteral("added_on"), 1700000000}});
+                const QString torrentState = stateOf(hash, size <= kFileSize);
+                // In error it reads 0 %, whatever it had (research/402-shared-pair).
+                const qint64 completed = torrentState == QLatin1String("error") ? 0 : kFileSize;
+                torrents.insert(hash,
+                                QJsonObject{{QStringLiteral("name"), name},
+                                            {QStringLiteral("state"), torrentState},
+                                            {QStringLiteral("progress"), double(completed) / size},
+                                            {QStringLiteral("size"), size},
+                                            {QStringLiteral("completed"), completed},
+                                            {QStringLiteral("downloaded"), kFileSize},
+                                            {QStringLiteral("total_size"), size},
+                                            {QStringLiteral("save_path"), savePath.value(hash)},
+                                            {QStringLiteral("content_path"),
+                                             savePath.value(hash) + QLatin1Char('/') + name},
+                                            {QStringLiteral("added_on"), 1700000000}});
             }
             QJsonObject state{{QStringLiteral("connection_status"), QStringLiteral("connected")}};
             if (freeOnDisk != -2)
@@ -941,7 +942,8 @@ void TestAppAgentMove::aMoveWhoseFilesLeftFails()
 }
 
 // #402 (C55 SF2, amended): both of a pair sharing its files, moved together: the first takes the
-// files, so the second is pointed at them there and rechecked, not failed.
+// files, so the second is pointed at them there and rechecked, not failed. It is in error by then,
+// and reads 0 % of what it had.
 void TestAppAgentMove::aSharedPairMovesTogether()
 {
     m_qbt.twins = true;

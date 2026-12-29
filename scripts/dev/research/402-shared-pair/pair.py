@@ -35,7 +35,8 @@ qbt = locate.qbt
 
 def row(digest):
     got = qbt(f"torrents/info?hashes={digest}")[0]
-    return got["state"], round(got["progress"], 3), os.path.basename(got["save_path"])
+    return (got["state"], round(got["progress"], 3), os.path.basename(got["save_path"]),
+            got["completed"])
 
 
 def watch(label, digest, seconds):
