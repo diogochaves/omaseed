@@ -4379,9 +4379,9 @@ C4 D12 is kept (the square's outline still names the mode).
   `keys`), ↵ has one word ("press") so they never re-wrap with the cursor, and quit omaseed is a
   button, the last `j` `k` stop, beside "keys" in a one-row foot.
 
-## C68 — Whose file it is, by where it really is (#397, #376; assumed 2026-12-22)
+## C68 — Whose file it is, by where it really is (#397, #376; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm. **Amends** board 26's "paths are compared as the
+Assumed while the maintainer was away; confirmed 2026-12-29. **Amends** board 26's "paths are compared as the
 server writes them" and C56 RF2.
 
 - **FP1.** Where this machine sees the server's disks (C14 E11), ownership compares paths as text
@@ -4423,9 +4423,10 @@ server writes them" and C56 RF2.
   `do locate` finds an unfinished file by such a name only where a recheck would: `.part` on
   Transmission, `.!qB` on qBittorrent while its setting is on, neither on Deluge.
 
-## C69 — Adding again: nothing goes before it can come back (#389; assumed 2026-12-22)
+## C69 — Adding again: nothing goes before it can come back (#389; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm. **Amends** C17 D3 and C29.
+Assumed while the maintainer was away; confirmed 2026-12-29, but
+AA1's export (C85 RC6). **Amends** C17 D3 and C29.
 
 - **AA1.** An exported `.torrent` counts only when it parses and its hash is the torrent's.
   "Add it again" stops before it removes anything ("its .torrent came damaged"); a torrents export
@@ -4440,9 +4441,10 @@ Assumed while the maintainer was away, to confirm. **Amends** C17 D3 and C29.
 - **AA4.** What goes while the torrent is away is planned when it is confirmed, never taken from an
   earlier sheet, and a file wanted again by the remove stays (C30 F16).
 
-## C70 — An action belongs to the server it began on (#385; assumed 2026-12-22)
+## C70 — An action belongs to the server it began on (#385; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm.
+Assumed while the maintainer was away; confirmed 2026-12-29, but
+SS2's name (C85 RC5).
 
 - **SS1.** An action never carries on against another server. What works in steps (an agent's ask or
   plan, a check then a delete, a job that polls) holds the server session it began in
@@ -4483,7 +4485,7 @@ Assumed while the maintainer was away, to confirm.
 - **SS9.** A file selection held for its 3 s (C17 D5) is dropped when its server is left, not sent on
   the way out: the switch would cut that request anyway. The footer says it wasn't sent.
 
-## C71 — Several added at once and some of them refused (#380, #387; assumed 2026-12-22)
+## C71 — Several added at once and some of them refused (#380, #387; assumed 2026-12-22, ruled 2026-12-29)
 
 The add counts as failed in the sheet, not as done: it stays open in red with every row, and the
 ones that went in turn into "in the library · left out" with the next poll, so pressing add again
@@ -4493,7 +4495,7 @@ SERVER." A link has no hash before its metadata, so one that went in is not left
 On Transmission and Deluge, one already on the server isn't counted as refused; when nothing new went
 in, the refusal is the answer, as it was.
 
-## C72 — A magnet's add on Deluge (#382, #392; assumed 2026-12-22)
+## C72 — A magnet's add on Deluge (#382, #392; assumed 2026-12-22, ruled 2026-12-29)
 
 - **ST1** (C5 D5). Deluge can't stop a torrent when its metadata comes, and a paused magnet never gets
   it. "Add stopped" before the list is in adds it paused, so nothing downloads unasked; its list
@@ -4508,7 +4510,7 @@ in, the refusal is the answer, as it was.
 - **ST3.** Any magnet whose list omaseed has looked up is added that way, choices or not: added
   stopped it has its files at once, so new names go on (#392) and the Files tab can choose.
 
-## C73 — One number per file, whatever the engine counts (#383, #386; assumed 2026-12-22)
+## C73 — One number per file, whatever the engine counts (#383, #386; assumed 2026-12-22, ruled 2026-12-29)
 
 Settled on Transmission 4.1, Deluge 2.2 and qBittorrent 5.3 (`scripts/dev/research/383-padding-indexes`):
 qBittorrent leaves BEP-47 padding out of its lists and numbers; Transmission and Deluge count it,
@@ -4536,7 +4538,7 @@ length and drops any other without a word.
   A `.pad/` folder without `attr` is files. BitComet's is written for a Transmission as a hybrid's
   is (C62 XC2): qBittorrent never had it on disk.
 
-## C74 — What an import may take for its own (#384, #387; assumed 2026-12-22)
+## C74 — What an import may take for its own (#384, #387; assumed 2026-12-22, ruled 2026-12-29)
 
 - **IM1** (completes C9, #384). Settled on qBittorrent 5.3: automatic management turned on for a
   complete torrent not checked yet moves its files into the incomplete folder its category has or
@@ -4598,9 +4600,9 @@ length and drops any other without a word.
 - **IM8** (completes C9's path rows; #393). With folders mapped, an incomplete folder no row covers is the
   other machine's, and isn't sent: the torrent downloads in its save path, and the sheet's note counts
   it. One both machines have takes a row to itself. With no row in use it is kept, as the save paths are.
-## C75 — What a move still owes when it ends (#388; assumed 2026-12-22)
+## C75 — What a move still owes when it ends (#388; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16 L12.
+Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** C61 FT3 and C16 L12.
 
 - **ME1.** A job is over for the next one only once each source copy it was to delete has its answer.
   Until then its summary stays, saying "deleting their copies in FROM", and a move queued behind it,
@@ -4634,9 +4636,9 @@ Assumed while the maintainer was away, to confirm. **Completes** C61 FT3 and C16
   checked and that a file there may be replaced. Nor does one of these where the server has said that
   its default folder is full, or isn't there (Transmission and Deluge then have no figure, for as
   long as it is missing): nothing more would come, and it goes as one whose disks aren't seen.
-## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22)
+## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
+Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** C32 D8 a.
 
 - **BU1.** An end the server didn't take is owed: it is sent again as soon as the server answers again,
   and every 30 s while it answers, until the turtle is back. The chip keeps saying burst meanwhile,
@@ -4655,9 +4657,9 @@ Assumed while the maintainer was away, to confirm. **Completes** C32 D8 a.
 - **BU5** (C70 SS2). An edit of the server during a burst looks at the set again before anything is
   written: still burst's, the burst goes on, "until I stop it" included; anything else is another
   machine's, or someone's own, and the burst is forgotten.
-## C77 — A file omaseed can't use, and what a restore leaves alone (#394; assumed 2026-12-22)
+## C77 — A file omaseed can't use, and what a restore leaves alone (#394; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
+Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** Q9 and C37 U6.
 
 - **KF1.** A state.json that doesn't parse is moved to `state.json.unreadable-<timestamp>` (0600, the
   newest five kept) by the first write that meets it, and the settings start over; the window says
@@ -4685,7 +4687,7 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
   login, a new API key): the old one no longer works. A new password or key alone needs no write of
   servers.json, and is kept whatever becomes of it.
 
-## C78 — Two add sheets at once, and a sheet's own values (#390; assumed 2026-12-22)
+## C78 — Two add sheets at once, and a sheet's own values (#390; assumed 2026-12-22, ruled 2026-12-29)
 
 - **AD1** (completes C20, C35). An add's answer is for the sheet that sent it, and only while that sheet
   still waits for it. A refusal no open sheet waits for is said in the main window's footer, also
@@ -4704,18 +4706,18 @@ Assumed while the maintainer was away, to confirm. **Completes** Q9 and C37 U6.
   torrent made here are that torrent's. Another source, the next one queued or a batch gets back what
   was there before; a value changed by hand since stays. In a batch that copy is checked as the rest are.
 
-## C79 — A delete in a plan's window (#390; assumed 2026-12-22)
+## C79 — A delete in a plan's window (#390; assumed 2026-12-22, ruled 2026-12-29)
 
 Completes C56 RF2. The files that stay are named on their torrent's row, under its folder and size; the
 folders omaseed can't check are counted over all the plan's delete lines and said once, under them.
 
-## C80 — A v2-only .torrent, by engine (#390; assumed 2026-12-22)
+## C80 — A v2-only .torrent, by engine (#390; assumed 2026-12-22, ruled 2026-12-29)
 
 C25 K25 as C62 measured it: Transmission reads no v2-only torrent, so its file is refused in the add
 sheet as its hash is; Deluge with libtorrent 2 takes the file and still refuses a v2 hash or magnet
 alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile` for a `.torrent`.
 
-## C81 — What an engine reads back wrong (#392, #391; assumed 2026-12-22)
+## C81 — What an engine reads back wrong (#392, #391; assumed 2026-12-22, ruled 2026-12-29)
 
 - **RW1.** A list an engine can only write whole (Transmission's labels, Deluge's file priorities) is
   edited one change at a time, each read after the one before it was written. A change that fails doesn't
@@ -4736,9 +4738,9 @@ alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile`
   daemon started again that a proxy in front of it lets through. It also changes with no restart, now
   and then, which costs one full list.
 
-## C82 — A history kept from a server's totals (#396; assumed 2026-12-22)
+## C82 — A history kept from a server's totals (#396; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm. **Completes** C25 K34.
+Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** C25 K34.
 
 - **LG1.** Deluge's totals are its session's and begin again at each start of its daemon; each torrent's own
   stay (research/396-session-totals). On the first poll of a session that began since the last one, the
@@ -4754,9 +4756,9 @@ Assumed while the maintainer was away, to confirm. **Completes** C25 K34.
   torrents of the last poll is there (the same hash, added at the same time) and one is that was added
   well before that poll. Nothing is then booked for the span, a gap, and what was kept stays.
 
-## C83 — The last smaller faults of the core review (#396; assumed 2026-12-22)
+## C83 — The last smaller faults of the core review (#396; assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm.
+Assumed while the maintainer was away; confirmed 2026-12-29.
 
 - **LF1** (completes C38 R3). qBittorrent answers a file rename before it does it, and refuses a name it still
   lists (research/396-chained-renames). In a run of the rename sheet, a name an earlier rename of the same
@@ -4774,9 +4776,9 @@ Assumed while the maintainer was away, to confirm.
   within them), then answers with what was read before and `note`: "reading drives…", the window's words; the
   answer has that field only then, and a folder not read yet is under `elsewhere`.
 
-## C84 — A redirect never carries a login on (assumed 2026-12-22)
+## C84 — A redirect never carries a login on (assumed 2026-12-22, ruled 2026-12-29)
 
-Assumed while the maintainer was away, to confirm.
+Assumed while the maintainer was away; confirmed 2026-12-29.
 
 - **RD1.** A request follows a redirect only on the origin it was sent to (scheme, host and port;
   `127.0.0.1` and `localhost` are two hosts) and only while it stays the same request. Qt follows
@@ -4795,3 +4797,29 @@ Assumed while the maintainer was away, to confirm.
   a refused certificate; a request that met it was not done.
 - **RD5.** Recognising an engine, a question sent elsewhere doesn't end it: a proxy may redirect
   only what it doesn't serve. The others are asked, and the redirect is said when none answers.
+
+## C85 — What the core review left to rule (ruled 2026-12-29)
+
+- **RC1** (#400; completes C68, amends board 33 D5 a's reach). omaseed keeps each saved server's last
+  known content paths in a small file, written rarely, and a delete, a folder move's carry and a source
+  delete count them as owned. The ticks of C15 M17 and C61 FT4 stay on. Where a saved server has no list
+  yet and its folders may be the same ones, the ticks start off, with a line naming that server.
+- **RC2** (#409; completes C74 IM6). A Deluge import's link is paused once its details arrive, and its
+  renames are sent only if nothing was downloaded yet. Where that can't be known, C74 IM6's rule holds:
+  the renames aren't sent, and the strip says so.
+- **RC3** (#412; amends C75 ME6). On Transmission with its default folder missing, the names are checked at the
+  destination itself where this machine sees that folder, for a new move and a queued one alike. Where it
+  doesn't, both go, and the sheet and an agent's ask say that a file already there may be replaced.
+- **RC4** (#411; amends C76). A burst's end reads the limits first. Still burst's: the turtle goes back.
+  Anything else is a person's choice: it stays, and only the alternative mode is turned off.
+- **RC5** (#414; amends C70 SS2). A new name alone doesn't end a server's session. An address, login, engine or
+  certificate does, as before.
+- **RC6** (#414; amends C69 AA1). A torrents export leaves out a torrent whose `.torrent` came damaged, and
+  names it; the rest is written. "Add it again" still stops.
+- **RC7** (#413, #401). A delete of "those too" takes a third torrent's kept file out of the total, and says
+  "NAME keeps its own files" under the choice.
+- **RC8** (#413, #404). The Files tab hides padding files on Transmission and Deluge, as qBittorrent does.
+- **RC9** (#413; amends C50 GT6's words). The add back sheet says "N torrents taken off a server, kept 30 days".
+- **RC10** (#413, #407). A selection's move sheet says that Transmission may replace a file already there when
+  its disks aren't seen, in the folder sheet's words.
+- **RC11** (#413). The plan window's line "also in its folder: … kept" stays.
