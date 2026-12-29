@@ -497,6 +497,10 @@ QVariantMap App::busiestOtherServer() const
 
 void App::failAdd(const ApiError &error, const QVariantMap &request)
 {
+    if (error.kind() == ApiError::Kind::Cancelled) {
+        failAddLeft(request, true);
+        return;
+    }
     ErrorWords::Subject subject = errorSubject();
     subject.torrent = request.value(QStringLiteral("name")).toString();
     const ErrorWords::Text words = ErrorWords::forRequest(error, subject);
@@ -587,13 +591,18 @@ void App::sayAddUnset(const AddResult &added, const QVariantMap &request)
     Q_EMIT actionFailed(QString(), words.sentence());
 }
 
-void App::failAddLeft(const QVariantMap &request)
+void App::failAddLeft(const QVariantMap &request, bool sent)
 {
-    const QString torrent = request.value(QStringLiteral("name")).toString();
+    QString torrent = request.value(QStringLiteral("name")).toString();
+    if (torrent.isEmpty())
+        torrent =
+            request.contains(QStringLiteral("items")) ? tr("The torrents") : tr("The torrent");
     ErrorWords::Text words;
-    words.kind = QStringLiteral("request");
-    words.headline = tr("%1 wasn't added").arg(torrent.isEmpty() ? tr("The torrent") : torrent);
-    words.line = tr("the server was switched");
+    words.kind = QStringLiteral("left"); // the sheet keeps it through the switch
+    // An answer that never came says nothing of what the server did (DECISIONS C70 SS5).
+    words.headline = (sent ? tr("%1 may not have been added") : tr("%1 wasn't added")).arg(torrent);
+    words.line =
+        sent ? tr("the server was switched before it answered") : tr("the server was switched");
     m_addFailure = words.toMap();
     Q_EMIT addFailureChanged();
     finishAdd(request, false, words.sentence(), QString());

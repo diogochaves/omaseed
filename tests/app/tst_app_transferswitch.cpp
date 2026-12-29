@@ -139,6 +139,7 @@ private slots:
 
     void aSwitchEndsTheImportAndKeepsItsJournal();
     void aSwitchWithAnAddOnItsWayKeepsIt();
+    void anAddOnItsWayMayBeThere();
     void linksAreFinishedOnTheirServer();
     void anIncompleteFolderNoRowCoversIsLeftOut();
     void aSwitchEndsTheSettingsImport();
@@ -311,6 +312,31 @@ void TestAppTransferSwitch::aSwitchWithAnAddOnItsWayKeepsIt()
     QVERIFY(m_first->posts.contains("torrents/recheck"));
     QVERIFY(m_first->posts.contains("torrents/start"));
     QVERIFY(!QFile::exists(journal));
+    app.engine()->stop();
+}
+
+// #403 (DECISIONS C70 SS5, SS8): a plain add sent and not answered yet when the server is left: it
+// is said in words, and that it may be there. The other server never gets it.
+void TestAppTransferSwitch::anAddOnItsWayMayBeThere()
+{
+    App app;
+    QVERIFY(startOnFirst(app));
+    m_first->holdAdds = true;
+    QVariantMap request = app.parseAddable(
+        QStringLiteral("magnet:?xt=urn:btih:%1&dn=Sampler").arg(QString(40, QLatin1Char('a'))));
+    request[QStringLiteral("ask")] = 7;
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(request);
+    QTRY_VERIFY_WITH_TIMEOUT(m_first->server.hold, 10000);
+    QVERIFY(switchTo(app, m_secondId));
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.first().at(0).toBool(), false);
+    QCOMPARE(finished.first().at(1).toString(),
+             QStringLiteral("Sampler may not have been added: the server was switched before it "
+                            "answered"));
+    QCOMPARE(finished.first().at(1), app.addFailure().value(QStringLiteral("sentence")));
+    QCOMPARE(finished.first().at(3).toInt(), 7);
+    QVERIFY(!m_second->posts.contains("torrents/add"));
     app.engine()->stop();
 }
 

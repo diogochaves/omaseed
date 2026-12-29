@@ -3119,6 +3119,31 @@ TestCase {
         sheet.dismiss();
     }
 
+    // #403 (DECISIONS C70 SS8): the add its server's switch cut off is said on the sheet, which stays
+    // open, and not taken away by that same switch. A refusal of the old server's is.
+    function test_an_add_cut_off_by_a_switch_is_said_after_it() {
+        const sheet = createTemporaryObject(addSheetComponent, testCase);
+        sheet.openWith(testCase.freshMagnet, "clipboard");
+        const band = findChild(sheet, "addNotice");
+        sheet.failure = {
+            "headline": "Sampler may not have been added",
+            "line": "the server was switched before it answered",
+            "kind": "left",
+            "sentence": "x"
+        };
+        sheet._serverSwitched();
+        verify(band.shown);
+        compare(band.title, "Sampler may not have been added");
+        sheet.failure = {
+            "headline": "first refused: no",
+            "kind": "request",
+            "sentence": "x"
+        };
+        sheet._serverSwitched();
+        verify(!band.shown);
+        sheet.dismiss();
+    }
+
     // #77: "in Downloads" rows are list items named by the torrent; a screen reader's press
     // is a plain click: it chooses the file.
     function test_a_downloads_row_takes_the_accessible_press() {

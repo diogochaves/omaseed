@@ -2721,8 +2721,9 @@ private:
     /// A batch the server took in part (#380): `addFailure` in words, then `addFinished(false,
     /// sentence)`.
     void failAddInPart(const omaseed::core::AddResult &added, const QVariantMap &request);
-    /// An add that ended before it was sent, its server left (#385, DECISIONS C70).
-    void failAddLeft(const QVariantMap &request);
+    /// An add its server's switch ended (#385, DECISIONS C70): before it was sent, or `sent` and
+    /// not answered yet, when it may be on the server all the same (#403).
+    void failAddLeft(const QVariantMap &request, bool sent = false);
     /// What a step after the add was doing (DECISIONS C20, #124).
     enum class AddStep { Names, Choices, Start };
     /// A step after qBittorrent took the add (its file names, file choices or start) failed.

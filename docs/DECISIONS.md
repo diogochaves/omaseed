@@ -4911,3 +4911,6 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   list by that answer: "in the library · left out". It is never sent again from there, not one by one nor
   as the last row left. A switch to another server forgets it. On qBittorrent the answer can't tell which
   link went in, so C71 holds. The one refused is named, a link too.
+- **AN4** (completes C70 SS5, SS8). An add sent and not answered when its server is left "may not have been
+  added": it may be there. One not sent yet "wasn't added", as before. An open sheet keeps either line
+  through that switch, until the next add; the old server's own refusals go with it, as before.

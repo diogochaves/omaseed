@@ -1065,7 +1065,10 @@ Sheet {
             /// the chips keep their names until the new server's lists are in.
             function _serverSwitched(): void {
             sheet._linksIn = []; // the other server's
-            sheet.failure = {};
+            // The other server's refusal goes with it; the add this very switch cut off was only
+            // just said (C70 SS8, #403).
+            if (sheet.failure.kind !== "left")
+                sheet.failure = {};
             sheet.movedText = "";
             const category = categoryChips.current;
             if (category.length > 0 && sheet.extraCategories.indexOf(category) < 0)
