@@ -899,6 +899,107 @@ private slots:
         QVERIFY(plan.spans().isEmpty());
     }
 
+    // DECISIONS C85 RC3 (#412): the default folder is missing, so this machine doesn't know that it
+    // sees the server's disks. A target is checked here only when it is shown to be the server's:
+    // a torrent saved in it has its files here at their sizes, and the room is the server's own.
+    void aTargetShownToBeTheServersIsCheckedHere()
+    {
+        const QString films = m_fast + QStringLiteral("/films");
+        const QList<ContentFile> files =
+            listOf({{QStringLiteral("Album/one.bin"), 700}, {QStringLiteral("Album/two.bin"), 40}});
+        lay(films, files);
+        Torrent album = torrent(QStringLiteral("Album"), films, 740);
+        album.progress = 1.0;
+        album.status.phase = omaseed::core::TorrentPhase::Seeding;
+        const Torrent mover = torrent(QStringLiteral("Mover"), m_archive, 300);
+        m_probe.setServer(QStringLiteral("/mnt/gone"), -1, PathMap(), false);
+        QVERIFY(!m_probe.seesServerDisks());
+
+        MovePlan::Input in = input({album, mover}, films);
+        in.hashes = {mover.hash};
+        in.rule = MovePlan::Rule::OneFolder;
+        in.serverLists = false;
+        in.checksTargets = true;
+        const auto names = [&in]() { return MovePlan::make(in).namesCheck(); };
+        using Names = MovePlan::NamesCheck;
+
+        // It waits for the server's figure and the list, and asks for both at once.
+        MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.namesCheck(), Names::Pending);
+        QCOMPARE(plan.needRoom(), QStringList{films});
+        QCOMPARE(plan.needFiles(), QStringList{album.hash});
+        in.targetRoom.insert(films, {m_fastFree, films});
+        QCOMPARE(names(), Names::Pending);
+        in.contents.insert(album.hash, files);
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.namesCheck(), Names::Here);
+        QVERIFY(!plan.seesDisks());
+        QCOMPARE(plan.toMove(), QStringList{mover.hash});
+
+        // A name already there leaves the torrent out.
+        touch(films + QStringLiteral("/Mover"));
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.leftOut(), QStringList{mover.hash});
+        QCOMPARE(plan.item(mover.hash)->why, films + QStringLiteral("/Mover"));
+        QVERIFY(plan.replaceable().isEmpty()); // nothing is deleted on the strength of this
+
+        // Each proof alone isn't enough: another drive's room, a figure of the parent's (the
+        // server has no such folder), none at all.
+        const auto unseen = [&]() {
+            const MovePlan blind = MovePlan::make(in);
+            return blind.namesCheck() == Names::Cannot && blind.toMove() == QStringList{mover.hash};
+        };
+        in.targetRoom.insert(films, {m_fastFree + 50 * kGiB, films});
+        QVERIFY(unseen());
+        in.targetRoom.insert(films, {m_fastFree, m_fast});
+        QVERIFY(unseen());
+        in.targetRoom.insert(films, {-1, QString()});
+        QVERIFY(unseen());
+        in.targetRoom.insert(films, {m_fastFree, films});
+        QCOMPARE(names(), Names::Here);
+        // A file off its size, a list the server didn't give, a torrent in error.
+        fill(films + QStringLiteral("/Album/two.bin"), 41);
+        QVERIFY(unseen());
+        fill(films + QStringLiteral("/Album/two.bin"), 40);
+        in.contents.insert(album.hash, {});
+        QVERIFY(unseen());
+        in.contents.insert(album.hash, files);
+        QCOMPARE(names(), Names::Here);
+        in.torrents[0].status.phase = omaseed::core::TorrentPhase::Errored;
+        QVERIFY(unseen());
+        // No torrent of the server's there.
+        in.torrents.removeFirst();
+        QVERIFY(unseen());
+    }
+
+    void aNewFolderInATargetSeenHoldsNothing()
+    {
+        const QString films = m_fast + QStringLiteral("/films");
+        const QList<ContentFile> files = listOf({{QStringLiteral("Album/one.bin"), 700}});
+        lay(films, files);
+        Torrent album = torrent(QStringLiteral("Album"), films, 700);
+        album.progress = 1.0;
+        album.status.phase = omaseed::core::TorrentPhase::Seeding;
+        const Torrent mover = torrent(QStringLiteral("Mover"), m_archive, 300);
+        m_probe.setServer(QStringLiteral("/mnt/gone"), -1, PathMap(), false);
+        MovePlan::Input in = input({album, mover}, films + QStringLiteral("/a/b"));
+        in.hashes = {mover.hash};
+        in.rule = MovePlan::Rule::OneFolder;
+        in.serverLists = false;
+        in.checksTargets = true;
+        in.targetRoom.insert(films, {m_fastFree, films});
+        in.contents.insert(album.hash, files);
+        QCOMPARE(MovePlan::make(in).namesCheck(), MovePlan::NamesCheck::Here);
+
+        // The server has a torrent in it: a drive not mounted here.
+        in.torrents << torrent(QStringLiteral("Far"), films + QStringLiteral("/a/b/c"), 5);
+        QCOMPARE(MovePlan::make(in).namesCheck(), MovePlan::NamesCheck::Cannot);
+        in.torrents.removeLast();
+        // It is here, and nothing shows that it is the server's.
+        QVERIFY(QDir().mkpath(films + QStringLiteral("/a/b")));
+        QCOMPARE(MovePlan::make(in).namesCheck(), MovePlan::NamesCheck::Cannot);
+    }
+
     void withoutAViewASelectionAsksTheServerToo()
     {
         // #102 for a selection: the target's folder is listed on the server.

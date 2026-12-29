@@ -26,6 +26,7 @@
 #include "ui/app/App.hpp"
 #include "ui/app/MoveController.hpp"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSignalSpy>
@@ -228,6 +229,8 @@ private Q_SLOTS:
     void aFoldersSummaryOffersToStartWhatTransmissionStopped();
     void theMoveSheetRunsTransmissionsChecks();
     void aSelectionsMoveSaysAFileMayBeReplaced();
+    void namesAreCheckedWithTheDefaultFolderMissing_data();
+    void namesAreCheckedWithTheDefaultFolderMissing();
     void anErroredTorrentReadsTransmissionsWords();
     void anErrorInPlaceReadsItsCauseAndItsNotice();
     void aTrackerErrorIsTrackerTrouble();
@@ -631,6 +634,145 @@ void TestAppTransmission::aSelectionsMoveSaysAFileMayBeReplaced()
     app.agentAsk()->refuse();
     QTRY_COMPARE(replies, 1);
     QVERIFY(daemon.lastOf(QStringLiteral("torrent_set_location")) == nullptr);
+    app.engine()->stop();
+}
+
+void TestAppTransmission::namesAreCheckedWithTheDefaultFolderMissing_data()
+{
+    QTest::addColumn<bool>("queued");
+    QTest::addColumn<QString>("folder"); // below the films folder, which holds a torrent
+    QTest::addColumn<bool>("clash");     // a file by the mover's name is there, on this machine
+    QTest::addColumn<bool>("sameRoom");  // the server's figure is this machine's
+    QTest::addColumn<bool>("filesHere"); // the server's torrent in it has its files here
+    QTest::addColumn<bool>("sent");
+    QTest::addColumn<bool>("warns");
+    for (const bool queued : {false, true}) {
+        const QByteArray how = queued ? "queued, " : "new, ";
+        const auto row = [&how, queued](const char *name) -> QTestData & {
+            return QTest::newRow((how + name).constData()) << queued;
+        };
+        row("seen, a file there") << QString() << true << true << true << false << false;
+        row("seen, nothing there") << QString() << false << true << true << true << false;
+        row("seen, a new folder in it")
+            << QStringLiteral("/new") << false << true << true << true << false;
+        // Another machine's folder, or a container's: whatever is here says nothing.
+        row("another drive's room") << QString() << true << false << true << true << true;
+        row("not its files") << QString() << true << true << false << true << true;
+        // A drive that isn't mounted here.
+        row("not mounted") << QStringLiteral("/../gone/films") << false << true << true << true
+                           << true;
+    }
+}
+
+// #412, DECISIONS C85 RC3: Transmission replaces a file at a move's target. With its default folder
+// missing it has no figure to tell whether omaseed sees its disks, so the names are checked at the
+// destination where that is shown to be the server's own folder, for a new move and a queued one
+// alike. Where it isn't, both go and the sheet says that a file there may be replaced.
+void TestAppTransmission::namesAreCheckedWithTheDefaultFolderMissing()
+{
+    QFETCH(const bool, queued);
+    QFETCH(const QString, folder);
+    QFETCH(const bool, clash);
+    QFETCH(const bool, sameRoom);
+    QFETCH(const bool, filesHere);
+    QFETCH(const bool, sent);
+    QFETCH(const bool, warns);
+    constexpr qint64 kFree = 400000000000;
+    QTemporaryDir disks;
+    const QString films = disks.filePath(QStringLiteral("films"));
+    const QString to = QDir::cleanPath(films + folder);
+    QVERIFY(QDir().mkpath(films));
+    if (filesHere) {
+        QVERIFY(seesdisks::writeFile(films + u"/Fixture Pack/disc 1/track-01.bin", 40960));
+        QVERIFY(seesdisks::writeFile(films + u"/Fixture Pack/notes.txt", 3000));
+    }
+
+    Daemon daemon;
+    daemon.library.sessionGet.insert(QStringLiteral("download_dir"),
+                                     disks.filePath(QStringLiteral("unplugged")));
+    daemon.library.byHash(kPack).insert(QStringLiteral("download_dir"), films);
+    QJsonObject &first = daemon.library.byHash(kError); // the move ahead of a queued one
+    first.insert(QStringLiteral("error"), 0);
+    first.insert(QStringLiteral("error_string"), QString());
+    daemon.wire.answer = [&](const QString &method, const QJsonObject &params) {
+        if (method == QLatin1String("free_space")) {
+            const QString path = params.value(QStringLiteral("path")).toString();
+            if (path == films)
+                return QJsonObject{{QStringLiteral("path"), path},
+                                   {QStringLiteral("size_bytes"), sameRoom ? kFree : kFree / 2},
+                                   {QStringLiteral("total_size"), 2 * kFree}};
+            return QJsonObject{{QStringLiteral("__error"),
+                                fixture("free_space_missing.json").value(QStringLiteral("error"))}};
+        }
+        if (method == QLatin1String("torrent_set_location")) {
+            for (const QJsonValue &id : params.value(QStringLiteral("ids")).toArray())
+                daemon.library.byHash(id.toString())
+                    .insert(QStringLiteral("download_dir"),
+                            params.value(QStringLiteral("location")));
+            return QJsonObject();
+        }
+        return daemon.answer(method, params);
+    };
+    App app;
+    app.setStorageReaderForTests([](const QString &path) {
+        omaseed::core::StorageReading reading;
+        reading.valid = true;
+        reading.exists = QFileInfo(path).isDir();
+        reading.bytesFree = kFree;
+        reading.bytesTotal = 2 * kFree;
+        reading.rootPath = QStringLiteral("/");
+        return reading;
+    });
+    QVERIFY(startOn(app, daemon));
+    QTRY_VERIFY_WITH_TIMEOUT(app.globalState()->freeSpaceSaid(), 3000);
+    QCOMPARE(app.globalState()->freeSpaceOnDisk(), qint64(-1));
+    const auto wasSent = [&daemon]() {
+        return daemon.idsOf(QStringLiteral("torrent_set_location")).contains(QStringList{kSingle});
+    };
+
+    QSignalSpy outcomes(app.move(), &omaseed::app::MoveController::outcome);
+    if (queued) {
+        QVERIFY(app.move()->startSelection(
+            {kError}, disks.filePath(QStringLiteral("elsewhere")), QString()));
+        QTRY_VERIFY_WITH_TIMEOUT(app.move()->job()->isActive(), 3000);
+        QVERIFY(app.move()->startSelection({kSingle}, to, QString()));
+        QCOMPARE(app.move()->queued().size(), 1);
+        if (clash) // since it was asked for
+            QVERIFY(seesdisks::writeFile(to + u"/fixture-single.bin", 7));
+    } else {
+        if (clash)
+            QVERIFY(seesdisks::writeFile(to + u"/fixture-single.bin", 7));
+        QVariantMap plan;
+        QTRY_VERIFY_WITH_TIMEOUT(!(plan = app.move()->planSelection({kSingle}, to, QString()))
+                                      .value(QStringLiteral("pending"))
+                                      .toBool(),
+                                 3000);
+        QStringList asked;
+        for (const QVariant &line : plan.value(QStringLiteral("checks")).toList())
+            asked << line.toMap().value(QStringLiteral("asked")).toString();
+        QCOMPARE(asked.contains(QStringLiteral("Names at the destination can't be checked on "
+                                               "Transmission: a file already there by a torrent's "
+                                               "name may be replaced by it.")),
+                 warns);
+        QCOMPARE(plan.value(QStringLiteral("canMove")).toBool(), sent);
+        QCOMPARE(app.move()->startSelection({kSingle}, to, QString()), sent);
+    }
+    if (sent) {
+        QTRY_VERIFY_WITH_TIMEOUT(wasSent(), 8000);
+    } else {
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(outcomes.cbegin(),
+                                             outcomes.cend(),
+                                             [queued](const QList<QVariant> &outcome) {
+                                                 return outcome.at(0)
+                                                     .toMap()
+                                                     .value(QStringLiteral("cause"))
+                                                     .toString()
+                                                     .startsWith(queued ? u"nothing in it can move"
+                                                                        : u"Nothing to move");
+                                             }),
+                                 8000);
+        QVERIFY(!wasSent());
+    }
     app.engine()->stop();
 }
 

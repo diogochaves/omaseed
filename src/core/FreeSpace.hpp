@@ -120,6 +120,14 @@ public:
     /// The rename guard (#64) reads the server's files through it.
     QString localPathFor(const QString &serverPath) const;
 
+    /// What `serverPath` is called on this machine (the path map, else its own path), whether or
+    /// not it is the server's folder: "" when a path map doesn't cover it. Never a folder to
+    /// trust by itself (localPathFor(), agreesHere()).
+    QString nameHere(const QString &serverPath) const;
+    /// The calibration on one folder (DECISIONS C85 RC3): it exists here under nameHere(), and
+    /// reads the room the server says it has in it, `serverBytesFree`.
+    bool agreesHere(const QString &serverPath, qint64 serverBytesFree) const;
+
     /// QStorageInfo and stat(2) on `localPath`, or on its nearest existing parent.
     static StorageReading readLocal(const QString &localPath);
 

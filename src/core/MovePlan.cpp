@@ -1,5 +1,6 @@
 #include "core/MovePlan.hpp"
 
+#include "core/FileNumbers.hpp"
 #include "core/FolderTree.hpp"
 #include "core/SharedData.hpp"
 
@@ -197,6 +198,126 @@ void compareCopy(MovePlan::Item &item,
         item.foundFiles = present;
     }
 }
+
+/// DECISIONS C85 RC3: whether a target is the server's own folder on this machine. A folder of
+/// that path here may be another machine's, or not the one a container calls by it, so it takes
+/// both proofs together (Input::checksTargets); whatever is missing says No.
+class SeenTargets
+{
+public:
+    enum class Seen {
+        No,
+        Pending, ///< a file list or the server's reading is still to come
+        Yes,
+    };
+
+    SeenTargets(const MovePlan::Input &input, QSet<QString> *needFiles)
+        : m_input(input)
+        , m_needFiles(needFiles)
+    {}
+
+    Seen of(const QString &folder)
+    {
+        const auto known = m_seen.constFind(folder);
+        if (known != m_seen.cend())
+            return *known;
+        const Seen seen = look(folder);
+        m_seen.insert(folder, seen);
+        return seen;
+    }
+    const QSet<QString> &needRoom() const { return m_needRoom; }
+
+private:
+    static constexpr int kProofs = 3;      ///< torrents looked for in a folder, the newest
+    static constexpr int kProofFiles = 64; ///< files of each
+
+    Seen look(const QString &folder)
+    {
+        const FreeSpaceProbe *probe = m_input.probe;
+        if (probe == nullptr || folder.isEmpty() || !m_input.disk.exists || !m_input.disk.stat)
+            return Seen::No;
+        const QString here = probe->nameHere(folder);
+        if (here.isEmpty())
+            return Seen::No;
+        if (!m_input.disk.exists(here)) {
+            // Not there, in a folder that is the server's: nothing is there to replace. One that
+            // holds torrents and isn't here is a drive not mounted here.
+            const QString parent = FolderTree::parentOf(folder);
+            if (holdsSome(folder) || parent.isEmpty() || parent == folder ||
+                probe->nameHere(parent) != FolderTree::parentOf(here))
+                return Seen::No;
+            return of(parent);
+        }
+        const QList<const Torrent *> proofs = savedIn(folder);
+        if (proofs.isEmpty())
+            return Seen::No;
+        bool pending = false;
+        const auto room = m_input.targetRoom.constFind(folder);
+        if (room == m_input.targetRoom.cend()) {
+            if (!m_input.readsContents)
+                return Seen::No;
+            m_needRoom.insert(folder);
+            pending = true;
+        } else if (norm(room->second) != folder || !probe->agreesHere(folder, room->first)) {
+            return Seen::No;
+        }
+        for (const Torrent *torrent : proofs) {
+            const auto listed = m_input.contents.constFind(torrent->hash);
+            if (listed == m_input.contents.cend()) {
+                if (!m_input.readsContents)
+                    return Seen::No;
+                m_needFiles->insert(torrent->hash);
+                pending = true;
+                continue;
+            }
+            QList<ContentFile> wanted;
+            for (ContentFile file : *listed) {
+                if (file.size <= 0 || (file.priority && *file.priority == 0) ||
+                    FileNumbers::isPadding(file.path, file.size))
+                    continue;
+                file.progress = 1.0; // it is complete now, whenever the list was read
+                wanted << file;
+                if (wanted.size() == kProofFiles)
+                    break;
+            }
+            if (!LocateCheck::check(wanted, here, m_input.disk.stat).all())
+                return Seen::No;
+        }
+        return pending ? Seen::Pending : Seen::Yes;
+    }
+
+    /// Whether a torrent of the server's has data in `folder` or below it.
+    bool holdsSome(const QString &folder) const
+    {
+        return std::any_of(
+            m_input.torrents.cbegin(), m_input.torrents.cend(), [&folder](const Torrent &torrent) {
+                return torrent.completed > 0 && SharedData::isUnder(norm(torrent.savePath), folder);
+            });
+    }
+
+    /// The complete torrents saved in `folder` itself whose files should be there, newest first.
+    QList<const Torrent *> savedIn(const QString &folder) const
+    {
+        QList<const Torrent *> out;
+        for (const Torrent &torrent : m_input.torrents) {
+            if (torrent.progress >= 1.0 && torrent.completed > 0 &&
+                (torrent.status.phase == TorrentPhase::Seeding ||
+                 torrent.status.phase == TorrentPhase::Stopped) &&
+                norm(torrent.savePath) == folder)
+                out << &torrent;
+        }
+        std::sort(out.begin(), out.end(), [](const Torrent *a, const Torrent *b) {
+            return a->completionOn != b->completionOn ? a->completionOn > b->completionOn
+                                                      : a->hash < b->hash;
+        });
+        return out.mid(0, kProofs);
+    }
+
+    const MovePlan::Input &m_input;
+    QSet<QString> *m_needFiles;
+    QSet<QString> m_needRoom;
+    QHash<QString, Seen> m_seen;
+};
 
 MoveDisk::Access canWriteAs(const QString &localTarget, const QString &ownerOf)
 {
@@ -552,18 +673,29 @@ MovePlan MovePlan::make(const Input &input)
 
     // M8: a file already at a torrent's target. Here when this machine sees the server's
     // disks; else in the folders qBittorrent listed (C16 L13, #102).
-    const bool askServer = !plan.m_seesDisks && input.serverLists;
+    const bool checkTargets = !plan.m_seesDisks && input.checksTargets;
+    const bool askServer = !plan.m_seesDisks && !checkTargets && input.serverLists;
+    SeenTargets targetsHere(input, &needFiles);
+    bool targetUnseen = false;
+    bool targetPending = false;
     plan.m_namesCheck = plan.m_seesDisks    ? NamesCheck::Here
                         : input.serverLists ? NamesCheck::Server
                                             : NamesCheck::Cannot;
     QSet<QString> needListings;
     bool failed = false;
     bool namesNeedFiles = false;
-    if ((plan.m_seesDisks && input.disk.exists) || askServer) {
+    if ((plan.m_seesDisks && input.disk.exists) || askServer || checkTargets) {
         for (Item &item : moving) {
             const Torrent *torrent = byHash.value(item.hash);
             if (torrent == nullptr || item.to.isEmpty())
                 continue;
+            if (checkTargets) {
+                const SeenTargets::Seen seen = targetsHere.of(item.to);
+                targetUnseen = targetUnseen || seen == SeenTargets::Seen::No;
+                targetPending = targetPending || seen == SeenTargets::Seen::Pending;
+                if (seen != SeenTargets::Seen::Yes)
+                    continue;
+            }
             const QString save = norm(torrent->savePath);
             const QString content = norm(torrent->contentPath);
             QStringList targets;
@@ -577,10 +709,13 @@ MovePlan MovePlan::make(const Input &input)
                 needFiles.insert(item.hash);
                 namesNeedFiles = true;
             }
+            // A list the server didn't give names nothing to look for.
+            if (targets.isEmpty())
+                targetUnseen = true;
             for (const QString &target : std::as_const(targets)) {
                 bool there = false;
-                if (plan.m_seesDisks) {
-                    const QString here = local(target);
+                if (plan.m_seesDisks || checkTargets) {
+                    const QString here = checkTargets ? probe->nameHere(target) : local(target);
                     there = !here.isEmpty() && input.disk.exists(here);
                 } else {
                     const QString folder = FolderTree::parentOf(target);
@@ -627,6 +762,14 @@ MovePlan MovePlan::make(const Input &input)
             plan.m_namesCheck = NamesCheck::Pending;
         else if (failed)
             plan.m_namesCheck = NamesCheck::Cannot;
+    }
+    if (checkTargets) {
+        plan.m_namesCheck = targetPending || namesNeedFiles ? NamesCheck::Pending
+                            : targetUnseen                  ? NamesCheck::Cannot
+                                                            : NamesCheck::Here;
+        const QSet<QString> &rooms = targetsHere.needRoom();
+        plan.m_needRoom = QStringList(rooms.cbegin(), rooms.cend());
+        plan.m_needRoom.sort();
     }
     plan.m_needListings = QStringList(needListings.cbegin(), needListings.cend());
     plan.m_needListings.sort();

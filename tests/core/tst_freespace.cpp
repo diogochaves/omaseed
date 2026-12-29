@@ -73,6 +73,7 @@ private slots:
     void dockerOnLoopbackIsNotLocal();
     void calibrationAllowsSlack();
     void aFullDefaultDriveIsAnAnswer();
+    void oneFolderIsCalibratedByItself();
     void pathMapTurnsServerPathsIntoLocalOnes();
     void pathMapLeavesUncoveredPathsUnknown();
     void remoteFolderUnderTheDefaultUsesItsFigure();
@@ -199,6 +200,33 @@ void TestFreeSpace::aFullDefaultDriveIsAnAnswer()
     probe.setServer(QStringLiteral("/mnt/media"), 0, PathMap(), false);
     QVERIFY(!probe.seesServerDisks());
     QVERIFY(probe.isZeroDisputed());
+}
+
+// DECISIONS C85 RC3 (#412): with the default folder missing the server's disks aren't seen, and
+// one folder is compared by the server's own figure for it.
+void TestFreeSpace::oneFolderIsCalibratedByItself()
+{
+    FakeDisks disks;
+    disks.add(QStringLiteral("/"), QStringLiteral("/"), 20 * kGiB);
+    disks.add(QStringLiteral("/mnt/films"), QStringLiteral("/mnt/films"), 500 * kGiB);
+    disks.add(QStringLiteral("/srv/films"), QStringLiteral("/srv/films"), 300 * kGiB);
+    FreeSpaceProbe probe(disks.reader());
+    probe.setServer(QStringLiteral("/mnt/gone"), -1, PathMap(), false);
+    QVERIFY(!probe.seesServerDisks());
+    QVERIFY(probe.agreesHere(QStringLiteral("/mnt/films/"), 501 * kGiB));
+    QVERIFY(!probe.agreesHere(QStringLiteral("/mnt/films"), 300 * kGiB));
+    QVERIFY(!probe.agreesHere(QStringLiteral("/mnt/films"), -1));
+    // A folder that isn't here reads its parent's drive, which says nothing of it.
+    QVERIFY(!probe.agreesHere(QStringLiteral("/mnt/films/new"), 500 * kGiB));
+    QCOMPARE(probe.localPathFor(QStringLiteral("/mnt/films")), QString());
+
+    PathMap map;
+    map.addMapping(QStringLiteral("/films"), QStringLiteral("/srv/films"));
+    probe.setServer(QStringLiteral("/downloads"), -1, map, true);
+    QCOMPARE(probe.nameHere(QStringLiteral("/films/new")), QStringLiteral("/srv/films/new"));
+    QVERIFY(probe.agreesHere(QStringLiteral("/films"), 300 * kGiB));
+    QCOMPARE(probe.nameHere(QStringLiteral("/mnt/films")), QString());
+    QVERIFY(!probe.agreesHere(QStringLiteral("/mnt/films"), 500 * kGiB));
 }
 
 void TestFreeSpace::pathMapTurnsServerPathsIntoLocalOnes()

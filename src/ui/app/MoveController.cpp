@@ -180,6 +180,7 @@ void MoveController::setServer(const QString &serverId)
     m_serverLists = m_features.listFolders;
     m_serverRoom.clear();
     m_serverRoomAt.clear();
+    m_serverRoomUnread.clear();
     m_roomPending.clear();
     m_loose.clear();
     m_rechecks.clear();
@@ -2362,12 +2363,22 @@ bool MoveController::disksNeverKnown() const
     return m_hooks.probe != nullptr && !disksSaid() && m_blindAnswers > kAnswers;
 }
 
-bool MoveController::awaitDisks()
+bool MoveController::noFigureSaid() const
 {
     const core::GlobalState *state =
         m_hooks.engine != nullptr ? m_hooks.engine->globalState() : nullptr;
-    if (!disksUnknown() ||
-        (state != nullptr && state->freeSpaceSaid() && state->freeSpaceOnDisk() < 0))
+    return state != nullptr && state->freeSpaceSaid() && state->freeSpaceOnDisk() < 0;
+}
+
+bool MoveController::defaultFolderMissing() const
+{
+    return m_features.moveReplacesFile && m_hooks.probe != nullptr && !disksSaid() &&
+           noFigureSaid();
+}
+
+bool MoveController::awaitDisks()
+{
+    if (!disksUnknown() || noFigureSaid())
         return false;
     m_disksWait = true;
     return true;
@@ -2384,7 +2395,7 @@ void MoveController::disksAnswered()
     }
     m_disksWait = false;
     // As a queued one (replan()): never known, it isn't sent where a file would be replaced.
-    if (disksNeverKnown() && m_features.moveReplacesFile) {
+    if (disksNeverKnown() && m_features.moveReplacesFile && !defaultFolderMissing()) {
         const QString why = namesUnchecked();
         for (const QJsonObject &spec : std::exchange(m_pending, {}))
             sayDropped(spec.value(QStringLiteral("title")).toString(), why);

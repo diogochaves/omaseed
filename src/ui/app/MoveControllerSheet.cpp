@@ -610,9 +610,13 @@ void MoveController::fetchRoom(const QStringList &folders)
                     return;
                 self->m_roomPending.remove(folder);
                 self->m_serverRoomAt.insert(folder, self->now());
-                if (!result.isError() && result.value().bytesFree >= 0)
+                if (!result.isError() && result.value().bytesFree >= 0) {
                     self->m_serverRoom.insert(folder,
                                               {result.value().bytesFree, result.value().path});
+                    self->m_serverRoomUnread.remove(folder);
+                } else {
+                    self->m_serverRoomUnread.insert(folder);
+                }
                 ++self->m_planRevision;
                 Q_EMIT self->planChanged();
             });
@@ -631,6 +635,25 @@ core::FreeSpaceProbe MoveController::planProbe() const
     core::FreeSpaceProbe probe = m_hooks.probe != nullptr ? *m_hooks.probe : core::FreeSpaceProbe();
     probe.setServerReadings(m_serverRoom);
     return probe;
+}
+
+void MoveController::checkTargets(MovePlan::Input *input) const
+{
+    if (!defaultFolderMissing() || !m_features.roomOnServer || !canAsk())
+        return;
+    // While a job's copy runs the server answers nothing (K22): a move asked for now waits behind
+    // that job, and is checked when its turn comes (replan()).
+    if (m_job != nullptr && m_job->isActive() && !m_hooks.engine->client()->busyMoving().isEmpty())
+        return;
+    input->checksTargets = true;
+    for (auto at = m_serverRoomAt.cbegin(); at != m_serverRoomAt.cend(); ++at) {
+        if (at.value().secsTo(now()) >= kWalkFreshSeconds)
+            continue; // fetchRoom() asks again
+        input->targetRoom.insert(at.key(),
+                                 m_serverRoomUnread.contains(at.key())
+                                     ? QPair<qint64, QString>(-1, QString())
+                                     : m_serverRoom.value(at.key()));
+    }
 }
 
 void MoveController::scanLoose(const QString &root)
@@ -703,6 +726,7 @@ MovePlan MoveController::makePlan(const QString &root, const QString &newPath, b
         m_serverLists && m_hooks.engine != nullptr && m_hooks.engine->client() != nullptr;
     if (m_hooks.lowDiskBytes)
         input.lowDiskThreshold = m_hooks.lowDiskBytes();
+    checkTargets(&input);
     const auto walk = m_loose.constFind(SharedData::normalize(root));
     if (walk != m_loose.cend() && !walk->running) {
         if (carry)
@@ -1193,7 +1217,9 @@ QVariantMap MoveController::plan(const QString &rootIn, const QString &newPathIn
         fetchListings(listings);
     }
     if (!seesDisks)
-        fetchRoom({newPath});
+        fetchRoom(plan.needRoom() + QStringList{newPath});
+    if (!plan.needRoom().isEmpty())
+        m_disksWait = true;
 
     QVariantMap out;
     const QVariantMap figures = m_folders->figures(root);
@@ -1542,6 +1568,7 @@ MovePlan MoveController::planFor(const QJsonObject &spec) const
         m_serverLists && m_hooks.engine != nullptr && m_hooks.engine->client() != nullptr;
     if (m_hooks.lowDiskBytes)
         input.lowDiskThreshold = m_hooks.lowDiskBytes();
+    checkTargets(&input);
     return MovePlan::make(input);
 }
 
@@ -1557,8 +1584,11 @@ bool MoveController::fetchFor(const MovePlan &plan)
                 !targets.contains(item.to) && targets.size() < 8)
                 targets << item.to;
         }
-        fetchRoom(targets);
+        fetchRoom(plan.needRoom() + targets);
     }
+    // Not asked while the engine is busy moving: asked again after its next answer.
+    if (!plan.needRoom().isEmpty())
+        m_disksWait = true;
     const bool files = std::any_of(plan.needFiles().cbegin(),
                                    plan.needFiles().cend(),
                                    [this](const QString &hash) { return !m_files.contains(hash); });
@@ -1864,10 +1894,13 @@ std::optional<QJsonObject> MoveController::replan(const QJsonObject &spec)
     // the torrents, their file lists and the server's listings: it waits for them, as a new
     // move does (startSpec), rather than read as one that can't move (#388). Whether it sees
     // the disks comes after its first answer; planned blind, a name at the target goes unseen.
+    // With Transmission's default folder missing nothing will tell: the plan checks the names at
+    // the destination itself, and it goes where that can't be done (DECISIONS C85 RC3).
     m_dropWhy.clear();
-    if (!m_synced || disksUnknown())
+    const bool missing = defaultFolderMissing();
+    if (!m_synced || (disksUnknown() && !missing))
         return std::nullopt;
-    if (disksNeverKnown() && m_features.moveReplacesFile) {
+    if (disksNeverKnown() && m_features.moveReplacesFile && !missing) {
         m_dropWhy = namesUnchecked();
         return QJsonObject();
     }

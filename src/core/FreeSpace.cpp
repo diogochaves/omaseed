@@ -27,6 +27,12 @@ QString normalize(const QString &path)
     return result;
 }
 
+/// The two figures are of one drive, read a moment apart.
+bool sameRoom(qint64 here, qint64 server)
+{
+    return std::llabs(here - server) <= std::max(kCalibrationFloor, server / 100);
+}
+
 /// `path` is `base` or a folder under it, at a path-component boundary.
 bool isUnder(const QString &path, const QString &base)
 {
@@ -112,8 +118,7 @@ void FreeSpaceProbe::setServer(const QString &defaultSavePath,
     const StorageReading reading = m_reader(local);
     if (!reading.valid || !reading.exists)
         return;
-    const qint64 slack = std::max(kCalibrationFloor, serverBytesFree / 100);
-    m_seesServerDisks = std::llabs(reading.bytesFree - serverBytesFree) <= slack;
+    m_seesServerDisks = sameRoom(reading.bytesFree, serverBytesFree);
     m_zeroDisputed = serverBytesFree == 0 && !m_seesServerDisks;
 }
 
@@ -133,6 +138,21 @@ QString FreeSpaceProbe::localPathFor(const QString &serverPath) const
     if (!m_seesServerDisks || path.isEmpty())
         return QString();
     return localFor(path);
+}
+
+QString FreeSpaceProbe::nameHere(const QString &serverPath) const
+{
+    const QString path = normalize(serverPath);
+    return path.isEmpty() ? QString() : localFor(path);
+}
+
+bool FreeSpaceProbe::agreesHere(const QString &serverPath, qint64 serverBytesFree) const
+{
+    const QString local = nameHere(serverPath);
+    if (local.isEmpty() || serverBytesFree < 0)
+        return false;
+    const StorageReading reading = m_reader(local);
+    return reading.valid && reading.exists && sameRoom(reading.bytesFree, serverBytesFree);
 }
 
 FreeSpaceProbe::Answer FreeSpaceProbe::answerLocal(const QString &serverPath) const

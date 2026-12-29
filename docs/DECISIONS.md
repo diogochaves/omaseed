@@ -4644,7 +4644,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** C61 F
   an agent's gets no ask before it. A folder's start doesn't wait: its sheet says the names can't be
   checked and that a file there may be replaced. Nor does one of these where the server has said that
   its default folder isn't there (Transmission and Deluge then have no figure, for as long as it is
-  missing): nothing more would come, and it goes as one whose disks aren't seen. A full default folder
+  missing): nothing more would come, and it goes as one whose disks aren't seen. On Transmission a
+  queued move doesn't wait for that either, and both are checked at the destination where it can be
+  (C85 RC3, amended 2026-12-29). A full default folder
   is an answer like any other (#407, amended 2026-12-29): 0 is a figure, compared with what this machine
   reads there, so whether the disks are seen is known, for these, a queued move, a carry and the deletes.
 ## C76 — A burst lives until its end has landed (#395; assumed 2026-12-22, ruled 2026-12-29)
@@ -4821,6 +4823,18 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **RC3** (#412; amends C75 ME6). On Transmission with its default folder missing, the names are checked at the
   destination itself where this machine sees that folder, for a new move and a queued one alike. Where it
   doesn't, both go, and the sheet and an agent's ask say that a file already there may be replaced.
+  Built 2026-12-29. What shows that a folder here is the server's own (assumed): a folder of the same
+  path proves nothing (another machine, a container), so it takes the two proofs omaseed already
+  uses, together, on the destination itself: complete torrents of the server's saved straight in it
+  (the three newest) have their files here at their sizes, and the room read here is the server's
+  own figure for that folder, less than a minute old, by C14 E11's measure. The path map names the
+  folder; a loopback address proves nothing, as a container has one too. A destination that isn't
+  here holds nothing when the folder above it is shown so and no torrent has data in it. Anything
+  else is not seen: a proof missing or not answered, an empty folder no torrent is saved in, a drive
+  not mounted. A move to several folders is checked where they are seen, and warned of if one isn't.
+  A name found there leaves its torrent out; nothing there is replaced or used as a copy. While
+  Transmission is busy with a copy a new move isn't checked at once: it waits behind and is at its
+  turn. qBittorrent and Deluge keep C75 ME6's rule, the wait of a queued move included.
 - **RC4** (#411; amends C76). A burst's end reads the limits first. Still burst's: the turtle goes back.
   Anything else is a person's choice: it stays, and only the alternative mode is turned off.
 - **RC5** (#414; amends C70 SS2). A new name alone doesn't end a server's session. An address, login, engine or

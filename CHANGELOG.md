@@ -21,6 +21,11 @@ before it will tag a release.
   back there and checked.
 - "Move both", for two torrents that share their files, now moves both. The first took the files and the
   second was left behind in error; it is now pointed at them in the new folder and checked there.
+- On Transmission with its default folder missing (a drive not mounted, for example), a new move went
+  without a look at the names where it goes, and one that waited its turn was dropped. Both are now
+  checked at the destination, where omaseed can tell that it is the server's own folder: a torrent
+  whose name is taken there is left out. Where it can't, both go, and the sheet says that a file
+  already there may be replaced.
 
 ## v0.30.2 — 2026-12-23
 

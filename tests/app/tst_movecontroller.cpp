@@ -816,6 +816,49 @@ private slots:
         m_engine->setClient(nullptr);
     }
 
+    void aQueuedMoveWithTheDefaultFolderMissing_data()
+    {
+        QTest::addColumn<bool>("replaces");
+        QTest::newRow("replaces") << true;
+        QTest::newRow("keeps") << false;
+    }
+
+    // #412, DECISIONS C85 RC3: the server has said that its default folder isn't there. Where a
+    // file would be replaced a queued move goes with its next answer, as a new one does; elsewhere
+    // it waits its 30 answers, as before.
+    void aQueuedMoveWithTheDefaultFolderMissing()
+    {
+        QFETCH(const bool, replaces);
+        FlatGames at;
+        lay(at);
+        const QString far = at.disks.filePath(QStringLiteral("far"));
+        QVERIFY(
+            m_move->startSelection({QStringLiteral("a1")}, at.fast, QStringLiteral("oneFolder")));
+        QVERIFY(m_move->startSelection({QStringLiteral("o1")}, far, QStringLiteral("oneFolder")));
+        QTRY_COMPARE(m_move->queued().size(), 1);
+
+        at.probe.setServer(at.games, -1, omaseed::core::PathMap(), false);
+        qbtfeed::serverState(*m_engine->globalState(),
+                             QJsonObject{{QStringLiteral("free_space_on_disk"), -1}});
+        make();
+        omaseed::core::EngineFeatures features;
+        features.moveReplacesFile = replaces;
+        m_move->setFeatures(features);
+        m_move->setServer(QStringLiteral("home"));
+        QSignalSpy outcomes(m_move, &MoveController::outcome);
+        landSent();
+        QTest::qWait(100);
+        QCOMPARE(m_move->queued().size(), replaces ? 0 : 1);
+        for (int poll = 0; poll < 31; ++poll)
+            Q_EMIT m_engine->synced(false);
+        QTRY_VERIFY(m_move->job()->entry(QStringLiteral("o1")) != nullptr);
+        for (const QList<QVariant> &outcome : std::as_const(outcomes))
+            QVERIFY(!outcome.at(0).toMap().contains(QStringLiteral("failedHashes")) ||
+                    outcome.at(0).toMap().value(QStringLiteral("failedHashes")).toList().isEmpty());
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
     // #388: an edit of the server empties the list until it answers again. Nothing that waits is
     // judged on that: not a queued move, not a source copy still to delete.
     void anEditJudgesNoQueuedMoveBeforeTheServerAnswers()

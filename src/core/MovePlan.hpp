@@ -30,6 +30,10 @@
 // - torrents already at the new path (counted, skipped) and what blocks the move as a whole
 //   (the folder itself, a path inside it).
 //
+// With the server's default folder missing nothing tells whether this machine sees its disks. On
+// an engine that replaces a file at the target, M8's check then runs on each destination shown
+// to be the server's own (Input::checksTargets, DECISIONS C85 RC3).
+//
 // What it can't check without a local view it says it couldn't (Check::Unknown), never "fine".
 //
 // A selection (DECISIONS C16 L1, #103) is the other way in: `hashes` instead of a folder, and
@@ -91,10 +95,10 @@ public:
 
     /// Where M8's check ran (C16 L13).
     enum class NamesCheck {
-        Here,    ///< on this machine, which sees the server's disks
+        Here,    ///< on this machine, which sees the server's disks (or every target, C85 RC3)
         Server,  ///< on the server: qBittorrent listed every target's folder
-        Pending, ///< on the server, some listings still to come: don't send yet
-        Cannot,  ///< nowhere: the server can't list folders, or didn't answer
+        Pending, ///< something it needs of the server is still to come: don't send yet
+        Cannot,  ///< nowhere, for one target at least: not seen here, not listed there
     };
 
     enum class Blocker {
@@ -222,6 +226,15 @@ public:
         QHash<QString, ServerFolder> serverFolders;
         /// False once the server answered that it can't list folders.
         bool serverLists = true;
+        /// DECISIONS C85 RC3: this machine doesn't see the server's disks as a whole, and M8's
+        /// check runs here on each target shown to be the server's folder: a complete torrent
+        /// of the server's saved in it has its files here at their sizes, and the room read here
+        /// is the server's own for it (`targetRoom`). A folder that isn't here, in one so shown,
+        /// holds nothing. Any other is not seen: the names there can't be checked (Cannot).
+        bool checksTargets = false;
+        /// The room the server read for folders a moment ago: {bytes free, the folder it was read
+        /// on}, -1 when it didn't say. Those the plan needed and didn't get are in needRoom().
+        QHash<QString, QPair<qint64, QString>> targetRoom;
 
         /// C16 L1: a selection. Empty: the folder `root` and what is saved under it (C15). For
         /// a selection `root` may stay empty: KeepPlaces then uses their deepest common folder.
@@ -259,6 +272,8 @@ public:
     QStringList needFiles() const { return m_needFiles; }
     /// Folders on the server whose listings M8's check needs (when the disks aren't seen).
     QStringList needListings() const { return m_needListings; }
+    /// Targets whose room the server must read before M8's check (Input::checksTargets).
+    QStringList needRoom() const { return m_needRoom; }
     NamesCheck namesCheck() const { return m_namesCheck; }
 
     Blocker blocker() const { return m_blocker; }
@@ -358,6 +373,7 @@ private:
     QList<PathRow> m_pathRows;
     QStringList m_needFiles;
     QStringList m_needListings;
+    QStringList m_needRoom;
     NamesCheck m_namesCheck = NamesCheck::Here;
     Blocker m_blocker = Blocker::None;
     Check m_room = Check::Unknown;
