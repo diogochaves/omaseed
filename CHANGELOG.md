@@ -26,6 +26,8 @@ before it will tag a release.
   checked at the destination, where omaseed can tell that it is the server's own folder: a torrent
   whose name is taken there is left out. Where it can't, both go, and the sheet says that a file
   already there may be replaced.
+- An agent's plan that moves a torrent back and then deletes another one could delete the files the first
+  had just gone back to. Such a plan is now refused, and the delete looks again when its turn comes.
 
 ## v0.30.2 — 2026-12-23
 

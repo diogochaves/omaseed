@@ -4863,3 +4863,12 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   slowest pace: a check no poll sees running is then never believed, and after three more tries the
   torrent goes back to its old folder, both copies kept. That the last check went unseen, or was cut
   seen once, isn't kept: without it one more check is asked.
+
+## C87 — What an agent's plan and a delete's size count (#401; assumed 2026-12-29)
+
+- **PB1** (completes C68 FP10). A plan's `move-back` counts as a `move` does: a later `delete` or `move`
+  line that would take the files it points a torrent at is refused at the check. Its dry run and its
+  answer give each torrent's folder (`to`), as the line has no folder of its own.
+- **PB2** (completes C68 FP10). At its turn a `delete` or `move` line also counts the moves and moves
+  back that ran before it in the plan, by where they go. It doesn't wait for them to land: one may be
+  queued behind another or copy for hours, and that line would only have waited to be refused.

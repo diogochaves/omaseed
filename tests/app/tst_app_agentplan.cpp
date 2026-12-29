@@ -17,6 +17,7 @@
 #include "ui/app/AgentDo.hpp"
 #include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
+#include "ui/app/MoveController.hpp"
 
 #include "FakeHttp.hpp"
 #include "OwnClock.hpp"
@@ -312,10 +313,15 @@ private slots:
     void aDeleteWaitsToSeeWhereALocatePointed();
     void aFolderSpelledAnotherWayIsSeen_data();
     void aFolderSpelledAnotherWayIsSeen();
+    void aMoveBackPointsAtTheFilesToo_data();
+    void aMoveBackPointsAtTheFilesToo();
+    void aDeleteKnowsWhereAMoveBackWent_data();
+    void aDeleteKnowsWhereAMoveBackWent();
 
 private:
     void start(bool viaEnv = true, int count = 2);
     int sent(const QByteArray &path) const;
+    void startWithALandedMove(const QString &from, QString *id);
     QString path(const QString &rel) const { return m_home->path() + QLatin1Char('/') + rel; }
 
     std::unique_ptr<QTemporaryDir> m_home;
@@ -1147,6 +1153,154 @@ void TestAppAgentPlan::aFolderSpelledAnotherWayIsSeen()
     const QJsonObject object = finish(pending);
     QCOMPARE(lineOf(object, 0).value(QLatin1String("done")).toArray().size(), 1);
     QCOMPARE(lineOf(object, 1).value(QLatin1String("done")).toArray().size(), 1);
+}
+
+/// kSingle, moved by omaseed from `from` to the library and landed there, a copy of its file still
+/// at `from`; `*id` is that move's.
+void TestAppAgentPlan::startWithALandedMove(const QString &from, QString *id)
+{
+    const QString old = from + QStringLiteral("/Single.bin");
+    m_qbt.items[kSingle].state = QStringLiteral("stalledUP");
+    m_qbt.items[kSingle].savePath = from;
+    QVERIFY(writeFile(old, 50000));
+    start(true, int(m_qbt.items.size()));
+    omaseed::app::MoveController *move = m_app->move();
+    QVERIFY(move->startSelection({kSingle}, m_qbt.savePath, QStringLiteral("oneFolder")));
+    QTRY_VERIFY_WITH_TIMEOUT(!move->history().isEmpty(), 8000);
+    QVERIFY(QFile::copy(old, m_qbt.savePath + QStringLiteral("/Single.bin")));
+    QTRY_COMPARE(m_app->engine()->torrents()->torrent(kSingle).savePath, m_qbt.savePath);
+    *id = move->history().newest()->id;
+}
+
+void TestAppAgentPlan::aMoveBackPointsAtTheFilesToo_data()
+{
+    QTest::addColumn<QString>("lines"); // M the move back of X, Y in X's old folder
+    QTest::addColumn<int>("refused");   // the line, -1 for none
+    QTest::addColumn<QString>("code");
+    const QString back = QStringLiteral(R"({"action":"move-back","move":"M"})");
+    const QString shares = QStringLiteral("shares-files");
+    QTest::newRow("move back, then delete")
+        << back + QStringLiteral(R"(,{"action":"delete","torrents":["Y"]})") << 1 << shares;
+    QTest::newRow("move back, then delete the moved")
+        << back + QStringLiteral(R"(,{"action":"delete","torrents":["X"]})") << 1 << shares;
+    QTest::newRow("move back, then move away")
+        << back + QStringLiteral(R"(,{"action":"move","torrents":["Y"],"to":"E"})") << 1
+        << QStringLiteral("splits-shared");
+    // Its files go first: the move back finds the folder free and moves its own.
+    QTest::newRow("delete, then move back")
+        << QStringLiteral(R"({"action":"delete","torrents":["Y"]},)") + back << -1 << QString();
+}
+
+// #401: a move back points a torrent at its old folder as a move does: a line after it that takes
+// the files there from under it is refused at the check.
+void TestAppAgentPlan::aMoveBackPointsAtTheFilesToo()
+{
+    QFETCH(QString, lines);
+    QFETCH(int, refused);
+    QFETCH(QString, code);
+    const QString twin = QString(40, QLatin1Char('d'));
+    const QString there = path(QStringLiteral("other"));
+    QVERIFY(QDir().mkpath(path(QStringLiteral("empty"))));
+    QString id;
+    startWithALandedMove(there, &id);
+    QVERIFY(!id.isEmpty());
+    Item item = m_qbt.items.value(kSingle);
+    item.savePath = there;
+    m_qbt.items.insert(twin, item);
+    QTRY_COMPARE(m_app->engine()->torrents()->count(), 3);
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    m_app->setAgentDelete(QStringLiteral("ask"));
+
+    lines.replace(QStringLiteral("\"M\""), QStringLiteral("\"%1\"").arg(id))
+        .replace(QStringLiteral("\"X\""), QStringLiteral("\"%1\"").arg(kSingle.left(8)))
+        .replace(QStringLiteral("\"Y\""), QStringLiteral("\"%1\"").arg(twin.left(8)))
+        .replace(QStringLiteral("\"E\""),
+                 QStringLiteral("\"%1\"").arg(path(QStringLiteral("empty"))));
+    const QJsonObject object =
+        run(*m_service, planJson(QStringLiteral(R"({"lines":[%1]})").arg(lines), true));
+    QVERIFY2(codeOf(object) == code, qPrintable(messageOf(object)));
+    const int back = refused < 0 ? 1 : 0;
+    QCOMPARE(lineOf(object, back).value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+    // The dry run says where each goes back to.
+    const QJsonArray going = lineOf(object, back).value(QLatin1String("torrents")).toArray();
+    QCOMPARE(going.size(), 1);
+    QCOMPARE(going.first().toObject().value(QLatin1String("to")).toString(), there);
+    if (refused < 0) {
+        QCOMPARE(lineOf(object, 0).value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+        return;
+    }
+    QCOMPARE(lineOf(object, refused).value(QLatin1String("would")).toString(),
+             QStringLiteral("refused"));
+    const QJsonArray torrents = lineOf(object, refused).value(QLatin1String("torrents")).toArray();
+    QCOMPARE(torrents.size(), 1);
+    QCOMPARE(torrents.first().toObject().value(QLatin1String("code")).toString(), code);
+    if (code == QLatin1String("shares-files"))
+        QVERIFY2(messageOf(object).contains(
+                     QStringLiteral("once line 1 (move-back to %1) has run").arg(there)),
+                 qPrintable(messageOf(object)));
+}
+
+void TestAppAgentPlan::aDeleteKnowsWhereAMoveBackWent_data()
+{
+    QTest::addColumn<bool>("backFirst");
+    QTest::newRow("move back, then delete") << true;
+    QTest::newRow("delete, then move back") << false;
+}
+
+// #401: a delete at its turn counts a move back that ran before it, started or waiting its turn,
+// though the server doesn't say its folder yet. The delete's files come to that folder only after
+// the check, so only the guard at its turn can tell.
+void TestAppAgentPlan::aDeleteKnowsWhereAMoveBackWent()
+{
+    using namespace std::chrono_literals;
+    QFETCH(bool, backFirst);
+    const QString twin = QString(40, QLatin1Char('d'));
+    const QString there = path(QStringLiteral("other"));
+    const QString before = path(QStringLiteral("before"));
+    Item item = m_qbt.items.value(kSingle);
+    item.state = QStringLiteral("stalledUP");
+    item.savePath = before;
+    m_qbt.items.insert(twin, item);
+    QVERIFY(writeFile(before + QStringLiteral("/Single.bin"), 50000));
+    QString id;
+    startWithALandedMove(there, &id);
+    QVERIFY(!id.isEmpty());
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    const QString back = QStringLiteral(R"({"action":"move-back","move":"%1"})").arg(id);
+    const QString gone =
+        QStringLiteral(R"({"action":"delete","torrents":["%1"]})").arg(twin.left(8));
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending =
+        begin(*m_service,
+              planJson(QStringLiteral(R"({"lines":[%1,%2]})")
+                           .arg(backFirst ? back : gone, backFirst ? gone : back)));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    m_qbt.items[twin].savePath = there;
+    QTRY_COMPARE(m_app->engine()->torrents()->torrent(twin).savePath, there);
+    m_app->engine()->setIntervals(60s, 60s, 60s, 60s); // no poll of its own from here
+    QTest::qWait(300);
+    // The copy at `there` is a row of its own, the delete's too.
+    QVariantList ticks;
+    for (const QVariant &group : ask->request().value(QStringLiteral("groups")).toList())
+        for (const QVariant &row : group.toMap().value(QStringLiteral("rows")).toList())
+            ticks << row.toMap().value(QStringLiteral("key"));
+    ask->allow(ticks);
+    const QJsonObject object = finish(pending);
+    QCOMPARE(lineOf(object, backFirst ? 0 : 1).value(QLatin1String("done")).toArray().size(), 1);
+    QVERIFY(m_qbt.items.contains(kSingle));
+    QVERIFY(QFile::exists(m_qbt.savePath + QStringLiteral("/Single.bin")));
+    if (!backFirst) {
+        QCOMPARE(lineOf(object, 0).value(QLatin1String("done")).toArray().size(), 1);
+        QVERIFY(!m_qbt.items.contains(twin));
+        return;
+    }
+    QVERIFY2(m_qbt.items.contains(twin), "the files the move back went to were deleted");
+    QCOMPARE(m_qbt.deleteFiles, QStringList());
+    const QJsonArray failed = lineOf(object, 1).value(QLatin1String("failed")).toArray();
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().toObject().value(QLatin1String("code")).toString(),
+             QStringLiteral("shares-files"));
 }
 
 QTEST_GUILESS_MAIN(TestAppAgentPlan)

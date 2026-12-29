@@ -83,6 +83,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace omaseed::app {
 
@@ -350,9 +351,27 @@ private:
     /// points a torrent at refused, by where things are once that line has run; false while it
     /// waits for file lists (planChecked again).
     bool planPointed(const std::shared_ptr<PlanRun> &run);
-    /// planChecked again once the file lists or places it awaits are in; past its tries, the
-    /// plan fails with `failure`.
-    void planWait(const std::shared_ptr<PlanRun> &run, const QString &failure);
+    /// planPointed's look at line `i`: its check with the refusal in it, {} when it takes nobody's
+    /// files, nothing while it waits (then `again`, or `fail` past its tries). With `only`, the
+    /// torrents it takes at its turn, it counts the moves and moves back that ran before it (#401).
+    std::optional<QJsonObject> planTakes(const std::shared_ptr<PlanRun> &run,
+                                         int i,
+                                         const std::optional<QStringList> &only,
+                                         const std::function<void()> &again,
+                                         const Reply &fail);
+    /// #401: line `i` at its turn, unless it would take the files a move or a move back that ran
+    /// before it goes to: those may be queued or half way, so the library doesn't say so yet.
+    void planWhenFree(const std::shared_ptr<PlanRun> &run,
+                      int i,
+                      const QStringList &hashes,
+                      const std::function<void()> &go,
+                      const std::function<void()> &onward);
+    /// `again` once the file lists or places it awaits are in; past its tries, `fail` with
+    /// `failure`.
+    void planWait(const std::shared_ptr<PlanRun> &run,
+                  const QString &failure,
+                  const std::function<void()> &again,
+                  const Reply &fail);
     /// #389: line `i` once the library shows every torrent the plan located where it was
     /// pointed, so its guard never reads one from before; else it fails.
     void planWhenSeen(const std::shared_ptr<PlanRun> &run,

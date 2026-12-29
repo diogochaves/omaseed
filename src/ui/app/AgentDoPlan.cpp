@@ -415,10 +415,13 @@ bool AgentDo::planLanded(const std::shared_ptr<PlanRun> &run)
     bool pending = false;
     const core::LandingFiles::Result found = landingClashes(landings, &pending);
     if (pending) {
-        planWait(run,
-                 QStringLiteral("omaseed couldn't read the file lists it needs from %1 to "
-                                "know where the plan's moves would land: nothing done.")
-                     .arg(m_service->currentServer().name));
+        planWait(
+            run,
+            QStringLiteral("omaseed couldn't read the file lists it needs from %1 to "
+                           "know where the plan's moves would land: nothing done.")
+                .arg(m_service->currentServer().name),
+            [this, run]() { planChecked(run); },
+            run->reply);
         return false;
     }
     run->landed = true;
@@ -428,135 +431,160 @@ bool AgentDo::planLanded(const std::shared_ptr<PlanRun> &run)
     return true;
 }
 
-void AgentDo::planWait(const std::shared_ptr<PlanRun> &run, const QString &failure)
+void AgentDo::planWait(const std::shared_ptr<PlanRun> &run,
+                       const QString &failure,
+                       const std::function<void()> &again,
+                       const Reply &fail)
 {
     if (run->waits++ >= kPlanWaits) {
-        run->reply(AgentService::failure(
+        fail(AgentService::failure(
             kCommand, QStringLiteral("failed"), core::AnnounceMask::maskText(failure)));
         return;
     }
-    awaitSharedLists([this, run](bool came) {
+    awaitSharedLists([run, again](bool came) {
         if (came)
-            run->waits = 1; // never 0: that reads them all again (planPointed)
-        planChecked(run);
+            run->waits = 1; // never 0: that reads them all again (planTakes)
+        again();
     });
 }
 
 bool AgentDo::planPointed(const std::shared_ptr<PlanRun> &run)
 {
-    // Each line's own check reads the library as it is now; here it is read as the other lines
-    // leave it. A locate counts wherever it stands in the plan (its files are found now, so a
-    // delete before it takes them too), a move only for the lines after it (before it, its
-    // files are still its own).
-    const core::TorrentModel *model = m_app->engine()->torrents();
     for (; run->pointed < run->plan.lines.size(); ++run->pointed, run->waits = 0) {
-        const int i = run->pointed;
-        const AgentPlan::Line &line = run->plan.lines.at(i);
-        const bool deletes = line.action == QLatin1String("delete");
-        const QJsonObject check = run->checks.value(i);
-        if ((!deletes && line.action != QLatin1String("move")) || isFailure(check))
-            continue;
-        QHash<QString, QString> placed; // a torrent another line points → its folder then
-        QHash<QString, int> by;         // and that line
-        for (int j = 0; j < run->plan.lines.size(); ++j) {
-            const AgentPlan::Line &other = run->plan.lines.at(j);
-            const bool locates = other.action == QLatin1String("locate");
-            const bool moves = other.action == QLatin1String("move") && j < i;
-            if ((!locates && !moves) || isFailure(run->checks.value(j)))
-                continue;
-            for (const QJsonValue &value : resolved(run->checks.at(j))) {
-                const QJsonObject torrent = value.toObject();
-                // Before another move, only one onto the copy there: any other lands on no file
-                // that is there now, and moves queue one behind the other.
-                if (moves && !deletes && !torrent.value(QStringLiteral("copy")).toBool())
-                    continue;
-                const QString hash = torrent.value(QStringLiteral("hash")).toString();
-                placed.insert(hash, other.to);
-                by.insert(hash, j);
-            }
-        }
-        if (placed.isEmpty())
-            continue;
-        QStringList hashes;
-        for (const QJsonValue &value : resolved(check))
-            // A move onto the copy there leaves its own files to whoever shares them (C61 FT6).
-            if (deletes || !value.toObject().value(QStringLiteral("copy")).toBool())
-                hashes << value.toObject().value(QStringLiteral("hash")).toString();
-        const QVariantMap shared = m_app->sharedDataPlaced(hashes, placed, run->waits == 0);
-        const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
-        if (unread || shared.value(QStringLiteral("pending")).toBool()) {
-            if (unread)
-                run->waits = kPlanWaits; // #376: the server didn't give one: waiting won't
-            planWait(run,
-                     QStringLiteral("omaseed couldn't read the file lists it needs from %1 to "
-                                    "know whether another torrent uses these files: nothing done.")
-                         .arg(m_service->currentServer().name));
+        const std::optional<QJsonObject> taken = planTakes(
+            run, run->pointed, std::nullopt, [this, run]() { planChecked(run); }, run->reply);
+        if (!taken)
             return false;
-        }
-        QJsonArray refused;
-        QStringList words;
-        for (const QVariant &entry : shared.value(QStringLiteral("sharing")).toList()) {
-            const QVariantMap one = entry.toMap();
-            const QString hash = one.value(QStringLiteral("hash")).toString();
-            const QString name = one.value(QStringLiteral("name")).toString();
-            QJsonArray with;
-            QStringList names;
-            int because = by.value(hash, -1);
-            for (const QVariant &sharer : one.value(QStringLiteral("sharers")).toList()) {
-                const QVariantMap other = sharer.toMap();
-                const QString otherHash = other.value(QStringLiteral("hash")).toString();
-                // Neither pointed anywhere: the line's own check has answered for them.
-                if (!placed.contains(hash) && !placed.contains(otherHash))
-                    continue;
-                if (because < 0)
-                    because = by.value(otherHash);
-                const QString otherName = other.value(QStringLiteral("name")).toString();
-                with.append(QJsonObject{
-                    {QStringLiteral("hash"), otherHash},
-                    {QStringLiteral("name"), otherName},
-                    {QStringLiteral("tracker"), other.value(QStringLiteral("tracker")).toString()},
-                    {QStringLiteral("folder"),
-                     placed.value(otherHash, model->torrent(otherHash).savePath)}});
-                names << otherName;
-            }
-            if (with.isEmpty())
-                continue;
-            const AgentPlan::Line &pointing = run->plan.lines.at(because);
-            const QString said =
-                deletes ? core::AnnounceMask::maskText(
-                              QStringLiteral("%1 would share its files with %2 once line %3 (%4 to "
-                                             "%5) has run")
-                                  .arg(name, names.join(QStringLiteral(", ")))
-                                  .arg(because + 1)
-                                  .arg(pointing.action, pointing.to))
-                        : splitWords(name, line.to, with);
-            words << said;
-            refused.append(QJsonObject{
-                {QStringLiteral("hash"), hash},
-                {QStringLiteral("name"), name},
-                {QStringLiteral("code"),
-                 deletes ? QStringLiteral("shares-files") : QStringLiteral("splits-shared")},
-                {QStringLiteral("message"), said},
-                {QStringLiteral("with"), with}});
-        }
-        if (refused.isEmpty())
-            continue;
-        QJsonObject failure = check;
-        failure.insert(QStringLiteral("failed"), refused);
-        failure.insert(QStringLiteral("refused"), refused);
-        failure.insert(
-            QStringLiteral("error"),
-            QJsonObject{
-                {QStringLiteral("code"),
-                 deletes ? QStringLiteral("shares-files") : QStringLiteral("splits-shared")},
-                {QStringLiteral("message"),
-                 deletes ? QStringLiteral("Not deleted: %1.\nDeleting the files would take "
-                                          "them from under the other torrent.")
-                               .arg(words.join(QStringLiteral("; ")))
-                         : splitMessage(words)}});
-        run->checks[i] = failure;
+        if (!taken->isEmpty())
+            run->checks[run->pointed] = *taken;
     }
     return true;
+}
+
+std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &run,
+                                              int i,
+                                              const std::optional<QStringList> &only,
+                                              const std::function<void()> &again,
+                                              const Reply &fail)
+{
+    // Each line's own check reads the library as it is now; here it is read as the other lines
+    // leave it. A locate counts wherever it stands in the plan (its files are found now, so a
+    // delete before it takes them too), a move or a move back (#401) only for the lines after it
+    // (before it, its files are still its own).
+    const core::TorrentModel *model = m_app->engine()->torrents();
+    const AgentPlan::Line &line = run->plan.lines.at(i);
+    const bool deletes = line.action == QLatin1String("delete");
+    const QJsonObject check = run->checks.value(i);
+    if ((!deletes && line.action != QLatin1String("move")) || isFailure(check))
+        return QJsonObject();
+    QHash<QString, QString> placed; // a torrent another line points → its folder then
+    QHash<QString, int> by;         // and that line
+    for (int j = 0; j < run->plan.lines.size(); ++j) {
+        const AgentPlan::Line &other = run->plan.lines.at(j);
+        const bool moves = j < i && (other.action == QLatin1String("move") ||
+                                     other.action == QLatin1String("move-back"));
+        // At its turn the library shows where a locate pointed (planWhenSeen).
+        const bool locates = !only && other.action == QLatin1String("locate");
+        const QJsonObject answer = only ? run->answers.value(j) : run->checks.value(j);
+        if ((!locates && !moves) || isFailure(answer))
+            continue;
+        for (const QJsonValue &value :
+             only ? answer.value(QStringLiteral("done")).toArray() : resolved(answer)) {
+            const QJsonObject torrent = value.toObject();
+            // Before another move, only one onto the copy there: any other lands on no file
+            // that is there now, and moves queue one behind the other.
+            if (moves && !deletes && !torrent.value(QStringLiteral("copy")).toBool())
+                continue;
+            const QString hash = torrent.value(QStringLiteral("hash")).toString();
+            // A move back's torrents each go to their own.
+            placed.insert(hash, torrent.value(QStringLiteral("to")).toString(other.to));
+            by.insert(hash, j);
+        }
+    }
+    if (placed.isEmpty())
+        return QJsonObject();
+    QStringList hashes;
+    for (const QJsonValue &value : resolved(check)) {
+        const QString hash = value.toObject().value(QStringLiteral("hash")).toString();
+        // A move onto the copy there leaves its own files to whoever shares them (C61 FT6).
+        if ((deletes || !value.toObject().value(QStringLiteral("copy")).toBool()) &&
+            (!only || only->contains(hash)))
+            hashes << hash;
+    }
+    const QVariantMap shared = m_app->sharedDataPlaced(hashes, placed, run->waits == 0);
+    const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
+    if (unread || shared.value(QStringLiteral("pending")).toBool()) {
+        if (unread)
+            run->waits = kPlanWaits; // #376: the server didn't give one: waiting won't
+        planWait(run,
+                 QStringLiteral("omaseed couldn't read the file lists it needs from %1 to "
+                                "know whether another torrent uses these files: nothing done.")
+                     .arg(m_service->currentServer().name),
+                 again,
+                 fail);
+        return std::nullopt;
+    }
+    QJsonArray refused;
+    QStringList words;
+    for (const QVariant &entry : shared.value(QStringLiteral("sharing")).toList()) {
+        const QVariantMap one = entry.toMap();
+        const QString hash = one.value(QStringLiteral("hash")).toString();
+        const QString name = one.value(QStringLiteral("name")).toString();
+        QJsonArray with;
+        QStringList names;
+        QString pointed = placed.contains(hash) ? hash : QString();
+        for (const QVariant &sharer : one.value(QStringLiteral("sharers")).toList()) {
+            const QVariantMap other = sharer.toMap();
+            const QString otherHash = other.value(QStringLiteral("hash")).toString();
+            // Neither pointed anywhere: the line's own check has answered for them.
+            if (!placed.contains(hash) && !placed.contains(otherHash))
+                continue;
+            if (pointed.isEmpty())
+                pointed = otherHash;
+            const QString otherName = other.value(QStringLiteral("name")).toString();
+            with.append(QJsonObject{
+                {QStringLiteral("hash"), otherHash},
+                {QStringLiteral("name"), otherName},
+                {QStringLiteral("tracker"), other.value(QStringLiteral("tracker")).toString()},
+                {QStringLiteral("folder"),
+                 placed.value(otherHash, model->torrent(otherHash).savePath)}});
+            names << otherName;
+        }
+        if (with.isEmpty())
+            continue;
+        const int because = by.value(pointed);
+        const QString said =
+            deletes ? core::AnnounceMask::maskText(
+                          QStringLiteral("%1 would share its files with %2 once line %3 (%4 to "
+                                         "%5) has run")
+                              .arg(name, names.join(QStringLiteral(", ")))
+                              .arg(because + 1)
+                              .arg(run->plan.lines.at(because).action, placed.value(pointed)))
+                    : splitWords(name, line.to, with);
+        words << said;
+        refused.append(QJsonObject{
+            {QStringLiteral("hash"), hash},
+            {QStringLiteral("name"), name},
+            {QStringLiteral("code"),
+             deletes ? QStringLiteral("shares-files") : QStringLiteral("splits-shared")},
+            {QStringLiteral("message"), said},
+            {QStringLiteral("with"), with}});
+    }
+    if (refused.isEmpty())
+        return QJsonObject();
+    QJsonObject failure = check;
+    failure.insert(QStringLiteral("failed"), refused);
+    failure.insert(QStringLiteral("refused"), refused);
+    failure.insert(
+        QStringLiteral("error"),
+        QJsonObject{{QStringLiteral("code"),
+                     deletes ? QStringLiteral("shares-files") : QStringLiteral("splits-shared")},
+                    {QStringLiteral("message"),
+                     deletes ? QStringLiteral("Not deleted: %1.\nDeleting the files would take "
+                                              "them from under the other torrent.")
+                                   .arg(words.join(QStringLiteral("; ")))
+                             : splitMessage(words)}});
+    return failure;
 }
 
 void AgentDo::planChecked(const std::shared_ptr<PlanRun> &run)
@@ -1191,10 +1219,42 @@ void AgentDo::planRunNext(const std::shared_ptr<PlanRun> &run)
     };
     // The lines that ask who else uses the files, from the library as omaseed last read it.
     if (given.action == QLatin1String("delete") || given.action == QLatin1String("remove") ||
-        given.action == QLatin1String("move"))
-        planWhenSeen(run, i, go, onward);
-    else
+        given.action == QLatin1String("move")) {
+        const auto free = [self, run, i, hashes = line.torrents, go, onward]() {
+            if (!self.isNull())
+                self->planWhenFree(run, i, hashes, go, onward);
+        };
+        run->waits = 0;
+        planWhenSeen(run, i, free, onward);
+    } else {
         go();
+    }
+}
+
+void AgentDo::planWhenFree(const std::shared_ptr<PlanRun> &run,
+                           int i,
+                           const QStringList &hashes,
+                           const std::function<void()> &go,
+                           const std::function<void()> &onward)
+{
+    const auto fail = [run, i, onward](const QString &json) {
+        run->answers[i] = QJsonDocument::fromJson(json.toUtf8()).object();
+        onward();
+    };
+    const std::optional<QJsonObject> taken = planTakes(
+        run,
+        i,
+        hashes,
+        [this, run, i, hashes, go, onward]() { planWhenFree(run, i, hashes, go, onward); },
+        fail);
+    if (!taken)
+        return;
+    if (taken->isEmpty()) {
+        go();
+        return;
+    }
+    run->answers[i] = *taken;
+    onward();
 }
 
 void AgentDo::planWhenSeen(const std::shared_ptr<PlanRun> &run,

@@ -1802,22 +1802,31 @@ void AgentDo::proceedMove(const QString &json,
             const core::TorrentModel *model = self->m_app->engine()->torrents();
             QJsonArray done;
             QStringList names;
+            // #401: a move back has no one `to`: each torrent says its own, for the plan's lines
+            // that would take the files there (AgentDoPlan.cpp).
+            const core::MoveRecord *record =
+                back ? self->m_app->move()->history().find(id) : nullptr;
+            const auto entryOf = [record](const QString &hash, const QString &name) {
+                QJsonObject entry{{QStringLiteral("hash"), hash}, {QStringLiteral("name"), name}};
+                if (record != nullptr)
+                    entry.insert(QStringLiteral("to"), record->from.value(hash));
+                return entry;
+            };
             for (const QString &hash : moving) {
                 const int row = model->indexOfHash(hash);
                 const QString name = row >= 0 ? model->torrentAt(row).name : QString();
                 names << name;
-                done.append(
-                    QJsonObject{{QStringLiteral("hash"), hash}, {QStringLiteral("name"), name}});
+                done.append(entryOf(hash, name));
             }
             // C61 FT7: the copies are the move's too, each marked.
             const bool keepSource = parseOptions(json).keepSource;
             for (const QVariant &value : copies) {
                 const QVariantMap copy = value.toMap();
                 names << copy.value(QStringLiteral("name")).toString();
-                done.append(QJsonObject{
-                    {QStringLiteral("hash"), copy.value(QStringLiteral("hash")).toString()},
-                    {QStringLiteral("name"), names.constLast()},
-                    {QStringLiteral("copy"), true}});
+                QJsonObject entry =
+                    entryOf(copy.value(QStringLiteral("hash")).toString(), names.constLast());
+                entry.insert(QStringLiteral("copy"), true);
+                done.append(entry);
             }
             const qsizetype total = moving.size() + copies.size();
             const QString many =
