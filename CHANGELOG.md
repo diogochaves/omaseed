@@ -118,6 +118,8 @@ before it will tag a release.
   torrents were in and how to finish it.
 - Settings › Agents' Fixes line now says that it covers stop, start and the queue's order too. It always did.
 - The "Add back" sheet says "N torrents taken off a server, kept 30 days".
+- On Deluge, a v2-only torrent of one file had no content path, so "open" and "free the space…" didn't find
+  its file. The padding Deluge lists beside it no longer counts.
 
 ## v0.30.2 — 2026-12-23
 

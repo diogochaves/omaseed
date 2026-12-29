@@ -254,6 +254,25 @@ void TestDelugeTranslate::theContentRootIsTheTopFolderOrTheOneFile()
          QJsonArray{QJsonObject{{QStringLiteral("path"), QStringLiteral("a/x")}},
                     QJsonObject{{QStringLiteral("path"), QStringLiteral("b/y")}}}}};
     QCOMPARE(DT::contentRoot(loose), QString());
+
+    // #404: padding isn't content. A v2-only torrent of one file lists its own below that file's
+    // name; one left out of a renamed top folder is no second root.
+    const auto listed = [](const QList<std::pair<QString, int>> &entries) {
+        QJsonArray files;
+        for (const auto &[path, size] : entries)
+            files.append(
+                QJsonObject{{QStringLiteral("path"), path}, {QStringLiteral("size"), size}});
+        return QJsonObject{{QStringLiteral("files"), files}};
+    };
+    const QString one = QStringLiteral("one.bin");
+    const QString pad = QStringLiteral("one.bin/.pad/12768");
+    QCOMPARE(DT::contentRoot(listed({{one, 20000}, {pad, 12768}})), one);
+    QCOMPARE(DT::contentRoot(listed({{QStringLiteral("New/a.bin"), 20000},
+                                     {QStringLiteral("Old/.pad/12768"), 12768},
+                                     {QStringLiteral("New/b.bin"), 5000}})),
+             QStringLiteral("New"));
+    // Nothing but padding by its names: they are all there is to go by.
+    QCOMPARE(DT::contentRoot(listed({{QStringLiteral("Odd/.pad/10"), 10}})), QStringLiteral("Odd"));
 }
 
 void TestDelugeTranslate::stoppedGoesByTheStateWord()

@@ -5052,3 +5052,11 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   advice, whose file the person never saw. One stopped any other way too.
 - **CU3** (completes C70 SS1). An import, of torrents or of settings, that ends with its server is said in the
   strip as well as in Settings › Backup, which may be closed. One the person stops there isn't.
+
+## C92 — Padding and hashes as Deluge has them (#404; assumed 2026-12-29)
+
+Settled on Deluge 2.2 with libtorrent 2.0 (`scripts/dev/research/404-deluge-hashes`): it lists padding and never
+writes it, and its id for a hybrid or v2-only torrent is the v2 hash cut short, which no status key says.
+
+- **DP1** (completes C73). A torrent's content path on Deluge goes by its files, padding left out: a v2-only
+  torrent of one file has that file, and padding left behind by a renamed top folder is no second root.

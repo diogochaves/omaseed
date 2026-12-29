@@ -1,5 +1,6 @@
 #include "core/engines/deluge/DelugeTranslate.hpp"
 
+#include "core/FileNumbers.hpp"
 #include "core/MagnetLink.hpp"
 #include "core/PieceStates.hpp"
 #include "core/TorrentFile.hpp"
@@ -379,15 +380,22 @@ TorrentStatus status(const QJsonObject &torrent)
 
 QString contentRoot(const QJsonObject &json)
 {
-    const QJsonArray files = json.value(QStringLiteral("files")).toArray();
-    if (files.isEmpty())
-        return {};
+    QStringList paths;
+    QStringList padding; // C73: no content of the torrent's, and never on disk
+    for (const QJsonValue &value : json.value(QStringLiteral("files")).toArray()) {
+        const QJsonObject file = value.toObject();
+        const QString path = text(file, "path");
+        const bool pads =
+            FileNumbers::isPadding(path, has(file, "size") ? number(file, "size") : -1);
+        (pads ? padding : paths).append(path);
+    }
+    if (paths.isEmpty())
+        paths = padding;
     QString root;
-    for (const QJsonValue &value : files) {
-        const QString path = value.toObject().value(QStringLiteral("path")).toString();
+    for (const QString &path : std::as_const(paths)) {
         const qsizetype slash = path.indexOf(QLatin1Char('/'));
         if (slash < 0)
-            return files.size() == 1 ? path : QString(); // one file, in no folder
+            return paths.size() == 1 ? path : QString(); // one file, in no folder
         const QString top = path.left(slash);
         if (root.isEmpty())
             root = top;
