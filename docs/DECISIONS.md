@@ -5061,6 +5061,7 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   sent with the add, is a lookup like the others. That add waits for the list or for F4's minute (it was
   about 5 seconds), and so do other adds of the magnet meanwhile, their own list in or not. A link's
   too. Refused, that lookup isn't running and the add goes at once; an answer lost on the way says nothing.
+  The add sent then and not answered may be in: it isn't sent a third time, which would be refused as there.
 - **LK5** (completes docs/33 D14; #421). An open sheet's lookup starts from the beginning on the next server,
   its clock too: F4's minute is about the server asked. A list already in stays, with its choices.
 - **LK6** (completes LK2; #421). A magnet is known by either of its hashes: a hybrid's link and one by its v1

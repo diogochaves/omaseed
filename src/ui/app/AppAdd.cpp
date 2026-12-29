@@ -1482,8 +1482,9 @@ void App::retryUrlAdd(const QVariantMap &request,
         m_client->addUrls(QStringList{value}, options)
             ->then(this, [=, this](const Result<AddResult> &result) {
                 if (result.isError()) {
-                    // Dropped by a switch, it may be on the server all the same (C70 SS5).
-                    if (session.over())
+                    // With no answer, or dropped by a switch, it may be on the server all the same
+                    // (C70 SS5): sent again, it would be refused as already there.
+                    if (session.over() || result.error().leavesUnknown())
                         failAdd(result.error(), request);
                     else
                         fallback();

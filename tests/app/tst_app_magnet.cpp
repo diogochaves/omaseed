@@ -69,6 +69,7 @@ public:
     QByteArrayList stillLooking;
     /// The next add that carries filePriorities answers 400, as a replaced session does.
     bool refuseNextPriorities = false;
+    bool leavesAddsUnanswered = false; ///< but for the refusal above: no answer
     bool withPrivateTorrent = false;
     /// Endpoints that answer 409, as a torrent not loaded yet does.
     QByteArrayList conflicts;
@@ -177,6 +178,9 @@ protected:
                     status = "400 Bad Request";
                     body = "`filePriorities` may only be specified when metadata has already been "
                            "fetched";
+                } else if (leavesAddsUnanswered) {
+                    socket->disconnectFromHost();
+                    return;
                 } else {
                     body = R"({"added_torrent_ids":["1f85b9e8a0d259478ee98344b2b0816f899e59b8"],)"
                            R"("failure_count":0,"pending_count":0,"success_count":1})";
@@ -237,24 +241,25 @@ private slots:
     void aMagnetHandedOverBeforeTheFirstSyncWaitsForTheLibrary();
     void anOldServerKeepsTodaysSheet();
     void aReplacedSessionIsAskedAgain();
-    void anAddAskedAgainWaitsForItsMinute();        // #193, #421
-    void aBareInfoHashIsReadAsItsMagnet();          // #147
-    void anAddBeforeTheListWaitsForIt();            // #193
-    void aClosedSheetsWaitingAddStillGoes();        // #193
-    void twoAddsWaitingForOneListAreBothAnswered(); // #390
-    void anAddWaitsForALookupLetGo_data();          // #193, #408
-    void anAddWaitsForALookupLetGo();               // #193, #408
-    void bothSheetsGetTheirList_data();             // #408
-    void bothSheetsGetTheirList();                  // #408
-    void anAddWaitsForTheLookupBothShare();         // #193, #408
-    void aClosingSheetLeavesTheOthersLookup_data(); // #408
-    void aClosingSheetLeavesTheOthersLookup();      // #408
-    void aWaitingAddEndsWithItsServer_data();       // #385
-    void aWaitingAddEndsWithItsServer();            // #385
-    void anAddsRetriesEndWithTheirServer_data();    // #385
-    void anAddsRetriesEndWithTheirServer();         // #385
-    void aWaitingAddGoesAtTheMinute();              // #193
-    void aboutAfterTheLookupHasPieces();            // C47 I15
+    void anUnansweredSecondTryIsNotSentAgain();
+    void anAddAskedAgainWaitsForItsMinute();            // #193, #421
+    void aBareInfoHashIsReadAsItsMagnet();              // #147
+    void anAddBeforeTheListWaitsForIt();                // #193
+    void aClosedSheetsWaitingAddStillGoes();            // #193
+    void twoAddsWaitingForOneListAreBothAnswered();     // #390
+    void anAddWaitsForALookupLetGo_data();              // #193, #408
+    void anAddWaitsForALookupLetGo();                   // #193, #408
+    void bothSheetsGetTheirList_data();                 // #408
+    void bothSheetsGetTheirList();                      // #408
+    void anAddWaitsForTheLookupBothShare();             // #193, #408
+    void aClosingSheetLeavesTheOthersLookup_data();     // #408
+    void aClosingSheetLeavesTheOthersLookup();          // #408
+    void aWaitingAddEndsWithItsServer_data();           // #385
+    void aWaitingAddEndsWithItsServer();                // #385
+    void anAddsRetriesEndWithTheirServer_data();        // #385
+    void anAddsRetriesEndWithTheirServer();             // #385
+    void aWaitingAddGoesAtTheMinute();                  // #193
+    void aboutAfterTheLookupHasPieces();                // C47 I15
 
 private:
     bool startOn(App &app, MagnetServer &server);
@@ -595,6 +600,25 @@ void TestAppMagnet::aReplacedSessionIsAskedAgain()
     QCOMPARE(server.last("torrents/add")
                  .form.queryItemValue(QStringLiteral("filePriorities"), QUrl::FullyDecoded),
              QStringLiteral("1,0,1"));
+    app.engine()->stop();
+}
+
+// The second try may have gone in: a third, to add it all the same, would be told that it is there.
+void TestAppMagnet::anUnansweredSecondTryIsNotSentAgain()
+{
+    MagnetServer server;
+    server.lookingFor = 0;
+    App app;
+    QVERIFY(startOn(app, server));
+    QVariantMap request = fetched(app);
+    request[QStringLiteral("filePriorities")] = QVariantList{1, 0, 1};
+    server.refuseNextPriorities = server.leavesAddsUnanswered = true;
+    QSignalSpy finished(&app, &App::addFinished);
+    app.addTorrent(request);
+    QVERIFY(finished.wait(8000));
+    QVERIFY(!finished.first().at(0).toBool());
+    QTest::qWait(300);
+    QCOMPARE(server.count("torrents/add"), 2);
     app.engine()->stop();
 }
 
