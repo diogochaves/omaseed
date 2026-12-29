@@ -176,7 +176,10 @@ void MetadataLookup::begin()
     m_nextPoll = 0;
     m_lastSeconds = 0;
     m_phase = Phase::Quiet;
+    const int generation = m_generation;
     Q_EMIT changed();
+    if (generation != m_generation) // stopped, or started anew, by who heard it
+        return;
     poll();
     arm();
 }
@@ -191,8 +194,11 @@ void MetadataLookup::wake()
     const bool moved = phase != m_phase || secs != m_lastSeconds;
     m_phase = phase;
     m_lastSeconds = secs;
+    const int generation = m_generation;
     if (moved)
         Q_EMIT changed();
+    if (generation != m_generation) // stopped, or started anew, by who heard it
+        return;
     if (!m_inFlight && at >= m_nextPoll)
         poll();
     arm();

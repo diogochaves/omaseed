@@ -121,6 +121,7 @@ private slots:
     void theSameKeyStartsNothingNew();
     void anotherKeyDropsTheOldAnswer();
     void stopLetsGo();
+    void aStopSaidFromAChangeAsksNothingMore(); // #408
     void privateAsksNothing();
     void aFasterClockForTheWalk();
 
@@ -471,6 +472,25 @@ void TestMetadataLookup::stopLetsGo()
     // And the same magnet again later is a new lookup (it answers at once from the session).
     startReady();
     QCOMPARE(m_server->polls(), 2);
+}
+
+// #408: what the lookup says makes its last user let go of it, at F4's minute when a poll is due.
+// That poll went out all the same, for nothing.
+void TestMetadataLookup::aStopSaidFromAChangeAsksNothingMore()
+{
+    const qint64 t0 = m_now;
+    startReady();
+    m_server->looking();
+    at(t0 + 59000);
+    m_server->looking();
+    const int before = m_server->polls();
+    connect(m_lookup, &MetadataLookup::changed, m_lookup, [this]() {
+        if (m_lookup->phase() == Phase::Never)
+            m_lookup->stop();
+    });
+    at(t0 + 60000);
+    QCOMPARE(m_lookup->phase(), Phase::Idle);
+    QCOMPARE(m_server->polls(), before);
 }
 
 // F5: a private tracker's magnet asks nothing of the server.

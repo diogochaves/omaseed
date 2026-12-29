@@ -95,6 +95,8 @@ before it will tag a release.
 - An add cut off by a switch to another server said "POST torrents/add: cancelled", or nothing with the
   sheet open. It now says that the torrent may not have been added, and why, and the sheet keeps saying it
   after the switch. So does an add that was still waiting for its file list.
+- An add that waited for its file list, its sheet closed, sent qBittorrent one request with no magnet in it
+  when it went after a minute. It no longer does.
 
 ## v0.30.2 — 2026-12-23
 
