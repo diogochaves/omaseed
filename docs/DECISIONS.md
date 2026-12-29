@@ -4821,5 +4821,7 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **RC8** (#413, #404). The Files tab hides padding files on Transmission and Deluge, as qBittorrent does.
 - **RC9** (#413; amends C50 GT6's words). The add back sheet says "N torrents taken off a server, kept 30 days".
 - **RC10** (#413, #407). A selection's move sheet says that Transmission may replace a file already there when
-  its disks aren't seen, in the folder sheet's words.
+  its disks aren't seen, in the folder sheet's words. Built 2026-12-29: the sheet said it already, as such
+  a server always has another check it can't tell. An agent's ask left it out; it shows no notes, so
+  it says the line and its note as one sentence.
 - **RC11** (#413). The plan window's line "also in its folder: … kept" stays.

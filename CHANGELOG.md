@@ -5,6 +5,13 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Fixed
+
+- On Transmission, when omaseed can't see the server's disks, an agent's question to move torrents
+  now says that a file already at the destination may be replaced, as the window's sheet does.
+
 ## v0.30.2 — 2026-12-23
 
 A review of everything omaseed does to your files, torrents and servers, and the fixes for what it

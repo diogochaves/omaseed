@@ -21,10 +21,13 @@
 #include "core/TorrentModel.hpp"
 #include "core/engines/EngineClient.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
+#include "ui/app/AgentAsk.hpp"
+#include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
 #include "ui/app/MoveController.hpp"
 
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -224,6 +227,7 @@ private Q_SLOTS:
     void aFailedMoveIsLearntFromTheTorrent();
     void aFoldersSummaryOffersToStartWhatTransmissionStopped();
     void theMoveSheetRunsTransmissionsChecks();
+    void aSelectionsMoveSaysAFileMayBeReplaced();
     void anErroredTorrentReadsTransmissionsWords();
     void anErrorInPlaceReadsItsCauseAndItsNotice();
     void aTrackerErrorIsTrackerTrouble();
@@ -581,6 +585,51 @@ void TestAppTransmission::theMoveSheetRunsTransmissionsChecks()
     QVERIFY2(all.contains(QStringLiteral("may be replaced by it")), qPrintable(all));
     QVERIFY2(all.contains(QStringLiteral("the rest follow one at a time")), qPrintable(all));
     QVERIFY2(!all.contains(QStringLiteral("qBittorrent")), qPrintable(all));
+    QVERIFY(daemon.lastOf(QStringLiteral("torrent_set_location")) == nullptr);
+    app.engine()->stop();
+}
+
+// DECISIONS C85 RC10 (#407): a selection's sheet says that a file already there may be replaced,
+// and so does an agent's ask, which leaves plain facts and every line's note out.
+void TestAppTransmission::aSelectionsMoveSaysAFileMayBeReplaced()
+{
+    Daemon daemon;
+    App app;
+    QVERIFY(startOn(app, daemon));
+    const QString to = QStringLiteral("/srv/other/games");
+    QStringList said;
+    const auto read = [&]() {
+        const QVariantMap plan = app.move()->planSelection({kPack, kSingle}, to, QString());
+        said.clear();
+        for (const QVariant &line : plan.value(QStringLiteral("checks")).toList())
+            said << line.toMap().value(QStringLiteral("text")).toString() + QStringLiteral(" | ") +
+                        line.toMap().value(QStringLiteral("note")).toString();
+        return !plan.value(QStringLiteral("pending")).toBool();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(read(), 5000);
+    QVERIFY2(said.contains(QStringLiteral("Names at the destination can't be checked on "
+                                          "Transmission. | a file already there by a torrent's "
+                                          "name may be replaced by it")),
+             qPrintable(said.join(QLatin1Char('\n'))));
+
+    app.setAgentMoves(QStringLiteral("ask"));
+    omaseed::app::AgentService service(&app);
+    const QJsonObject move{{QStringLiteral("action"), QStringLiteral("move")},
+                           {QStringLiteral("torrents"), QJsonArray{kPack, kSingle}},
+                           {QStringLiteral("to"), to}};
+    int replies = 0;
+    service.doAction(QString::fromUtf8(QJsonDocument(move).toJson(QJsonDocument::Compact)),
+                     4242,
+                     [&replies](const QString &) { ++replies; });
+    QTRY_VERIFY_WITH_TIMEOUT(app.agentAsk()->isOpen(), 5000);
+    const QStringList asked =
+        app.agentAsk()->request().value(QStringLiteral("checks")).toStringList();
+    QVERIFY2(asked.contains(QStringLiteral("Names at the destination can't be checked on "
+                                           "Transmission: a file already there by a torrent's "
+                                           "name may be replaced by it.")),
+             qPrintable(asked.join(QLatin1Char('\n'))));
+    app.agentAsk()->refuse();
+    QTRY_COMPARE(replies, 1);
     QVERIFY(daemon.lastOf(QStringLiteral("torrent_set_location")) == nullptr);
     app.engine()->stop();
 }

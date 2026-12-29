@@ -1066,13 +1066,23 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
             // C25 K23: an engine that can't list a folder at all is said once, with what it
             // does to a file already there.
             if (!m_features.listFolders) {
-                checks << check(
-                    QStringLiteral("fact"),
-                    tr("Names at the destination can't be checked on %1.").arg(engine),
-                    m_features.moveReplacesFile
-                        ? tr("a file already there by a torrent's name may be replaced by it")
-                        : tr("a file already there by a torrent's name is kept, and the move "
-                             "reported done"));
+                QVariantMap line =
+                    check(QStringLiteral("fact"),
+                          tr("Names at the destination can't be checked on %1.").arg(engine),
+                          m_features.moveReplacesFile
+                              ? tr("a file already there by a torrent's name may be replaced by it")
+                              : tr("a file already there by a torrent's name is kept, and the move "
+                                   "reported done"));
+                // DECISIONS C85 RC10: a file may be lost, so a selection's sheet always says it,
+                // and an agent's ask, which shows no notes, in one sentence.
+                if (m_features.moveReplacesFile && !plan.toMove().isEmpty()) {
+                    line = always(line);
+                    line.insert(QStringLiteral("asked"),
+                                tr("Names at the destination can't be checked on %1: a file "
+                                   "already there by a torrent's name may be replaced by it.")
+                                    .arg(engine));
+                }
+                checks << line;
                 break;
             }
             checks << check(

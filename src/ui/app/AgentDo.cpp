@@ -2051,7 +2051,9 @@ QVariantMap AgentDo::moveRequest(const QString &action,
         if (kind == QLatin1String("ok") || kind == QLatin1String("copies") ||
             (kind == QLatin1String("fact") && !line.value(QStringLiteral("always")).toBool()))
             continue;
-        checks << line.value(QStringLiteral("text")).toString();
+        // A line whose note matters says both in one sentence for the ask (C85 RC10).
+        checks
+            << line.value(QStringLiteral("asked"), line.value(QStringLiteral("text"))).toString();
     }
     request.insert(QStringLiteral("checks"), checks);
     request.insert(QStringLiteral("note"),
