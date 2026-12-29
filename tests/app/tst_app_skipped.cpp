@@ -428,6 +428,10 @@ void TestAppSkipped::aHybridOnlyFreesByAddingItAgain()
         app.torrentRow(server.hash).value(QStringLiteral("hashVersion")).toString(),
         QStringLiteral("v2"),
         3000);
+    // `Y` copies the v1 hash, else the v2 one whole (Q14), as the Hash column shows (#404).
+    QCOMPARE(app.torrentRow(server.hash).value(QStringLiteral("infohashV1")).toString(), QString());
+    QCOMPARE(app.torrentRow(server.hash).value(QStringLiteral("infohashV2")).toString(),
+             server.infohashV2);
     QTRY_COMPARE_WITH_TIMEOUT(app.skippedOnDiskMap().value(QStringLiteral("version")).toString(),
                               QStringLiteral("v2"),
                               3000);

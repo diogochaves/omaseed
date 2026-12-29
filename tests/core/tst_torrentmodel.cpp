@@ -277,7 +277,7 @@ void TestTorrentModel::rolesCoverTheTableAndTheDetails()
     QVERIFY(model.data(first, TorrentModel::LastActivityRole).toDateTime().isValid());
     QVERIFY(!model.data(first, TorrentModel::LastActivityTextRole).toString().isEmpty());
 
-    QCOMPARE(model.roleNames().size(), 80);
+    QCOMPARE(model.roleNames().size(), 81);
     QCOMPARE(roleOf(model, "problem"), int(TorrentModel::ProblemRole));
     QCOMPARE(roleOf(model, "statusCause"), int(TorrentModel::StatusCauseRole));
     QCOMPARE(roleOf(model, "failure"), int(TorrentModel::FailureRole));
@@ -555,6 +555,9 @@ void TestTorrentModel::theHashColumnFallsBack()
     TorrentModel model;
     const QString hash(40, QLatin1Char('a'));
     const auto shown = [&model]() {
+        return model.index(0).data(TorrentModel::HashTextRole).toString();
+    };
+    const auto v1Said = [&model]() {
         return model.index(0).data(TorrentModel::InfohashV1Role).toString();
     };
     qbtfeed::full(model, QJsonObject{{hash, QJsonObject{{QStringLiteral("name"), hash}}}});
@@ -563,10 +566,15 @@ void TestTorrentModel::theHashColumnFallsBack()
     QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
     qbtfeed::partial(model, QJsonObject{{hash, QJsonObject{{QStringLiteral("infohash_v2"), v2}}}});
     QCOMPARE(shown(), v2);
-    QVERIFY(changed.constLast().at(2).value<QList<int>>().contains(TorrentModel::InfohashV1Role));
+    const auto roles = changed.constLast().at(2).value<QList<int>>();
+    QVERIFY(roles.contains(TorrentModel::HashTextRole));
+    // The v1 role never answers with another hash.
+    QVERIFY(!roles.contains(TorrentModel::InfohashV1Role));
+    QCOMPARE(v1Said(), QString());
     const QString v1(40, QLatin1Char('c'));
     qbtfeed::partial(model, QJsonObject{{hash, QJsonObject{{QStringLiteral("infohash_v1"), v1}}}});
     QCOMPARE(shown(), v1);
+    QCOMPARE(v1Said(), v1);
 }
 
 // #36: code that keeps state per torrent follows the rows a poll touched, not the library.

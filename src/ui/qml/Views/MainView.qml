@@ -4494,7 +4494,8 @@ Item {
         // Absent before docs/17 (an older state file): open, as every earlier version started.
         split.folded = state.detailsFolded === true;
         if (state.sortRole !== undefined && String(state.sortRole).length > 0) {
-            App.filtered.setSortByRoleName(state.sortRole);
+            // The Hash column's role before it had its own (#404).
+            App.filtered.setSortByRoleName(state.sortRole === "infohashV1" ? "hashText" : state.sortRole);
             App.filtered.sortOrder = state.sortOrder !== undefined ? state.sortOrder : Qt.DescendingOrder;
         }
     }

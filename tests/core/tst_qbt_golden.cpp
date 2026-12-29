@@ -168,10 +168,11 @@ QJsonObject propertiesOf(const QObject &object, const QSet<QByteArray> &skip = {
     return out;
 }
 
-/// Day-relative texts and the whole-value role.
+/// Day-relative texts, the whole-value role, and the Hash column's (#404): newer than the golden,
+/// and made of three fields it pins (tst_torrentmodel's theHashColumnFallsBack).
 QSet<QByteArray> skippedTorrentRoles()
 {
-    QSet<QByteArray> skip{"torrent"};
+    QSet<QByteArray> skip{"torrent", "hashText"};
     TorrentModel model;
     const QHash<int, QByteArray> names = model.roleNames();
     for (const int role : TorrentModel::dayRelativeRoles())

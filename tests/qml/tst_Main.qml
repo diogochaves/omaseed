@@ -2405,6 +2405,20 @@ TestCase {
         compare(view.columnsPalette.opened, false);
     }
 
+    // #404: a table saved sorted by its Hash column before that column had a role of its own.
+    function test_a_saved_sort_by_hash_finds_its_column() {
+        view._applyTableState({
+                                  "sortRole": "infohashV1",
+                                  "sortOrder": Qt.AscendingOrder
+                              });
+        compare(App.filtered.sortRoleName, "hashText");
+        verify(view.table.columns.some(column => column.role === App.filtered.sortRoleName));
+        view._applyTableState({
+                                  "sortRole": "dlspeed",
+                                  "sortOrder": Qt.DescendingOrder
+                              });
+    }
+
     // D8: the mouse's back button is one `esc` wherever the pointer is: the menu on top
     // closes, then the selection clears, then the filter; forward does nothing.
     function test_the_back_button_steps_the_escape_ladder() {

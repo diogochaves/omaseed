@@ -385,8 +385,8 @@ Item {
         {
             "key": "hash",
             "title": qsTr("Hash"),
-            "role": "infohashV1",
-            "text": "infohashV1",
+            "role": "hashText",
+            "text": "hashText",
             "width": 130,
             "align": Qt.AlignLeft,
             "order": Qt.AscendingOrder,

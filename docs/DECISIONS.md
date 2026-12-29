@@ -5105,7 +5105,8 @@ writes it, and its id for a hybrid or v2-only torrent is the v2 hash cut short, 
   without it comes short.
 - **DP3.** Its hashes come from the daemon's own magnet link, asked once for a torrent whose details are open; with
   no answer the details say none. The list asks nothing, so it claims no v1 hash, and its Hash column shows
-  what `Y` copies (Q14): the v1 hash, else the v2 one, else the engine's id.
+  what `Y` copies (Q14): the v1 hash, else the v2 one, else the engine's id. That is a role of its own
+  (`hashText`): `infohashV1` never answers with another hash, and qBittorrent's golden rows stay as they were.
 - **DP4** (completes C40 X3, C69 AA1). A torrent exported as a link takes the daemon's link, and its record the hashes
   that link has. omaseed makes none itself: from the id alone it can't tell which hash it would name. A daemon
   that refuses because it no longer has the torrent leaves it out, counted as deleted meanwhile; any other

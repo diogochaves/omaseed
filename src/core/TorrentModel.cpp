@@ -88,8 +88,8 @@ const std::array<QList<int>, std::size_t(TorrentField::Count)> &fieldRoles()
         put(F::Uploaded, {M::UploadedRole, M::UploadedTextRole});
         put(F::TimeActive, {M::TimeActiveRole, M::TimeActiveTextRole});
         put(F::SeedingTime, {M::SeedingTimeRole, M::SeedingTimeTextRole});
-        put(F::InfohashV1, {M::InfohashV1Role});
-        put(F::InfohashV2, {M::InfohashV2Role, M::InfohashV1Role});
+        put(F::InfohashV1, {M::InfohashV1Role, M::HashTextRole});
+        put(F::InfohashV2, {M::InfohashV2Role, M::HashTextRole});
         put(F::MagnetUri, {M::MagnetUriRole});
         // Fields no role shows on its own (only TorrentRole, which every change carries):
         // DownloadPath, SuperSeeding, AutoTmm, UploadedSession, ErrorMessage,
@@ -272,13 +272,13 @@ QVariant TorrentModel::data(const QModelIndex &index, int role) const
     case SeedingTimeTextRole:
         return Format::duration(t.seedingTime);
     case InfohashV1Role:
-        // The table's Hash column: never blank where the engine says no v1 hash (a v2-only torrent,
-        // every one of Deluge's, #404), and what `Y` copies (Q14).
+        return t.infohashV1;
+    case InfohashV2Role:
+        return t.infohashV2;
+    case HashTextRole:
         return !t.infohashV1.isEmpty()   ? t.infohashV1
                : !t.infohashV2.isEmpty() ? t.infohashV2
                                          : t.hash;
-    case InfohashV2Role:
-        return t.infohashV2;
     case MagnetUriRole:
         return t.magnetUri;
     case TotalSizeTextRole:
@@ -398,6 +398,7 @@ QHash<int, QByteArray> TorrentModel::roleNames() const
         {SeedingTimeTextRole, "seedingTimeText"},
         {InfohashV1Role, "infohashV1"},
         {InfohashV2Role, "infohashV2"},
+        {HashTextRole, "hashText"},
         {MagnetUriRole, "magnetUri"},
         {TotalSizeTextRole, "totalSizeText"},
         {DownloadedTextRole, "downloadedText"},

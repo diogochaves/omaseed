@@ -1441,6 +1441,7 @@ QVariantMap App::torrentRow(const QString &hash) const
     row.insert(QStringLiteral("contentPath"), torrent.contentPath);
     row.insert(QStringLiteral("magnetUri"), torrent.magnetUri);
     row.insert(QStringLiteral("infohashV1"), torrent.infohashV1);
+    row.insert(QStringLiteral("infohashV2"), torrent.infohashV2);
     row.insert(QStringLiteral("isPrivate"), torrent.isPrivate);
     // docs/25 §2: before its metadata arrives a torrent reads as public whatever it is, so
     // Fig. 10 offers no merge until it is known.

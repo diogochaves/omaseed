@@ -96,6 +96,9 @@ public:
         SeedingTimeTextRole,
         InfohashV1Role,
         InfohashV2Role,
+        /// The table's Hash column, never blank (#404): the v1 hash, else the v2 one, else the
+        /// engine's id, as `Y` copies (Q14). Deluge's list says neither hash.
+        HashTextRole,
         MagnetUriRole,
         // The table's optional columns (docs/10 §4): a display text for fields that only
         // had a raw role, the raw role still being what the header sorts by.
