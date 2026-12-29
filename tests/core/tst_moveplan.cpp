@@ -1098,6 +1098,40 @@ private slots:
         QCOMPARE(noted.at(1).toObject().value(QStringLiteral("size")).toInteger(), qint64(200));
     }
 
+    void aCopysPaddingIsWantedOnlyWhereItIsOnDisk()
+    {
+        // #404: Deluge lists a torrent's padding and never writes it; Transmission writes it.
+        QList<ContentFile> files;
+        const Torrent copy = album(&files);
+        const QString games = m_archive + QStringLiteral("/games");
+        const QString fast = m_fast + QStringLiteral("/games");
+        ContentFile padding = files.constFirst();
+        padding.path = QStringLiteral("Album/.pad/28");
+        padding.size = 28;
+        padding.progress = 0.0; // never read as "not complete after all"
+        QList<ContentFile> listed = files;
+        listed.insert(1, padding);
+        lay(fast, files);
+        MovePlan::Input in = input({copy}, fast);
+        in.contents.insert(copy.hash, listed);
+        MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::Same);
+        QCOMPARE(plan.item(copy.hash)->wantedFiles, 2);
+        QCOMPARE(plan.item(copy.hash)->copyFiles, files);
+        QCOMPARE(plan.item(copy.hash)->copyBytes, qint64(300));
+
+        // On disk at the source: the check reads it, so a copy without it isn't whole, and one
+        // with it takes it along when the source goes.
+        lay(games, {padding});
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::Partly);
+        lay(fast, {padding});
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.item(copy.hash)->found, MovePlan::Item::Found::Same);
+        QCOMPARE(plan.item(copy.hash)->copyFiles.size(), 3);
+        QVERIFY(plan.item(copy.hash)->copyFiles.contains(padding));
+    }
+
     void copiesAloneStillMove()
     {
         // FT2 (#330's B1): nothing to copy, but a copy to point at and check: it moves.

@@ -1,5 +1,6 @@
 #include "core/LocateCheck.hpp"
 
+#include "core/FileNumbers.hpp"
 #include "core/MountInfo.hpp"
 
 #include <QFile>
@@ -9,6 +10,17 @@
 #include <sys/stat.h>
 
 namespace omaseed::core::LocateCheck {
+
+QList<ContentFile> withoutPadding(const QList<ContentFile> &files)
+{
+    QList<ContentFile> out;
+    out.reserve(files.size());
+    for (const ContentFile &file : files) {
+        if (!FileNumbers::isPadding(file.path, file.size))
+            out << file;
+    }
+    return out;
+}
 
 Result check(const QList<ContentFile> &files,
              const QString &localFolder,

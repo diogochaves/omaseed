@@ -27,6 +27,7 @@
 #include "core/TorrentModel.hpp"
 #include "core/TorrentWebSeedsModel.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
+#include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
 #include "ui/app/MoveController.hpp"
 #include "ui/app/StatusService.hpp"
@@ -265,6 +266,7 @@ private Q_SLOTS:
     void theMoveSheetSaysAMoveEndsMoveWhenDone();
     void settingsAreDelugesCoreConf();
     void aDeleteKeepsWhatIsntTheTorrents();
+    void locateNeedsNoPadding();
 
 private:
     /// Starts `app` on `daemon` through the environment with deluge-web's password, polling
@@ -1689,6 +1691,54 @@ void TestAppDeluge::settingsAreDelugesCoreConf()
         app.serverPrefs()->value(QStringLiteral("enabled_plugins")).toStringList(),
         QStringList(),
         3000);
+    app.engine()->stop();
+}
+
+// #404: Deluge lists a torrent's padding among its files and never writes it. `do locate` read it
+// as a missing file and refused every padded torrent; a file really missing still does.
+void TestAppDeluge::locateNeedsNoPadding()
+{
+    Daemon daemon;
+    QJsonArray files;
+    for (const auto &[path, size] :
+         QList<std::pair<QString, int>>{{QStringLiteral("Pack/a.bin"), 200},
+                                        {QStringLiteral("Pack/.pad/56"), 56},
+                                        {QStringLiteral("Pack/b.bin"), 100}})
+        files.append(QJsonObject{{QStringLiteral("index"), int(files.size())},
+                                 {QStringLiteral("path"), path},
+                                 {QStringLiteral("size"), size},
+                                 {QStringLiteral("offset"), 0}});
+    daemon.set(kPack, "files", files);
+    daemon.set(kPack, "file_priorities", QJsonArray{4, 4, 4});
+    daemon.set(kPack, "file_progress", QJsonArray{1.0, 1.0, 1.0});
+    const QString found = m_home->path() + QStringLiteral("/found");
+    QVERIFY(seesdisks::writeFile(found + QStringLiteral("/Pack/a.bin"), 200));
+
+    App app;
+    QVERIFY(startOn(app, daemon));
+    QVERIFY(seesdisks::seeTheDisks(app));
+    app.setAgentFixes(QStringLiteral("allow"));
+    omaseed::app::AgentService service(&app);
+    const QJsonObject locate{{QStringLiteral("action"), QStringLiteral("locate")},
+                             {QStringLiteral("torrents"), QJsonArray{kPack}},
+                             {QStringLiteral("to"), found},
+                             {QStringLiteral("dryRun"), true}};
+    QString answer;
+    const auto ask = [&]() {
+        answer.clear();
+        service.doAction(QString::fromUtf8(QJsonDocument(locate).toJson(QJsonDocument::Compact)),
+                         4242,
+                         [&answer](const QString &reply) { answer = reply; });
+        return QTest::qWaitFor([&answer]() { return !answer.isEmpty(); }, 5000);
+    };
+    QVERIFY(ask());
+    QVERIFY2(answer.contains(QStringLiteral("found 1 of 2 files")), qPrintable(answer));
+    QVERIFY2(answer.contains(QStringLiteral("b.bin")), qPrintable(answer));
+
+    QVERIFY(seesdisks::writeFile(found + QStringLiteral("/Pack/b.bin"), 100));
+    QVERIFY(ask());
+    QVERIFY2(!answer.contains(QStringLiteral("error")), qPrintable(answer));
+    QVERIFY2(answer.contains(QStringLiteral("\"files\":2")), qPrintable(answer));
     app.engine()->stop();
 }
 

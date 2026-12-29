@@ -120,6 +120,8 @@ before it will tag a release.
 - The "Add back" sheet says "N torrents taken off a server, kept 30 days".
 - On Deluge, a v2-only torrent of one file had no content path, so "open" and "free the space…" didn't find
   its file. The padding Deluge lists beside it no longer counts.
+- On Deluge, a torrent with padding between its files always read as having files missing: an agent's `locate`
+  refused it, and a move didn't recognise its whole copy at the destination.
 
 ## v0.30.2 — 2026-12-23
 

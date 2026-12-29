@@ -2451,7 +2451,10 @@ void AgentDo::locateFound(const QString &json,
             return;
         }
         const core::Torrent &torrent = model->torrent(hash);
-        const QList<core::ContentFile> list = files.value(hash);
+        // #404: Deluge lists a torrent's padding and never writes it.
+        const QList<core::ContentFile> list = current.engine == QLatin1String("deluge")
+                                                  ? LocateCheck::withoutPadding(files.value(hash))
+                                                  : files.value(hash);
         const LocateCheck::Result find =
             LocateCheck::check(list, localTo, LocateCheck::statLocal, unfinished);
         if (find.files == 0) {

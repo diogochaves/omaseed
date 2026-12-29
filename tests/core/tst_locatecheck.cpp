@@ -70,6 +70,21 @@ private slots:
         QVERIFY(result.firstMissing.isEmpty());
     }
 
+    void withoutThePadding()
+    {
+        // #404: Deluge lists padding and never writes it.
+        QList<ContentFile> files = kRecordings;
+        files.insert(1, file(QStringLiteral("Rec/.pad/28"), 28));
+        const auto table = disk({{QStringLiteral("/b/Rec/01.flac"), 100},
+                                 {QStringLiteral("/b/Rec/02.flac"), 200},
+                                 {QStringLiteral("/b/Rec/sub/03.flac"), 300}});
+        QVERIFY(!LocateCheck::check(files, QStringLiteral("/b"), table).all());
+        QCOMPARE(LocateCheck::withoutPadding(files), kRecordings);
+        // A file whose name only looks like it: not the size the name says.
+        files[1].size = 29;
+        QCOMPARE(LocateCheck::withoutPadding(files), files);
+    }
+
     void noneFound()
     {
         const auto result = LocateCheck::check(kRecordings, QStringLiteral("/data/b"), disk({}));

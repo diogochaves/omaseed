@@ -37,6 +37,10 @@ struct Result
     bool all() const { return files > 0 && found == files; }
 };
 
+/// `files` without their BEP-47 padding (C73), which Deluge lists and never writes to disk: read as
+/// a file, it is always missing (#404). Transmission writes it, and its check reads it.
+QList<ContentFile> withoutPadding(const QList<ContentFile> &files);
+
 /// `files` looked for under `localFolder` (no trailing '/' needed). `unfinished`: what the engine
 /// adds to an unfinished file's name and looks for in a recheck (".!qB", ".part"; #389), "" for
 /// nothing: a file not complete yet is found by that name too.

@@ -146,15 +146,26 @@ void compareCopy(MovePlan::Item &item,
         return;
     }
     QList<ContentFile> wanted;
+    QList<ContentFile> padding;
     for (const ContentFile &file : *listed) {
         if (file.priority && *file.priority == 0)
             continue; // skipped: not required (C50 GT2)
+        if (FileNumbers::isPadding(file.path, file.size)) {
+            padding << file;
+            continue;
+        }
         if (file.progress < 1.0)
             return; // not complete after all: today's line
         wanted << file;
     }
     if (wanted.isEmpty())
         return;
+    // #404: Deluge never writes padding. Transmission does, and its check reads it: there at the
+    // source, it is as wanted at the target, and goes from the source with the rest.
+    for (const ContentFile &file : std::as_const(padding)) {
+        if (input.disk.stat(source + QLatin1Char('/') + file.path) == file.size)
+            wanted << file;
+    }
     // Every file at its full size at the source too: the old copy is deleted on the strength
     // of this find (FT3).
     if (!LocateCheck::check(wanted, source, input.disk.stat).all())

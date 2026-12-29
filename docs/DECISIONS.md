@@ -5060,3 +5060,7 @@ writes it, and its id for a hybrid or v2-only torrent is the v2 hash cut short, 
 
 - **DP1** (completes C73). A torrent's content path on Deluge goes by its files, padding left out: a v2-only
   torrent of one file has that file, and padding left behind by a renamed top folder is no second root.
+- **DP2** (completes C50 GT2, C61 FT1). An agent's `locate` on Deluge looks for the real files alone. A move's find
+  asks for padding at the destination only when it is on disk at the source, as Transmission's is: its check
+  reads it, and it goes from the source with the rest. On Transmission `locate` still asks for it: a check
+  without it comes short.
