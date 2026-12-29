@@ -15,6 +15,7 @@
 #include <chrono>
 #include <limits>
 #include <memory>
+#include <tuple>
 
 namespace omaseed::core {
 
@@ -146,6 +147,7 @@ void DelugeEngine::forget()
     m_labelsDirty = true;
     m_roots.clear();
     m_rootAskedAt.clear();
+    m_hashes.clear();
     m_trackers.clear();
     m_labels.clear();
     m_sentLabels.clear();
@@ -697,6 +699,7 @@ Reply<SyncDelta> *DelugeEngine::sync(int cursor)
         keepListed(engine->m_roots);
         keepListed(engine->m_trackers);
         keepListed(engine->m_rootAskedAt);
+        keepListed(engine->m_hashes);
         engine->putCategories(delta, full);
         delta.serverState = DT::serverState(poll.stats, session);
         if (engine->m_filingResetDeltas > 0) {
@@ -800,8 +803,33 @@ Reply<QStringList> *DelugeEngine::tags()
 
 Reply<TorrentProperties> *DelugeEngine::properties(const QString &hash)
 {
-    return mapReply<TorrentProperties>(
-        oneTorrent(hash, DT::propertiesFields()), this, DT::properties);
+    // #404: the status has the id alone, a v1 hash or a v2 one cut short; the daemon's own magnet
+    // link has both hashes in full (scripts/dev/research/404-deluge-hashes). They never change once
+    // the metadata is in, so it is asked once.
+    return then<QJsonObject, TorrentProperties>(
+        oneTorrent(hash, DT::propertiesFields()), [this, hash](const QJsonObject &row) {
+            TorrentProperties p = DT::properties(row);
+            if (const auto known = m_hashes.constFind(p.hash); known != m_hashes.constEnd()) {
+                std::tie(p.infohashV1, p.infohashV2) = *known;
+                return settled<TorrentProperties>(p);
+            }
+            Reply<QJsonValue> *link =
+                m_rpc->call(QStringLiteral("core.get_magnet_uri"), {hash}, Retry::OnTransient);
+            return mapReply<TorrentProperties>(
+                all({link}), this, [this, p](const Results &results) {
+                    TorrentProperties read = p;
+                    // No link: the hashes are left out, and asked again with the next read.
+                    if (results.constFirst().isValid()) {
+                        const MagnetLink magnet =
+                            MagnetLink::parse(results.constFirst().value().toString());
+                        read.infohashV1 = magnet.infoHashV1;
+                        read.infohashV2 = magnet.infoHashV2;
+                        if (magnet.isValid() && read.piecesNum > 0)
+                            m_hashes.insert(read.hash, {read.infohashV1, read.infohashV2});
+                    }
+                    return read;
+                });
+        });
 }
 
 Reply<QList<ContentFile>> *DelugeEngine::files(const QString &hash)

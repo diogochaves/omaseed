@@ -5064,3 +5064,6 @@ writes it, and its id for a hybrid or v2-only torrent is the v2 hash cut short, 
   asks for padding at the destination only when it is on disk at the source, as Transmission's is: its check
   reads it, and it goes from the source with the rest. On Transmission `locate` still asks for it: a check
   without it comes short.
+- **DP3.** Its hashes come from the daemon's own magnet link, asked once for a torrent whose details are open; with
+  no answer the details say none. The list asks nothing, so it claims no v1 hash, and its Hash column shows
+  what `Y` copies (Q14): the v1 hash, else the v2 one, else the engine's id.

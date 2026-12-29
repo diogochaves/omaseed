@@ -532,8 +532,8 @@ TorrentPatch torrent(const QJsonObject &json, const Context &context)
         p.set(&Torrent::timeActive, F::TimeActive, number(json, "active_time"));
     if (has(json, "seeding_time"))
         p.set(&Torrent::seedingTime, F::SeedingTime, number(json, "seeding_time"));
-    if (!p.hash.isEmpty())
-        p.set(&Torrent::infohashV1, F::InfohashV1, p.hash);
+    // No InfohashV1 (#404): with libtorrent 2 the id is the v2 hash cut short for a torrent that
+    // has one, and no status key says which it is.
     if (has(json, "message") && has(json, "state"))
         // "OK" unless in error; the error's own words otherwise (C25 K24).
         p.set(&Torrent::errorMessage,
@@ -774,7 +774,6 @@ TorrentProperties properties(const QJsonObject &json)
 {
     TorrentProperties p;
     p.hash = text(json, "hash").toLower();
-    p.infohashV1 = p.hash;
     p.name = text(json, "name");
     p.savePath = text(json, "save_path");
     p.createdBy = text(json, "creator");
@@ -807,7 +806,8 @@ TorrentProperties properties(const QJsonObject &json)
     if (has(json, "private") && hasMetadata(json))
         p.isPrivate = flag(json, "private");
     // Not reported by Deluge, so left out rather than shown as nothing (C25 K29): when it was
-    // created, the bytes thrown away, average speeds, a v2 hash.
+    // created, the bytes thrown away, average speeds. Nor its v1 and v2 hashes, which the engine
+    // reads from the daemon's link (DelugeEngine::properties).
     return p;
 }
 

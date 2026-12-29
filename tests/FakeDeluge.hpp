@@ -206,6 +206,13 @@ struct RecordedDeluge
             const QJsonObject one = cut({params.at(0)}, params.at(1).toArray());
             return one.value(params.at(0).toString()).toObject();
         }
+        if (method == QLatin1String("core.get_magnet_uri")) {
+            // The recorded torrents have no v2 hash: each one's id is its v1 hash.
+            const QString id = params.at(0).toString();
+            if (!torrents.contains(id))
+                return errorOf(4, QStringLiteral("'%1'").arg(id));
+            return QStringLiteral("magnet:?xt=urn:btih:%1&dn=x").arg(id);
+        }
         if (method == QLatin1String("core.get_session_status"))
             return result("core_get_session_status.json");
         if (method == QLatin1String("web.connected"))

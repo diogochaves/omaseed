@@ -100,6 +100,7 @@ private slots:
     void partialRemovesInContiguousRuns();
     void aHashRemovedTwiceRemovesOneRow();
     void aScatteredRemovalKeepsLookupsTrueAtEverySignal();
+    void theHashColumnFallsBack();
     void lastChangeNamesWhatAPollTouched();
     void aNewDayRefreshesTheRelativeTexts();
     void dataChangedIsBatchedPerRun();
@@ -545,6 +546,27 @@ void TestTorrentModel::aScatteredRemovalKeepsLookupsTrueAtEverySignal()
     }
     for (int row = 0; row < model.count(); ++row)
         QCOMPARE(model.indexOfHash(model.torrentAt(row).hash), row);
+}
+
+// #404: the table's Hash column: the v1 hash, else the v2 one, else the engine's id, as `Y` copies
+// (Q14). Deluge says no v1 hash in its list, and the column isn't blank there.
+void TestTorrentModel::theHashColumnFallsBack()
+{
+    TorrentModel model;
+    const QString hash(40, QLatin1Char('a'));
+    const auto shown = [&model]() {
+        return model.index(0).data(TorrentModel::InfohashV1Role).toString();
+    };
+    qbtfeed::full(model, QJsonObject{{hash, QJsonObject{{QStringLiteral("name"), hash}}}});
+    QCOMPARE(shown(), hash);
+    const QString v2(64, QLatin1Char('b'));
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+    qbtfeed::partial(model, QJsonObject{{hash, QJsonObject{{QStringLiteral("infohash_v2"), v2}}}});
+    QCOMPARE(shown(), v2);
+    QVERIFY(changed.constLast().at(2).value<QList<int>>().contains(TorrentModel::InfohashV1Role));
+    const QString v1(40, QLatin1Char('c'));
+    qbtfeed::partial(model, QJsonObject{{hash, QJsonObject{{QStringLiteral("infohash_v1"), v1}}}});
+    QCOMPARE(shown(), v1);
 }
 
 // #36: code that keeps state per torrent follows the rows a poll touched, not the library.

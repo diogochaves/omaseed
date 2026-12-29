@@ -49,7 +49,8 @@
 //   downloaded      qint64    uploaded qint64
 //   timeActive      qint64    seconds          timeActiveText string
 //   seedingTime     qint64    seconds          seedingTimeText string
-//   infohashV1      string    infohashV2 string  magnetUri string
+//   infohashV1      string    (else the v2 one, else `hash`: the Hash column)
+//   infohashV2      string    magnetUri string
 //   torrent         var       the whole value, for code that wants more than one field
 //
 // CategoryModel: name, savePath. TagModel: name.

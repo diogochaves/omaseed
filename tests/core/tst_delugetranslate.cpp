@@ -182,7 +182,8 @@ void TestDelugeTranslate::aTorrentReadsEveryListKey()
     QCOMPARE(pack.values.dlLimit, 0);
     QCOMPARE(pack.values.ratioLimit, RatioLimit::unlimited());
     QCOMPARE(pack.values.shareLimitAction, QStringLiteral("Stop"));
-    QCOMPARE(pack.values.infohashV1, kPack);
+    // #404: the id may be a v2 hash cut short, and nothing in the status tells.
+    QVERIFY(!pack.has(F::InfohashV1));
     QCOMPARE(pack.values.errorMessage, QString());
     QVERIFY(pack.has(F::IsPrivate) && !pack.values.isPrivate);
     QVERIFY(!pack.has(F::SeedingTimeLimit) && !pack.has(F::InactiveSeedingTimeLimit));
@@ -440,7 +441,7 @@ void TestDelugeTranslate::theGeneralTab()
 {
     const TorrentProperties stream = DT::properties(recorded(kStream));
     QCOMPARE(stream.hash, kStream);
-    QCOMPARE(stream.infohashV1, kStream);
+    QCOMPARE(stream.infohashV1, QString()); // #404: the engine asks (tst_delugeengine)
     QCOMPARE(stream.piecesNum, 96);
     QCOMPARE(stream.pieceSize, 65536);
     QVERIFY(stream.piecesHave > 0 && stream.piecesHave < 96);

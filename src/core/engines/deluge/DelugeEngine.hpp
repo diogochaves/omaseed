@@ -278,11 +278,12 @@ private:
     QString m_libtorrentVersion;
     bool m_trackersDirty = true;
     bool m_labelsDirty = true;
-    QHash<QString, QString> m_roots;           ///< hash → where its content starts below its folder
-    QHash<QString, qint64> m_rootAskedAt;      ///< hash → when its files were last asked (ms)
-    QHash<QString, QStringList> m_trackers;    ///< hash → its trackers' URLs
-    QMap<QString, CategoryPatch> m_labels;     ///< the labels and their paths, last read
-    QMap<QString, CategoryPatch> m_sentLabels; ///< what the last delta handed out
+    QHash<QString, QString> m_roots;      ///< hash → where its content starts below its folder
+    QHash<QString, qint64> m_rootAskedAt; ///< hash → when its files were last asked (ms)
+    QHash<QString, std::pair<QString, QString>> m_hashes; ///< hash → its v1 and v2 hashes (#404)
+    QHash<QString, QStringList> m_trackers;               ///< hash → its trackers' URLs
+    QMap<QString, CategoryPatch> m_labels;                ///< the labels and their paths, last read
+    QMap<QString, CategoryPatch> m_sentLabels;            ///< what the last delta handed out
     QHash<QString, std::shared_ptr<Prefetch>> m_prefetches; ///< v1 hash → its lookup
 };
 

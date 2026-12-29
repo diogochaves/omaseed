@@ -122,6 +122,8 @@ before it will tag a release.
   its file. The padding Deluge lists beside it no longer counts.
 - On Deluge, a torrent with padding between its files always read as having files missing: an agent's `locate`
   refused it, and a move didn't recognise its whole copy at the destination.
+- On Deluge, the details of a hybrid or v2-only torrent showed its v2 hash, cut short, as "Hash v1". They now
+  show each hash it has, in full. The table's Hash column is no longer blank for a v2-only torrent.
 
 ## v0.30.2 — 2026-12-23
 

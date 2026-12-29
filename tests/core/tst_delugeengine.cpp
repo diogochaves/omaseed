@@ -92,6 +92,7 @@ private Q_SLOTS:
     // reads
     void stoppedAmongAndRunningGoByTheState();
     void detailsAskForTheirKeys();
+    void theHashesComeFromTheDaemonsLink();
     void categoriesAreTheLabels();
 
     // actions
@@ -758,8 +759,8 @@ void TestDelugeEngine::detailsAskForTheirKeys()
     const Result<TorrentProperties> properties = wait(m_engine->properties(kStream));
     QVERIFY(properties.isValid());
     QCOMPARE(properties.value().piecesNum, 96);
-    Call call = m_web->calls.constLast();
-    QCOMPARE(call.method, QStringLiteral("core.get_torrent_status"));
+    QCOMPARE(m_web->callsOf(QStringLiteral("core.get_torrent_status")).size(), 1);
+    Call call = m_web->callsOf(QStringLiteral("core.get_torrent_status")).constLast();
     QCOMPARE(call.params.at(0).toString(), kStream);
     QCOMPARE(stringsOf(call.params.at(1).toArray()), DT::propertiesFields());
 
@@ -774,6 +775,56 @@ void TestDelugeEngine::detailsAskForTheirKeys()
     QCOMPARE(wait(m_engine->properties(QString(40, QLatin1Char('0')))).error().kind(),
              ApiError::Kind::NotFound);
     QCOMPARE(wait(m_engine->properties(QString())).error().kind(), ApiError::Kind::NotFound);
+}
+
+// #404: Deluge's id for a torrent is its v2 hash cut short when it has one, and its status
+// doesn't say. Its own magnet link does (scripts/dev/research/404-deluge-hashes).
+void TestDelugeEngine::theHashesComeFromTheDaemonsLink()
+{
+    const QString v1(40, QLatin1Char('1'));
+    const QString v2 = kStream + QString(24, QLatin1Char('2'));
+    QString xt = QStringLiteral("xt=urn:btih:%1&xt=urn:btmh:1220%2").arg(v1, v2);
+    bool answers = true;
+    const auto recorded = m_web->answer;
+    m_web->answer = [&](const QString &method, const QJsonArray &params) -> QJsonValue {
+        if (method != QLatin1String("core.get_magnet_uri"))
+            return recorded(method, params);
+        return answers ? QJsonValue(QStringLiteral("magnet:?%1&dn=x").arg(xt))
+                       : errorOf(4, QStringLiteral("no link"));
+    };
+    signIn();
+    const auto asked = [this]() {
+        return m_web->callsOf(QStringLiteral("core.get_magnet_uri")).size();
+    };
+    // No answer: no hash is claimed, and it is asked again.
+    answers = false;
+    Result<TorrentProperties> read = wait(m_engine->properties(kStream));
+    QVERIFY(read.isValid());
+    QCOMPARE(read.value().piecesNum, 96);
+    QCOMPARE(read.value().infohashV1, QString());
+    QCOMPARE(read.value().infohashV2, QString());
+    // A hybrid: both.
+    answers = true;
+    read = wait(m_engine->properties(kStream));
+    QCOMPARE(read.value().hash, kStream);
+    QCOMPARE(read.value().infohashV1, v1);
+    QCOMPARE(read.value().infohashV2, v2);
+    // They never change: the details' next polls don't ask.
+    const qsizetype once = asked();
+    read = wait(m_engine->properties(kStream));
+    QCOMPARE(read.value().infohashV1, v1);
+    QCOMPARE(asked(), once);
+    // A v2-only one has no v1 hash.
+    xt = QStringLiteral("xt=urn:btmh:1220") + kPack + QString(24, QLatin1Char('3'));
+    read = wait(m_engine->properties(kPack));
+    QCOMPARE(read.value().infohashV1, QString());
+    QCOMPARE(read.value().infohashV2, kPack + QString(24, QLatin1Char('3')));
+    // A magnet still without its metadata may learn of a second hash with it.
+    xt = QStringLiteral("xt=urn:btih:") + kMagnet;
+    QCOMPARE(wait(m_engine->properties(kMagnet)).value().infohashV1, kMagnet);
+    const qsizetype early = asked();
+    QCOMPARE(wait(m_engine->properties(kMagnet)).value().infohashV1, kMagnet);
+    QCOMPARE(asked(), early + 1);
 }
 
 void TestDelugeEngine::categoriesAreTheLabels()
