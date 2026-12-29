@@ -63,7 +63,7 @@ void App::setupCheckedStart()
     });
     connect(m_engine, &SyncEngine::synced, m_checkedStart, &CheckedStart::onSynced);
     // A stop that an error or a check hides is known for having been seen before it: it is kept
-    // over a restart. Written when there is one more, or none left.
+    // over a restart.
     connect(this, &App::serverChanged, this, [this]() {
         if (m_demoMode || !m_hasServer || m_engine->torrents()->count() > 0)
             return;
@@ -74,8 +74,7 @@ void App::setupCheckedStart()
     });
     connect(m_engine, &SyncEngine::synced, this, [this]() {
         const QSet<QString> now = m_engine->torrents()->stopsUnder();
-        if (m_demoMode || m_server.id.isEmpty() || now == m_stoppedUnder ||
-            (!now.isEmpty() && m_stoppedUnder.contains(now)))
+        if (m_demoMode || m_server.id.isEmpty() || now == m_stoppedUnder)
             return;
         m_stoppedUnder = now;
         QJsonObject all = StateFile::readSection(kStoppedUnder);

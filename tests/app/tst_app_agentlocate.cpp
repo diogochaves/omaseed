@@ -11,6 +11,7 @@
 #include "core/PauseHold.hpp"
 #include "core/Server.hpp"
 #include "core/ServerStore.hpp"
+#include "core/StateFile.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/engines/qbt/ServerPreferences.hpp"
@@ -336,6 +337,7 @@ private slots:
     void aStopFromElsewhereDuringTheCheckHolds();
     void aRecheckPressedTooEarlyIsNoPersonsStop_data();
     void aRecheckPressedTooEarlyIsNoPersonsStop();
+    void aStartedOneIsNoLongerKeptAsStopped();
     void aRecheckAfterAMoveOutlivesAQuit();
     void aRecheckInErrorEnds_data();
     void aRecheckInErrorEnds();
@@ -836,6 +838,29 @@ void TestAppAgentLocate::aRecheckPressedTooEarlyIsNoPersonsStop()
     else
         m_app->recheck({kLantern});
     QTRY_COMPARE_WITH_TIMEOUT(m_qbt.items.value(kLantern).state, QStringLiteral("stalledUP"), 8000);
+}
+
+// state.json's stops under an error (C88 RU 1): one started since is no longer among them, or a
+// later recheck of it would leave it stopped.
+void TestAppAgentLocate::aStartedOneIsNoLongerKeptAsStopped()
+{
+    saveServer();
+    for (const QString &hash : {kLantern, kHarbour}) {
+        m_qbt.items[hash].state = QStringLiteral("error");
+        m_qbt.stopped << hash;
+    }
+    start(false);
+    const auto kept = []() {
+        QStringList out = omaseed::core::StateFile::readSection(QStringLiteral("stoppedUnder"))
+                              .value(QStringLiteral("home"))
+                              .toVariant()
+                              .toStringList();
+        out.sort();
+        return out;
+    };
+    QTRY_COMPARE(kept(), (QStringList{kLantern, kHarbour}));
+    m_qbt.act(QStringLiteral("start"), kLantern);
+    QTRY_COMPARE(kept(), QStringList{kHarbour});
 }
 
 // C88 PE3: a recheck after a move stops one in error, as any other; so it is started after a quit.
