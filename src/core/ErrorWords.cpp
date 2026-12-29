@@ -180,9 +180,13 @@ QString ErrorWords::waitingLine(int seconds, const QString &folder, int busyPerc
 
 QString ErrorWords::request(const ApiError &error)
 {
-    // "GET sync/maindata: …", "POST torrents/setLocation: …", "auth/login: …".
+    // "GET sync/maindata: …", "POST torrents/setLocation: …", "auth/login: …"; and the RPC methods
+    // of Transmission ("torrent_add: …", a batch's joined by "+") and Deluge
+    // ("core.add_torrent_file: …", a plugin's "label.set_torrent: …") (#405).
     static const QRegularExpression verbPath(
-        QStringLiteral("^((?:GET|POST|PUT|DELETE) [A-Za-z0-9_/.-]+|auth/login)"));
+        QStringLiteral("^((?:GET|POST|PUT|DELETE) [A-Za-z0-9_/.-]+|auth/login"
+                       "|(?:torrent|session|queue|group|free|port|blocklist)_[a-z_+]+(?=: )"
+                       "|(?:auth|core|daemon|label|web)\\.[a-z_]+(?=: ))"));
     const QRegularExpressionMatch match = verbPath.match(error.message());
     return match.hasMatch() ? match.captured(1) : QString();
 }
@@ -496,8 +500,9 @@ ErrorWords::Text ErrorWords::forServer(const ApiError &error, const Subject &sub
     const QString own = ownText(error);
     text.headline =
         own.isEmpty() ? tr("%1 refused").arg(name) : tr("%1 refused: %2").arg(name, own);
+    // An RPC method says nothing to a person: the details have it (#405).
     const QString req = request(error);
-    if (!req.isEmpty())
+    if (req.contains(QLatin1Char('/')))
         text.line = tr("omaseed asked for %1.").arg(req);
     return text;
 }

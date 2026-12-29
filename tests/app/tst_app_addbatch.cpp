@@ -146,9 +146,9 @@ void TestAppAddBatch::aRefusalAmongSeveralComesInTheEnginesWords()
     QCOMPARE(app.addFailure().value(QStringLiteral("headline")).toString(),
              QStringLiteral("Two wasn't added"));
     QCOMPARE(app.addFailure().value(QStringLiteral("line")).toString(),
-             QStringLiteral("home refused: torrent_add: unrecognized info. The rest are on home."));
+             QStringLiteral("home refused: unrecognized info. The rest are on home."));
     QCOMPARE(finished.first().at(1).toString(),
-             QStringLiteral("Two wasn't added: home refused: torrent_add: unrecognized info"));
+             QStringLiteral("Two wasn't added: home refused: unrecognized info"));
     app.engine()->stop();
 }
 

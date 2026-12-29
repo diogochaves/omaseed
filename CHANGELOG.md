@@ -43,6 +43,8 @@ before it will tag a release.
   it stopped.
 - While an add on Deluge waits for a magnet's file list, the add sheet no longer says that this could crash
   qBittorrent.
+- A refusal from Transmission or Deluge no longer starts with the name of an internal call, as in
+  "refused: torrent_add: …". The call is in the notice's details.
 
 ## v0.30.2 — 2026-12-23
 

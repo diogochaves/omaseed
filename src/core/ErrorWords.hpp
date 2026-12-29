@@ -145,7 +145,8 @@ public:
     /// "network error · GET sync/maindata · Connection refused · 127.0.0.1:8091": the kind
     /// (and status), the request, the API's or Qt's own text, the address.
     static QString details(const ApiError &error, const QString &address = QString());
-    /// "GET sync/maindata", the request the error names; empty when it names none.
+    /// "GET sync/maindata", the request the error names, or the RPC method on Transmission and
+    /// Deluge ("torrent_add", "core.add_torrent_file"); empty when it names none.
     static QString request(const ApiError &error);
     /// The read-only guard (D23): the key it stops says so. "private is unreachable: p waits
     /// until it answers" / "private refused the sign-in: p waits until the login is fixed";

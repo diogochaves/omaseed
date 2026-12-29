@@ -716,6 +716,44 @@ private slots:
                                       server())
                     .headline.isEmpty());
     }
+
+    // #405: Transmission's and Deluge's errors name the RPC method they answer: it goes in the
+    // details, as qBittorrent's request does, never in the sentence.
+    void anRpcMethodStaysInTheDetails_data()
+    {
+        QTest::addColumn<QString>("method");
+        QTest::addColumn<QString>("own");
+        QTest::newRow("Transmission") << "torrent_add"
+                                      << "unrecognized info";
+        QTest::newRow("a batch of its calls") << "torrent_add+torrent_add"
+                                              << "unrecognized info";
+        QTest::newRow("Deluge") << "core.add_torrent_file"
+                                << "Unable to add torrent, decoding filedump failed";
+        QTest::newRow("a Deluge plugin") << "label.set_torrent"
+                                         << "Unknown Label";
+        QTest::newRow("no method") << ""
+                                   << "labels can't have a comma: a,b";
+    }
+
+    void anRpcMethodStaysInTheDetails()
+    {
+        QFETCH(QString, method);
+        QFETCH(QString, own);
+        const ApiError error(ApiError::Kind::Conflict,
+                             method.isEmpty() ? own : method + QStringLiteral(": ") + own);
+        ErrorWords::Subject subject = server();
+        subject.engine = QStringLiteral("Transmission");
+        const ErrorWords::Text text = ErrorWords::forRequest(error, subject);
+        QCOMPARE(text.headline, QStringLiteral("private refused: ") + own);
+        QCOMPARE(text.details,
+                 QStringLiteral("conflict · ") +
+                     (method.isEmpty() ? QString() : method + QStringLiteral(" · ")) + own +
+                     QStringLiteral(" · 127.0.0.1:8091"));
+        // The server's own problem too, and its line doesn't name the call either.
+        const ErrorWords::Text lost = ErrorWords::forServer(error, subject);
+        QCOMPARE(lost.headline, text.headline);
+        QCOMPARE(lost.line, QString());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestErrorWords)
