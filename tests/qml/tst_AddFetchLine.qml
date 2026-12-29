@@ -101,6 +101,11 @@ TestCase {
             compare(line.lines.length, 1, phase);
             verify(line.lines[0].indexOf("goes out as soon as the list is in") > 0, phase);
             verify(line.lines[0].indexOf("qBittorrent 5.3") > 0, phase);
+            // #405: the crash is qBittorrent's; on Deluge the add only waits.
+            line.engineName = "Deluge";
+            compare(line.lines.length, 1, phase);
+            verify(line.lines[0].indexOf("goes out as soon as the list is in, or after a minute without one.") > 0, phase);
+            verify(line.lines[0].indexOf("qBittorrent") < 0, phase);
         }
         const never = testCase.make("never", 61);
         never.addWaiting = true;

@@ -181,9 +181,11 @@ Rectangle {
         const stopped = qsTr("%1 adds it stopped, and %2 gets its list only once you start it.").arg(shiftEnter).arg(root.engineName);
         const noReport = qsTr("%1 doesn't report a failed download here.").arg(root.engineName);
         // #193: qBittorrent 5.3 can crash when a magnet is added while it is still fetching
-        // that magnet's list, so the add waits for it, up to F4's minute.
+        // that magnet's list, so the add waits for it, up to F4's minute. On Deluge it waits too,
+        // to go in with its list (DECISIONS C72 ST3); nothing crashes there (#405).
         if (root.addWaiting && !root.isLink && ["fetching", "slow"].indexOf(root.phase) >= 0)
-            return [qsTr("Your %1 goes out as soon as the list is in, or after a minute without one: adding a magnet while qBittorrent is still fetching its list can crash qBittorrent 5.3.").arg(add)];
+            return [!root._qbt ? qsTr("Your %1 goes out as soon as the list is in, or after a minute without one.").arg(add)
+                               : qsTr("Your %1 goes out as soon as the list is in, or after a minute without one: adding a magnet while qBittorrent is still fetching its list can crash qBittorrent 5.3.").arg(add)];
         switch (root.phase) {
         case "waiting":
             return [qsTr("The file list is asked for as soon as it answers. %1 works now: it goes out once the server is up.").arg(add)];

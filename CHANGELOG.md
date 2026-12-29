@@ -41,6 +41,8 @@ before it will tag a release.
   "download the rest there", stayed at "checking" for good. It is now checked there and runs again; one
   you had stopped stays stopped. A move that uses a copy already there checks such a torrent too, and leaves
   it stopped.
+- While an add on Deluge waits for a magnet's file list, the add sheet no longer says that this could crash
+  qBittorrent.
 
 ## v0.30.2 — 2026-12-23
 
