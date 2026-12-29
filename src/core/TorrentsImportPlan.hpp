@@ -216,6 +216,10 @@ public:
         /// before the first add and back on once none of the import's torrents is checking,
         /// so the files of those that end short keep the names the source engine knows.
         bool keepNames = false;
+        /// Starts a torrent the run stopped for its own steps and that a person had running (a
+        /// Deluge's link, #409): App's CheckedStart, which waits for a Pause Torrents to end.
+        /// None: the run starts it.
+        std::function<void(const QString &hash)> startAgain;
     };
     /// What became of a Transmission's "Add .part to unfinished files" (DECISIONS C64).
     enum class PartialNames {

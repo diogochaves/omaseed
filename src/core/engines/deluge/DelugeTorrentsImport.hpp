@@ -45,7 +45,7 @@
 // Renames never replace a file on the target's disk (C9; #64, #67): where this machine sees
 // the daemon's folders (`localPathFor`), a torrent with a rename whose old and new names are
 // both there gets none of its renames and is never started; `Outcome::refused` names it.
-// Elsewhere the renames are sent.
+// Elsewhere the renames are sent, but for a link's that may have something on disk (below).
 //
 // File priorities and the trap (C40 X6; scripts/dev/research/88-engines-backup). On a
 // finished torrent, a skipped file wanted again leaves a torrent Deluge can't remove until it
@@ -58,6 +58,14 @@
 // link whose details arrived (its priorities first, before its check, and not at all when it
 // is finished and they would want a skipped file again), asks for its check and resumes it
 // if it is complete and was started.
+//
+// A link must run to get its details, so by then it may have downloaded, and libtorrent before
+// 2.0.12 puts a file it renames over one of that name (#409; DECISIONS C85 RC2). One that runs is
+// paused before its renames, and where this machine doesn't see the daemon's disks they are sent
+// only once it reads Paused with nothing downloaded; else it is in `Outcome::refused`. Its journal
+// entry says `"ran"` before the pause is sent, so this run or a later one starts it again after its
+// check, whatever that found: the person had it running. noteStopped() makes it false: it stays
+// stopped, whole or not.
 //
 // What a Deluge can't keep (a seeding-time or idle limit, a limit's action other than stop
 // or remove, all but one label, automatic management, an incomplete folder of its own) is not
@@ -155,6 +163,12 @@ public:
 
     /// How many links `journalPath`'s journal keeps for finishLinks().
     static int linksWaiting(const QString &journalPath);
+    /// How many of them it stopped for their names and is still to start again.
+    static int linksStopped(const QString &journalPath);
+    /// A person stopped them: those stopped for their names stay so. The first for a journal no
+    /// run has open, the other for this run's.
+    static void noteStopped(const QString &journalPath, const QStringList &hashes);
+    void noteStopped(const QStringList &hashes);
 
     // ---- the run ---------------------------------------------------------------------------
 
@@ -165,10 +179,11 @@ public:
     void start(const TorrentsBackup::Contents &contents, const Plan &plan, const Options &options);
     /// C40 X7: finishes the links an earlier import added (the journal at
     /// `options.journalPath`) whose details have arrived since: their file priorities and
-    /// renames, a check, and a resume for one that is complete and was started. Those still
+    /// renames, a check, and a resume for one that is complete and was started, or that it
+    /// stopped for its names. Those still
     /// without details stay in the journal (`Outcome::linksWaiting`); those no longer on the
     /// daemon leave it. `finished` is emitted as for a run, `Outcome::finished` counting the
-    /// links done. Uses `options`' journalPath, localPathFor, check and pollMs.
+    /// links done. Uses `options`' journalPath, localPathFor, check, pollMs and startAgain.
     void finishLinks(const Options &options);
     /// Stops after the request on its way. What was added stays; the journal keeps the rest.
     void cancel();
@@ -189,6 +204,8 @@ private:
         QString label;            ///< to set; empty for none
         QStringList current;      ///< a link's files as the daemon names them (finishLinks)
         QJsonArray priorities;    ///< a link's, to set before its check (finishLinks)
+        QString state;            ///< a link's, as the daemon says it (finishLinks)
+        bool untouched = false;   ///< a link's: nothing of it was downloaded or found on disk
         bool link = false;        ///< added by its link: its journal entry is in `links`
         bool namesAsked = false;  ///< the record renames something, or has another layout
         bool keepStopped = false; ///< a rename refused or not applied: never started
@@ -214,6 +231,9 @@ private:
     void followUps(int at);
     void setLabel(const std::shared_ptr<Item> &item, std::function<void()> then);
     void applyNames(const std::shared_ptr<Item> &item, std::function<void()> then);
+    /// #409: pauses a link that runs, and reads `untouched` again once it is paused.
+    void stopForNames(const std::shared_ptr<Item> &item, std::function<void()> then);
+    void awaitStopped(const std::shared_ptr<Item> &item, int polls, std::function<void()> then);
     /// Reads the torrent's files until they are `expected` (then(true)), or give up.
     void awaitNames(const std::shared_ptr<Item> &item,
                     const QStringList &expected,
@@ -239,7 +259,7 @@ private:
     void begin(const Options &options);
     Item itemFor(int index);
     void emitFinished();
-    static QJsonObject linkEntry(const Item &item, const QString &stage);
+    QJsonObject linkEntry(const Item &item, const QString &stage) const;
 
     QPointer<DelugeRpc> m_rpc;
     TorrentsBackup::Contents m_contents;
@@ -259,6 +279,8 @@ private:
     QSet<QString> m_seenChecking;
     QSet<QString> m_resumed; ///< an earlier run's, checking or paused as this one began
     QSet<QString> m_running; ///< an earlier run's, running as this one began: the person's
+    QSet<QString> m_ran;     ///< links stopped for their names: they start again
+    QSet<QString> m_stops;   ///< torrents a person stopped during this run
     QSet<QString> m_labels;  ///< the daemon's labels, and those made here
     QTimer m_pollTimer;
     int m_step = 0;

@@ -240,13 +240,25 @@ private:
                                : torrent.paused ? QStringLiteral("Paused")
                                                 : QStringLiteral("Seeding"));
                 }
+                for (const char *counter :
+                     {"total_done", "total_payload_download", "all_time_download"}) {
+                    if (keys.contains(QLatin1String(counter)))
+                        row.insert(QLatin1String(counter), 0);
+                }
                 if (keys.contains(QStringLiteral("is_finished")))
                     row.insert(QStringLiteral("is_finished"), torrent.checked && !checking);
                 out.insert(hash, row);
             }
             return out;
         }
+        if (method == QLatin1String("core.rename_files") &&
+            held.contains(params.at(0).toString())) {
+            const QJsonArray pair = params.at(1).toArray().at(0).toArray();
+            held[params.at(0).toString()].files[pair.at(0).toInt()] = pair.at(1).toString();
+            return QJsonValue();
+        }
         if (method == QLatin1String("core.force_recheck") ||
+            method == QLatin1String("core.pause_torrents") ||
             method == QLatin1String("core.resume_torrents") ||
             method == QLatin1String("core.set_torrent_options")) {
             for (const QString &hash : strings(params.at(0))) {
@@ -258,6 +270,8 @@ private:
                     torrent.checked = true;
                 } else if (method == QLatin1String("core.resume_torrents")) {
                     torrent.paused = false;
+                } else if (method == QLatin1String("core.pause_torrents")) {
+                    torrent.paused = true;
                 }
             }
             return QJsonValue();
@@ -282,6 +296,8 @@ private Q_SLOTS:
     void withTheLabelPluginOffItIsSaidBeforeAndAfter();
     void aDelugesOwnFileIsNoCrossing();
     void linksAreFinishedLater();
+    void aRunningLinkIsStoppedForItsNamesAtOnce_data();
+    void aRunningLinkIsStoppedForItsNamesAtOnce();
     void oneTorrentIsKeptForAnAgentsRemove();
     void aSwitchEndsTheImportAndKeepsItsJournal();
 
@@ -756,6 +772,72 @@ void TestAppDelugeBackup::linksAreFinishedLater()
     const int after = daemon.looks();
     QTest::qWait(400);
     QCOMPARE(daemon.looks(), after);
+    app.engine()->stop();
+}
+
+void TestAppDelugeBackup::aRunningLinkIsStoppedForItsNamesAtOnce_data()
+{
+    QTest::addColumn<QString>("meanwhile");
+    QTest::newRow("started again") << "";
+    QTest::newRow("the person stops it") << "stop";
+    QTest::newRow("Pause Torrents") << "pause";
+}
+
+// #409, C85 RC2: a link that runs downloads once it has its details, so the poll that shows them
+// is when it is paused and renamed, not the interval's end. It starts again after its check, unless
+// the person stopped it meanwhile; a Pause Torrents that holds is waited for (C88 RU).
+void TestAppDelugeBackup::aRunningLinkIsStoppedForItsNamesAtOnce()
+{
+    QFETCH(QString, meanwhile);
+    TorrentRecord link = linkRecord();
+    link.renamed = {{0, QStringLiteral("it/a.bin"), QStringLiteral("it/A renamed.bin")}};
+    const QString path = write({link}, {}, EngineKind::Deluge);
+    Daemon daemon;
+    // What the list says of it: a link with no details, then with them.
+    QJsonObject bare = daemon.recorded.torrents.value(kRecordedMagnet).toObject();
+    QJsonObject whole = daemon.recorded.torrents.value(kRecordedSingle).toObject();
+    bare.insert(QStringLiteral("hash"), kLinkHash);
+    whole.insert(QStringLiteral("hash"), kLinkHash);
+    daemon.recorded.torrents = QJsonObject();
+    App app;
+    QVERIFY(startOn(app, daemon, 0));
+    QVERIFY(read(app, path).value(QStringLiteral("ok")).toBool());
+    QVERIFY(import(app).startsWith(QLatin1String("ok: ")));
+    daemon.recorded.torrents.insert(kLinkHash, bare);
+    daemon.held[kLinkHash].paused = false;
+    QVERIFY(QTest::qWaitFor([&app]() { return app.torrents()->count() == 1; }, 5000));
+    QTest::qWait(300);
+    const auto asked = [&daemon](const char *method) {
+        return daemon.methodsFor(kLinkHash).contains(QLatin1String(method));
+    };
+    QVERIFY(!asked("core.pause_torrents"));
+
+    daemon.recheckPolls = meanwhile.isEmpty() ? 1 : 100000;
+    daemon.held[kLinkHash].files = QStringList{"it/a.bin", "it/b.bin"};
+    daemon.held[kLinkHash].priorities = QJsonArray{4, 4};
+    daemon.recorded.torrents.insert(kLinkHash, whole);
+    QVERIFY(QTest::qWaitFor([&]() { return asked("core.force_recheck"); }, 10000));
+    QCOMPARE(daemon.methodsFor(kLinkHash).mid(0, 3),
+             QStringList({"core.pause_torrents", "core.rename_files", "core.force_recheck"}));
+    if (meanwhile == QLatin1String("stop"))
+        app.stopTorrents({kLinkHash});
+    if (meanwhile == QLatin1String("pause")) {
+        app.pauseTorrents();
+        QVERIFY(QTest::qWaitFor([&app]() { return app.pauseHold()->held(); }, 5000));
+    }
+    daemon.held[kLinkHash].checks = 0;
+    // Its journal is over once its check is.
+    const QDir journals(m_home->filePath(QStringLiteral("data/omaseed/imports")));
+    QCOMPARE(journals.entryList(QDir::Files).size(), 1);
+    QVERIFY(QTest::qWaitFor([&journals]() { return journals.entryList(QDir::Files).isEmpty(); },
+                            20000));
+    QTest::qWait(300);
+    QCOMPARE(asked("core.resume_torrents"), meanwhile.isEmpty());
+    QCOMPARE(daemon.held.value(kLinkHash).paused, !meanwhile.isEmpty());
+    if (meanwhile == QLatin1String("pause")) {
+        app.resumeTorrents();
+        QVERIFY(QTest::qWaitFor([&]() { return asked("core.resume_torrents"); }, 10000));
+    }
     app.engine()->stop();
 }
 

@@ -152,6 +152,12 @@ struct Held
     int checks = 0;       ///< polls it still shows as checking
     bool complete = true; ///< what its check finds
     qint64 addedAt = 0;
+    int done = 0;        ///< total_done
+    int payload = 0;     ///< total_payload_download
+    int late = 0;        ///< bytes that arrive before a pause lands
+    int landing = 0;     ///< reads before a pause shows; -1 never
+    bool counted = true; ///< its status has the counters
+    QString state;       ///< said instead of what the rest tells
 };
 
 } // namespace
@@ -181,6 +187,13 @@ private Q_SLOTS:
     void leaveThemStoppedChecksNothing();
     void theQueueIsPutBackInOrder();
     void aLinkWaitsInTheJournalAndIsFinishedLater();
+    // #409: a running link is paused, and renamed only if nothing of it was downloaded
+    void aRunningLinksNamesWaitForAPause_data();
+    void aRunningLinksNamesWaitForAPause();
+    void aLinkStoppedForItsNamesStartsAfterAQuit_data();
+    void aLinkStoppedForItsNamesStartsAfterAQuit();
+    void aLinkThePersonStopsMeanwhileStaysStopped_data();
+    void aLinkThePersonStopsMeanwhileStaysStopped();
     void aFinishedLinkNeverWantsASkippedFileAgain();
     void stopAndResumeThroughTheJournal();
     void aDaemonGoneKeepsTheJournal();
@@ -216,6 +229,8 @@ private:
                         const Import::Options &options,
                         const std::function<void(Import &, const QString &, int)> &onProgress = {});
     Import::Outcome finishLinks(const Import::Options &options);
+    /// The link, its details in, running, its first file to be renamed: nothing asked yet.
+    Import::Options runningLink();
     /// The calls about `hash`, reads aside.
     QStringList methodsFor(const QString &hash) const;
 
@@ -232,8 +247,9 @@ private:
     int m_renameLag = 2;              ///< reads before a rename shows; -1 never
     int m_adding = 0;                 ///< adds answered so far, for "one at a time"
     bool m_plugin = true;
-    bool m_down = false;           ///< every request answers 500
-    std::function<void()> m_added; ///< runs as an add arrives, before its answer
+    bool m_down = false;                           ///< every request answers 500
+    std::function<void()> m_added;                 ///< runs as an add arrives, before its answer
+    QHash<QString, std::function<void()>> m_asked; ///< runs once, as that method arrives
 };
 
 void TestDelugeTorrentsImport::init()
@@ -246,6 +262,7 @@ void TestDelugeTorrentsImport::init()
     m_incomplete.clear();
     m_refuse.clear();
     m_added = {};
+    m_asked.clear();
     m_renameLag = 2;
     m_plugin = true;
     m_down = false;
@@ -277,6 +294,10 @@ void TestDelugeTorrentsImport::cleanup()
 
 QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonArray &params)
 {
+    const auto taken = qScopeGuard([hook = m_asked.take(method)] {
+        if (hook)
+            hook();
+    });
     if (method == QLatin1String("core.get_enabled_plugins"))
         return m_plugin ? QJsonArray{QStringLiteral("Label")} : QJsonArray();
     if (method.startsWith(QLatin1String("label."))) {
@@ -365,11 +386,27 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
             if (keys.contains(QStringLiteral("state"))) {
                 if (checking)
                     --held.checks;
+                const bool paused = held.paused && held.landing == 0;
+                if (held.paused && held.landing > 0)
+                    --held.landing;
                 row.insert(QStringLiteral("state"),
-                           checking      ? QStringLiteral("Checking")
-                           : held.paused ? QStringLiteral("Paused")
-                           : finished    ? QStringLiteral("Seeding")
-                                         : QStringLiteral("Downloading"));
+                           !held.state.isEmpty() ? held.state
+                           : checking            ? QStringLiteral("Checking")
+                           : paused              ? QStringLiteral("Paused")
+                           : finished            ? QStringLiteral("Seeding")
+                                                 : QStringLiteral("Downloading"));
+            }
+            if (held.counted) {
+                // As a daemon just after them: all_time_download follows a second later
+                // (research/409-link-names).
+                const QHash<QString, int> counters{
+                    {QStringLiteral("total_done"), held.done},
+                    {QStringLiteral("total_payload_download"), held.payload},
+                    {QStringLiteral("all_time_download"), 0}};
+                for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+                    if (keys.contains(it.key()))
+                        row.insert(it.key(), it.value());
+                }
             }
             if (keys.contains(QStringLiteral("is_finished")))
                 row.insert(QStringLiteral("is_finished"), finished);
@@ -405,6 +442,7 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
             held.paused = false;
         } else if (method == QLatin1String("core.pause_torrents")) {
             held.paused = true;
+            held.payload += std::exchange(held.late, 0);
         } else if (method == QLatin1String("core.set_torrent_options")) {
             const QJsonObject set = params.at(1).toObject();
             if (set.contains(QStringLiteral("file_priorities")))
@@ -1129,6 +1167,156 @@ void TestDelugeTorrentsImport::aLinkWaitsInTheJournalAndIsFinishedLater()
     later = finishLinks(o);
     QVERIFY(later.complete);
     QCOMPARE(later.linksWaiting, 0);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+Import::Options TestDelugeTorrentsImport::runningLink()
+{
+    TorrentRecord link = linkRecord();
+    link.renamed = {{0, QStringLiteral("it/a.bin"), QStringLiteral("it/A renamed.bin")}};
+    TorrentsBackup::Contents contents = write({link}, {});
+    contents.records[0] = link;            // its renames only a record made in memory has
+    m_incomplete = QStringList{kLinkHash}; // so only the person's start starts it again
+    const Import::Options o = options();
+    if (run(contents, Import::plan(contents, {}), o).linksWaiting != 1)
+        qFatal("the link was not added");
+    Held &held = m_held[kLinkHash];
+    held.files = QStringList{"it/a.bin", "it/b.bin"};
+    held.priorities = QJsonArray{4, 4};
+    held.paused = false;
+    m_daemon->calls.clear();
+    return o;
+}
+
+void TestDelugeTorrentsImport::aRunningLinksNamesWaitForAPause_data()
+{
+    QTest::addColumn<QString>("what");
+    QTest::addColumn<bool>("seen");
+    QTest::addColumn<QStringList>("asked");
+    const QStringList renamed{
+        "core.pause_torrents", "core.rename_files", "core.force_recheck", "core.resume_torrents"};
+    const QStringList refused{"core.pause_torrents", "core.force_recheck", "core.resume_torrents"};
+    const QStringList left{"core.force_recheck"}; // it goes on as it was
+    QTest::newRow("nothing downloaded") << "" << false << renamed;
+    QTest::newRow("queued") << "queued" << false << renamed;
+    QTest::newRow("downloaded already") << "payload" << false << left;
+    QTest::newRow("found on disk") << "done" << false << left;
+    QTest::newRow("it can't be told") << "uncounted" << false << left;
+    QTest::newRow("being checked") << "checking" << false << left;
+    QTest::newRow("bytes before the pause landed") << "late" << false << refused;
+    QTest::newRow("never seen paused") << "running" << false << refused;
+    // Where the disks are seen, they say whether a file would be replaced (C9).
+    QTest::newRow("downloaded, the disks seen") << "payload" << true << renamed;
+    // Stopped by the person: it stays so.
+    QTest::newRow("stopped, nothing downloaded")
+        << "stopped" << false << QStringList{"core.rename_files", "core.force_recheck"};
+    QTest::newRow("stopped, downloaded") << "stopped payload" << false << left;
+}
+
+// #409, C85 RC2: a link must run to get its details, and libtorrent before 2.0.12 puts a file it
+// renames over one of that name. So it is paused first, and renamed only if nothing of it was
+// downloaded; it runs again after, whatever its check found.
+void TestDelugeTorrentsImport::aRunningLinksNamesWaitForAPause()
+{
+    QFETCH(QString, what);
+    QFETCH(bool, seen);
+    QFETCH(QStringList, asked);
+    Import::Options o = runningLink();
+    if (seen)
+        o.localPathFor = [this](const QString &) { return m_dir.path(); };
+    Held &held = m_held[kLinkHash];
+    held.paused = what.startsWith(QLatin1String("stopped"));
+    const bool runs = !held.paused;
+    held.payload = what.contains(QLatin1String("payload")) ? 16384 : 0;
+    held.done = what == QLatin1String("done") ? 16384 : 0;
+    held.late = what == QLatin1String("late") ? 16384 : 0;
+    held.counted = what != QLatin1String("uncounted");
+    held.landing = !runs ? 0 : what == QLatin1String("running") ? -1 : 2;
+    if (what == QLatin1String("queued"))
+        m_asked[QStringLiteral("core.pause_torrents")] = [this] {
+            m_held[kLinkHash].state.clear();
+        };
+    if (what == QLatin1String("queued"))
+        held.state = QStringLiteral("Queued");
+    if (what == QLatin1String("checking"))
+        held.checks = 1;
+
+    const Import::Outcome outcome = finishLinks(o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(methodsFor(kLinkHash), asked);
+    const bool renames = asked.contains(QLatin1String("core.rename_files"));
+    QCOMPARE(m_held.value(kLinkHash).files.at(0),
+             renames ? QStringLiteral("it/A renamed.bin") : QStringLiteral("it/a.bin"));
+    QCOMPARE(outcome.refused, renames ? QStringList() : QStringList{linkRecord().name});
+    QCOMPARE(m_held.value(kLinkHash).paused, !runs);
+    QCOMPARE(outcome.finished, 1);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestDelugeTorrentsImport::aLinkStoppedForItsNamesStartsAfterAQuit_data()
+{
+    QTest::addColumn<QString>("at");
+    for (const char *at : {"core.pause_torrents", "core.rename_files", "core.force_recheck"})
+        QTest::newRow(at) << at;
+}
+
+// The journal says that omaseed stopped it, before the pause is sent: a quit or a switch from
+// there on leaves it to the next look, which names it, checks it and starts it.
+void TestDelugeTorrentsImport::aLinkStoppedForItsNamesStartsAfterAQuit()
+{
+    QFETCH(QString, at);
+    const Import::Options o = runningLink();
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_asked[at] = [&import] { import.cancel(); };
+        import.finishLinks(o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+        QVERIFY(finished.at(0).at(0).value<Import::Outcome>().cancelled);
+    }
+    QVERIFY(m_held.value(kLinkHash).paused);
+    QCOMPARE(Import::linksWaiting(o.journalPath), 1);
+
+    const Import::Outcome outcome = finishLinks(o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(m_held.value(kLinkHash).files.at(0), QStringLiteral("it/A renamed.bin"));
+    QVERIFY(!m_held.value(kLinkHash).paused);
+    QCOMPARE(outcome.refused, QStringList());
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestDelugeTorrentsImport::aLinkThePersonStopsMeanwhileStaysStopped_data()
+{
+    QTest::addColumn<bool>("cut");
+    QTest::newRow("during the look") << false;
+    QTest::newRow("between two looks") << true;
+}
+
+void TestDelugeTorrentsImport::aLinkThePersonStopsMeanwhileStaysStopped()
+{
+    QFETCH(bool, cut);
+    const Import::Options o = runningLink();
+    m_held[kLinkHash].complete = true; // even whole
+    {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_asked[QStringLiteral("core.force_recheck")] = [&] {
+            QCOMPARE(Import::linksStopped(o.journalPath), 1);
+            if (cut)
+                import.cancel();
+            else
+                import.noteStopped({kLinkHash});
+        };
+        import.finishLinks(o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+    }
+    if (cut) {
+        Import::noteStopped(o.journalPath, {kLinkHash});
+        QCOMPARE(Import::linksStopped(o.journalPath), 0);
+        QVERIFY(finishLinks(o).complete);
+    }
+    QVERIFY(!methodsFor(kLinkHash).contains(QLatin1String("core.resume_torrents")));
+    QVERIFY(m_held.value(kLinkHash).paused);
     QVERIFY(!QFile::exists(o.journalPath));
 }
 

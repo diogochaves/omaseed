@@ -18,6 +18,7 @@
 // off no label is set: the sheet says so before and the result after.
 #include "ui/app/App.hpp"
 
+#include "core/CheckedStart.hpp"
 #include "core/Format.hpp"
 #include "core/LibraryCrossing.hpp"
 #include "core/OmaseedBackup.hpp"
@@ -1416,6 +1417,8 @@ void App::applyTorrentsImport(const QVariantMap &choice)
         m_torrentsFile.reset();
         // Its links wait a full interval from here: their details can't be there yet.
         m_linksAsked.start();
+        if (!session.over())
+            awaitLinkDetails(TorrentsImport::Journal::pathFor(m_server.id));
         Q_EMIT torrentsImportFinished(text,
                                       o.complete && o.errors.isEmpty() && o.refused.isEmpty() &&
                                           o.misplaced.isEmpty() && o.shortHybrids.isEmpty());
@@ -1458,7 +1461,14 @@ void App::finishImportedLinks()
     if (!m_torrentsRunning.isEmpty() || m_linksFinisher || m_delugeLinksFinisher ||
         m_qbtLinksFinisher)
         return;
-    if (m_linksAsked.isValid() && m_linksAsked.durationElapsed() < m_linksInterval)
+    // #409: a Deluge's link runs on once it has its details, and what it downloads costs it its
+    // names. Asked for once: what that look leaves waits for the interval.
+    const bool arrived =
+        std::any_of(m_linksAwaited.cbegin(), m_linksAwaited.cend(), [this](const QString &hash) {
+            const int row = m_engine->torrents()->indexOfHash(hash);
+            return row >= 0 && m_engine->torrents()->torrentAt(row).totalSize >= 0;
+        });
+    if (!arrived && m_linksAsked.isValid() && m_linksAsked.durationElapsed() < m_linksInterval)
         return;
     m_linksAsked.start();
     const QString journal = TorrentsImport::Journal::pathFor(m_server.id);
@@ -1495,6 +1505,20 @@ void App::finishImportedLinks()
     finishLinksIn(journal);
 }
 
+void App::awaitLinkDetails(const QString &journal)
+{
+    m_linksAwaited.clear();
+    if (delugeEngine() == nullptr)
+        return;
+    const QHash<QString, QJsonObject> links = TorrentsImport::Journal::load(journal).links;
+    for (const QJsonObject &entry : links) {
+        const QString hash = entry.value(QLatin1String("hash")).toString();
+        const int row = m_engine->torrents()->indexOfHash(hash);
+        if (row < 0 || m_engine->torrents()->torrentAt(row).totalSize < 0)
+            m_linksAwaited.insert(hash);
+    }
+}
+
 void App::finishLinksIn(const QString &journal)
 {
     TransmissionEngine *transmission = transmissionEngine();
@@ -1509,10 +1533,18 @@ void App::finishLinksIn(const QString &journal)
     options.localPathFor = [this](const QString &serverPath) {
         return m_freeSpace.localPathFor(serverPath);
     };
+    options.startAgain = [this](const QString &hash) { m_checkedStart->startAgain({hash}); };
     // One finisher, whichever engine's; `held` is the member that keeps it.
     const auto run = [this, options](auto *finisher, auto *held) {
         using Importer = std::remove_pointer_t<decltype(finisher)>;
         *held = finisher;
+        connect(finisher,
+                &Importer::finished,
+                this,
+                [this, journal = options.journalPath, session = m_sessions.current()]() {
+                    if (!session.over())
+                        awaitLinkDetails(journal);
+                });
         connect(finisher,
                 &Importer::finished,
                 this,

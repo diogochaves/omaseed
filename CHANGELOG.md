@@ -9,6 +9,10 @@ before it will tag a release.
 
 ### Fixed
 
+- A library imported into a Deluge whose disks omaseed can't see could put a half-downloaded file in the
+  place of a whole one: a link's files were renamed while it was downloading. omaseed now stops the
+  torrent as soon as its details arrive, renames its files only if nothing was downloaded yet, and
+  starts it again after its check. Otherwise the files keep their names, and the strip says so.
 - On Transmission, when omaseed can't see the server's disks, an agent's question to move torrents
   now says that a file already at the destination may be replaced, as the window's sheet does.
 - A server whose default drive is full no longer holds back a move that waits its turn, the loose

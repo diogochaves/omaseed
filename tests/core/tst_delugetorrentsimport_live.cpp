@@ -5,11 +5,11 @@
 // that record: once with its top folder and a file renamed, a skipped file, a label and
 // started (back at 100 % of what is wanted, seeding, labelled), once without its top folder
 // and stopped (100 %, paused: a recheck leaves a torrent paused); and a hybrid of one 16 KiB file
-// whose add was never answered, finished by the id Deluge gives it. The server's other torrents
-// are only read (they are "already there"); the test's own and its label are removed, with
-// more than a second between a removal and the next add of the same torrent. QSKIPs when
-// nothing listens on :8086 or DELUGE_TEST_PASS isn't in the environment
-// (set -a; . ~/.config/omaseed/dev.env; set +a).
+// whose add was never answered, finished by the id Deluge gives it; and its own torrent as a
+// running link, its details from scripts/dev/metadata-peer.py. The server's other torrents are only
+// read (they are "already there"); the test's own and its label are removed, with more than a
+// second between a removal and the next add of the same torrent. QSKIPs when nothing listens on
+// :8086 or DELUGE_TEST_PASS isn't in the environment (set -a; . ~/.config/omaseed/dev.env; set +a).
 
 #include "LiveServer.hpp"
 
@@ -28,9 +28,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QProcessEnvironment>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
@@ -85,6 +87,8 @@ private Q_SLOTS:
     void renamedWithASkippedFileComesBackSeedingAndLabelled();
     void withoutItsTopFolderComesBackPaused();
     void aHybridsUnansweredAddIsFinished();
+    void aRunningLinksNamesAreSentWithNothingDownloaded_data();
+    void aRunningLinksNamesAreSentWithNothingDownloaded();
 
 private:
     QJsonValue call(const QString &method, const QJsonArray &params = {});
@@ -492,6 +496,106 @@ void TestDelugeTorrentsImportLive::aHybridsUnansweredAddIsFinished()
             status({QStringLiteral("state")}).value(QStringLiteral("state")).toString();
         return state == QLatin1String("Seeding") || state == QLatin1String("Queued");
     }));
+}
+
+void TestDelugeTorrentsImportLive::aRunningLinksNamesAreSentWithNothingDownloaded_data()
+{
+    QTest::addColumn<bool>("found");
+    QTest::newRow("nothing of it there") << false;
+    QTest::newRow("a file found under its own name") << true;
+}
+
+// #409, C85 RC2, on a server whose disks this machine doesn't see: a link that runs, its details
+// just in, a whole file waiting under the name its first file is to have. With nothing downloaded
+// it is paused, renamed and takes that file; with some of it on disk no rename is sent. It runs
+// after.
+void TestDelugeTorrentsImportLive::aRunningLinksNamesAreSentWithNothingDownloaded()
+{
+    QFETCH(bool, found);
+    QTcpServer free;
+    QVERIFY(free.listen(QHostAddress::LocalHost));
+    const QString port = QString::number(free.serverPort());
+    free.close();
+    const QString torrent = m_dir.filePath(QStringLiteral("own.torrent"));
+    QFile file(torrent);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(m_torrent);
+    file.close();
+    QProcess peer;
+    peer.start(QStringLiteral("/usr/bin/python3"),
+               {QStringLiteral("-I"),
+                QStringLiteral(OMASEED_FIXTURES_DIR "/../../scripts/dev/metadata-peer.py"),
+                torrent,
+                port});
+    const auto stop = qScopeGuard([&peer] {
+        peer.kill();
+        peer.waitForFinished();
+    });
+    QVERIFY(peer.waitForReadyRead(10000));
+    const QString magnet = QString::fromUtf8(peer.readAll()).trimmed();
+
+    const QString named = kTop + QStringLiteral("/A named.bin");
+    const QString data =
+        dataUnder(found ? QStringLiteral("link-found") : QStringLiteral("link"), {named});
+    if (found) {
+        QVERIFY(
+            QFile::copy(data + QLatin1Char('/') + named, data + QLatin1Char('/') + m_names.at(0)));
+    }
+    TorrentRecord r = record(data);
+    r.renamed = {{0, m_names.at(0), named}};
+    Import::Options options;
+    options.journalPath = m_dir.filePath(QStringLiteral("imports/link.json"));
+    options.pollMs = 100;
+    Import::Journal journal;
+    journal.links.insert(r.id,
+                         {{QStringLiteral("stage"), QStringLiteral("link")},
+                          {QStringLiteral("hash"), m_hash},
+                          {QStringLiteral("savePath"), data},
+                          {QStringLiteral("record"), r.toJson()}});
+    QVERIFY(journal.save(options.journalPath));
+
+    // As the person started it.
+    call(QStringLiteral("core.add_torrent_magnet"),
+         {magnet, QJsonObject{{QStringLiteral("download_location"), data}}});
+    // Deluge's add doesn't take the magnet's own peer.
+    call(QStringLiteral("core.connect_peer"), {m_hash, QStringLiteral("127.0.0.1"), port.toInt()});
+    QVERIFY(waitFor([this] {
+        return !status({QStringLiteral("files")})
+                    .value(QStringLiteral("files"))
+                    .toArray()
+                    .isEmpty();
+    }));
+    const auto is = [this](const QString &state) {
+        return status({QStringLiteral("state")}).value(QStringLiteral("state")).toString() == state;
+    };
+    QVERIFY(waitFor([&is] { return is(QStringLiteral("Downloading")); }));
+    Import finisher(m_engine.get());
+    QSignalSpy finished(&finisher, &Import::finished);
+    finisher.finishLinks(options);
+    QVERIFY(finished.wait(60000));
+    const auto outcome = finished.at(0).at(0).value<Import::Outcome>();
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.finished, 1);
+    QCOMPARE(outcome.refused, found ? QStringList{r.name} : QStringList());
+    QCOMPARE(outcome.misplaced, QStringList());
+
+    const QJsonArray files =
+        status({QStringLiteral("files")}).value(QStringLiteral("files")).toArray();
+    QCOMPARE(files.at(0).toObject().value(QStringLiteral("path")).toString(),
+             found ? m_names.at(0) : named);
+    // Its check reads that file, whichever name it has.
+    QVERIFY(waitFor([this] {
+        return status({QStringLiteral("file_progress")})
+                   .value(QStringLiteral("file_progress"))
+                   .toArray()
+                   .at(0)
+                   .toDouble() == 1.0;
+    }));
+    QVERIFY(waitFor([&is] { return is(QStringLiteral("Downloading")); }));
+    QFile whole(data + QLatin1Char('/') + named);
+    QVERIFY(whole.open(QIODevice::ReadOnly));
+    QVERIFY(whole.readAll() == contentOf(0, kSizes.at(0)));
+    removeOwn();
 }
 
 QTEST_GUILESS_MAIN(TestDelugeTorrentsImportLive)

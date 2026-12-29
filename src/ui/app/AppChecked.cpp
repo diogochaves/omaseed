@@ -10,6 +10,8 @@
 #include "core/StateFile.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/TorrentStory.hpp"
+#include "core/engines/deluge/DelugeTorrentsImport.hpp"
+#include "core/engines/qbt/TorrentsImport.hpp"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -327,6 +329,11 @@ void App::staysStopped(const QStringList &hashes)
 {
     m_checkedStart->drop(hashes);
     m_checkedStart->leave(m_move->noteStopped(hashes));
+    // #409: a link stopped for its names, by the look under way or one that was cut off.
+    if (m_delugeLinksFinisher)
+        m_delugeLinksFinisher->noteStopped(hashes);
+    else if (delugeEngine() != nullptr)
+        DelugeTorrentsImport::noteStopped(TorrentsImport::Journal::pathFor(m_server.id), hashes);
 }
 
 void App::runsAgain(const QStringList &hashes)
@@ -345,7 +352,8 @@ void App::sayLeftStopped(const QString &id, const QString &name)
     }
     if (m_server.id == id)
         m_stoppedUnder.clear();
-    if (const int left = m_checkedStart->forgetServer(id); left > 0)
+    const int links = DelugeTorrentsImport::linksStopped(TorrentsImport::Journal::pathFor(id));
+    if (const int left = m_checkedStart->forgetServer(id) + links; left > 0)
         sayCutOff(tr("%n torrents stopped for their check stay stopped", "", left),
                   tr("%1 was removed").arg(name));
 }

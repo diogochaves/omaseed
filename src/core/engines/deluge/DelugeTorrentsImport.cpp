@@ -25,6 +25,7 @@ const QString kStageLink = QStringLiteral("link");
 const QString kStageAdded = QStringLiteral("added");
 const QString kStageCheck = QStringLiteral("check");
 const QString kStageHold = QStringLiteral("hold");
+const QString kRan = QStringLiteral("ran"); ///< a link stopped for its names; false: stays so
 
 QString text(const QJsonObject &json, const char *name)
 {
@@ -41,6 +42,44 @@ bool isChecking(const QJsonObject &torrent)
 bool isComplete(const QJsonObject &torrent)
 {
     return torrent.value(QLatin1String("is_finished")).toBool();
+}
+
+/// What says whether anything of a torrent was downloaded.
+const QStringList kCounters{QStringLiteral("total_done"),
+                            QStringLiteral("total_payload_download"),
+                            QStringLiteral("all_time_download")};
+
+/// Nothing of it was downloaded, nor found on disk. No counter is enough alone
+/// (research/409-link-names): all_time_download is a second late, for good when a pause comes
+/// first; total_payload_download begins again with the daemon; total_done drops an unfinished
+/// piece at a recheck. One not told is not nothing.
+bool nothingDownloaded(const QJsonObject &torrent)
+{
+    return std::all_of(kCounters.cbegin(), kCounters.cend(), [&torrent](const QString &counter) {
+        const QJsonValue value = torrent.value(counter);
+        return value.isDouble() && value.toDouble() == 0;
+    });
+}
+
+/// It was to run. A check hides whether it was: Deluge runs a paused one to check it.
+bool wasToRun(const QString &state)
+{
+    return state == QLatin1String("Downloading") || state == QLatin1String("Seeding") ||
+           state == QLatin1String("Queued");
+}
+
+/// `hashes` stay stopped: true when `journal` had one of them to start again.
+bool forgetRan(TorrentsImportPlan::Journal &journal, const QStringList &hashes)
+{
+    bool any = false;
+    for (QJsonObject &entry : journal.links) {
+        if (!entry.value(kRan).toBool() ||
+            !hashes.contains(text(entry, "hash"), Qt::CaseInsensitive))
+            continue;
+        entry.insert(kRan, false);
+        any = true;
+    }
+    return any;
 }
 
 /// core.get_torrents_status for `ids`: an answer keyed by id, none for one that is gone.
@@ -227,6 +266,33 @@ int DelugeTorrentsImport::linksWaiting(const QString &journalPath)
     return int(Journal::load(journalPath).links.size());
 }
 
+int DelugeTorrentsImport::linksStopped(const QString &journalPath)
+{
+    const QHash<QString, QJsonObject> links = Journal::load(journalPath).links;
+    return int(std::count_if(links.cbegin(), links.cend(), [](const QJsonObject &entry) {
+        return entry.value(kRan).toBool();
+    }));
+}
+
+void DelugeTorrentsImport::noteStopped(const QString &journalPath, const QStringList &hashes)
+{
+    Journal journal = Journal::load(journalPath);
+    if (forgetRan(journal, hashes) && !journal.save(journalPath))
+        qWarning("DelugeTorrentsImport: cannot write %s", qPrintable(journalPath));
+}
+
+void DelugeTorrentsImport::noteStopped(const QStringList &hashes)
+{
+    if (!m_busy)
+        return;
+    for (const QString &hash : hashes) {
+        m_stops.insert(hash.toLower());
+        m_ran.remove(hash.toLower());
+    }
+    if (forgetRan(m_journal, hashes))
+        saveJournal();
+}
+
 // ---- the run --------------------------------------------------------------------------------
 
 DelugeTorrentsImport::DelugeTorrentsImport(DelugeEngine *engine, QObject *parent)
@@ -259,6 +325,8 @@ void DelugeTorrentsImport::begin(const Options &options)
     m_seenChecking.clear();
     m_resumed.clear();
     m_running.clear();
+    m_ran.clear();
+    m_stops.clear();
     m_labels.clear();
     m_file.reset();
     m_quietPolls = 0;
@@ -411,7 +479,7 @@ DelugeTorrentsImport::Item DelugeTorrentsImport::itemFor(int index)
     return item;
 }
 
-QJsonObject DelugeTorrentsImport::linkEntry(const Item &item, const QString &stage)
+QJsonObject DelugeTorrentsImport::linkEntry(const Item &item, const QString &stage) const
 {
     // What finishLinks needs once the file is gone. The link itself and its trackers stay
     // out: a private tracker's announce URL carries a passkey, and the daemon has them.
@@ -419,10 +487,13 @@ QJsonObject DelugeTorrentsImport::linkEntry(const Item &item, const QString &sta
     kept.magnet.clear(); // and so its layout and renames are written
     QJsonObject record = kept.toJson();
     record.remove(QStringLiteral("trackers"));
-    return {{QStringLiteral("stage"), stage},
-            {QStringLiteral("hash"), item.hash},
-            {QStringLiteral("savePath"), item.savePath},
-            {QStringLiteral("record"), record}};
+    QJsonObject entry{{QStringLiteral("stage"), stage},
+                      {QStringLiteral("hash"), item.hash},
+                      {QStringLiteral("savePath"), item.savePath},
+                      {QStringLiteral("record"), record}};
+    if (m_ran.contains(item.hash) || m_stops.contains(item.hash))
+        entry.insert(kRan, m_ran.contains(item.hash));
+    return entry;
 }
 
 void DelugeTorrentsImport::next()
@@ -780,6 +851,63 @@ void DelugeTorrentsImport::misplace(Item &item)
         m_outcome.misplaced.append(item.record.name);
 }
 
+void DelugeTorrentsImport::stopForNames(const std::shared_ptr<Item> &item,
+                                        std::function<void()> then)
+{
+    if (!wasToRun(item->state)) {
+        if (item->state == QLatin1String("Paused"))
+            return awaitStopped(item, 0, then); // as it is now
+        item->untouched = false; // what a check under way has read so far says nothing
+        return then();
+    }
+    if (!m_stops.contains(item->hash)) {
+        // Before it is sent: from here on it is omaseed that stopped it (DECISIONS C88 RU).
+        m_ran.insert(item->hash);
+        m_journal.links.insert(item->record.id, linkEntry(*item, kStageLink));
+        saveJournal();
+    }
+    const int generation = m_generation;
+    m_rpc->call(QStringLiteral("core.pause_torrents"), {QJsonValue(QJsonArray{item->hash})})
+        ->then(this, [this, item, then, generation](const Result<QJsonValue> &x) {
+            if (!live(generation))
+                return;
+            if (!x.isError())
+                return awaitStopped(item, 0, then);
+            item->untouched = false;
+            if (!failed(x.error(), QStringLiteral("stop")))
+                then();
+        });
+}
+
+void DelugeTorrentsImport::awaitStopped(const std::shared_ptr<Item> &item,
+                                        int polls,
+                                        std::function<void()> then)
+{
+    // Once it reads Paused its peers are gone, and what it says is from after them.
+    const int generation = m_generation;
+    m_rpc
+        ->call(QStringLiteral("core.get_torrents_status"),
+               statusOf({item->hash}, QStringList{QStringLiteral("state")} + kCounters),
+               Retry::OnTransient)
+        ->then(this, [=, this](const Result<QJsonValue> &x) {
+            if (!live(generation))
+                return;
+            if (x.isError())
+                return fail(x.error().toString());
+            const QList<QJsonObject> rows = DT::rows(x.value());
+            const QJsonObject row = rows.isEmpty() ? QJsonObject() : rows.constFirst();
+            const bool stopped = text(row, "state") == QLatin1String("Paused");
+            if (stopped || rows.isEmpty() || polls + 1 >= kRenamePolls) {
+                item->untouched = stopped && nothingDownloaded(row);
+                return then();
+            }
+            QTimer::singleShot(std::min(kRenamePollMs, m_options.pollMs), this, [=, this] {
+                if (live(generation))
+                    awaitStopped(item, polls + 1, then);
+            });
+        });
+}
+
 void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::function<void()> then)
 {
     if (!item->namesAsked)
@@ -811,17 +939,26 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
             return then(); // an earlier run did them
         // DECISIONS C9: both names on disk. Deluge would take the rename and the check
         // would then read the other file, so none of its renames is sent.
+        // #409: nor any of a link's that may have put a file there, where nobody here sees it.
         const QString local =
             m_options.localPathFor ? m_options.localPathFor(item->savePath) : QString();
-        for (qsizetype i = 0; i < current.size(); ++i) {
-            if (current.at(i) != wanted->at(i) &&
-                TorrentsImportPlan::renameWouldReplace(local, current.at(i), wanted->at(i))) {
-                item->keepStopped = true;
-                if (!m_outcome.refused.contains(r.name))
-                    m_outcome.refused.append(r.name);
-                return then();
+        const bool blind = item->link && local.isEmpty();
+        const auto replaces = [=] {
+            if (blind && !item->untouched)
+                return true;
+            for (qsizetype i = 0; i < current.size(); ++i) {
+                if (current.at(i) != wanted->at(i) &&
+                    TorrentsImportPlan::renameWouldReplace(local, current.at(i), wanted->at(i)))
+                    return true;
             }
-        }
+            return false;
+        };
+        const auto refuse = [this, item, then] {
+            item->keepStopped = true;
+            if (!m_outcome.refused.contains(item->record.name))
+                m_outcome.refused.append(item->record.name);
+            then();
+        };
         // Each rename is answered at once and done in the background: the next step waits
         // until the daemon's files say it.
         const auto sent = [this, item, generation](const QStringList &expected,
@@ -868,7 +1005,15 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
                         sent(*wanted, QStringLiteral("rename in %1").arg(item->record.name), go));
             });
         }
-        runSteps(steps, then);
+        if (replaces())
+            return refuse();
+        if (!item->link)
+            return runSteps(steps, then);
+        stopForNames(item, [this, steps, then, replaces, refuse] {
+            if (replaces())
+                return refuse();
+            runSteps(steps, then);
+        });
     };
     if (!item->current.isEmpty())
         return rename(item->current);
@@ -956,8 +1101,11 @@ void DelugeTorrentsImport::readLinks()
     QStringList hashes;
     for (const QJsonObject &entry : std::as_const(m_journal.links))
         hashes.append(text(entry, "hash"));
-    const QStringList keys{
-        QStringLiteral("files"), QStringLiteral("file_priorities"), QStringLiteral("is_finished")};
+    const QStringList keys = QStringList{QStringLiteral("files"),
+                                         QStringLiteral("file_priorities"),
+                                         QStringLiteral("is_finished"),
+                                         QStringLiteral("state")} +
+                             kCounters;
     const int generation = m_generation;
     m_rpc
         ->call(
@@ -982,6 +1130,8 @@ void DelugeTorrentsImport::readLinks()
                     continue;
                 }
                 const QString stage = text(entry, "stage");
+                if (entry.contains(kRan))
+                    (entry.value(kRan).toBool() ? m_ran : m_stops).insert(hash);
                 Item item;
                 item.record = *record;
                 item.hash = hash;
@@ -1006,6 +1156,8 @@ void DelugeTorrentsImport::readLinks()
                 item.current = fileNames(row);
                 if (item.current.isEmpty())
                     continue; // still waiting for its details
+                item.state = text(row, "state");
+                item.untouched = nothingDownloaded(row);
                 // Its priorities, unless it is finished and they would want a skipped file
                 // again (the header's trap), or they are the daemon's already.
                 const QJsonArray now = row.value(QLatin1String("file_priorities")).toArray();
@@ -1150,6 +1302,7 @@ void DelugeTorrentsImport::poll()
             QSet<QString> seen;
             QStringList toStart;
             QStringList toPause;
+            QStringList again;
             const auto forget = [this](const QString &hash) {
                 const Tracked tracked = m_byHash.value(hash);
                 if (tracked.link)
@@ -1177,8 +1330,14 @@ void DelugeTorrentsImport::poll()
                     continue;
                 m_checking.removeAll(hash);
                 const Tracked tracked = m_byHash.value(hash);
+                // #409: stopped here for its names. In error it wouldn't run.
+                if (m_ran.contains(hash) && text(t, "state") != QLatin1String("Error")) {
+                    (m_options.startAgain ? again : toStart).append(hash);
+                    continue;
+                }
                 // "Complete ones start", if they were started (DECISIONS C9, C40 X6).
-                if (complete && tracked.started && !tracked.keepStopped) {
+                if (complete && tracked.started && !tracked.keepStopped &&
+                    !m_stops.contains(hash)) {
                     toStart.append(hash); // the journal has it until its start is answered
                 } else if (m_resumed.contains(hash) &&
                            text(t, "state") != QLatin1String("Paused")) {
@@ -1198,6 +1357,11 @@ void DelugeTorrentsImport::poll()
                     forget(hash);
                     ++m_outcome.leftStopped;
                 }
+            }
+            for (const QString &hash : std::as_const(again)) {
+                m_options.startAgain(hash); // kept there before it leaves the journal
+                forget(hash);
+                ++m_outcome.started;
             }
             saveJournal();
             Q_EMIT progress(

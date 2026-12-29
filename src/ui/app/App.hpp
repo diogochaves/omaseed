@@ -2381,13 +2381,16 @@ public:
     /// docs/DECISIONS.md C40 X7: the links an import added to the Transmission or Deluge the
     /// app is on, finished from its journal once their details have arrived (their file choices and
     /// renames, their check). Looked at after a connect and then on a poll, never more often
-    /// than `setLinksInterval` (a minute) and never while an export or import runs; one
+    /// than `setLinksInterval` (a minute), but at once when a Deluge's link has its details (it
+    /// downloads from then on, #409), and never while an export or import runs; one
     /// outcome strip says how many were finished. First, a Transmission's "Add .part to
     /// unfinished files" a cut-off import left off is put back once nothing checks, and a
     /// strip says so (DECISIONS C64).
     void finishImportedLinks();
     /// finishImportedLinks' second half: the links waiting in `journal`, finished.
     void finishLinksIn(const QString &journal);
+    /// The links a Deluge's `journal` keeps whose details aren't in the list yet.
+    void awaitLinkDetails(const QString &journal);
     /// How long between two looks at the journal's links; a test shortens it.
     void setLinksInterval(std::chrono::milliseconds interval) { m_linksInterval = interval; }
     /// How often a Transmission export's name-back checks are polled (C66 PB2); 0 keeps the
@@ -2522,6 +2525,7 @@ private:
     QPointer<omaseed::core::TorrentsImport> m_qbtLinksFinisher;
     QElapsedTimer m_linksAsked; ///< when the journal's links were last looked at
     std::chrono::milliseconds m_linksInterval = std::chrono::minutes(1);
+    QSet<QString> m_linksAwaited; ///< awaitLinkDetails()
     std::optional<omaseed::core::TorrentsBackup::Contents> m_torrentsFile;
     omaseed::core::TorrentsImport::Plan m_torrentsPlan;
     /// Each .torrent's shape in the file read, by record id (C62 XC1, XC2, XC4): only into a

@@ -656,6 +656,7 @@ void App::applyServer(const Server &server)
         if (m_qbtLinksFinisher)
             m_qbtLinksFinisher->cancel();
         m_linksAsked.invalidate();
+        m_linksAwaited.clear();
     }
     m_server = server;
     m_hasServer = true;

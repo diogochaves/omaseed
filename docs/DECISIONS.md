@@ -4827,6 +4827,18 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 - **RC2** (#409; completes C74 IM6). A Deluge import's link is paused once its details arrive, and its
   renames are sent only if nothing was downloaded yet. Where that can't be known, C74 IM6's rule holds:
   the renames aren't sent, and the strip says so.
+  Built 2026-12-29 (measured: research/409-link-names). Assumed:
+  - "Nothing downloaded" is all three of Deluge's counters at 0 once it reads Paused, as each alone can miss
+    some. What was found on disk under the old names counts as downloaded. One being checked as its
+    details are read, a counter not told, or a pause not seen within 10 s is "can't be known".
+  - One that has downloaded by then isn't paused: its renames are refused as it runs. Where this machine sees
+    the disks every running one is paused, and C9's guard decides as before.
+  - omaseed looks as soon as the list shows a link's details, not at the minute's end: it runs meanwhile.
+  - It starts again after its check, whatever that found: the person had it running. The import's journal
+    says so before the pause is sent, over a quit or a switch; the start goes through `CheckedStart` (C88
+    RU), so a stop made in omaseed holds and a Pause Torrents is waited for.
+  - Not covered: a file under the old name with nothing of the torrent in it reads as nothing downloaded.
+    libtorrent 2.0.12 and later never renames over a file; an older one would.
 - **RC3** (#412; amends C75 ME6). On Transmission with its default folder missing, the names are checked at the
   destination itself where this machine sees that folder, for a new move and a queued one alike. Where it
   doesn't, both go, and the sheet and an agent's ask say that a file already there may be replaced.
