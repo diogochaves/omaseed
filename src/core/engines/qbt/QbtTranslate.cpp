@@ -657,6 +657,7 @@ EngineFeatures features(const QString &apiVersion)
     f.tempFolderPerAdd = true; // useDownloadPath, downloadPath (#271 (1), C47 I9)
     f.v2Only = true;           // libtorrent 2: a v2 hash (#147)
     f.v2OnlyFile = true;       // and a v2-only .torrent
+    f.repeatedPadding = true;
     f.peerControl = true;
     f.peerBan = true;
     f.webSeeds = true;

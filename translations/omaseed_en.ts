@@ -56,7 +56,15 @@
 <context>
     <name>AddSheet</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/AddSheet.qml" line="+136"/>
+        <location filename="../src/ui/qml/Views/AddSheet.qml" line="+147"/>
+        <source>%1 can&apos;t add %n of these</source>
+        <translation>
+            <numerusform>%1 can&apos;t add %n of these</numerusform>
+            <numerusform>%1 can&apos;t add %n of these</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
         <source>%1 can&apos;t add %n of these: they are known only by their v2 hash</source>
         <translation>
             <numerusform>%1 can&apos;t add %n of these: it is known only by its v2 hash</numerusform>
@@ -64,7 +72,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+352"/>
+        <location line="+360"/>
         <source>%n ticked · all already in the library</source>
         <translation>
             <numerusform>%n ticked · already in the library</numerusform>
@@ -72,7 +80,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+992"/>
+        <location line="+1004"/>
         <source>%n without a size yet</source>
         <translation>
             <numerusform>%n without a size yet</numerusform>
@@ -219,7 +227,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+7466"/>
+        <location filename="../src/ui/app/App.cpp" line="+5604"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -1524,8 +1532,8 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-6524"/>
-        <location line="+3290"/>
+        <location filename="../src/ui/app/App.cpp" line="-4693"/>
+        <location line="+1497"/>
         <location line="+35"/>
         <location line="+33"/>
         <location filename="../src/ui/app/AppServers.cpp" line="+406"/>
@@ -1536,7 +1544,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1087"/>
+        <location line="+1048"/>
         <source>%n files</source>
         <translation>
             <numerusform>%n file</numerusform>
@@ -1544,7 +1552,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1855"/>
+        <location line="+1856"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1627,7 +1635,7 @@
 <context>
     <name>omaseed::app::MoveController</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/MoveControllerSheet.cpp" line="+368"/>
+        <location filename="../src/ui/app/MoveControllerSheet.cpp" line="+369"/>
         <source>%1 and %n more</source>
         <translation>
             <numerusform>%1 and %n more</numerusform>

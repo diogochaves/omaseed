@@ -949,25 +949,11 @@ void TestAppTransmission::whatTransmissionLacksIsNotOffered()
                            "moveReplacesFile"})
         QVERIFY2(can.value(QString::fromLatin1(on)).toBool(), on);
     // …and what it lacks, hidden by the views that read these.
-    for (const char *off : {"categories",
-                            "firstLastPiece",
-                            "superSeeding",
-                            "autoManagement",
-                            "fetchMetadata",
-                            "addOptions",
-                            "v2Only",
-                            "v2OnlyFile",
-                            "peerControl",
-                            "editWebSeeds",
-                            "seedingTimeLimit",
-                            "engineLog",
-                            "qbtSettings",
-                            "rss",
-                            "addAgain",
-                            "search",
-                            "createTorrent",
-                            "moveProgress",
-                            "listFolders"})
+    for (const char *off :
+         {"categories",   "firstLastPiece",   "superSeeding",  "autoManagement",  "fetchMetadata",
+          "addOptions",   "v2Only",           "v2OnlyFile",    "repeatedPadding", "peerControl",
+          "editWebSeeds", "seedingTimeLimit", "engineLog",     "qbtSettings",     "rss",
+          "addAgain",     "search",           "createTorrent", "moveProgress",    "listFolders"})
         QVERIFY2(!can.value(QString::fromLatin1(off), true).toBool(), off);
     // docs/DECISIONS.md C40 X9: Backup is there for its export.
     QVERIFY(can.value(QStringLiteral("torrentsBackup")).toBool());

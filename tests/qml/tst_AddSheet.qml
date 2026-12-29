@@ -486,6 +486,54 @@ TestCase {
         verify(!deluge.v2OnlyRefused);
     }
 
+    // #408: Transmission counts padding as files and refuses two at one path (C62), so the sheet says it
+    // before the add, as it does for a v2-only one. The others take it.
+    function test_a_torrent_whose_padding_repeats_is_refused_by_transmission_alone() {
+        const file = testCase.fixturesFolder() + "/hybrid_repeated_padding.torrent";
+        const can = {
+            "v2Only": false,
+            "v2OnlyFile": false,
+            "repeatedPadding": false,
+            "fetchMetadata": false
+        };
+        const sheet = createTemporaryObject(addSheetComponent, testCase, {
+                                                "_can": can,
+                                                "engineName": "Transmission"
+                                            });
+        const added = createTemporaryObject(addSpy, testCase, {
+                                                "target": sheet
+                                            });
+        // One padding of each size: nothing repeats.
+        sheet.openWith(testCase.fixturesFolder() + "/multi_file_padded_v1.torrent", "drop");
+        tryVerify(() => sheet.addable !== null && sheet.addable.valid === true);
+        verify(!sheet.v2OnlyRefused);
+        sheet.dismiss();
+
+        sheet.openWith(file, "drop");
+        tryVerify(() => sheet.addable !== null && sheet.addable.valid === true);
+        verify(sheet.v2OnlyRefused);
+        compare(findChild(sheet, "addV2OnlyLine").text,
+                App.serverName + " (Transmission) can't add a torrent whose padding repeats a name");
+        compare(findChild(sheet, "addV2OnlyWhy").text,
+                "Transmission counts a torrent's padding as files, and refuses two with the same name. qBittorrent and Deluge take it.");
+        sheet.triggerPrimary();
+        compare(added.count, 0);
+
+        sheet.openWith(testCase.freshMagnet, "drop");
+        compare(sheet.batchMode, true);
+        tryVerify(() => sheet.batchRows.every(row => row.state === "ok"));
+        verify(sheet.v2OnlyRefused);
+        compare(findChild(sheet, "addV2OnlyLine").text, App.serverName + " (Transmission) can't add 1 of these");
+        compare(findChild(sheet, "addV2OnlyWhy").text,
+                "Transmission reads no v2-only torrent, nor one whose padding repeats a name. Take them out of the list to add the rest.");
+        sheet.dismiss();
+
+        const other = createTemporaryObject(addSheetComponent, testCase);
+        other.openWith(file, "drop");
+        tryVerify(() => other.addable !== null && other.addable.valid === true);
+        verify(!other.v2OnlyRefused);
+    }
+
     // qBittorrent takes a v2 hash (#147): no line.
     function test_a_v2_only_hash_goes_to_qbittorrent() {
         const sheet = createTemporaryObject(addSheetComponent, testCase);

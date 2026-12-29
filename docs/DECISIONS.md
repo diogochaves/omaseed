@@ -4730,6 +4730,11 @@ C25 K25 as C62 measured it: Transmission reads no v2-only torrent, so its file i
 sheet as its hash is; Deluge with libtorrent 2 takes the file and still refuses a v2 hash or magnet
 alone. Hence two feature flags, `v2Only` for a hash or a magnet and `v2OnlyFile` for a `.torrent`.
 
+*Completed (#408; assumed 2026-12-29).* The add sheet refuses beforehand, in the same red line, a
+`.torrent` whose padding repeats a name (`repeatedPadding`, Transmission alone: C62 XC1), a hybrid or not.
+In a list with one of these the line is the import's, for both kinds. A link's padding isn't known before
+the add: Transmission's own refusal says it.
+
 ## C81 — What an engine reads back wrong (#392, #391; assumed 2026-12-22, ruled 2026-12-29)
 
 - **RW1.** A list an engine can only write whole (Transmission's labels, Deluge's file priorities) is

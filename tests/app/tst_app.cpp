@@ -242,6 +242,7 @@ void TestApp::featuresFollowTheServersVersion()
                             "addOptions",
                             "v2Only",
                             "v2OnlyFile",
+                            "repeatedPadding",
                             "peerControl",
                             "editWebSeeds",
                             "seedingTimeLimit",

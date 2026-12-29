@@ -123,10 +123,12 @@ Sheet {
     /// C25 K25 (#147): the server's engine finds torrents by their v1 hash, so a torrent known
     /// only by its v2 one (a 64-character hash, a btmh-only magnet; on Transmission a v2-only
     /// .torrent too) can't be added there: a red line says so and the add is off. In a batch, the rows that are.
+    /// So with a .torrent whose padding repeats a name (C62, #408), which Transmission refuses too.
     readonly property var _v2OnlyRefused: {
         // A .torrent goes by itself (#390): Deluge takes a v2-only one, though not its hash (C62).
         const v2Only = map => map !== null && map !== undefined && map.valid === true
                        && (map.kind === "file" ? sheet._can.v2OnlyFile === false && map.v2Only === true
+                                                 || sheet._padsRefused(map)
                                                : sheet._can.v2Only === false && (map.infoHashV1 || "").length === 0
                                                  && (map.infoHashV2 || "").length > 0);
         if (sheet.batchMode)
@@ -134,13 +136,21 @@ Sheet {
         return v2Only(sheet.addable) ? [sheet.addable] : [];
     }
     readonly property bool v2OnlyRefused: sheet._v2OnlyRefused.length > 0
+    /// Refused for its padding, not for a v2 hash.
+    function _padsRefused(map: var): bool {
+        return sheet._can.repeatedPadding === false && map.padsRepeat === true;
+    }
     /// The red line's two parts: what can't be added, and why, with the way out.
     readonly property string v2OnlyHeadline: {
         const who = qsTr("%1 (%2)").arg(App.serverName).arg(sheet.engineName);
+        if (sheet.batchMode && sheet._v2OnlyRefused.some(map => sheet._padsRefused(map)))
+            return qsTr("%1 can't add %n of these", "", sheet._v2OnlyRefused.length).arg(who);
         if (sheet.batchMode)
             return qsTr("%1 can't add %n of these: they are known only by their v2 hash", "",
                         sheet._v2OnlyRefused.length).arg(who);
         const one = sheet._v2OnlyRefused.length > 0 ? sheet._v2OnlyRefused[0] : {};
+        if (sheet._padsRefused(one))
+            return qsTr("%1 can't add a torrent whose padding repeats a name").arg(who);
         if (one.kind === "file")
             return qsTr("%1 can't add a v2-only torrent").arg(who);
         if (one.bareHash === true)
@@ -149,8 +159,14 @@ Sheet {
     }
     readonly property string v2OnlyLine: {
         const one = !sheet.batchMode && sheet._v2OnlyRefused.length > 0 ? sheet._v2OnlyRefused[0] : {};
+        if (sheet.batchMode && sheet._v2OnlyRefused.some(map => sheet._padsRefused(map)))
+            return qsTr("%1 reads no v2-only torrent, nor one whose padding repeats a name. Take them out of the list to add the rest.").arg(
+                        sheet.engineName);
         if (sheet.batchMode)
             return qsTr("%1 finds torrents by their v1 hash. Take them out of the list to add the rest.").arg(
+                        sheet.engineName);
+        if (sheet._padsRefused(one))
+            return qsTr("%1 counts a torrent's padding as files, and refuses two with the same name. qBittorrent and Deluge take it.").arg(
                         sheet.engineName);
         if (one.kind === "file")
             return qsTr("%1 finds torrents by their v1 hash, and this .torrent has none: a hybrid torrent's has both.").arg(

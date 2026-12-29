@@ -12,6 +12,7 @@
 #include "core/ProgramCheck.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/TorrentFolderScan.hpp"
+#include "core/TorrentShapes.hpp"
 #include "core/engines/qbt/QbtEngine.hpp"
 #include "core/engines/qbt/QbtTranslate.hpp"
 #include "integration/Xdg.hpp"
@@ -233,6 +234,7 @@ QVariantMap App::torrentFileMap(const QString &token,
     map[QStringLiteral("infoHashV2")] = parsed.infoHashV2;
     // Its v1 hash above is only the info's SHA-1, which finds nothing.
     map[QStringLiteral("v2Only")] = parsed.isV2Only();
+    map[QStringLiteral("padsRepeat")] = TorrentShapes::of(parsed).padsRepeat;
     map[QStringLiteral("fileCount")] = int(parsed.files.size());
     // DECISIONS C57 AX11: a batch row marks "a program inside" when AX2 would speak, every
     // file ticked as the add window opens them (AX4).

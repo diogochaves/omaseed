@@ -795,6 +795,7 @@ void TestTransmissionTranslate::featuresFollowBoard47()
                            f.addOptions,
                            f.v2Only,
                            f.v2OnlyFile,
+                           f.repeatedPadding,
                            f.peerControl,
                            f.editWebSeeds,
                            f.engineLog,

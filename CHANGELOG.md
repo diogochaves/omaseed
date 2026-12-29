@@ -75,6 +75,8 @@ before it will tag a release.
 - On Transmission and Deluge, a link to a `.torrent` that went in with several others, one of them refused,
   stayed in the add sheet's list and was sent again with the next add. It is now "in the library · left
   out", and a refused link is named.
+- On Transmission, the add sheet now says before the add that a `.torrent` whose padding repeats a name
+  can't be added there, as it does for a v2-only one. It was sent, and Transmission refused it.
 - An add cut off by a switch to another server said "POST torrents/add: cancelled", or nothing with the
   sheet open. It now says that the torrent may not have been added, and why, and the sheet keeps saying it
   after the switch. So does an add that was still waiting for its file list.

@@ -1048,6 +1048,7 @@ EngineFeatures features(const ServerInfo &, bool labelPlugin)
     f.tempFolderPerAdd = true;   // #271 (4), C47 I9: download_location, move_completed
     f.v2Only = false;            // G, K25: magnets need btih
     f.v2OnlyFile = true;         // C62: libtorrent 2 takes the file
+    f.repeatedPadding = true;    // C62
     f.renameOnDisk = false;      // G, K28: the name shown only
     f.moveProgress = true;       // E, K21: its own % while Moving
     f.moveStopsOnFailure = true; // E, F: Error with its words, paused

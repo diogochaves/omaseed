@@ -641,6 +641,7 @@ void TestDelugeTranslate::featuresAreDeluges()
     QVERIFY(!f.autoManagement);
     QVERIFY(f.fetchMetadata && f.addOptions && !f.addContentLayout && !f.v2Only);
     QVERIFY(f.v2OnlyFile); // C62, #390
+    QVERIFY(f.repeatedPadding);
     QVERIFY(!f.renameOnDisk);
     QVERIFY(f.moveProgress && f.moveStopsOnFailure && f.listFolders && f.roomOnServer);
     QVERIFY(!f.movesHoldAnswers && !f.moveReplacesFile);

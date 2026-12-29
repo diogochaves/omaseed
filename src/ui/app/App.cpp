@@ -4813,6 +4813,7 @@ QVariantMap App::featuresMap() const
         {QStringLiteral("addOptions"), f.addOptions},
         {QStringLiteral("v2Only"), f.v2Only},
         {QStringLiteral("v2OnlyFile"), f.v2OnlyFile},
+        {QStringLiteral("repeatedPadding"), f.repeatedPadding},
         {QStringLiteral("addContentLayout"), f.addContentLayout},
         {QStringLiteral("tempFolderPerAdd"), f.tempFolderPerAdd},
         {QStringLiteral("peerControl"), f.peerControl},

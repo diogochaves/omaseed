@@ -75,6 +75,9 @@ struct EngineFeatures
     bool v2Only = false;
     /// A v2-only .torrent can be added: not on Transmission, which reads none (C62, #390).
     bool v2OnlyFile = false;
+    /// A .torrent whose padding repeats a path can be added: not on Transmission, which counts
+    /// padding as files and refuses two at one path (C62, #408).
+    bool repeatedPadding = false;
     // Moves (board 47 §E, the engine matrix's §4.2; C25 K21–K23).
     /// The engine says how far one torrent's move is, wherever its disks are (Deluge's %).
     /// Without it, the growth probe measures the target when omaseed sees the disks (L10).

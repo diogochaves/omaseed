@@ -50,6 +50,16 @@
     "totalSize": 25000
   },
   {
+    "file": "hybrid_repeated_padding.torrent",
+    "infoHashV1": "e9b8da0cc59cd6e03789985a564138655842e8b4",
+    "infoHashV2": "8105195d5050ca65ff6696a54c5690d19ceefbbf6438f1a8d1c9913aec3cb32b",
+    "isPrivate": false,
+    "metaVersion": 2,
+    "name": "Twice Padded",
+    "pieceLength": 16384,
+    "totalSize": 45000
+  },
+  {
     "file": "open_movies_v1.torrent",
     "infoHashV1": "429d28a2cdae51f937735430e0a88cec3ee76cbc",
     "infoHashV2": "",

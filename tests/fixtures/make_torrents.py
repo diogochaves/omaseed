@@ -177,6 +177,33 @@ def build_multi_file_padded_v1():
     return "multi_file_padded_v1.torrent", torrent
 
 
+def build_hybrid_repeated_padding():
+    """A hybrid's v1 half whose two paddings have one size, so one path: Transmission refuses it
+    ("duplicate path", C62), qBittorrent and Deluge take it. Its v2 half ("file tree") is left
+    out: only the padding is read here."""
+    piece_length = 16384
+    files = [
+        {"length": 20000, "path": ["one.bin"]},
+        {"attr": "p", "length": 12768, "path": [".pad", "12768"]},
+        {"length": 20000, "path": ["two.bin"]},
+        {"attr": "p", "length": 12768, "path": [".pad", "12768"]},
+        {"length": 5000, "path": ["notes.txt"]},
+    ]
+    info = {
+        "name": "Twice Padded",
+        "piece length": piece_length,
+        "meta version": 2,
+        "pieces": fake_pieces(ceil_div(sum(f["length"] for f in files), piece_length), "twice-padded"),
+        "files": files,
+    }
+    torrent = {
+        "announce": "http://tracker.example.com/announce",
+        "creation date": FIXED_CREATION_DATE,
+        "info": info,
+    }
+    return "hybrid_repeated_padding.torrent", torrent
+
+
 def build_open_movies_v1():
     """The add sheet's file picker fixture (D1): a nested tree of a few folders, sizes in
     the gigabytes so the sheet's sizes read like a real library, and a big piece length so
@@ -278,6 +305,7 @@ def main():
         build_private_announce_list,
         build_v2_stub,
         build_multi_file_padded_v1,
+        build_hybrid_repeated_padding,
         build_open_movies_v1,
         build_nested_library_v1,
     ]
