@@ -171,6 +171,7 @@ public:
     /// MoveJob's, of the job that runs.
     QStringList stoppedToRun() const;
     QStringList noteStopped(const QStringList &hashes);
+    void noteStarted(const QStringList &hashes);
     /// DECISIONS C43 Y6 (#248): `hash`'s save path is omaseed's own move's to change: it is in
     /// the job that runs now (not a held summary, not a queued move), or a job with it ended
     /// within kOwnMoveSeconds. Either holds in the poll that shows the move land, whichever
@@ -517,7 +518,7 @@ private:
     QString engineName() const;
     void recheckNext();
     /// It is stopped, checked and started (when it `ran`) by Hooks::checks.
-    void recheckStopped(const QString &hash, bool ran);
+    void recheckStopped(const QString &hash, std::optional<bool> ran);
 
     QPointer<core::FolderModel> m_folders;
     Hooks m_hooks;

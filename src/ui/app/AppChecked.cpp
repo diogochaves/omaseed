@@ -144,11 +144,11 @@ bool App::startsOnceWhole(const QString &hash) const
 void App::askWhichRan(const QStringList &hashes,
                       const std::function<void(const Result<SyncEngine::Ran> &)> &done)
 {
-    // Pause Torrents stopped these, nobody else. And Transmission stops a torrent in error, but
-    // starts one that lost its files by itself after a check: there the error says it was to run.
+    // omaseed stopped these, nobody else. And Transmission stops a torrent in error, but starts one
+    // that lost its files by itself after a check: there the error says it was to run.
     QStringList known;
     for (const QString &hash : hashes) {
-        if (m_checkedStart->heldRunning(hash) ||
+        if (m_checkedStart->stoppedRunning(hash) ||
             (addEngine() == EngineKind::Transmission &&
              CheckReading::startsByItself(m_engine->torrents()->torrent(hash))))
             known << hash;
@@ -269,7 +269,7 @@ void App::recheckFailed(const QStringList &failed,
             const bool runs = ran.value().ran.contains(hash);
             m_checkedStart->add({hash},
                                 QString(),
-                                runs,
+                                ran.value().of(hash),
                                 runs && wasDownloading(m_engine->torrents()->torrent(hash)));
         }
         checkStopped(failed, ran.value().stopped, QString(), {}, answer);
@@ -308,7 +308,7 @@ bool App::locate(const QStringList &hashes, const QString &path, const AgentAct 
                         return;
                     }
                     for (const QString &hash : hashes)
-                        m_checkedStart->add({hash}, path, ran.value().ran.contains(hash), fills);
+                        m_checkedStart->add({hash}, path, ran.value().of(hash), fills);
                     checkStopped(
                         hashes,
                         ran.value().stopped,
@@ -328,6 +328,13 @@ void App::staysStopped(const QStringList &hashes)
 {
     m_checkedStart->drop(hashes);
     m_checkedStart->leave(m_move->noteStopped(hashes));
+}
+
+void App::runsAgain(const QStringList &hashes)
+{
+    m_engine->problems()->noteStarted(hashes); // DECISIONS C39
+    m_checkedStart->fill(hashes);
+    m_move->noteStarted(hashes);
 }
 
 void App::sayStaysStopped(const QString &hash, bool failed, int percent)

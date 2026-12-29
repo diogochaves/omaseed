@@ -3496,7 +3496,8 @@ private:
     omaseed::core::CheckedStart *m_checkedStart = nullptr;
     void setupCheckedStart();
     QSet<QString> m_stoppedUnder; ///< TorrentModel::stopsUnder() as last written
-    /// SyncEngine::askRan(), with those a pause stopped, and Transmission's that lost their files.
+    /// SyncEngine::askRan(), with those omaseed stopped itself, and Transmission's that lost their
+    /// files.
     void askWhichRan(
         const QStringList &hashes,
         const std::function<void(const omaseed::core::Result<omaseed::core::SyncEngine::Ran> &)>
@@ -3517,6 +3518,8 @@ private:
         const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
     /// A person stopped `hashes`: a check under way doesn't end in their start.
     void staysStopped(const QStringList &hashes);
+    /// A person started `hashes`: a check under way ends in their start.
+    void runsAgain(const QStringList &hashes);
     /// A check that didn't read `hash` whole, in its story and in the footer.
     void sayStaysStopped(const QString &hash, bool failed, int percent);
     // --- end #236/#248 -------------------------------------------------------------------------

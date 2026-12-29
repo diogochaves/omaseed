@@ -4,9 +4,9 @@
 // #415, #418).
 //
 // It starts one only when it knows that the torrent was running, or in error with nobody having
-// stopped it (SyncEngine::askRan); that a check read its files whole, or the person asked to fill
-// them in; that nobody stopped it since; and that no Pause holds it. Any of these not known, it
-// stays stopped, and ended() says so.
+// stopped it (SyncEngine::askRan); that a check read its files whole, or what they lack is to be
+// filled in; that nobody stopped it here since; and that no Pause holds it. Any of these not known,
+// it stays stopped, and ended() says so.
 //
 // So one pointed at files found elsewhere, and one in error or missing its files when it is
 // rechecked, is stopped, checked while stopped, and started at 100 %, or whatever it reads when it
@@ -19,9 +19,13 @@
 // add() is written into the store before the stop is sent, so a quit or a switch in between never
 // loses that omaseed stopped it: back at its server, it is checked again from the start (what
 // happened to the check meanwhile can't be told). go() follows the answers to the stop and the
-// re-point; from there each poll moves it on. A person's stop is drop(), or, sent from elsewhere,
-// a check that left early (CheckReading::noteCut); a person's start, which the engine may have
-// lost, is fill().
+// re-point; from there each poll moves it on. A person's stop is drop(); a person's start, which
+// the engine may have lost, is fill(). A stop sent from another client isn't told apart: cut, a
+// check reads short on qBittorrent and Deluge, and there it stays stopped; Transmission says
+// nothing of it, and the check is asked again (DECISIONS C88 RU 3).
+//
+// One that ends in error stays noted (Item::left): what stopped it was omaseed, so a later recheck
+// of it, its drive back, may start it (stoppedRunning).
 //
 // Pause Torrents (PauseHold) counts what waits here in what it holds, sends it no stop, and leaves
 // its start to this: once the hold is gone, and only once read. What isn't to start leaves the
@@ -44,6 +48,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <utility>
 
 namespace omaseed::core {
@@ -77,9 +82,9 @@ public:
     void setClock(std::function<QDateTime()> clock) { m_clock = std::move(clock); }
 
     /// `hashes` are about to be stopped, pointed at `to` ("" where they are) and checked.
-    /// `ran`: it starts once whole; else only what the check read is said. `fills`: it starts
-    /// whatever the check reads.
-    void add(const QStringList &hashes, const QString &to, bool ran, bool fills);
+    /// `ran`: it starts once whole; else, or not known, it stays stopped, which is said when it
+    /// isn't known. `fills`: it starts whatever the check reads.
+    void add(const QStringList &hashes, const QString &to, std::optional<bool> ran, bool fills);
     /// Their stop and re-point went out: checked from the next polls on. `stopped` false when the
     /// stop wasn't sent, or not answered: it is sent (again) first.
     void go(const QStringList &hashes, bool stopped = true);
@@ -96,13 +101,14 @@ public:
     void staysStopped(const QString &hash, int percent);
     /// They were asked to start: they do, whatever the check reads.
     void fill(const QStringList &hashes);
-    bool waits(const QString &hash) const { return m_items.contains(hash); }
+    bool waits(const QString &hash) const;
     /// Those that wait here for their start, not sent yet.
     QStringList starting() const;
-    /// Pause Torrents stopped it: it ran.
-    bool heldRunning(const QString &hash) const;
+    /// It ran, and it was omaseed that stopped it: for a check, its last one ended in error too, or
+    /// by Pause Torrents. That it is stopped says nothing of a person's stop.
+    bool stoppedRunning(const QString &hash) const;
     /// It waits, and is started once its files are read whole.
-    bool starts(const QString &hash) const { return m_items.value(hash).starts; }
+    bool starts(const QString &hash) const { return waits(hash) && m_items.value(hash).starts; }
 
     void onSynced(bool fullUpdate);
     void onRecheckResult(const QStringList &hashes, const ApiError &error);
@@ -132,8 +138,11 @@ private:
         bool fills = false;
         bool running = false;      ///< it ran, not in error: it may go on where it was
         bool whole = false;        ///< it may start: nothing is left to check
-        bool stopped = false;      ///< somebody stopped it during its check
+        bool unknown = false;      ///< whether it ran isn't known, which is said
         bool startsItself = false; ///< startThenStopRequested() is due
+        /// Over, in error: it doesn't wait, and only stoppedRunning() goes by it, for as long as
+        /// the error is there and no person stops it.
+        bool left = false;
 
         Stage stage = Stage::Held;
         bool restored = false;    ///< from the store: nothing is known of it since
@@ -146,7 +155,7 @@ private:
         bool readNothing = false; ///< a check that read 0 % was asked again
     };
     /// What the store keeps of an Item beside `to`.
-    static const std::array<std::pair<const char *, bool Item::*>, 6> kSaved;
+    static const std::array<std::pair<const char *, bool Item::*>, 7> kSaved;
     enum class Next { Wait, Check, Cycle, Start, Stop, Drop };
 
     QDateTime now() const;
@@ -154,6 +163,8 @@ private:
     void save();
     void remove(const QStringList &hashes);
     void start(const QStringList &hashes);
+    /// They are over and stay stopped: leave(), with those in error that ran noted (Item::left).
+    void end(const QStringList &hashes);
     bool held() const;
     Next begin(const QString &hash, Item &item, const Torrent &torrent);
     Next follow(const QString &hash, Item &item, bool fullUpdate, double reading);

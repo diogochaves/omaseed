@@ -23,10 +23,14 @@ constexpr int kStopsAgain = 3;
 /// Times a start is sent that the server refuses, and one is started and stopped (startsItself).
 constexpr int kMaxStarts = 3;
 
+bool inError(TorrentPhase phase)
+{
+    return phase == TorrentPhase::Errored || phase == TorrentPhase::Missing;
+}
+
 bool isStopped(TorrentPhase phase)
 {
-    return phase == TorrentPhase::Stopped || phase == TorrentPhase::Errored ||
-           phase == TorrentPhase::Missing;
+    return phase == TorrentPhase::Stopped || inError(phase);
 }
 
 int percentOf(double progress)
@@ -36,13 +40,14 @@ int percentOf(double progress)
 
 } // namespace
 
-const std::array<std::pair<const char *, bool CheckedStart::Item::*>, 6> CheckedStart::kSaved{{
+const std::array<std::pair<const char *, bool CheckedStart::Item::*>, 7> CheckedStart::kSaved{{
     {"starts", &Item::starts},
     {"fills", &Item::fills},
     {"running", &Item::running},
     {"whole", &Item::whole},
-    {"stopped", &Item::stopped},
+    {"unknown", &Item::unknown},
     {"startsItself", &Item::startsItself},
+    {"left", &Item::left},
 }};
 
 CheckedStart::CheckedStart(QObject *parent)
@@ -122,22 +127,32 @@ bool CheckedStart::held() const
     return !m_hold.isNull() && (m_hold->held() || m_hold->busy());
 }
 
-bool CheckedStart::heldRunning(const QString &hash) const
+bool CheckedStart::stoppedRunning(const QString &hash) const
 {
-    return !m_hold.isNull() && m_hold->hashes().contains(hash.toLower());
+    return m_items.value(hash).starts ||
+           (!m_hold.isNull() && m_hold->hashes().contains(hash.toLower()));
+}
+
+bool CheckedStart::waits(const QString &hash) const
+{
+    const auto it = m_items.constFind(hash);
+    return it != m_items.cend() && !it->left;
 }
 
 QStringList CheckedStart::starting() const
 {
     QStringList out;
     for (auto it = m_items.cbegin(); it != m_items.cend(); ++it) {
-        if (it->starts && it->stage != Stage::Starting)
+        if (it->starts && !it->left && it->stage != Stage::Starting)
             out << it.key();
     }
     return out;
 }
 
-void CheckedStart::add(const QStringList &hashes, const QString &to, bool ran, bool fills)
+void CheckedStart::add(const QStringList &hashes,
+                       const QString &to,
+                       std::optional<bool> ran,
+                       bool fills)
 {
     for (const QString &hash : hashes) {
         const Torrent torrent = m_torrents.isNull() ? Torrent() : m_torrents->torrent(hash);
@@ -145,9 +160,11 @@ void CheckedStart::add(const QStringList &hashes, const QString &to, bool ran, b
         const Item before = m_items.value(hash);
         Item item;
         item.to = to.isEmpty() ? QString() : SharedData::normalize(to);
-        item.starts = ran || fills || before.starts;
+        item.starts = ran.value_or(false) || fills || before.starts;
+        item.unknown = !ran && !item.starts;
         item.fills = fills;
-        item.running = before.running || (ran && !TorrentModel::hidesStop(torrent.status.phase));
+        item.running = before.running ||
+                       (ran.value_or(false) && !TorrentModel::hidesStop(torrent.status.phase));
         // Told now: once it is pointed at other files, its error no longer says it.
         item.startsItself = before.startsItself || CheckReading::startsByItself(torrent);
         m_items.insert(hash, item);
@@ -187,7 +204,7 @@ void CheckedStart::undo(const QStringList &hashes, bool stopped)
                 Q_EMIT ended(hash, Why::Errored, -1);
         }
     }
-    leave(left);
+    end(left);
     start(again);
 }
 
@@ -200,8 +217,28 @@ void CheckedStart::drop(const QStringList &hashes)
 
 void CheckedStart::staysStopped(const QString &hash, int percent)
 {
-    leave({hash});
+    m_items[hash].starts = percent < 0;
+    end({hash});
     Q_EMIT ended(hash, percent < 0 ? Why::Errored : Why::Short, percent);
+}
+
+void CheckedStart::end(const QStringList &hashes)
+{
+    for (const QString &hash : hashes) {
+        const auto it = m_items.find(hash);
+        if (it == m_items.end())
+            continue;
+        if (it->starts && !m_torrents.isNull() && inError(m_torrents->torrent(hash).status.phase)) {
+            Item kept;
+            kept.starts = kept.left = true;
+            *it = kept;
+        } else {
+            m_items.erase(it);
+        }
+    }
+    save();
+    if (!m_hold.isNull())
+        m_hold->release(hashes);
 }
 
 void CheckedStart::leave(const QStringList &hashes)
@@ -215,7 +252,8 @@ void CheckedStart::startAgain(const QStringList &hashes)
 {
     QStringList now;
     for (const QString &hash : hashes) {
-        if (const auto it = m_items.constFind(hash); it != m_items.cend() && !it->whole)
+        if (const auto it = m_items.constFind(hash);
+            it != m_items.cend() && !it->whole && !it->left)
             continue; // a check of its own is under way here: that one decides
         now << hash;
         Item item;
@@ -241,7 +279,7 @@ void CheckedStart::fill(const QStringList &hashes)
     for (const QString &hash : hashes) {
         if (const auto it = m_items.find(hash); it != m_items.end()) {
             it->starts = it->fills = it->running = true;
-            it->stopped = false;
+            it->unknown = false;
         }
     }
     save();
@@ -274,7 +312,7 @@ void CheckedStart::onStartResult(const QStringList &hashes, const ApiError &erro
         }
     }
     remove(over);
-    leave(refused);
+    end(refused);
 }
 
 void CheckedStart::onStartThenStopResult(const QStringList &hashes, const ApiError &error)
@@ -351,6 +389,9 @@ CheckedStart::follow(const QString &hash, Item &item, bool fullUpdate, double re
 {
     if (m_torrents->indexOfHash(hash) < 0)
         return Next::Drop; // removed: added again, it is another one's to start
+    if (item.left)         // until its error is gone: started, or checked by the person
+        return TorrentModel::hidesStop(m_torrents->torrent(hash).status.phase) ? Next::Wait
+                                                                               : Next::Drop;
     if (item.stage == Stage::Held || item.stage == Stage::Starting || item.stage == Stage::Cycling)
         return Next::Wait;
     const Torrent torrent = m_torrents->torrent(hash);
@@ -383,19 +424,16 @@ CheckedStart::follow(const QString &hash, Item &item, bool fullUpdate, double re
         }
         if (!item.checkSettled(at))
             return Next::Wait;
-        if (phase == TorrentPhase::Errored || phase == TorrentPhase::Missing) {
+        if (inError(phase)) {
             Q_EMIT ended(hash, Why::Errored, -1);
             return Next::Drop;
         }
-        const bool read = item.checkEnded(torrent, at);
-        if (!read && phase == TorrentPhase::Stopped)
-            item.noteCut(at);
-        if (item.halted() && item.starts) { // somebody stopped it: only what it reads is said
-            item.starts = item.fills = false;
-            item.stopped = true;
-        }
-        if (!read && !item.fills) {
-            if (item.checkAgain())
+        // Where its progress doesn't say that it was cut, its pace does, and it is asked again.
+        if (!item.fills && !CheckReading::progressIsRead(torrent) &&
+            !item.checkEnded(torrent, at)) {
+            const bool again = item.checkAgain();
+            item.checkPaceOld = true; // what it has read is in memory by now
+            if (again)
                 return Next::Check;
             Q_EMIT ended(hash, Why::NotEnded, -1);
             return isStopped(phase) ? Next::Drop : Next::Stop;
@@ -404,10 +442,11 @@ CheckedStart::follow(const QString &hash, Item &item, bool fullUpdate, double re
         // check reads nothing at all (research/415-point-in-error, `missing`).
         if (torrent.progress <= 0 && !std::exchange(item.readNothing, true))
             return Next::Check;
-        if ((torrent.progress < 1.0 && !item.fills) || item.stopped) {
+        const bool reads = item.fills || torrent.progress >= 1.0;
+        if (!reads || (item.unknown && isStopped(phase)))
             Q_EMIT ended(hash, Why::Short, percentOf(torrent.progress));
+        if (!reads)
             return isStopped(phase) ? Next::Drop : Next::Stop;
-        }
         if (!item.starts)
             return Next::Drop; // stopped by a person before all this
         item.whole = true;
@@ -469,7 +508,7 @@ void CheckedStart::onSynced(bool fullUpdate)
         }
     }
     remove(runs);
-    leave(stay);
+    end(stay);
     if (!stop.isEmpty())
         Q_EMIT stopRequested(stop);
     if (!cycle.isEmpty())

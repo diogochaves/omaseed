@@ -101,9 +101,7 @@ struct Qbt
         if (word == QLatin1String("stop")) {
             if (!stopped.contains(hash))
                 stopped << hash;
-            if (item.checks > 0)
-                item.progress = 1; // cut, it says what it said before (#379)
-            item.checks = 0;
+            item.checks = 0; // cut, it says less than 100 % (research/415-point-in-error, `cut`)
             item.stopAfter = false;
             if (!failed)
                 settle(hash);
@@ -336,6 +334,8 @@ private slots:
     void aStopThatARecheckHidHolds();
     void aStoppedOneBeingCheckedIsNotHeld();
     void aStopFromElsewhereDuringTheCheckHolds();
+    void aRecheckPressedTooEarlyIsNoPersonsStop_data();
+    void aRecheckPressedTooEarlyIsNoPersonsStop();
     void aRecheckAfterAMoveOutlivesAQuit();
     void aRecheckInErrorEnds_data();
     void aRecheckInErrorEnds();
@@ -770,7 +770,7 @@ void TestAppAgentLocate::aStoppedOneBeingCheckedIsNotHeld()
     QVERIFY(!m_app->pauseHold()->hashes().contains(kLantern));
 }
 
-// C88 PE1: a person stopped it in another client: the check is finished, and says what it read.
+// C88 RU 3: a person stopped it in another client: qBittorrent says how far it had read.
 void TestAppAgentLocate::aStopFromElsewhereDuringTheCheckHolds()
 {
     m_qbt.items[kLantern].slow = 0.01;
@@ -784,11 +784,58 @@ void TestAppAgentLocate::aStopFromElsewhereDuringTheCheckHolds()
                              5000);
     m_qbt.items[kLantern].slow = 0;
     m_qbt.act(QStringLiteral("stop"), kLantern);
+    const int percent = int(m_qbt.items.value(kLantern).progress * 100);
     QTRY_VERIFY_WITH_TIMEOUT(
-        story().contains(QStringLiteral("Checked 100 % in %1 | stays stopped").arg(found)), 8000);
+        story().contains(
+            QStringLiteral("Checked %1 % in %2 | stays stopped").arg(percent).arg(found)),
+        8000);
     QTest::qWait(500);
+    QCOMPARE(asked().count(QStringLiteral("recheck")), 1);
     QVERIFY(!asked().contains(QStringLiteral("start")));
-    QCOMPARE(m_qbt.items.value(kLantern).state, QStringLiteral("stoppedUP"));
+    QVERIFY(m_qbt.stopped.contains(kLantern));
+}
+
+void TestAppAgentLocate::aRecheckPressedTooEarlyIsNoPersonsStop_data()
+{
+    QTest::addColumn<bool>("quits");
+    QTest::addColumn<bool>("afterAMove");
+    QTest::newRow("") << false << false;
+    QTest::newRow("omaseed quit in between") << true << false;
+    QTest::newRow("the next one after a move") << false << true;
+}
+
+// C88 RU 1: its drive still away, the recheck ends in error, stopped by omaseed. The next one, the
+// drive back, starts it.
+void TestAppAgentLocate::aRecheckPressedTooEarlyIsNoPersonsStop()
+{
+    QFETCH(bool, quits);
+    QFETCH(bool, afterAMove);
+    using omaseed::core::TorrentPhase;
+    saveServer();
+    m_qbt.items[kLantern].state = QStringLiteral("error");
+    m_qbt.items[kLantern].unreadable = true;
+    start(false);
+    m_app->recheck({kLantern});
+    QTRY_VERIFY_WITH_TIMEOUT(
+        story().contains(
+            QStringLiteral("Couldn't be checked in %1 | stays stopped").arg(m_qbt.savePath)),
+        8000);
+    m_qbt.stopped << kLantern; // as one stopped again under its error
+    const auto known = [this]() { return m_app->engine()->torrents()->stoppedUnder(kLantern); };
+    QTRY_VERIFY(known().value_or(false));
+    if (quits) {
+        m_service.reset();
+        m_app.reset();
+        start(false);
+        QTRY_VERIFY(known().value_or(false));
+    }
+    m_qbt.items[kLantern].unreadable = false; // the drive is back
+    if (afterAMove)
+        m_app->move()->recheckListed(
+            {QVariantMap{{QStringLiteral("hash"), kLantern}, {QStringLiteral("starts"), true}}});
+    else
+        m_app->recheck({kLantern});
+    QTRY_COMPARE_WITH_TIMEOUT(m_qbt.items.value(kLantern).state, QStringLiteral("stalledUP"), 8000);
 }
 
 // C88 PE3: a recheck after a move stops one in error, as any other; so it is started after a quit.

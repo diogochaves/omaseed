@@ -41,7 +41,8 @@ class TestCheckedStart : public QObject
     CheckedStart *m_checks = nullptr;
     QDateTime m_now;
     PauseHold *m_pause = nullptr;
-    QStringList m_asked; ///< "stop", "recheck", "start", in the order asked
+    bool m_ownFigure = false; ///< Transmission: 100 % throughout, how far a check is said apart
+    QStringList m_asked;      ///< "stop", "recheck", "start", in the order asked
     QList<QPair<CheckedStart::Why, int>> m_ended;
 
     void make(const QJsonObject &store = {})
@@ -81,6 +82,20 @@ class TestCheckedStart : public QObject
                                    {QStringLiteral("size"), it->size},
                                    {QStringLiteral("progress"), it->progress}});
         qbtfeed::full(*m_model, out);
+        if (m_ownFigure) {
+            using namespace omaseed::core;
+            QList<TorrentPatch> own;
+            for (auto it = m_rows.cbegin(); it != m_rows.cend(); ++it) {
+                Torrent values;
+                values.hash = it.key();
+                values.progress = 1.0;
+                values.recheckProgress =
+                    it->state.startsWith(QLatin1String("checking")) ? it->progress : 0;
+                own << TorrentPatch::of(values, TorrentField::Progress)
+                    << TorrentPatch::of(values, TorrentField::RecheckProgress);
+            }
+            m_model->applyPartial(own, {});
+        }
         m_checks->onSynced(full);
     }
     void read(const QString &state, double progress)
@@ -116,6 +131,7 @@ private slots:
         m_rows = {{kHash, {QStringLiteral("error"), 0}}};
         m_pause = new PauseHold(this);
         m_pause->setServer(QStringLiteral("home"));
+        m_ownFigure = false;
         m_asked.clear();
         m_ended.clear();
         make();
@@ -173,6 +189,21 @@ private slots:
         QVERIFY(m_asked.isEmpty());
         QVERIFY(m_ended.isEmpty());
         QVERIFY(!m_checks->waits(kHash));
+    }
+
+    // Checked for the first time when it was first seen: nothing says that it ran.
+    void oneNotKnownToHaveRunStaysStoppedAndIsSaid()
+    {
+        m_checks->add({kHash}, QString(), std::nullopt, false);
+        QVERIFY(!m_checks->starts(kHash));
+        make(m_checks->store()); // after a quit too
+        for (int i = 0; i < 4; ++i)
+            poll(i == 0);
+        QCOMPARE(m_asked.last(), QStringLiteral("recheck"));
+        read(QStringLiteral("checkingUP"), 0.9);
+        read(QStringLiteral("stoppedUP"), 1);
+        QVERIFY(!m_asked.contains(QStringLiteral("start")));
+        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Short, 100)}));
     }
 
     void aStopOrAStartDuringTheCheckHolds()
@@ -245,6 +276,7 @@ private slots:
     // #379: a check cut far from its end leaves 100 % standing on Transmission.
     void aCutCheckProvesNothing()
     {
+        m_ownFigure = true;
         m_rows[kHash].size = 100LL << 30;
         point();
         for (int i = 0; i <= CheckReading::kCheckRepeats; ++i) {
@@ -370,34 +402,127 @@ private slots:
         QCOMPARE(m_asked, (QStringList{QStringLiteral("stop"), QStringLiteral("recheck")}));
     }
 
-    void aStopFromElsewhereHolds()
+    // Read at the disk's pace, then past files that aren't there in one step, as libtorrent does
+    // (research/415-point-in-error, `cut`): a download that lost its drive, or skips its last file.
+    void whatIsAbsentIsNoStop_data()
     {
-        m_rows[kHash].size = 100LL << 30;
-        point(true, true);
-        read(QStringLiteral("checkingUP"), 0.01);
-        read(QStringLiteral("checkingUP"), 0.02);
-        read(QStringLiteral("stoppedUP"), 1);
-        QCOMPARE(m_asked, QStringList{QStringLiteral("recheck")}); // finished, for its reading
-        read(QStringLiteral("checkingUP"), 0.9);
-        read(QStringLiteral("checkingUP"), 0.99);
-        read(QStringLiteral("stoppedUP"), 1);
-        QCOMPARE(m_asked.size(), 1);
-        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Short, 100)}));
+        QTest::addColumn<bool>("fills");
+        QTest::newRow("to fill") << true;
+        QTest::newRow("to be whole") << false;
+    }
+    void whatIsAbsentIsNoStop()
+    {
+        QFETCH(const bool, fills);
+        m_rows[kHash].size = 2LL << 30;
+        point(true, fills);
+        read(QStringLiteral("checkingDL"), 0.15);
+        read(QStringLiteral("checkingDL"), 0.3);
+        read(QStringLiteral("checkingDL"), 0.45);
+        read(QStringLiteral("stoppedDL"), 0.5);
+        QCOMPARE(m_asked, fills ? QStringList{QStringLiteral("start")} : QStringList());
+        decltype(m_ended) said;
+        if (!fills)
+            said << qMakePair(CheckedStart::Why::Short, 50);
+        QCOMPARE(m_ended, said);
     }
 
-    // Seen once, the next check's pace says that the first couldn't have ended.
-    void aStopSeenOnceHoldsToo()
+    // The rest of it was in memory: it ends faster than its pace says. On Transmission, where a cut
+    // check reads 100 % too (#379), it is read again, from memory by then.
+    void aWholeOneWhoseEndWasInMemoryIsStarted_data()
+    {
+        QTest::addColumn<bool>("transmission");
+        QTest::newRow("qBittorrent, Deluge") << false;
+        QTest::newRow("Transmission") << true;
+    }
+    void aWholeOneWhoseEndWasInMemoryIsStarted()
+    {
+        QFETCH(const bool, transmission);
+        m_ownFigure = transmission;
+        m_rows[kHash].size = 2LL << 30;
+        point();
+        for (double done : {0.15, 0.3, 0.45})
+            read(QStringLiteral("checkingUP"), done);
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked,
+                 QStringList{transmission ? QStringLiteral("recheck") : QStringLiteral("start")});
+        for (int i = 0; transmission && i < 40 && m_asked.last() != QLatin1String("start"); ++i)
+            read(QStringLiteral("stoppedUP"), 1); // each over between two polls
+        QCOMPARE(m_asked.last(), QStringLiteral("start"));
+        QVERIFY(m_ended.isEmpty());
+    }
+
+    // A stop sent from another client. Its files, read short, never run; Transmission says nothing
+    // of it, and what is asked again and reads whole runs (DECISIONS C88 RU 3).
+    void aStopFromElsewhereIsSeenAsAShortRead()
     {
         m_rows[kHash].size = 100LL << 30;
         point();
         read(QStringLiteral("checkingUP"), 0.01);
-        read(QStringLiteral("stoppedUP"), 1);
-        for (double done : {0.05, 0.25, 0.45, 0.65, 0.85, 0.96})
-            read(QStringLiteral("checkingUP"), done);
-        m_asked.clear();
-        poll(false, 1);
-        read(QStringLiteral("stoppedUP"), 1);
+        read(QStringLiteral("checkingUP"), 0.02);
+        read(QStringLiteral("stoppedDL"), 0.02);
         QVERIFY(m_asked.isEmpty());
+        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Short, 2)}));
+    }
+
+    // Transmission, stopped from another client, then started by the person during the next check.
+    void aStartAfterThatHolds()
+    {
+        m_ownFigure = true;
+        m_rows[kHash].size = 100LL << 30;
+        point();
+        read(QStringLiteral("checkingUP"), 0.01);
+        read(QStringLiteral("checkingUP"), 0.02);
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked, QStringList{QStringLiteral("recheck")});
+        m_checks->fill({kHash});
+        read(QStringLiteral("checkingUP"), 0.9);
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked.last(), QStringLiteral("start"));
+        QVERIFY(m_ended.isEmpty());
+    }
+
+    // Rechecked while its drive was still away: omaseed's own stop, under the error, isn't a
+    // person's, so the next recheck starts it. After a quit too, not once a person stopped it.
+    void oneLeftInErrorIsStillOmaseedsToStart_data()
+    {
+        QTest::addColumn<QString>("then");
+        QTest::newRow("") << QString();
+        QTest::newRow("omaseed quit in between") << QStringLiteral("quit");
+        QTest::newRow("a person stopped it") << QStringLiteral("stop");
+        QTest::newRow("started and stopped elsewhere") << QStringLiteral("elsewhere");
+    }
+    void oneLeftInErrorIsStillOmaseedsToStart()
+    {
+        QFETCH(const QString, then);
+        point();
+        read(QStringLiteral("checkingUP"), 0.3);
+        read(QStringLiteral("error"), 0);
+        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Errored, -1)}));
+        QVERIFY(!m_checks->waits(kHash));
+        QVERIFY(!m_checks->starts(kHash));
+        QVERIFY(m_checks->starting().isEmpty());
+        if (then == QLatin1String("quit")) {
+            make(m_checks->store());
+        } else if (then == QLatin1String("stop")) {
+            m_checks->drop({kHash});
+        } else if (then == QLatin1String("elsewhere")) {
+            read(QStringLiteral("stalledUP"), 1);
+            read(QStringLiteral("stoppedUP"), 1);
+            read(QStringLiteral("error"), 0);
+        }
+        for (int i = 0; i < 5; ++i)
+            poll();
+        QVERIFY(m_asked.isEmpty());
+
+        const bool ours = then.isEmpty() || then == QLatin1String("quit");
+        m_checks->add({kHash}, QString(), false, false); // the server says it is stopped
+        QCOMPARE(m_checks->starts(kHash), ours);
+        m_checks->go({kHash});
+        poll();
+        poll();
+        read(QStringLiteral("checkingUP"), 0.5);
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked.contains(QStringLiteral("start")), ours);
     }
 
     void aRemovedOneIsForgotten()

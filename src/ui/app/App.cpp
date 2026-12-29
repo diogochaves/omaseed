@@ -2499,8 +2499,7 @@ void App::stopStart(const QStringList &hashes)
         index >= 0 && startsOnToggle(m_engine->torrents()->torrent(hashes.constFirst()));
 
     if (stopped) {
-        m_engine->problems()->noteStarted(hashes); // DECISIONS C39
-        m_checkedStart->fill(hashes);
+        runsAgain(hashes);
     } else {
         staysStopped(hashes);
     }
@@ -2527,8 +2526,7 @@ bool App::startTorrents(const QStringList &hashes, const AgentAct &act)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("start"), hashes.size()) || !m_hasServer)
         return false;
     auto answer = tableAnswer(QStringLiteral("start"), hashes, QString(), 1, agentOrNone(act));
-    m_engine->problems()->noteStarted(hashes); // DECISIONS C39
-    m_checkedStart->fill(hashes);
+    runsAgain(hashes);
     m_client->start(hashes)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
@@ -2624,8 +2622,7 @@ bool App::retryTorrents(const QStringList &hashes, const AgentAct &act)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("retry"), hashes.size()) || !m_hasServer)
         return false;
     auto answer = tableAnswer(QStringLiteral("retry"), hashes, QString(), 1, agentOrNone(act));
-    m_engine->problems()->noteStarted(hashes); // DECISIONS C39
-    m_checkedStart->fill(hashes);
+    runsAgain(hashes);
     m_client->start(hashes)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())
@@ -2639,8 +2636,7 @@ void App::forceStart(const QStringList &hashes)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("forceStart"), hashes.size()) || !m_hasServer)
         return;
     auto answer = tableAnswer(QStringLiteral("forceStart"), hashes);
-    m_engine->problems()->noteStarted(hashes); // DECISIONS C39
-    m_checkedStart->fill(hashes);
+    runsAgain(hashes);
     m_client->setForceStart(hashes, true)->then(this, [this, answer](const Result<Done> &result) {
         answer(result);
         if (!result.isError())

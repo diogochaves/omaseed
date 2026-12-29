@@ -180,6 +180,13 @@ public:
         /// Stopped, by the engine's own record: a stop sent to one would change nothing. One in
         /// neither isn't known to run: a check hid that it was stopped, or whether it was.
         QStringList stopped;
+        /// Nothing for one in neither.
+        std::optional<bool> of(const QString &hash) const
+        {
+            return ran.contains(hash)       ? std::optional(true)
+                   : stopped.contains(hash) ? std::optional(false)
+                                            : std::nullopt;
+        }
     };
     /// Asks the engine (EngineClient::stoppedAmong()), and reads its answer with what each torrent
     /// read before an error or a check hid its stop (TorrentModel::stoppedUnder()).

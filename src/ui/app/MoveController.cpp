@@ -1222,6 +1222,12 @@ QStringList MoveController::noteStopped(const QStringList &hashes)
     return m_job == nullptr ? QStringList() : m_job->noteStopped(hashes);
 }
 
+void MoveController::noteStarted(const QStringList &hashes)
+{
+    if (m_job != nullptr)
+        m_job->noteStarted(hashes);
+}
+
 QStringList MoveController::jobHashes() const
 {
     if (holding())
@@ -3410,8 +3416,10 @@ void MoveController::recheckNext()
     if (!m_recheckStopped) {
         // It runs without an error, or is to stay stopped: the engine's own (C88 PE3).
         m_hooks.engine->client()->recheck({hash});
-    } else if (!failed || !starts || m_features.moveStopsOnFailure) {
-        // One that such an engine stopped itself says nothing of a person's: as the job knew it.
+    } else if (!failed || !starts || m_features.moveStopsOnFailure ||
+               m_hooks.checks->stoppedRunning(hash)) {
+        // One that such an engine, or omaseed, stopped itself says nothing of a person's: as the
+        // job knew it.
         recheckStopped(hash, starts);
     } else {
         m_recheckAsksRan = true;
@@ -3419,13 +3427,13 @@ void MoveController::recheckNext()
             {hash}, [this, hash](const core::Result<core::SyncEngine::Ran> &ran) {
                 if (m_recheckHash != hash || !std::exchange(m_recheckAsksRan, false))
                     return;
-                recheckStopped(hash, !ran.isError() && ran.value().ran.contains(hash));
+                recheckStopped(hash, ran.isError() ? std::nullopt : ran.value().of(hash));
             });
     }
     Q_EMIT rechecksChanged();
 }
 
-void MoveController::recheckStopped(const QString &hash, bool ran)
+void MoveController::recheckStopped(const QString &hash, std::optional<bool> ran)
 {
     m_hooks.checks->add({hash}, QString(), ran, false);
     m_hooks.checks->go({hash}, false);

@@ -151,6 +151,9 @@ public:
         /// (DECISIONS C20, #138). Saved with the job, so a pause and quit keeps it. One that
         /// `rejoins` is read, or asked of the server, at its own turn (tellRan).
         bool wasRunning = false;
+        /// It was first seen while something hid whether it ran: taken as not, which is said once
+        /// its copy is checked (DECISIONS C88 RU 1). Saved.
+        bool ranUnknown = false;
         /// It was in error or missing its files when the job stopped it: it starts only once its
         /// files are read whole, never again where it was (DECISIONS C88 PE1). Saved.
         bool wasFailed = false;
@@ -254,7 +257,7 @@ public:
     {
         m_movingHint = std::move(hint);
     }
-    /// Whether Pause Torrents stopped `hash`, which ran until then (CheckedStart::heldRunning).
+    /// Whether omaseed stopped `hash`, which ran until then (CheckedStart::stoppedRunning).
     void setHeldProbe(std::function<bool(const QString &hash)> probe)
     {
         m_heldProbe = std::move(probe);
@@ -429,6 +432,8 @@ public:
     QStringList stoppedToRun() const;
     /// A person stopped `hashes`: those of them among stoppedToRun() stay stopped. Which.
     QStringList noteStopped(const QStringList &hashes);
+    /// A person started `hashes`: those it stopped for a check run after it, whatever it reads.
+    void noteStarted(const QStringList &hashes);
     /// C56 RF7 (#325): what this job and the plans queued behind it still have to write, one
     /// {destination folder, bytes} per torrent not yet landed; a same-drive job writes nothing.
     QList<std::pair<QString, qint64>> promisedMoves() const;
@@ -523,8 +528,10 @@ Q_SIGNALS:
 private:
     QDateTime now() const;
     Entry *find(const QString &hash);
-    /// Whether the library has `hash` running now (Entry::wasRunning).
-    bool isRunningNow(const QString &hash) const;
+    /// Entry::wasRunning as the library has it now, and Entry::ranUnknown.
+    void readRuns(Entry &entry) const;
+    /// The job stopped it for a check of its copy, and didn't give its start away yet.
+    bool hasStopped(const Entry &entry) const;
     void setState(State state);
     void pump();
     /// What free space at `entry`'s target would be once it and those with the server on the
@@ -540,8 +547,7 @@ private:
     bool tellRan(Entry &entry);
     /// Where it was, its files unread: it runs again there if it did, not if it was in error.
     void startUnread(const Entry &entry);
-    /// Its check is over: it runs again if it did, unless somebody stopped it during that check
-    /// (CheckReading::halted).
+    /// Its check is over: it runs again if it did.
     void startRead(const Entry &entry, const Torrent &torrent);
     void stopForCheck(Entry &entry);
     /// Writes the file now when it doesn't say yet what a stop about to go must not lose: that

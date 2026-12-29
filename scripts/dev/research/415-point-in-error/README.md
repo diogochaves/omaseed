@@ -86,3 +86,19 @@ it reads after the verify (0 stopped, 4 downloading):
     paused first  pause, move_storage, recheck     Downloading 93.8 for 50 ms, then Paused 93.8
 
 9. **Paused first, it is paused again after the check.**
+
+## A check that was cut, and files that aren't there (2026-12-29, qBittorrent 5.3.1, Deluge 2.2.0)
+
+    scripts/dev/research/415-point-in-error/cut.py [qbittorrent|deluge ...]
+
+Two sparse files of zeros in RAM, 1 GiB and 512 MiB; the last reading while it checks, then what it says after:
+
+                                             qBittorrent                    Deluge
+    whole    left to end                     0.885, stoppedUP 1             0.999, Paused 1
+    cut      stopped 0.3, 0.6, 0.9 s later   stoppedDL 0, 0.322, 0.809      0.390, Paused 0.394
+    absent   the second file gone            0.117, stoppedDL 0.667         0.654, Paused 0.667
+
+10. **On both, a cut check reads below 100 % after it**: what it had read whole by then. So 100 % after a check
+    is the check's own. On Transmission it isn't ([379](../379-cut-verify/README.md)).
+11. **Files that aren't there are jumped in one step** (libtorrent's `on_piece_hashed`: on "no such file" it goes on
+    at the first piece after that file), so a check with an absent end leaves far from 100 %, at any pace.

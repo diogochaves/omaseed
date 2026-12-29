@@ -1227,8 +1227,8 @@ private slots:
         QCOMPARE(m_started, QList<QStringList>());
     }
 
-    // C88 PE1: somebody stopped a copy during its check. It is checked again, for the move's sake.
-    void aCopyStoppedByAPersonDuringItsCheckStaysStopped()
+    // C88 RU 3: a check that left early is asked again, whoever cut it; read whole, it runs.
+    void aCopyWhoseCheckWasCutRunsOnceReadWhole()
     {
         m_library.add(1, 100 * 1024LL * kMiB);
         poll();
@@ -1242,13 +1242,86 @@ private slots:
         checkingPoll(1, 0.02);
         stoppedPoll(1);
         QCOMPARE(m_rechecked.size(), 2);
+        QVERIFY(m_started.isEmpty());
         m_job->onRecheckResult({hashOf(1)}, ApiError());
         checkingPoll(1, 0.5);
         checkingPoll(1, 0.98);
         stoppedPoll(1);
         QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
-        QCOMPARE(m_started, QList<QStringList>());
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+        QVERIFY(m_left.isEmpty());
+    }
+
+    // C88 RU 1: checking when it was first seen, nothing says that it ran: it stays stopped, said.
+    void aCopyFirstSeenCheckingStaysStopped()
+    {
+        m_library.add(1, kMiB);
+        m_library.state(1, QStringLiteral("checkingUP"));
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        QVERIFY(!m_job->entry(hashOf(1))->wasRunning);
+        pointCopy(1);
+        checkingPoll(1, 0.9);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
+        QVERIFY(m_started.isEmpty());
         QCOMPARE(m_left, QStringList{hashOf(1) + QStringLiteral(" 100")});
+    }
+
+    // A person starts it during that check, stopped by omaseed or not known to have run.
+    void aCopyStartedDuringItsCheckRuns_data()
+    {
+        QTest::addColumn<QString>("was");
+        QTest::newRow("stopped by a person before") << QStringLiteral("stoppedUP");
+        QTest::newRow("in error") << QStringLiteral("error");
+        QTest::newRow("first seen checking") << QStringLiteral("checkingUP");
+    }
+    void aCopyStartedDuringItsCheckRuns()
+    {
+        QFETCH(const QString, was);
+        m_library.add(1, kMiB);
+        m_library.state(1, was);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        QVERIFY(m_job->stoppedToRun().isEmpty());
+        pointCopy(1);
+        checkingPoll(1, 0.5);
+        m_job->noteStarted({hashOf(1), hashOf(2)});
+        QCOMPARE(m_job->stoppedToRun(), QStringList{hashOf(1)});
+        checkingPoll(1, 0.9);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+        QVERIFY(m_left.isEmpty());
+        // Over, its start isn't the job's any more.
+        m_job->noteStopped({hashOf(1)});
+        m_job->noteStarted({hashOf(1)});
+        QVERIFY(m_job->stoppedToRun().isEmpty());
+    }
+
+    // Its re-point was lost and the move ended: it was started again, so a pause may stop it.
+    void anEndedMoveHoldsNoStart()
+    {
+        m_library.add(1, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        QCOMPARE(m_pointed.size(), 1);
+        m_job->pause();
+        m_library.state(1, QStringLiteral("stoppedUP"));
+        for (int i = 0; i < 10 && m_job->entry(hashOf(1))->step != MoveJob::Step::Waiting; ++i) {
+            wait(11);
+            poll();
+        }
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Waiting);
+        QCOMPARE(m_job->stoppedToRun(), QStringList{hashOf(1)});
+        m_job->end();
+        QCOMPARE(m_job->state(), MoveJob::State::Ended);
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(1)}}));
+        QVERIFY(m_job->stoppedToRun().isEmpty());
+        // Pointed elsewhere later, it isn't started a second time.
+        m_library.rows[hashOf(1)].savePath = QStringLiteral("/srv/other");
+        poll();
+        QCOMPARE(m_started.size(), 1);
     }
 
     // A pause stopped it, not a person: it runs again once the pause is over (CheckedStart).

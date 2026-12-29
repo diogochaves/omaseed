@@ -159,7 +159,7 @@ void MoveFeed::setChecks(CheckedStart *checks)
     m_checks = checks;
     if (!m_job.isNull())
         m_job->setHeldProbe([this](const QString &hash) {
-            return !m_checks.isNull() && m_checks->heldRunning(hash);
+            return !m_checks.isNull() && m_checks->stoppedRunning(hash);
         });
 }
 
@@ -287,8 +287,8 @@ void MoveFeed::startThenStop(const QString &hash)
 
 void MoveFeed::askRan(const QString &hash)
 {
-    if (!m_checks.isNull() && m_checks->heldRunning(hash)) {
-        m_job->onRanResult(hash, true); // stopped by a pause, not by a person
+    if (!m_checks.isNull() && m_checks->stoppedRunning(hash)) {
+        m_job->onRanResult(hash, true); // stopped by omaseed, not by a person
         return;
     }
     // Transmission and Deluge stop a torrent in error themselves: that it is stopped says

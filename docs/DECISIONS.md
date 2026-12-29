@@ -4911,7 +4911,7 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
      downloading before (PE3). One never pointed, or whose folder the server refused, is over the
      files it had: enough if it was running, not if it was in error, since then it wrote nothing, and a
      start would clear the error;
-  3. nobody stopped it since, from anywhere;
+  3. nobody stopped it in omaseed since. A stop from another client is not looked for;
   4. no Pause Torrents holds it.
 
   Any of them not known, it stays stopped, and the story and the footer say so. Every such start goes through
@@ -4922,12 +4922,31 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
     ones in state.json, over a restart), and counts before the server's "not stopped". One first seen
     while it is checked isn't known to run. One first seen in error is taken as the server says it: a
     recheck that another client asked while omaseed was closed is the one case this misses.
-  - *3.* A check that leaves far from its end by its own pace, the server never lost, was stopped by somebody:
-    it is asked again, for its reading, and nothing is started. One seen only once is judged by the pace
-    of the next. A copy that something else pointed elsewhere during its check stays stopped too.
+    What omaseed stopped itself, Pause Torrents too, says nothing of a person's stop: one that a check left
+    in error is still omaseed's to start at the next recheck, after a quit too, until a person stops it
+    or its error is gone. One not known to have run is said, "Checked 100 % in FOLDER · stays stopped", in
+    a move too.
+  - *3* (rewritten after a third review; it was "from anywhere", told by the check's pace). No engine says who
+    stopped a check, and its pace is only a guess: files that aren't there are jumped, and an end
+    already in memory reads faster. A healthy torrent left stopped after every recheck is worse than a
+    stop from another client, in the middle of a check, that is undone. So the pace alone never leaves one
+    stopped. Two things don't give way: files that read short aren't run over, unless what they lack is
+    the torrent's to fill; and a stop made in omaseed holds. In practice:
+    - qBittorrent and Deluge read below 100 % after a cut check (measured: research/415-point-in-error,
+      `cut`), so 100 % is whole and one stopped elsewhere stays stopped, "Checked 37 %". One that is to fill
+      what it lacks starts.
+    - Transmission says after a cut check what it said before it. There the pace tells that it was cut, and
+      it is asked again, three times; what then reads whole starts. By then it reads from memory, so a
+      last one too fast for the first's pace counts. Still cut, it stays stopped, said.
+    - A move's job goes by the pace on every engine, since it deletes the old copy after it; its torrent
+      starts once the copy has passed.
+    - A person's start during the check holds, a move's too: it runs after it, whatever it reads.
+    - A copy that something else pointed elsewhere during its check stays stopped.
   - *4.* A pause holds what waits for its check with the rest, but doesn't stop it (that would cut the check),
     and the resume leaves its start to the check. What isn't to start leaves the hold. One the pause had
     stopped before its check counts as running. A stopped torrent that is only being rechecked isn't held.
+    What a move
+    that ended gave back isn't its to start any more: a pause stops it.
   - A start with no answer is sent again until there is one; refused three times, that is said. A torrent
     removed meanwhile is forgotten.
 - **LL1** (completes C56 RF2). A torrent the server's list didn't hold when a delete's check began, and holds
