@@ -43,6 +43,10 @@ struct CheckReading
     /// on: a journal without it (an omaseed before #407) reads as the slowest there is, and
     /// no check is then believed unseen.
     double checkOwnPace = 0;
+    /// checkOwnPace is from before omaseed was last started, no check was cut by then, and none was
+    /// seen at its pace since. The disk was cold then, and its files may be in memory now: a check
+    /// too fast for that pace is no proof of a cut (DECISIONS C86 CK2).
+    bool checkPaceOld = false;
     int checksCut = 0;      ///< checks that left early, or too early to tell (saved)
     bool checkLost = false; ///< the server was lost since it was asked
     /// The stuck clock (#330's B2): the reading last taken while it checks, and when it
@@ -76,6 +80,8 @@ struct CheckReading
     bool checkSettled(const QDateTime &at);
     /// No longer checking: whether it read to its end, as far as the polls can tell.
     bool checkEnded(const Torrent &torrent, const QDateTime &at) const;
+    /// The same with `pace` as the fastest one known, 0 for none.
+    bool checkEndedAt(double pace, const Torrent &torrent, const QDateTime &at) const;
     /// It was cut, or can't be told: true while it is to be asked again.
     bool checkAgain();
     /// The stuck clock, with `read` as this poll's reading: true once it has stood still for

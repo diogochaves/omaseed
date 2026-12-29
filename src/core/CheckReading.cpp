@@ -87,8 +87,10 @@ void CheckReading::noteCheck(const Torrent &torrent, const QDateTime &at)
     if (ms > 0)
         checkPace = std::max(checkPace, (read - (first ? 0 : checkRead)) / double(ms));
     checkPaced = !first;
-    if (checkPaced)
+    if (checkPaced) {
         checkOwnPace = std::max(checkOwnPace, checkPace);
+        checkPaceOld = false;
+    }
     checkSeen = true;
     checkRead = read;
     checkReadAt = at;
@@ -107,13 +109,21 @@ bool CheckReading::checkSettled(const QDateTime &at)
 
 bool CheckReading::checkEnded(const Torrent &torrent, const QDateTime &at) const
 {
+    if (checkEndedAt(checkOwnPace, torrent, at))
+        return true;
+    // Every one asked since omaseed started went too fast for the pace it kept: that is how a check
+    // read from memory goes. A person's stop, or a server's, doesn't come each time.
+    return checkPaceOld && checksCut >= kCheckRepeats && checkEndedAt(0, torrent, at);
+}
+
+bool CheckReading::checkEndedAt(double pace, const Torrent &torrent, const QDateTime &at) const
+{
     const double bytes = double(torrent.size);
     if (!checkSeen) {
         // It ran within one gap between polls. Once one was seen at its pace, that pace says
         // whether the whole of it fits there.
         const auto ms = double(std::max(checkGapMs, kCheckGapFloorMs));
-        return bytes <= kFastestCheckPerMs * ms &&
-               (checkOwnPace <= 0 || checkOwnPace * ms >= 1.0) &&
+        return bytes <= kFastestCheckPerMs * ms && (pace <= 0 || pace * ms >= 1.0) &&
                (bytes <= double(kQuickCheckBytes) || checkUnseen);
     }
     const double left = 1.0 - checkRead;
@@ -125,7 +135,7 @@ bool CheckReading::checkEnded(const Torrent &torrent, const QDateTime &at) const
     // A first reading is mostly the wait for it to start, and may come at the same point each
     // time it is asked. Not after one whose pace said it had far to go.
     return left <= checkPace * ms * kCheckSlack ||
-           (bytes <= double(kQuickCheckBytes) && !checkPaced && checkCutOnce && checkOwnPace <= 0);
+           (bytes <= double(kQuickCheckBytes) && !checkPaced && checkCutOnce && pace <= 0);
 }
 
 bool CheckReading::checkAgain()

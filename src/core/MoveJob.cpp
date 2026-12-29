@@ -2263,6 +2263,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
                 entry.checkOwnPace =
                     item.value(QStringLiteral("checkOwnPace")).toDouble(kPaceNotKept);
                 entry.checksCut = item.value(QStringLiteral("checksCut")).toInt();
+                entry.checkPaceOld = entry.checkOwnPace > kPaceNotKept && entry.checksCut == 0;
             }
         }
         m_entries << entry;

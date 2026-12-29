@@ -14,7 +14,8 @@ before it will tag a release.
 - A server whose default drive is full no longer holds back a move that waits its turn, the loose
   files a move carries, or the deletes after it. On Transmission such a waiting move was dropped.
 - A move that uses a copy already there no longer trusts a check that was cut short before omaseed
-  restarted: the old copy is deleted only after a check that is known to have ended.
+  restarted: the old copy is deleted only after a check that is known to have ended. A check that only
+  went faster than the one before the restart isn't taken for a cut one.
 - A torrent pointed at a copy already there while the server is still moving another one waits for its
   turn. After about 30 seconds omaseed called it failed, and it could land later without its check.
 - On Transmission, a torrent that had lost its files and was pointed at a copy already there started by

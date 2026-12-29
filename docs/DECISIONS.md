@@ -4867,6 +4867,11 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   slowest pace: a check no poll sees running is then never believed, and after three more tries the
   torrent goes back to its old folder, both copies kept. That the last check went unseen, or was cut
   seen once, isn't kept: without it one more check is asked.
+- **CK2** (completes CK1). A kept pace may be a cold disk's, and the same files read from memory after the
+  restart then go too fast for it: a good check read as cut each time, and the torrent went back to its old
+  folder. When no check was cut before the restart and each of the four asked since went that fast, the
+  last one is believed, by the rule for a check with no pace known. Nothing is deleted before that. One cut
+  before the restart, or a file that doesn't say, is judged as in CK1.
 
 ## C87 — What an agent's plan and a delete's size count (#401; assumed 2026-12-29)
 

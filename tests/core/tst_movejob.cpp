@@ -2308,7 +2308,9 @@ private slots:
     void aCheckCutBeforeARestartIsNotBelievedUnseen()
     {
         // #407: at 2 % a second, a check no poll saw running never ended between two polls. The
-        // journal keeps that pace: believed after a restart, it would let the source copy go.
+        // journal keeps that pace: believed after a restart, it would let the source copy go. A
+        // check that wasn't cut before may only have grown fast since, from the page cache: it is
+        // believed once every one asked again went the same, and until then nothing is deleted.
         QFETCH(const QString, how);
         QTemporaryDir tmp;
         const QString path = tmp.filePath(QStringLiteral("home.json"));
@@ -2353,14 +2355,15 @@ private slots:
         poll(true);
         int asked = 0;
         for (; m_job->entry(hashOf(1))->step == MoveJob::Step::Checking && asked < 10; ++asked) {
+            QVERIFY(m_checked.isEmpty());
             m_job->onRecheckResult({hashOf(1)}, ApiError());
             for (int i = 0; i < 4; ++i)
                 stoppedPoll(1);
-            QVERIFY(m_checked.isEmpty());
         }
         // The one cut before the restart counts among those asked again.
         QCOMPARE(asked, how == u"cut" ? 3 : 4);
-        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+        QCOMPARE(m_job->entry(hashOf(1))->step,
+                 how == u"cut" || how == u"old" ? MoveJob::Step::Short : MoveJob::Step::Checked);
     }
 
     void aSmallCheckStillPassesAfterARestart_data()
