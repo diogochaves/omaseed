@@ -294,7 +294,7 @@ void askReach(Engine *engine,
         });
 }
 
-/// The portal's chooser, as a dialog of our window (App.cpp's runPicker, see there).
+/// The portal's chooser, as a dialog of our window (AppHelpers.hpp's runPicker, see there).
 QStringList pick(QFileDialog &dialog, QWindow *window)
 {
     if (window) {
@@ -820,7 +820,7 @@ QString App::readTorrentsImport(const QString &path)
         settle();
     });
     if (shapes) {
-        // The pool, as the add's .torrent parse (App.cpp): the worker touches nothing of
+        // The pool, as the add's .torrent parse (AppAdd.cpp): the worker touches nothing of
         // App's and hops back through the application object.
         QPointer<App> self(this);
         QThreadPool::globalInstance()->start([self, file = *m_torrentsFile, pending, settle]() {

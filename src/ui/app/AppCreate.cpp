@@ -309,7 +309,7 @@ void App::checkCreateFolder(const QString &path, bool ignoreDotfiles)
     const QString local = m_freeSpace.localPathFor(folder);
     if (!local.isEmpty()) {
         // A big folder is a long walk: the pool reads it, and the answer hops back through
-        // the application object, as the .torrent parse does (App.cpp).
+        // the application object, as the .torrent parse does (AppAdd.cpp).
         QPointer<App> self(this);
         const auto answer = words;
         QThreadPool::globalInstance()->start([self, path, local, ignoreDotfiles, answer]() {

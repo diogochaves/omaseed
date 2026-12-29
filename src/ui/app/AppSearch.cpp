@@ -90,7 +90,7 @@ bool App::searchServerLocal() const
 
 QString App::pickSearchPluginFile()
 {
-    // The portal's chooser, as a dialog of our window (App.cpp's runPicker).
+    // The portal's chooser, as a dialog of our window (AppHelpers.hpp's runPicker).
     QFileDialog dialog(nullptr,
                        tr("Choose a search plugin"),
                        QString(),

@@ -36,6 +36,8 @@ qt_add_library(omaseed-app ${OMASEED_LIBRARY_TYPE}
     AgentDo.cpp
     AgentDoPlan.cpp
     AgentFiles.cpp
+    AppAdd.cpp
+    AppHelpers.hpp
     AppDelete.cpp
     AppDrives.cpp
     DriveRead.cpp
