@@ -18,9 +18,10 @@
 //     Deluge), a torrent that after the send's answer never did and is still in its old
 //     folder, kSilentPolls polls and kSilentMs later: a move that failed without a word
 //     (MoveJob::onNotMoved, cause "silent");
-// - a copy already there (DECISIONS C61): stopRequested, pointAtRequested, recheckRequested,
-//   startRequested → EngineClient's stop, pointAt (locate's re-point, C50 GT2), recheck and
-//   start, the answers of the two in between → onPointResult(), onRecheckResult();
+// - a copy already there (DECISIONS C61): stopRequested, pointAtRequested, recheckRequested →
+//   EngineClient's stop, pointAt (locate's re-point, C50 GT2) and recheck, the answers of the
+//   last two → onPointResult(), onRecheckResult(); startRequested, leftStopped → CheckedStart,
+//   which every start of a torrent omaseed stopped goes through (C88 PE1);
 // - the room before each send through FreeSpaceProbe (M5), or, where omaseed can't see the
 //   disks and the engine reads any folder's free space (roomOnServer), as the server last
 //   read it for the job's targets; and the bytes already at a torrent's target: the engine's
@@ -43,6 +44,7 @@
 
 namespace omaseed::core {
 
+class CheckedStart;
 class FreeSpaceProbe;
 class MoveJob;
 class SyncEngine;
@@ -67,6 +69,8 @@ public:
     /// The server's engine: where failures come from, how many go at once, where room is
     /// read. qBittorrent's ways until told.
     void setFeatures(const EngineFeatures &features);
+    /// Who starts what the job stopped; without one the engine is asked at once.
+    void setChecks(CheckedStart *checks);
     Failures failures() const { return m_failures; }
 
     /// The cause key (TorrentProblem's: noAccess, diskFull…) and the system's words in an
@@ -81,7 +85,7 @@ private:
     void recheck(const QStringList &hashes);
     /// MoveJob::startThenStopRequested: the stop goes once the start was answered.
     void startThenStop(const QString &hash);
-    /// MoveJob::ranRequested: the engine's own record of the stop (EngineClient::stoppedAmong).
+    /// MoveJob::ranRequested (SyncEngine::askRan).
     void askRan(const QString &hash);
     void synced(bool fullUpdate);
     void watch();
@@ -102,6 +106,7 @@ private:
 
     QPointer<SyncEngine> m_engine;
     QPointer<MoveJob> m_job;
+    QPointer<CheckedStart> m_checks;
     const FreeSpaceProbe *m_probe = nullptr;
     Failures m_failures = Failures::Log;
     bool m_holdsAnswers = false;

@@ -505,7 +505,7 @@ void TestAppAgentPlan::allowedPlanRunsWithoutAnAsk()
     QCOMPARE(object.value(QLatin1String("outcome")).toString(),
              QStringLiteral("Done: 3 of 3 · 1 rechecking · by an agent"));
     QCOMPARE(object.value(QLatin1String("rechecking")).toInt(), 1);
-    QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    QTRY_COMPARE(sent("/api/v2/torrents/recheck"), 1); // stopped first (C88 PE3)
     QCOMPARE(sent("/api/v2/torrents/reannounce"), 1);
 }
 
@@ -596,7 +596,7 @@ void TestAppAgentPlan::mixedAsksOnceAndSaysUnticked()
     QCOMPARE(strip.value(QStringLiteral("keptIds")).toStringList().size(), 1);
     QCOMPARE(m_app->agentLast().value(QStringLiteral("what")).toString(),
              QStringLiteral("plan · 2 torrents"));
-    QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    QTRY_COMPARE(sent("/api/v2/torrents/recheck"), 1); // stopped first (C88 PE3)
     QCOMPARE(sent("/api/v2/torrents/delete"), 1);
     QVERIFY(m_qbt.items.contains(kSingle));
     QVERIFY(!m_qbt.items.contains(kPack));

@@ -120,6 +120,7 @@ class TestMoveJob : public QObject
     // Whether one runs, asked of the server: stopped only by a person; `m_answers` false, the
     // test answers.
     QStringList m_asked;
+    QStringList m_left;   ///< leftStopped: "hash percent"
     QStringList m_cycled; ///< started and stopped, before a check of Transmission's
     QStringList m_byPerson;
     bool m_answers = true;
@@ -196,6 +197,9 @@ class TestMoveJob : public QObject
         });
         connect(m_job, &MoveJob::startRequested, m_job, [this](const QStringList &h) {
             m_started << h;
+        });
+        connect(m_job, &MoveJob::leftStopped, m_job, [this](const QString &h, int percent) {
+            m_left << h + QStringLiteral(" %1").arg(percent);
         });
         connect(
             m_job, &MoveJob::autoManagementRequested, m_job, [this](const QStringList &h, bool on) {
@@ -349,6 +353,7 @@ private slots:
         m_library = Library();
         m_model = new TorrentModel;
         m_now = QDateTime(QDate(2026, 10, 18), QTime(14, 0), QTimeZone::UTC);
+        m_left.clear();
         m_sent.clear();
         m_stopped.clear();
         m_cycled.clear();
@@ -1169,6 +1174,95 @@ private slots:
             stoppedPoll(2);
             QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}}));
         }
+    }
+
+    // C88 PE1: it was in error, so it wrote nothing where it was; a start would clear that.
+    void aSharerInErrorNeverPointedStaysStopped_data()
+    {
+        QTest::addColumn<QString>("why");
+        QTest::newRow("refused") << QStringLiteral("refused");
+        QTest::newRow("not taken") << QStringLiteral("notTaken");
+        QTest::newRow("taken elsewhere") << QStringLiteral("elsewhere");
+    }
+    void aSharerInErrorNeverPointedStaysStopped()
+    {
+        QFETCH(const QString, why);
+        pairMoved();
+        QCOMPARE(m_pointed.size(), 1);
+        if (why == QLatin1String("refused"))
+            m_job->onPointResult({hashOf(2)},
+                                 ApiError(ApiError::Kind::Conflict, QStringLiteral("refused")));
+        else if (why == QLatin1String("elsewhere"))
+            m_library.rows[hashOf(2)].savePath = QStringLiteral("/srv/other");
+        for (int i = 0; i < 20 && m_job->state() == MoveJob::State::Running; ++i) {
+            wait(11);
+            poll();
+        }
+        QCOMPARE(m_job->state(), MoveJob::State::Done);
+        QCOMPARE(m_job->entry(hashOf(2))->step,
+                 why == QLatin1String("elsewhere") ? MoveJob::Step::Elsewhere
+                                                   : MoveJob::Step::Failed);
+        QCOMPARE(m_started, QList<QStringList>());
+        QCOMPARE(m_left, QStringList{hashOf(2) + QStringLiteral(" -1")});
+    }
+
+    // C88 PE1, SW3: a person stopped it and rechecked it. The server lists it as running for as
+    // long as it checks.
+    void aSharerStoppedThenRecheckedStaysStopped()
+    {
+        m_library.add(1, kMiB);
+        m_library.add(2, kMiB);
+        poll();
+        probePair(1);
+        QVERIFY(m_job->start(plan(), QStringLiteral("home")));
+        m_library.state(2, QStringLiteral("stoppedUP"));
+        poll();
+        m_library.state(2, QStringLiteral("checkingUP"));
+        m_library.land(1);
+        poll();
+        rejoined();
+        checkingPoll(2, 0.9);
+        stoppedPoll(2);
+        QCOMPARE(m_job->entry(hashOf(2))->step, MoveJob::Step::Moved);
+        QCOMPARE(m_started, QList<QStringList>());
+    }
+
+    // C88 PE1: somebody stopped a copy during its check. It is checked again, for the move's sake.
+    void aCopyStoppedByAPersonDuringItsCheckStaysStopped()
+    {
+        m_library.add(1, 100 * 1024LL * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        m_library.land(1);
+        m_library.state(1, QStringLiteral("stoppedUP"));
+        poll();
+        QCOMPARE(m_job->stoppedToRun(), QStringList{hashOf(1)});
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.01);
+        checkingPoll(1, 0.02);
+        stoppedPoll(1);
+        QCOMPARE(m_rechecked.size(), 2);
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.5);
+        checkingPoll(1, 0.98);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
+        QCOMPARE(m_started, QList<QStringList>());
+        QCOMPARE(m_left, QStringList{hashOf(1) + QStringLiteral(" 100")});
+    }
+
+    // A pause stopped it, not a person: it runs again once the pause is over (CheckedStart).
+    void aHeldCopyRunsAgain()
+    {
+        m_library.add(1, kMiB);
+        m_library.state(1, QStringLiteral("stoppedUP"));
+        poll();
+        m_job->setHeldProbe([](const QString &) { return true; });
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        QVERIFY(m_job->entry(hashOf(1))->wasRunning);
+        // Stopped by a person since, it doesn't.
+        QCOMPARE(m_job->noteStopped({hashOf(1), hashOf(2)}), QStringList{hashOf(1)});
+        QVERIFY(m_job->stoppedToRun().isEmpty());
     }
 
     void filesTakenByNoneOfThisMoveFail_data()
@@ -2738,7 +2832,9 @@ private slots:
         m_job->onPointResult({hashOf(3)},
                              ApiError(ApiError::Kind::Conflict, QStringLiteral("refused")));
         QCOMPARE(m_job->entry(hashOf(3))->step, MoveJob::Step::Failed);
-        QCOMPARE(m_started, QList<QStringList>({{hashOf(2)}, {hashOf(3)}}));
+        QCOMPARE(m_started, QList<QStringList>({{hashOf(3)}}));
+        // C88 PE1: not the one taken elsewhere, with the copy nobody has read.
+        QCOMPARE(m_left, QStringList{hashOf(2) + QStringLiteral(" -1")});
         QVERIFY(m_checked.isEmpty());
         QCOMPARE(m_job->state(), MoveJob::State::Done);
     }

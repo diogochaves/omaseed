@@ -1,5 +1,6 @@
 #include "core/MoveFeed.hpp"
 
+#include "core/CheckedStart.hpp"
 #include "core/FolderTree.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/MoveJob.hpp"
@@ -121,11 +122,19 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
             client->stop(hashes);
     });
     connect(job, &MoveJob::startRequested, this, [this](const QStringList &hashes) {
+        if (!m_checks.isNull()) {
+            m_checks->startAgain(hashes);
+            return;
+        }
         EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client();
         if (client == nullptr)
             return;
         m_engine->problems()->noteStarted(hashes); // DECISIONS C39
         client->start(hashes);
+    });
+    connect(job, &MoveJob::leftStopped, this, [this](const QString &hash, int percent) {
+        if (!m_checks.isNull())
+            m_checks->staysStopped(hash, percent);
     });
     connect(job, &MoveJob::autoManagementRequested, this, [this](const QStringList &h, bool on) {
         if (EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client())
@@ -143,6 +152,15 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
     job->setGrowthProbe(
         [this](const QString &hash, const QString &target) { return bytesAt(hash, target); });
     watch();
+}
+
+void MoveFeed::setChecks(CheckedStart *checks)
+{
+    m_checks = checks;
+    if (!m_job.isNull())
+        m_job->setHeldProbe([this](const QString &hash) {
+            return !m_checks.isNull() && m_checks->heldRunning(hash);
+        });
 }
 
 void MoveFeed::setFreeSpace(const FreeSpaceProbe *probe)
@@ -269,30 +287,30 @@ void MoveFeed::startThenStop(const QString &hash)
 
 void MoveFeed::askRan(const QString &hash)
 {
-    EngineClient *client = m_engine.isNull() ? nullptr : m_engine->client();
-    if (client == nullptr) {
-        m_job->onRanResult(
-            hash,
-            std::nullopt,
-            ApiError(ApiError::Kind::Network, QStringLiteral("no server to send to")));
+    if (!m_checks.isNull() && m_checks->heldRunning(hash)) {
+        m_job->onRanResult(hash, true); // stopped by a pause, not by a person
         return;
     }
     // Transmission and Deluge stop a torrent in error themselves: that it is stopped says
     // nothing of a person's.
-    if (m_failures == Failures::Torrent &&
+    if (!m_engine.isNull() && m_failures == Failures::Torrent &&
         m_engine->torrents()->torrent(hash).status.phase == TorrentPhase::Errored) {
         m_job->onRanResult(hash, std::nullopt);
         return;
     }
     QPointer<MoveJob> job = m_job;
-    client->stoppedAmong({hash})->then(this, [job, hash](const Result<QStringList> &stopped) {
+    const auto answer = [job, hash](const Result<SyncEngine::Ran> &ran) {
         if (job.isNull())
             return;
-        if (stopped.isError())
-            job->onRanResult(hash, std::nullopt, stopped.error());
+        if (ran.isError())
+            job->onRanResult(hash, std::nullopt, ran.error());
         else
-            job->onRanResult(hash, !stopped.value().contains(hash));
-    });
+            job->onRanResult(hash, ran.value().ran.contains(hash));
+    };
+    if (m_engine.isNull())
+        answer(ApiError(ApiError::Kind::Network, QStringLiteral("no server to send to")));
+    else
+        m_engine->askRan({hash}, answer);
 }
 
 void MoveFeed::synced(bool fullUpdate)

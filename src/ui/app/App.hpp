@@ -3504,29 +3504,28 @@ private:
     // --- #415, #418: started only once read whole (AppChecked.cpp; DECISIONS C88 PE1) ---
     omaseed::core::CheckedStart *m_checkedStart = nullptr;
     void setupCheckedStart();
-    /// Which of `hashes` run, as far as their engine tells: qBittorrent and Deluge say it of one
-    /// in error; Transmission stops it and may still start it by itself once it is checked
-    /// (`remembered`, in `ran` too).
-    struct Ran
-    {
-        QStringList ran;
-        QStringList remembered;
-    };
-    void askWhichRan(const QStringList &hashes,
-                     const std::function<void(const omaseed::core::Result<Ran> &)> &done);
-    /// Stops what ran, points `hashes` at `path` ("": where they are) and hands them to
-    /// m_checkedStart, which holds them already. `pointed` is called with the re-point taken.
+    QSet<QString> m_stoppedUnder; ///< TorrentModel::stopsUnder() as last written
+    /// SyncEngine::askRan(), with those a pause stopped, and Transmission's that lost their files.
+    void askWhichRan(
+        const QStringList &hashes,
+        const std::function<void(const omaseed::core::Result<omaseed::core::SyncEngine::Ran> &)>
+            &done);
+    /// Stops `hashes` but those `stopped` already, points them at `path` ("": where they are) and
+    /// hands them to m_checkedStart, which holds them already. `pointed` is called with the
+    /// re-point taken.
     void checkStopped(
         const QStringList &hashes,
-        const Ran &ran,
+        const QStringList &stopped,
         const QString &path,
         const std::function<void()> &pointed,
         const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
-    /// Rechecks `failed`, in error or missing their files: those that ran are stopped first and
-    /// started once whole (C88 PE3).
+    /// Rechecks `failed`, in error or missing their files: they are stopped first, and those that
+    /// ran are started once whole (C88 PE3).
     void recheckFailed(
         const QStringList &failed,
         const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
+    /// A person stopped `hashes`: a check under way doesn't end in their start.
+    void staysStopped(const QStringList &hashes);
     /// A check that didn't read `hash` whole, in its story and in the footer.
     void sayStaysStopped(const QString &hash, bool failed, int percent);
     // --- end #236/#248 -------------------------------------------------------------------------

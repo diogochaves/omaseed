@@ -2494,15 +2494,18 @@ void App::stopStart(const QStringList &hashes)
         m_engine->problems()->noteStarted(hashes); // DECISIONS C39
         m_checkedStart->fill(hashes);
     } else {
-        m_checkedStart->drop(hashes);
+        staysStopped(hashes);
     }
     auto *reply = stopped ? m_client->start(hashes) : m_client->stop(hashes);
     // C18 D2: the strip says which way it went.
     auto answer = tableAnswer(stopped ? QStringLiteral("start") : QStringLiteral("stop"), hashes);
-    reply->then(this, [this, answer](const Result<Done> &result) {
+    reply->then(this, [this, answer, hashes, stopped](const Result<Done> &result) {
         answer(result);
-        if (!result.isError())
-            m_engine->readErrorStops(); // C20 (#142): an errored row says so before the next poll
+        if (result.isError())
+            return;
+        if (!stopped)
+            m_engine->torrents()->noteStopped(hashes); // whatever a check hides of it (C88 PE1)
+        m_engine->readErrorStops(); // C20 (#142): an errored row says so before the next poll
     });
 }
 
@@ -2536,11 +2539,13 @@ bool App::stopTorrents(const QStringList &hashes, const AgentAct &act)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("stop"), hashes.size()) || !m_hasServer)
         return false;
     auto answer = tableAnswer(QStringLiteral("stop"), hashes, QString(), 1, agentOrNone(act));
-    m_checkedStart->drop(hashes); // it stays stopped once its check is over (C88 PE1)
-    m_client->stop(hashes)->then(this, [this, answer](const Result<Done> &result) {
+    staysStopped(hashes);
+    m_client->stop(hashes)->then(this, [this, answer, hashes](const Result<Done> &result) {
         answer(result);
-        if (!result.isError())
-            m_engine->readErrorStops();
+        if (result.isError())
+            return;
+        m_engine->torrents()->noteStopped(hashes); // whatever a check hides of it (C88 PE1)
+        m_engine->readErrorStops();
     });
     return true;
 }

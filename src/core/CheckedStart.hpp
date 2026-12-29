@@ -1,23 +1,35 @@
 #pragma once
 
-// CheckedStart — torrents that are started only once a check has read their files whole
-// (DECISIONS C88 PE1, C50 GT2; #415, #418).
+// CheckedStart — the one place omaseed starts a torrent it stopped (DECISIONS C88 PE1, C50 GT2;
+// #415, #418).
 //
-// A torrent that runs while its files are unread downloads over whatever isn't as it should be.
+// It starts one only when it knows that the torrent was running, or in error with nobody having
+// stopped it (SyncEngine::askRan); that a check read its files whole, or the person asked to fill
+// them in; that nobody stopped it since; and that no Pause holds it. Any of these not known, it
+// stays stopped, and ended() says so.
+//
 // So one pointed at files found elsewhere, and one in error or missing its files when it is
-// rechecked, is stopped first (App), checked while stopped, and started here: at 100 %, or
-// whatever it reads when it is to fill what is missing (`fills`). Anything else leaves it
-// stopped, and ended() says what the check read. qBittorrent needs the stop for the check to end
-// at all, and loses a start sent during it (research/415-point-in-error), so the start waits.
+// rechecked, is stopped, checked while stopped, and started at 100 %, or whatever it reads when it
+// is to fill what is missing (`fills`). qBittorrent needs the stop for the check to end at all, and
+// loses a start sent during it (research/415-point-in-error), so the start waits. One whose stop or
+// re-point the server refused, or that was never pointed, is where it was: it starts again there
+// only if it was running, not if it was in error. A move's job stops and checks the copies it uses
+// by itself (MoveJob) and hands their starts over here: startAgain(), or leave().
 //
 // add() is written into the store before the stop is sent, so a quit or a switch in between never
 // loses that omaseed stopped it: back at its server, it is checked again from the start (what
-// happened to the check meanwhile can't be told), and one never pointed is started again where it
-// was. go() follows the answers to the stop and the re-point; from there each poll moves it on.
-// A person's stop is drop(); a person's start, which the engine may have lost, is fill().
+// happened to the check meanwhile can't be told). go() follows the answers to the stop and the
+// re-point; from there each poll moves it on. A person's stop is drop(), or, sent from elsewhere,
+// a check that left early (CheckReading::noteCut); a person's start, which the engine may have
+// lost, is fill().
 //
-// It holds no client: it asks by signals (recheckRequested, startRequested, stopRequested) and is
-// told by onSynced(), onRecheckResult() and onStartResult(), as MoveJob is.
+// Pause Torrents (PauseHold) counts what waits here in what it holds, sends it no stop, and leaves
+// its start to this: once the hold is gone, and only once read. What isn't to start leaves the
+// hold too, so that the resume doesn't start it.
+//
+// It holds no client: it asks by signals (recheckRequested, startRequested, stopRequested,
+// startThenStopRequested) and is told by onSynced(), onRecheckResult(), onStartResult() and
+// onStartThenStopResult(), as MoveJob is.
 
 #include "core/ApiError.hpp"
 #include "core/CheckReading.hpp"
@@ -30,10 +42,13 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <functional>
+#include <utility>
 
 namespace omaseed::core {
 
+class PauseHold;
 class TorrentModel;
 
 class CheckedStart : public QObject
@@ -53,66 +68,101 @@ public:
     void setServer(const QString &id);
     /// The server is being left: what waited there is taken up when it is back.
     void leaveServer();
-    /// `{ "<server id>": { "<hash>": { "to", "starts", "fills" } } }`, as state.json keeps it.
+    /// `{ "<server id>": { "<hash>": { "to", and what is true of Item } } }`, as state.json keeps
+    /// it.
     QJsonObject store() const { return m_store; }
     void setStore(const QJsonObject &store) { m_store = store; }
-    /// While it is true (Pause Torrents) nothing is started: it waits.
-    void setHold(std::function<bool()> held) { m_held = std::move(held); }
+    /// While it holds, nothing is started: it waits.
+    void setPauseHold(PauseHold *hold);
     void setClock(std::function<QDateTime()> clock) { m_clock = std::move(clock); }
 
     /// `hashes` are about to be stopped, pointed at `to` ("" where they are) and checked.
-    /// `starts`: it ran, so it starts once whole; else only what the check read is said.
-    /// `fills`: it starts whatever the check reads.
-    void add(const QStringList &hashes, const QString &to, bool starts, bool fills);
-    /// Their stop and re-point went out: checked from the next polls on.
-    void go(const QStringList &hashes);
+    /// `ran`: it starts once whole; else only what the check read is said. `fills`: it starts
+    /// whatever the check reads.
+    void add(const QStringList &hashes, const QString &to, bool ran, bool fills);
+    /// Their stop and re-point went out: checked from the next polls on. `stopped` false when the
+    /// stop wasn't sent, or not answered: it is sent (again) first.
+    void go(const QStringList &hashes, bool stopped = true);
+    /// The server refused their stop, or, `stopped`, their re-point: they are as they were.
+    void undo(const QStringList &hashes, bool stopped);
+    /// A person stopped them: those that wait here stay stopped.
     void drop(const QStringList &hashes);
+    /// A move's job stopped them and they may run again: they start now, or once the hold is gone.
+    void startAgain(const QStringList &hashes);
+    /// They aren't to be started, waiting here or not: a resume doesn't start them either.
+    void leave(const QStringList &hashes);
+    /// A move's job stopped `hash`, which stays so: ended() says it, its check having read
+    /// `percent` (-1: it couldn't be checked), and it is left as leave() does.
+    void staysStopped(const QString &hash, int percent);
     /// They were asked to start: they do, whatever the check reads.
     void fill(const QStringList &hashes);
     bool waits(const QString &hash) const { return m_items.contains(hash); }
+    /// Those that wait here for their start, not sent yet.
+    QStringList starting() const;
+    /// Pause Torrents stopped it: it ran.
+    bool heldRunning(const QString &hash) const;
     /// It waits, and is started once its files are read whole.
     bool starts(const QString &hash) const { return m_items.value(hash).starts; }
 
     void onSynced(bool fullUpdate);
     void onRecheckResult(const QStringList &hashes, const ApiError &error);
-    /// One is let go once its start was taken; refused or unanswered, it is sent again.
+    /// One is let go once its start was taken. Refused, it is sent again, a few times; with no
+    /// answer, at each poll until there is one.
     void onStartResult(const QStringList &hashes, const ApiError &error);
+    void onStartThenStopResult(const QStringList &hashes, const ApiError &error);
 
 Q_SIGNALS:
     void storeChanged();
     void stopRequested(const QStringList &hashes);
     void recheckRequested(const QStringList &hashes);
     void startRequested(const QStringList &hashes);
+    /// Transmission would start them by itself once checked (CheckReading::startsByItself): they
+    /// are to be started, and stopped once that was answered.
+    void startThenStopRequested(const QStringList &hashes);
     /// The check is over and it stays stopped; `percent` is what it read (Why::Short), else -1.
     void ended(const QString &hash, omaseed::core::CheckedStart::Why why, int percent);
 
 private:
-    enum class Stage { Held, Sent, Checking, Whole, Starting };
+    enum class Stage { Held, Sent, Cycling, Checking, Whole, Starting };
     struct Item : CheckReading
     {
         QString to;
+        // Saved.
         bool starts = false;
         bool fills = false;
+        bool running = false;      ///< it ran, not in error: it may go on where it was
+        bool whole = false;        ///< it may start: nothing is left to check
+        bool stopped = false;      ///< somebody stopped it during its check
+        bool startsItself = false; ///< startThenStopRequested() is due
+
         Stage stage = Stage::Held;
-        bool restored = false; ///< from the store: nothing is known of it since
-        QDateTime since;       ///< go()
-        int polls = 0;         ///< since go()
-        int stops = 0;         ///< stops sent again, one still running
-        int startsSent = 0;
+        bool restored = false;    ///< from the store: nothing is known of it since
+        bool stopFirst = false;   ///< whether it was stopped isn't known
+        QDateTime since;          ///< go(), or the last stop
+        int polls = 0;            ///< since then
+        int stops = 0;            ///< stops sent again, one still running
+        int cycles = 0;           ///< times it was started and stopped
+        int refusals = 0;         ///< of its start
         bool readNothing = false; ///< a check that read 0 % was asked again
     };
-    enum class Next { Wait, Check, Start, Stop, Drop };
+    /// What the store keeps of an Item beside `to`.
+    static const std::array<std::pair<const char *, bool Item::*>, 6> kSaved;
+    enum class Next { Wait, Check, Cycle, Start, Stop, Drop };
 
     QDateTime now() const;
     void load();
     void save();
+    void remove(const QStringList &hashes);
+    void start(const QStringList &hashes);
+    bool held() const;
+    Next begin(const QString &hash, Item &item, const Torrent &torrent);
     Next follow(const QString &hash, Item &item, bool fullUpdate, double reading);
 
     QPointer<TorrentModel> m_torrents;
     QJsonObject m_store;
     QString m_server;
     QHash<QString, Item> m_items;
-    std::function<bool()> m_held;
+    QPointer<PauseHold> m_hold;
     std::function<QDateTime()> m_clock;
 };
 

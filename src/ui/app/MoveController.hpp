@@ -62,6 +62,7 @@
 #include <optional>
 
 namespace omaseed::core {
+class CheckedStart;
 class FreeSpaceProbe;
 class MoveFeed;
 class SyncEngine;
@@ -111,6 +112,8 @@ public:
     {
         core::SyncEngine *engine = nullptr;
         const core::FreeSpaceProbe *probe = nullptr;
+        /// Starts what the job, or a recheck after a move, stopped (DECISIONS C88 PE1).
+        core::CheckedStart *checks = nullptr;
         /// Reads the server's save path again if its read failed, for a move that waits on it.
         std::function<void()> readSavePath;
         std::function<qint64()> lowDiskBytes;
@@ -165,6 +168,9 @@ public:
     QStringList queued() const;
     QVariantMap band() const;
     QStringList jobHashes() const;
+    /// MoveJob's, of the job that runs.
+    QStringList stoppedToRun() const;
+    QStringList noteStopped(const QStringList &hashes);
     /// DECISIONS C43 Y6 (#248): `hash`'s save path is omaseed's own move's to change: it is in
     /// the job that runs now (not a held summary, not a queued move), or a job with it ended
     /// within kOwnMoveSeconds. Either holds in the poll that shows the move land, whichever
@@ -510,6 +516,8 @@ private:
     /// "qBittorrent", "Transmission": who moves, in the words (C25 K11).
     QString engineName() const;
     void recheckNext();
+    /// It is stopped, checked and started (when it `ran`) by Hooks::checks.
+    void recheckStopped(const QString &hash, bool ran);
 
     QPointer<core::FolderModel> m_folders;
     Hooks m_hooks;
@@ -667,6 +675,8 @@ private:
     QString m_recheckHash;
     bool m_recheckSeenChecking = false;
     int m_recheckPolls = 0;
+    bool m_recheckStopped = false;    ///< Hooks::checks has it
+    bool m_recheckAsksRan = false;    ///< whether it ran was asked, no answer yet
     core::CheckReading m_recheckRead; ///< its stuck clock (#418)
 };
 

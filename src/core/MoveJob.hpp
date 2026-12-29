@@ -151,6 +151,9 @@ public:
         /// (DECISIONS C20, #138). Saved with the job, so a pause and quit keeps it. One that
         /// `rejoins` is read, or asked of the server, at its own turn (tellRan).
         bool wasRunning = false;
+        /// It was in error or missing its files when the job stopped it: it starts only once its
+        /// files are read whole, never again where it was (DECISIONS C88 PE1). Saved.
+        bool wasFailed = false;
         /// How much of it there was while its files were where it is, 0 to 1; -1 not known. In
         /// error it reads 0 % whatever it has (qBittorrent, research/415-point-in-error).
         double had = -1;
@@ -250,6 +253,11 @@ public:
     void setMovingHint(std::function<bool(const QString &hash)> hint)
     {
         m_movingHint = std::move(hint);
+    }
+    /// Whether Pause Torrents stopped `hash`, which ran until then (CheckedStart::heldRunning).
+    void setHeldProbe(std::function<bool(const QString &hash)> probe)
+    {
+        m_heldProbe = std::move(probe);
     }
     /// #320: why `hash` has none of its files left at `from`, its folder before the move
     /// ("" when they are there, or when this machine can't tell). Read before its first send:
@@ -417,6 +425,10 @@ public:
     /// them at its `to` already; one on its way has them at both ends. Whoever asks who uses a
     /// file counts these too (OwnershipTorrent::alsoAt, DECISIONS C88 SW6).
     QHash<QString, QStringList> filesAlsoAt() const;
+    /// The copies it stopped for their check and that run again after it (DECISIONS C88 PE1).
+    QStringList stoppedToRun() const;
+    /// A person stopped `hashes`: those of them among stoppedToRun() stay stopped. Which.
+    QStringList noteStopped(const QStringList &hashes);
     /// C56 RF7 (#325): what this job and the plans queued behind it still have to write, one
     /// {destination folder, bytes} per torrent not yet landed; a same-drive job writes nothing.
     QList<std::pair<QString, qint64>> promisedMoves() const;
@@ -472,6 +484,8 @@ Q_SIGNALS:
     void pointAtRequested(const QStringList &hashes, const QString &path);
     void recheckRequested(const QStringList &hashes);
     void startRequested(const QStringList &hashes);
+    /// It ran, and it stays stopped (DECISIONS C88 PE1): its check read `percent`, -1 for none.
+    void leftStopped(const QString &hash, int percent);
     /// Start `hash`, and stop it as soon as the start was taken (Entry::startsItself). Answer with
     /// onStartThenStopResult().
     void startThenStopRequested(const QString &hash);
@@ -524,6 +538,11 @@ private:
     /// Entry::wasRunning as it is now, before the job stops it: read off its state, or asked of
     /// the server. False while the answer is awaited.
     bool tellRan(Entry &entry);
+    /// Where it was, its files unread: it runs again there if it did, not if it was in error.
+    void startUnread(const Entry &entry);
+    /// Its check is over: it runs again if it did, unless somebody stopped it during that check
+    /// (CheckReading::halted).
+    void startRead(const Entry &entry, const Torrent &torrent);
     void stopForCheck(Entry &entry);
     /// Writes the file now when it doesn't say yet what a stop about to go must not lose: that
     /// `entry` ran, so it is omaseed's to start again. One that didn't run waits for its second.
@@ -571,6 +590,7 @@ private:
     std::function<qint64(const QString &)> m_roomProbe;
     std::function<qint64(const QString &, const QString &)> m_growthProbe;
     std::function<bool(const QString &)> m_movingHint;
+    std::function<bool(const QString &)> m_heldProbe;
     std::function<QString(const QString &, const QString &)> m_sourceProbe;
     std::function<QStringList(const QString &, const QString &)> m_sharersProbe;
     Replan m_replan;

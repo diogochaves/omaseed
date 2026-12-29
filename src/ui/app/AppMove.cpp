@@ -20,6 +20,7 @@ void App::setUpMove()
     MoveController::Hooks hooks;
     hooks.engine = m_engine;
     hooks.probe = &m_freeSpace;
+    hooks.checks = m_checkedStart;
     // #388: read on connecting, and nothing else asks again while the server answers.
     hooks.readSavePath = [this]() {
         if (!m_prefs->isLoaded() && !m_prefs->isLoading())

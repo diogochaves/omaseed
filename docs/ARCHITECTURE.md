@@ -81,6 +81,8 @@ Three static libraries and the executable. Each layer only depends on the ones a
   `FreeSkippedJob` goes through `EngineClient`, as do Pause Torrents and Resume Torrents
   (`PauseHold`, C36 M10: `running()` and `stoppedAmong()`) and the turtle and burst presets
   (`AltPresets`, C32 D8 a: `setGlobalLimits()` and `setAltSpeed()`).
+- A torrent omaseed stopped for a check is started by `CheckedStart` alone, a move's job's too (C88
+  RU). `SyncEngine::askRan()` says which ran.
 - Which engine a server runs (#84, [DECISIONS.md](DECISIONS.md) C25 K1–K12): `Server` stores
   its `EngineKind` and the version from the last contact (servers.json v2; a v1 entry is a
   qBittorrent). `EngineRecognizer` answers a server's test before it signs in: the address

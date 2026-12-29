@@ -59,6 +59,17 @@ before it will tag a release.
   changed, the torrent could start before the check had read it, and download over it. It is now stopped
   first and runs again only once the check has read 100 %. Below that it stays stopped, and its story says so.
   One you had stopped stays stopped.
+- omaseed starts a torrent it had stopped for a check only when it knows that it was running, that its files
+  are whole, and that nobody stopped it since. Until now:
+  - Pause Torrents and then Resume Torrents started one whose check had read less than 100 %.
+  - A torrent in error that couldn't be pointed at its new folder was started where it was, and downloaded there
+    again. It now stays stopped, and its story says so.
+  - On qBittorrent, a torrent you had stopped was started if a recheck of it had ended in error and you
+    rechecked it again. The same for the second of two torrents that share their files in a move.
+  - A stop from another client during the check was undone.
+  - Quitting omaseed, or switching servers, during a recheck after a move left the torrent stopped.
+  - A torrent removed during its check, and added again stopped, could be started.
+  - When the server refused to start one again, nothing was said.
 - On qBittorrent, "download the rest there" on a torrent in error stayed at "checking" for good. It is now
   checked there and runs again. A move that uses a copy already there checks such a torrent too, and leaves
   it stopped. One that had passed its check and was in error when omaseed came back is checked too, and runs

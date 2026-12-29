@@ -5,6 +5,7 @@
 #include "QbtFeed.hpp"
 #include "core/ActionOutcome.hpp"
 #include "core/CategoryModel.hpp"
+#include "core/CheckedStart.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/MoveJob.hpp"
 #include "core/SyncEngine.hpp"
@@ -221,6 +222,12 @@ public:
                     const QString path = QUrl(QString::fromUtf8(head.split(' ').value(1))).path();
                     const QString hashes =
                         QUrlQuery(QString::fromUtf8(body)).queryItemValue(QStringLiteral("hashes"));
+                    if (path.endsWith(QLatin1String("/torrents/info"))) {
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                      "Content-Length: 2\r\nConnection: close\r\n\r\n[]");
+                        socket->disconnectFromHost();
+                        return;
+                    }
                     calls << path.section(QLatin1Char('/'), -1) + QLatin1Char(' ') + hashes;
                     socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
                                   "Content-Length: 3\r\nConnection: close\r\n\r\nOk.");
@@ -277,11 +284,62 @@ private:
             m_history.insert(server, moves);
         };
         hooks.probe = m_probe;
+        makeChecks();
+        hooks.checks = m_checks;
         if (m_at.isValid())
             hooks.clock = [this]() { return m_at; };
         m_move->setHooks(std::move(hooks));
     }
     QDateTime m_at; ///< the controller's clock when set (make() reads it), the real one if not
+
+    /// Hooks::checks, tied to the engine's client as App ties it.
+    omaseed::core::CheckedStart *m_checks = nullptr;
+    void makeChecks()
+    {
+        using omaseed::core::ApiError;
+        using omaseed::core::CheckedStart;
+        using omaseed::core::Done;
+        using omaseed::core::Result;
+        delete m_checks;
+        m_checks = new CheckedStart(this);
+        m_checks->setTorrents(m_engine->torrents());
+        if (m_at.isValid())
+            m_checks->setClock([this]() { return m_at; });
+        connect(m_engine, &SyncEngine::synced, m_checks, &CheckedStart::onSynced);
+        connect(m_checks, &CheckedStart::stopRequested, this, [this](const QStringList &hashes) {
+            m_engine->client()->stop(hashes);
+        });
+        connect(m_checks, &CheckedStart::startRequested, this, [this](const QStringList &hashes) {
+            m_engine->client()->start(hashes)->then(
+                m_checks, [this, hashes](const Result<Done> &result) {
+                    m_checks->onStartResult(hashes, result.isError() ? result.error() : ApiError());
+                });
+        });
+        connect(m_checks, &CheckedStart::recheckRequested, this, [this](const QStringList &hashes) {
+            m_engine->client()->recheck(hashes)->then(
+                m_checks, [this, hashes](const Result<Done> &result) {
+                    m_checks->onRecheckResult(hashes,
+                                              result.isError() ? result.error() : ApiError());
+                });
+        });
+    }
+    /// Polls that show nothing new, until `server` was asked `call`.
+    void pollUntil(const ActionServer &server, const QString &call)
+    {
+        for (int i = 0; i < 40 && !server.calls.contains(call); ++i) {
+            Q_EMIT m_engine->synced(false);
+            QTest::qWait(5);
+        }
+        QVERIFY2(server.calls.contains(call), qPrintable(server.calls.join(QStringLiteral(", "))));
+    }
+    void pollUntilRechecked()
+    {
+        for (int i = 0; i < 40 && m_move->rechecksLeft() > 0; ++i) {
+            QTest::qWait(5);
+            Q_EMIT m_engine->synced(false);
+        }
+        QCOMPARE(m_move->rechecksLeft(), 0);
+    }
 
     /// The `checks` line that names a later move to undo first, or {}.
     static QVariantMap backFirstLine(const QVariantMap &plan)
@@ -3362,10 +3420,10 @@ private slots:
         };
         QTRY_VERIFY(server.calls.contains(QStringLiteral("recheck b2")));
         checkOne("b2", "stoppedUP");
-        QTRY_VERIFY(server.calls.contains(QStringLiteral("recheck a1")));
+        pollUntil(server, QStringLiteral("recheck a1"));
         checkOne("a1", "stoppedUP");
         QTRY_VERIFY(server.calls.contains(QStringLiteral("start a1")));
-        QCOMPARE(m_move->rechecksLeft(), 0);
+        pollUntilRechecked();
         QVERIFY2(!server.calls.contains(QStringLiteral("start b2")),
                  qPrintable(server.calls.join(QStringLiteral(", "))));
         m_engine->setClient(nullptr);
@@ -3397,8 +3455,9 @@ private slots:
                                            {QStringLiteral("starts"), true}},
                                QVariantMap{{QStringLiteral("hash"), QStringLiteral("c3")},
                                            {QStringLiteral("starts"), true}}});
-        QTRY_COMPARE(server.calls,
-                     (QStringList{QStringLiteral("stop a1"), QStringLiteral("recheck a1")}));
+        pollUntil(server, QStringLiteral("recheck a1"));
+        QCOMPARE(server.calls,
+                 (QStringList{QStringLiteral("stop a1"), QStringLiteral("recheck a1")}));
 
         // Behind another check that reads on, it isn't stuck.
         const QDateTime begun = m_at;
@@ -3501,8 +3560,13 @@ private slots:
         // A client clears the rows: the library again, the two that failed where they were.
         qbtfeed::full(*m_engine->torrents(), library());
         markHybrid();
+        qbtfeed::partial(
+            *m_engine->torrents(),
+            QJsonObject{{QStringLiteral("a1"),
+                         QJsonObject{{QStringLiteral("state"), QStringLiteral("stoppedUP")}}}},
+            {});
         m_move->recheckSmallestFirst(failed);
-        QTRY_VERIFY(server.calls.contains(QStringLiteral("recheck a1")));
+        pollUntil(server, QStringLiteral("recheck a1"));
         QCOMPARE(m_move->rechecksLeft(), 1); // a1 only, being rechecked
         qbtfeed::partial(
             *m_engine->torrents(),
@@ -3517,7 +3581,7 @@ private slots:
             {});
         Q_EMIT m_engine->synced(false);
         QTRY_VERIFY(server.calls.contains(QStringLiteral("start a1")));
-        QCOMPARE(m_move->rechecksLeft(), 0);
+        pollUntilRechecked();
         QTest::qWait(100);
         for (const QString &call : std::as_const(server.calls))
             QVERIFY2(!call.endsWith(QStringLiteral(" b2")), qPrintable(call));
@@ -3525,7 +3589,7 @@ private slots:
         // The sheet's rows as listed, a hybrid among them: still never rechecked.
         server.calls.clear();
         m_move->recheckListed(rows);
-        QTRY_VERIFY(server.calls.contains(QStringLiteral("recheck a1")));
+        pollUntil(server, QStringLiteral("recheck a1"));
         QVERIFY(!server.calls.contains(QStringLiteral("recheck b2")));
         m_engine->setClient(nullptr);
         qbtfeed::full(*m_engine->torrents(), library());

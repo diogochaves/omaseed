@@ -138,6 +138,23 @@ bool CheckReading::checkEndedAt(double pace, const Torrent &torrent, const QDate
            (bytes <= double(kQuickCheckBytes) && !checkPaced && checkCutOnce && pace <= 0);
 }
 
+void CheckReading::noteCut(const QDateTime &at)
+{
+    if (!checkSeen)
+        return;
+    checkHalted = checkHalted || checkPaced;
+    if (checkPaced)
+        return;
+    cutLeft = 1.0 - checkRead;
+    cutMs = std::max(checkReadAt.msecsTo(at), kCheckGapFloorMs);
+}
+
+bool CheckReading::halted() const
+{
+    return checkHalted ||
+           (checkOwnPace > 0 && !checkPaceOld && cutLeft > checkOwnPace * cutMs * kCheckSlack);
+}
+
 bool CheckReading::checkAgain()
 {
     checkUnseen = !checkSeen;

@@ -5,9 +5,14 @@
 
 #include "core/CheckReading.hpp"
 #include "core/CheckedStart.hpp"
+#include "core/PauseHold.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/StateFile.hpp"
+#include "core/TorrentModel.hpp"
 #include "core/TorrentStory.hpp"
+
+#include <QJsonArray>
+#include <QJsonObject>
 
 #include <algorithm>
 #include <optional>
@@ -17,6 +22,9 @@ namespace omaseed::app {
 using namespace omaseed::core;
 
 namespace {
+
+/// state.json: server id → the torrents kept as stopped (TorrentModel::stopsUnder).
+const QString kStoppedUnder = QStringLiteral("stoppedUnder");
 
 /// It was downloading, so what its files lack is its to fill. An error may read 0 % on
 /// qBittorrent, whatever it had, so one that was whole once is taken as whole.
@@ -39,7 +47,13 @@ void App::setupCheckedStart()
     m_checkedStart = new CheckedStart(this);
     m_checkedStart->setTorrents(m_engine->torrents());
     m_checkedStart->setStore(StateFile::readSection(QStringLiteral("checkedStart")));
-    m_checkedStart->setHold([this]() { return m_pauseHold->held(); });
+    m_checkedStart->setPauseHold(m_pauseHold);
+    m_pauseHold->setOwned([this]() {
+        return m_checkedStart->starting() + (m_move ? m_move->stoppedToRun() : QStringList());
+    });
+    m_pauseHold->setStopped([this](const QString &hash) {
+        return m_engine->torrents()->stoppedUnder(hash).value_or(false);
+    });
     connect(m_checkedStart, &CheckedStart::storeChanged, this, [this]() {
         writeStateSection(QStringLiteral("checkedStart"), m_checkedStart->store());
     });
@@ -48,6 +62,29 @@ void App::setupCheckedStart()
         m_checkedStart->setServer(m_demoMode || !m_hasServer ? QString() : m_server.id);
     });
     connect(m_engine, &SyncEngine::synced, m_checkedStart, &CheckedStart::onSynced);
+    // A stop that an error or a check hides is known for having been seen before it: it is kept
+    // over a restart. Written when there is one more, or none left.
+    connect(this, &App::serverChanged, this, [this]() {
+        if (m_demoMode || !m_hasServer || m_engine->torrents()->count() > 0)
+            return;
+        const QStringList kept =
+            StateFile::readSection(kStoppedUnder).value(m_server.id).toVariant().toStringList();
+        m_stoppedUnder = QSet<QString>(kept.cbegin(), kept.cend());
+        m_engine->torrents()->setStopsUnder(kept);
+    });
+    connect(m_engine, &SyncEngine::synced, this, [this]() {
+        const QSet<QString> now = m_engine->torrents()->stopsUnder();
+        if (m_demoMode || m_server.id.isEmpty() || now == m_stoppedUnder ||
+            (!now.isEmpty() && m_stoppedUnder.contains(now)))
+            return;
+        m_stoppedUnder = now;
+        QJsonObject all = StateFile::readSection(kStoppedUnder);
+        if (now.isEmpty())
+            all.remove(m_server.id);
+        else
+            all.insert(m_server.id, QJsonArray::fromStringList(now.values()));
+        writeStateSection(kStoppedUnder, all);
+    });
     connect(m_checkedStart, &CheckedStart::stopRequested, this, [this](const QStringList &hashes) {
         m_client->stop(hashes);
     });
@@ -62,6 +99,25 @@ void App::setupCheckedStart()
                             hashes, result.isError() ? result.error() : ApiError());
                 });
         });
+    connect(m_checkedStart,
+            &CheckedStart::startThenStopRequested,
+            this,
+            [this](const QStringList &hashes) {
+                m_engine->problems()->noteStarted(hashes); // DECISIONS C39
+                const ServerSession session = m_sessions.current();
+                const auto over = [this, hashes, session](const Result<Done> &result) {
+                    if (!session.over())
+                        m_checkedStart->onStartThenStopResult(
+                            hashes, result.isError() ? result.error() : ApiError());
+                };
+                m_client->start(hashes)->then(
+                    this, [this, hashes, session, over](const Result<Done> &started) {
+                        if (started.isError() || session.over())
+                            over(started);
+                        else
+                            m_client->stop(hashes)->then(this, over);
+                    });
+            });
     connect(m_checkedStart, &CheckedStart::startRequested, this, [this](const QStringList &hashes) {
         m_engine->problems()->noteStarted(hashes); // DECISIONS C39
         const ServerSession session = m_sessions.current();
@@ -86,111 +142,72 @@ bool App::startsOnceWhole(const QString &hash) const
 }
 
 void App::askWhichRan(const QStringList &hashes,
-                      const std::function<void(const Result<Ran> &)> &done)
+                      const std::function<void(const Result<SyncEngine::Ran> &)> &done)
 {
-    QStringList ask;
-    QStringList remembered;
+    // Pause Torrents stopped these, nobody else. And Transmission stops a torrent in error, but
+    // starts one that lost its files by itself after a check: there the error says it was to run.
+    QStringList known;
     for (const QString &hash : hashes) {
-        const Torrent torrent = m_engine->torrents()->torrent(hash);
-        if (torrent.status.phase == TorrentPhase::Stopped)
-            continue;
-        if (addEngine() == EngineKind::Transmission && CheckReading::startsByItself(torrent))
-            remembered << hash;
-        else
-            ask << hash;
+        if (m_checkedStart->heldRunning(hash) ||
+            (addEngine() == EngineKind::Transmission &&
+             CheckReading::startsByItself(m_engine->torrents()->torrent(hash))))
+            known << hash;
     }
-    if (ask.isEmpty()) {
-        done(Ran{remembered, remembered});
-        return;
-    }
-    // qBittorrent's state says only "error"; whether a person stopped it is asked (C20).
-    m_client->stoppedAmong(ask)->then(
-        this, [ask, remembered, done](const Result<QStringList> &stopped) {
-            if (stopped.isError()) {
-                done(stopped.error());
-                return;
-            }
-            Ran ran{ask, remembered};
-            ran.ran.removeIf([&](const QString &hash) { return stopped.value().contains(hash); });
-            ran.ran << remembered;
-            done(ran);
-        });
+    m_engine->askRan(hashes, [known, done](const Result<SyncEngine::Ran> &answer) {
+        if (answer.isError()) {
+            done(answer.error());
+            return;
+        }
+        SyncEngine::Ran ran = answer.value();
+        for (const QString &hash : known) {
+            if (!ran.ran.contains(hash))
+                ran.ran << hash;
+        }
+        done(ran);
+    });
 }
 
 void App::checkStopped(const QStringList &hashes,
-                       const Ran &ran,
+                       const QStringList &stopped,
                        const QString &path,
                        const std::function<void()> &pointed,
                        const std::function<void(const Result<Done> &)> &answer)
 {
     const ServerSession session = m_sessions.current();
-    QStringList stop = ran.ran;
-    stop.removeIf([&](const QString &hash) { return ran.remembered.contains(hash); });
-
     // Refused: as they were. No answer: they may be stopped or pointed, and the polls tell. Left
     // with their server: m_checkedStart takes them up there when it is back.
-    const auto fail = [this, session, hashes, stop, answer](const ApiError &error, bool stopped) {
+    const auto fail = [this, session, hashes, answer](const ApiError &error, bool wereStopped) {
         if (!session.over()) {
-            if (error.leavesUnknown()) {
-                m_checkedStart->go(hashes);
-            } else {
-                m_checkedStart->drop(hashes);
-                if (stopped && !stop.isEmpty()) {
-                    m_engine->problems()->noteStarted(stop);
-                    m_client->start(stop);
-                }
-            }
+            if (error.leavesUnknown())
+                m_checkedStart->go(hashes, false);
+            else
+                m_checkedStart->undo(hashes, wereStopped);
         }
         answer(error);
     };
-    const auto ready = [this, session, hashes, ran, answer, fail]() {
-        if (ran.remembered.isEmpty()) {
+    const auto point = [this, session, hashes, path, pointed, answer, fail]() {
+        if (path.isEmpty()) {
             m_checkedStart->go(hashes);
             answer(Done());
             return;
         }
-        // Transmission forgets that it is to start them only once they did and were stopped.
-        m_engine->problems()->noteStarted(ran.remembered);
-        m_client->start(ran.remembered)
-            ->then(this, [this, session, hashes, ran, answer, fail](const Result<Done> &started) {
-                if (started.isError() || session.over()) {
-                    fail(started.isError() ? started.error()
-                                           : ApiError(ApiError::Kind::Cancelled, QString()),
-                         false);
-                    return;
-                }
-                m_client->stop(ran.remembered)
-                    ->then(this, [this, session, hashes, answer, fail](const Result<Done> &off) {
-                        if (off.isError()) {
-                            fail(off.error(), false);
-                            return;
-                        }
-                        if (!session.over())
-                            m_checkedStart->go(hashes);
-                        answer(off);
-                    });
-            });
-    };
-    const auto point = [this, session, hashes, path, pointed, ready, fail]() {
-        if (path.isEmpty()) {
-            ready();
-            return;
-        }
         m_client->pointAt(hashes, path)
-            ->then(this, [session, pointed, ready, fail](const Result<Done> &result) {
-                if (result.isError()) {
-                    fail(result.error(), true);
-                    return;
-                }
-                if (session.over()) {
-                    fail(ApiError(ApiError::Kind::Cancelled, QString()), true);
-                    return;
-                }
-                if (pointed)
-                    pointed();
-                ready();
-            });
+            ->then(this,
+                   [this, session, hashes, pointed, answer, fail](const Result<Done> &result) {
+                       if (result.isError() || session.over()) {
+                           fail(result.isError() ? result.error()
+                                                 : ApiError(ApiError::Kind::Cancelled, QString()),
+                                true);
+                           return;
+                       }
+                       if (pointed)
+                           pointed();
+                       m_checkedStart->go(hashes);
+                       answer(result);
+                   });
     };
+    QStringList stop = hashes;
+    stop.removeIf([&](const QString &hash) { return stopped.contains(hash); });
     if (stop.isEmpty()) {
         point();
         return;
@@ -242,35 +259,20 @@ bool App::recheck(const QStringList &hashes, const AgentAct &act)
 void App::recheckFailed(const QStringList &failed,
                         const std::function<void(const Result<Done> &)> &answer)
 {
-    const auto plain = [this, answer](const QStringList &those) {
-        m_engine->problems()->noteRechecked(those); // C17 D3
-        m_client->recheck(those)->then(this, answer);
-    };
     const ServerSession session = m_sessions.current();
-    askWhichRan(failed, [this, session, failed, plain, answer](const Result<Ran> &ran) {
+    askWhichRan(failed, [this, session, failed, answer](const Result<SyncEngine::Ran> &ran) {
         if (ran.isError() || session.over()) {
             answer(ran.isError() ? ran.error() : ApiError(ApiError::Kind::Cancelled, QString()));
             return;
         }
-        QStringList stopped = failed;
-        stopped.removeIf([&](const QString &hash) { return ran.value().ran.contains(hash); });
-        if (ran.value().ran.isEmpty()) {
-            plain(stopped);
-            return;
+        for (const QString &hash : failed) {
+            const bool runs = ran.value().ran.contains(hash);
+            m_checkedStart->add({hash},
+                                QString(),
+                                runs,
+                                runs && wasDownloading(m_engine->torrents()->torrent(hash)));
         }
-        for (const QString &hash : ran.value().ran)
-            m_checkedStart->add(
-                {hash}, QString(), true, wasDownloading(m_engine->torrents()->torrent(hash)));
-        checkStopped(ran.value().ran,
-                     ran.value(),
-                     QString(),
-                     {},
-                     [session, stopped, plain, answer](const Result<Done> &result) {
-                         if (result.isError() || session.over() || stopped.isEmpty())
-                             answer(result);
-                         else
-                             plain(stopped);
-                     });
+        checkStopped(failed, ran.value().stopped, QString(), {}, answer);
     });
 }
 
@@ -297,28 +299,35 @@ bool App::locate(const QStringList &hashes, const QString &path, const AgentAct 
         answer(error);
     };
     const ServerSession session = m_sessions.current();
-    askWhichRan(
-        hashes,
-        [this, session, hashes, was, path, byAgent, fills, answer, fail](const Result<Ran> &ran) {
-            if (ran.isError() || session.over()) {
-                fail(ran.isError() ? ran.error() : ApiError(ApiError::Kind::Cancelled, QString()));
-                return;
-            }
-            for (const QString &hash : hashes)
-                m_checkedStart->add({hash}, path, fills || ran.value().ran.contains(hash), fills);
-            checkStopped(
-                hashes,
-                ran.value(),
-                path,
-                [this, was, path, byAgent]() { recordLocated(was, path, byAgent); },
-                [answer, fail](const Result<Done> &result) {
-                    if (result.isError())
-                        fail(result.error());
-                    else
-                        answer(result);
+    askWhichRan(hashes,
+                [this, session, hashes, was, path, byAgent, fills, answer, fail](
+                    const Result<SyncEngine::Ran> &ran) {
+                    if (ran.isError() || session.over()) {
+                        fail(ran.isError() ? ran.error()
+                                           : ApiError(ApiError::Kind::Cancelled, QString()));
+                        return;
+                    }
+                    for (const QString &hash : hashes)
+                        m_checkedStart->add({hash}, path, ran.value().ran.contains(hash), fills);
+                    checkStopped(
+                        hashes,
+                        ran.value().stopped,
+                        path,
+                        [this, was, path, byAgent]() { recordLocated(was, path, byAgent); },
+                        [answer, fail](const Result<Done> &result) {
+                            if (result.isError())
+                                fail(result.error());
+                            else
+                                answer(result);
+                        });
                 });
-        });
     return true;
+}
+
+void App::staysStopped(const QStringList &hashes)
+{
+    m_checkedStart->drop(hashes);
+    m_checkedStart->leave(m_move->noteStopped(hashes));
 }
 
 void App::sayStaysStopped(const QString &hash, bool failed, int percent)

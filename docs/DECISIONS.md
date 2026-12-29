@@ -4893,6 +4893,32 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
 
 ## C88 — A list that comes late, a check that never ends, files two torrents share (#415, #416, #417; assumed 2026-12-29)
 
+- **RU** (the frame of PE1 to PE3 and SW3; completes C20 and C36 M10; assumed 2026-12-29). **omaseed starts a
+  torrent it stopped only when it knows all four:**
+  1. it was running, or in error with nobody having stopped it;
+  2. a check read its files whole, or what they lack is its to fill: the person asked for that, or it was
+     downloading before (PE3). One never pointed, or whose folder the server refused, is over the
+     files it had: enough if it was running, not if it was in error, since then it wrote nothing, and a
+     start would clear the error;
+  3. nobody stopped it since, from anywhere;
+  4. no Pause Torrents holds it.
+
+  Any of them not known, it stays stopped, and the story and the footer say so. Every such start goes through
+  `CheckedStart`: a locate's, a recheck's, a move's copies' and pairs', the rechecks after a move.
+  - *1.* qBittorrent takes a stopped torrent off its `stopped` filter while it is rechecked, and for good if
+    that ends in error (measured: research/415-point-in-error, `asked`, `askederror`). So what a torrent
+    read before an error, a check or a move hid it is kept (`TorrentModel::stoppedUnder`; the stopped
+    ones in state.json, over a restart), and counts before the server's "not stopped". One first seen
+    while it is checked isn't known to run. One first seen in error is taken as the server says it: a
+    recheck that another client asked while omaseed was closed is the one case this misses.
+  - *3.* A check that leaves far from its end by its own pace, the server never lost, was stopped by somebody:
+    it is asked again, for its reading, and nothing is started. One seen only once is judged by the pace
+    of the next. A copy that something else pointed elsewhere during its check stays stopped too.
+  - *4.* A pause holds what waits for its check with the rest, but doesn't stop it (that would cut the check),
+    and the resume leaves its start to the check. What isn't to start leaves the hold. One the pause had
+    stopped before its check counts as running. A stopped torrent that is only being rechecked isn't held.
+  - A start with no answer is sent again until there is one; refused three times, that is said. A torrent
+    removed meanwhile is forgotten.
 - **LL1** (completes C56 RF2). A torrent the server's list didn't hold when a delete's check began, and holds
   when it ends, wasn't looked at: everything is read again with it, and the delete goes on from that.
 - **PE1** (completes C50 GT2; rewritten the same day, after a review). A torrent never runs over files
@@ -4907,11 +4933,12 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
     torrent in error that isn't stopped (research/415-point-in-error).
   - What waits is kept per server in state.json, written before the stop. After a quit, a switch or a
     server's restart it is checked again from the start, since a cut check reads as a passed one (#379); one
-    that was never pointed starts again where it was. A person's stop meanwhile holds, and so does a start;
-    Pause Torrents holds it until the resume.
+    that was never pointed starts again where it was only if it was running (RU 2). An error doesn't say
+    whether the stop landed, so after a quit, or with no answer to it, the stop is sent again before
+    the check. A person's start meanwhile holds, as a stop does.
   - Transmission starts a torrent that lost its files ("No data found") by itself after a verify, whatever it
     read, a stop or not. It forgets that only by a start and a stop, so omaseed sends both once it is
-    pointed, a fraction of a second apart. There the error is what says that it was to run.
+    pointed, a fraction of a second apart, after a quit too. There the error is what says that it was to run.
 - **PE2** (completes C61 FT2). A copy's torrent in error is stopped before its re-point, on every engine. It
   wasn't running (C20), so it stays stopped after the check. One that had passed and is in error when
   omaseed is back is stopped before it is checked again, a poll earlier; it ran after its first check, so it
@@ -4925,8 +4952,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   way, from the window or an agent. It starts at 100 %, or whatever it reads when it was downloading before
   (never complete, or partly read now): what it lacks is its to fill. The recheck of a torrent that runs
   without an error stays the engine's own: qBittorrent downloads again what a seeding one no longer has. The
-  rechecks after a move, one by one, stop such a torrent first too; one whose check reads nothing new for 30
-  minutes, with no other check reading on, is let go and the next one goes. The recheck of "Free the
+  rechecks after a move, one by one, go this way for such a torrent and for a stopped one that "starts if
+  complete", so a quit doesn't lose their start; one whose check reads nothing new for 30 minutes, with no
+  other check reading on, is let go and the next one goes. The recheck of "Free the
   space…" (C17 D3) goes this way too: one that was whole before its error and lost a piece with a skipped
   file stays stopped, and says what it read.
 - **SW1** (completes C55 SF2 as amended by #402). Two torrents of one move with the same content and size, from
@@ -4941,8 +4969,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   sent, and landed with no check.
 - **SW3** (amends C55 SF2 as amended by #402). Whether the second one runs again is told at its own turn, just
   before the job stops it, not when the move began: a person may have stopped it since. Its state says so,
-  or, in error or checking, the server does (`stoppedAmong`): in error with nobody having stopped it, it
-  ran. This isn't C20's "in error wasn't running": the move itself may have put it there. Transmission
+  or, in error, the server does (`stoppedAmong`), or, while it is checked, what it read before (RU 1): in
+  error with nobody having stopped it, it ran. This isn't C20's "in error wasn't running": the move itself may have put it there. Transmission
   stops a torrent in error by itself, so there, and with no answer to three asks, it is as it was when the
   move began. A job saved by v0.30.2 doesn't say that: on Transmission one in error by then stays stopped.
 - **SW4** (amends C55 SF2 as amended by #402). On Deluge the second one, in error as the first lands or by its

@@ -231,10 +231,16 @@ bool MoveJob::isRunningNow(const QString &hash) const
         return false;
     switch (m_torrents->torrent(hash).status.phase) {
     case TorrentPhase::Stopped:
+        return m_heldProbe && m_heldProbe(hash); // by Pause Torrents: it runs again after it
     case TorrentPhase::Errored:
     case TorrentPhase::Missing:
     case TorrentPhase::Unknown:
         return false;
+    case TorrentPhase::Checking:
+    case TorrentPhase::Loading:
+    case TorrentPhase::Moving:
+        // They hide a stop: what it read before them, if it was seen.
+        return !m_torrents->stoppedUnder(hash).value_or(true);
     default:
         return true;
     }
@@ -701,14 +707,11 @@ void MoveJob::finishEnded()
 {
     m_endedAt = now();
     setState(State::Ended);
-    // A copy the job stopped but whose re-point was lost is where it was: it runs again.
-    QStringList stopped;
-    for (const Entry &entry : std::as_const(m_entries)) {
-        if (entry.useCopy && entry.step == Step::Waiting && entry.sends > 0 && entry.wasRunning)
-            stopped << entry.hash;
+    // A copy the job stopped but whose re-point was lost is where it was.
+    for (Entry &entry : m_entries) {
+        if (entry.useCopy && entry.step == Step::Waiting && entry.sends > 0)
+            startUnread(entry);
     }
-    if (!stopped.isEmpty())
-        Q_EMIT startRequested(stopped);
     touch();
     Q_EMIT finished();
 }
@@ -958,6 +961,8 @@ void MoveJob::sendCopy(Entry &entry)
     // C20: whether it ran, as the job first takes it: only those start again.
     if (entry.sends == 0 && !entry.rejoins)
         entry.wasRunning = isRunningNow(entry.hash);
+    if (entry.sends == 0)
+        entry.wasFailed = inError(m_torrents->torrent(entry.hash));
     if (entry.sends == 0 && entry.rejoins) {
         // It may have gone into error while it waited its turn.
         if (!m_checksInError && inError(m_torrents->torrent(entry.hash))) {
@@ -974,12 +979,11 @@ void MoveJob::sendCopy(Entry &entry)
 
 bool MoveJob::tellRan(Entry &entry)
 {
-    // An error, a check and a move hide a person's stop (qBittorrent ranks them above it).
+    // An error and a move hide a person's stop (qBittorrent ranks them above it), and the server
+    // says it. During a check it can't: what it read before is all that tells (isRunningNow).
     switch (m_torrents->torrent(entry.hash).status.phase) {
     case TorrentPhase::Errored:
     case TorrentPhase::Missing:
-    case TorrentPhase::Checking:
-    case TorrentPhase::Loading:
     case TorrentPhase::Moving:
     case TorrentPhase::Unknown:
         break;
@@ -1003,6 +1007,52 @@ bool MoveJob::tellRan(Entry &entry)
     const QString hash = entry.hash;
     Q_EMIT ranRequested(hash);
     return false; // answered at once, onRanResult() has gone on already
+}
+
+void MoveJob::startUnread(const Entry &entry)
+{
+    if (!entry.wasRunning)
+        return;
+    const QString hash = entry.hash;
+    if (entry.wasFailed)
+        Q_EMIT leftStopped(hash, -1);
+    else
+        Q_EMIT startRequested({hash});
+}
+
+void MoveJob::startRead(const Entry &entry, const Torrent &torrent)
+{
+    if (!entry.wasRunning)
+        return;
+    const QString hash = entry.hash;
+    if (entry.halted())
+        Q_EMIT leftStopped(hash, percentOf(torrent.progress));
+    else
+        Q_EMIT startRequested({hash});
+}
+
+QStringList MoveJob::stoppedToRun() const
+{
+    QStringList out;
+    for (const Entry &entry : m_entries) {
+        if (entry.useCopy && entry.wasRunning &&
+            (entry.step == Step::Pointing || entry.step == Step::Checking ||
+             (entry.step == Step::Short && entry.backStage != 0) ||
+             (entry.step == Step::Waiting && entry.sends > 0)))
+            out << entry.hash;
+    }
+    return out;
+}
+
+QStringList MoveJob::noteStopped(const QStringList &hashes)
+{
+    QStringList out = stoppedToRun();
+    out.removeIf([&](const QString &hash) { return !hashes.contains(hash); });
+    for (const QString &hash : std::as_const(out))
+        find(hash)->wasRunning = false;
+    if (!out.isEmpty())
+        touch();
+    return out;
 }
 
 void MoveJob::onRanResult(const QString &hash, std::optional<bool> ran, const ApiError &error)
@@ -1104,6 +1154,8 @@ bool MoveJob::followStartThenStop(Entry &entry, const Torrent &torrent, const QD
     entry.reason = tr("its copy in %1 couldn't be checked").arg(entry.to);
     const QString hash = entry.hash;
     Q_EMIT stopRequested({hash});
+    if (entry.wasRunning)
+        Q_EMIT leftStopped(hash, -1);
     return true;
 }
 
@@ -1165,8 +1217,11 @@ void MoveJob::goShort(Entry &entry, const Torrent &torrent, ShortWhy why)
     else
         entry.reason =
             tr("its copy in %1 couldn't be checked: %2").arg(entry.to, torrent.errorMessage);
-    if (entry.rejoins)
+    if (entry.rejoins) {
+        if (entry.wasRunning)
+            Q_EMIT leftStopped(entry.hash, entry.checkedPercent);
         return;
+    }
     entry.backStage = 1;
     entry.sentAt = now();
     entry.quietPolls = 0;
@@ -1189,6 +1244,8 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
         if (save != entry.from) {
             entry.step = Step::Elsewhere; // its category moved it, or someone else did
             entry.reason = tr("it was moved to %1 by something else; nothing deleted").arg(save);
+            if (entry.sends > 0)
+                startUnread(entry); // stopped for a re-point that was lost
             return true;
         }
         return false;
@@ -1208,8 +1265,7 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             // stopped starts again.
             entry.step = Step::Elsewhere;
             entry.reason = tr("it was pointed at %1 by something else; nothing deleted").arg(save);
-            if (entry.wasRunning)
-                Q_EMIT startRequested({hash});
+            startUnread(entry);
             return true;
         }
         // Queued behind another move it reads moving: it is with the server (#399).
@@ -1227,8 +1283,7 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
                     .arg(m_engineName.isEmpty() ? QStringLiteral("qBittorrent") : m_engineName,
                          entry.to);
             entry.causeKey = QStringLiteral("notTaken");
-            if (entry.wasRunning)
-                Q_EMIT startRequested({hash});
+            startUnread(entry);
         } else {
             entry.step = Step::Waiting;
         }
@@ -1237,8 +1292,8 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
         if (save != entry.to) {
             entry.step = Step::Elsewhere;
             entry.reason = tr("it was pointed at %1 during its check; nothing deleted").arg(save);
-            if (entry.wasRunning)
-                Q_EMIT startRequested({hash});
+            if (entry.wasRunning) // the files it has now are the copy nobody has read
+                Q_EMIT leftStopped(hash, -1);
             return true;
         }
         // restoreCopies() found it in error: stopped first, checked from the next poll on.
@@ -1280,6 +1335,7 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
         // Still no telling after that: nothing is deleted.
         if (phase != TorrentPhase::Errored && phase != TorrentPhase::Missing &&
             !entry.checkEnded(torrent, at)) {
+            entry.noteCut(at);
             if (entry.checkAgain())
                 askRecheck(entry);
             else
@@ -1296,8 +1352,7 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             entry.useCopy = false;
             entry.keepSource = false;
             landed(entry);
-            if (entry.wasRunning)
-                Q_EMIT startRequested({hash});
+            startRead(entry, torrent);
         } else {
             entry.step = Step::Checked;
             entry.checkedPercent = 100;
@@ -1305,8 +1360,7 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             m_lastLandedAt = at;
             m_progressAt = at;
             Q_EMIT copyChecked(hash);
-            if (entry.wasRunning)
-                Q_EMIT startRequested({hash});
+            startRead(entry, torrent);
         }
         return true;
     case Step::Short:
@@ -1359,6 +1413,8 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             } else if (!entry.checkSeen && (entry.checkAnswer == 0 ||
                                             ++entry.checkPolls < CheckReading::kCheckQuietPolls))
                 return false;
+            if (phase == TorrentPhase::Stopped && !entry.checkEnded(torrent, at))
+                entry.noteCut(at);
             finishBack(entry);
             return true;
         }
@@ -1382,8 +1438,12 @@ void MoveJob::finishBack(Entry &entry)
     entry.backStage = 0;
     const QString hash = entry.hash;
     const bool autoTmm = entry.autoTmm;
-    if (entry.wasRunning)
-        Q_EMIT startRequested({hash});
+    const Torrent &torrent = m_torrents->torrent(hash);
+    // Its own files again: it runs over them as it did, unless it was in error over them.
+    if (entry.wasRunning && entry.wasFailed && (inError(torrent) || torrent.progress < 1))
+        Q_EMIT leftStopped(hash, inError(torrent) ? -1 : percentOf(torrent.progress));
+    else
+        startRead(entry, torrent);
     // #349 (assumed): back where it had automatic management, which the re-point turned off:
     // on again (it stays where it is).
     if (autoTmm)
@@ -1426,6 +1486,7 @@ void MoveJob::restoreCopies()
             Q_EMIT copyChecked(hash);
         } else {
             entry.step = Step::Checking;
+            entry.wasFailed = entry.wasFailed || failed;
             // In error and not stopped, qBittorrent never ends its check (#415).
             if (!failed)
                 askRecheck(entry);
@@ -1472,8 +1533,7 @@ void MoveJob::onPointResult(const QStringList &hashes, const ApiError &error)
             entry->step = Step::Failed;
             entry->reason = error.message();
             entry->causeKey = QStringLiteral("refused");
-            if (entry->wasRunning)
-                Q_EMIT startRequested({hash});
+            startUnread(*entry);
             break;
         }
     }
@@ -2120,6 +2180,8 @@ QJsonObject MoveJob::toJson() const
             json.insert(QStringLiteral("autoTmm"), true);
         if (entry.wasRunning)
             json.insert(QStringLiteral("wasRunning"), true);
+        if (entry.wasFailed)
+            json.insert(QStringLiteral("wasFailed"), true);
         if (entry.had > 0 && (entry.step == Step::Waiting || entry.rejoins))
             json.insert(QStringLiteral("had"), entry.had);
         if (entry.rename)
@@ -2153,6 +2215,8 @@ QJsonObject MoveJob::toJson() const
                 json.insert(QStringLiteral("checkOwnPace"), entry.checkOwnPace);
                 json.insert(QStringLiteral("checksCut"), entry.checksCut);
             }
+            if (entry.checkHalted)
+                json.insert(QStringLiteral("checkHalted"), true);
         }
         const auto put = [&json](const char *key, const QString &value) {
             if (!value.isEmpty())
@@ -2241,6 +2305,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
         entry.later = item.value(QStringLiteral("later")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
         entry.wasRunning = item.value(QStringLiteral("wasRunning")).toBool();
+        entry.wasFailed = item.value(QStringLiteral("wasFailed")).toBool();
         entry.had = item.value(QStringLiteral("had")).toDouble(-1);
         entry.rename = item.value(QStringLiteral("rename")).toBool();
         entry.drive = item.value(QStringLiteral("drive")).toString();
@@ -2259,6 +2324,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
             entry.backStage = item.value(QStringLiteral("backStage")).toInt();
             entry.deletedBytes = item.value(QStringLiteral("deletedBytes")).toInteger(-1);
             entry.checkingAt = dateOf(item.value(QStringLiteral("checkingAt")));
+            entry.checkHalted = item.value(QStringLiteral("checkHalted")).toBool();
             if (entry.step == Step::Checking || entry.step == Step::Checked) {
                 entry.checkOwnPace =
                     item.value(QStringLiteral("checkOwnPace")).toDouble(kPaceNotKept);

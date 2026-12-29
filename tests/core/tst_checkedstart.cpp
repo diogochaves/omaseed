@@ -1,7 +1,9 @@
 #include "QbtFeed.hpp"
 #include "core/CheckedStart.hpp"
+#include "core/PauseHold.hpp"
 #include "core/TorrentModel.hpp"
 
+#include <QJsonArray>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimeZone>
@@ -9,6 +11,7 @@
 using omaseed::core::ApiError;
 using omaseed::core::CheckedStart;
 using omaseed::core::CheckReading;
+using omaseed::core::PauseHold;
 using omaseed::core::TorrentModel;
 
 namespace {
@@ -37,7 +40,7 @@ class TestCheckedStart : public QObject
     TorrentModel *m_model = nullptr;
     CheckedStart *m_checks = nullptr;
     QDateTime m_now;
-    bool m_paused = false;
+    PauseHold *m_pause = nullptr;
     QStringList m_asked; ///< "stop", "recheck", "start", in the order asked
     QList<QPair<CheckedStart::Why, int>> m_ended;
 
@@ -49,8 +52,11 @@ class TestCheckedStart : public QObject
         m_checks->setStore(store);
         m_checks->setServer(QStringLiteral("home"));
         m_checks->setClock([this]() { return m_now; });
-        m_checks->setHold([this]() { return m_paused; });
+        m_checks->setPauseHold(m_pause);
         connect(m_checks, &CheckedStart::stopRequested, this, [this]() { m_asked << "stop"; });
+        connect(m_checks, &CheckedStart::startThenStopRequested, this, [this]() {
+            m_asked << "cycle";
+        });
         connect(m_checks, &CheckedStart::startRequested, this, [this]() { m_asked << "start"; });
         connect(m_checks, &CheckedStart::recheckRequested, this, [this](const QStringList &hashes) {
             m_asked << "recheck";
@@ -83,6 +89,13 @@ class TestCheckedStart : public QObject
         m_rows[kHash].progress = progress;
         poll();
     }
+    /// Pause Torrents has it.
+    void hold()
+    {
+        m_pause->setStore(
+            {{QStringLiteral("home"),
+              QJsonObject{{QStringLiteral("hashes"), QJsonArray{QJsonValue(kHash)}}}}});
+    }
     /// Stopped and pointed at kTo, its check asked for.
     void point(bool starts = true, bool fills = false)
     {
@@ -101,7 +114,8 @@ private slots:
         m_now = QDateTime(QDate(2026, 12, 29), QTime(12, 0), QTimeZone::UTC);
         m_model = new TorrentModel(this);
         m_rows = {{kHash, {QStringLiteral("error"), 0}}};
-        m_paused = false;
+        m_pause = new PauseHold(this);
+        m_pause->setServer(QStringLiteral("home"));
         m_asked.clear();
         m_ended.clear();
         make();
@@ -110,6 +124,7 @@ private slots:
     {
         delete m_checks;
         m_checks = nullptr;
+        delete m_pause;
         delete m_model;
         m_model = nullptr;
     }
@@ -177,18 +192,40 @@ private slots:
         QCOMPARE(m_asked, QStringList{QStringLiteral("start")});
     }
 
-    // Pause Torrents holds what it found running; this one waits for its resume.
+    // A pause holds it, and its start with it; the real hold, as App wires the two.
     void nothingStartsDuringAPause()
     {
         point();
-        m_paused = true;
+        hold();
         read(QStringLiteral("checkingDL"), 0.9);
         read(QStringLiteral("stoppedUP"), 1);
         poll();
         QVERIFY(m_asked.isEmpty());
-        m_paused = false;
+        QVERIFY(m_pause->held());
+        m_pause->setStore({});
         poll();
         QCOMPARE(m_asked, QStringList{QStringLiteral("start")});
+    }
+
+    // What isn't to start leaves the hold, or the resume would start it.
+    void aShortOneLeavesTheHold()
+    {
+        point();
+        hold();
+        read(QStringLiteral("checkingDL"), 0.5);
+        read(QStringLiteral("stoppedDL"), 0.938);
+        QVERIFY(!m_pause->held());
+        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Short, 93)}));
+
+        // Held before it was pointed, its re-point refused while in error.
+        hold();
+        m_rows[kHash] = {QStringLiteral("error"), 0, kFrom};
+        poll();
+        m_checks->add({kHash}, kTo, true, false);
+        m_checks->undo({kHash}, true);
+        QVERIFY(!m_pause->held());
+        QVERIFY(m_asked.isEmpty());
+        QCOMPARE(m_ended.last().first, CheckedStart::Why::Errored);
     }
 
     // research/415-point-in-error, `missing`: asked too early after a re-point, it reads nothing.
@@ -302,10 +339,102 @@ private slots:
 
     void oneNeverPointedRunsAgainWhereItWas()
     {
+        read(QStringLiteral("stalledUP"), 1);
+        m_checks->add({kHash}, kTo, true, false);
+        make(m_checks->store());
+        m_rows[kHash].state = QStringLiteral("stoppedUP");
+        poll(true);
+        QCOMPARE(m_asked, QStringList{QStringLiteral("start")});
+    }
+
+    // In error it wrote nothing: started, it would download there again.
+    void oneInErrorNeverPointedStaysStopped()
+    {
+        poll();
         m_checks->add({kHash}, kTo, true, false);
         make(m_checks->store());
         poll(true);
-        QCOMPARE(m_asked, QStringList{QStringLiteral("start")});
+        QVERIFY(m_asked.isEmpty());
+        QVERIFY(!m_checks->waits(kHash));
+        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Errored, -1)}));
+    }
+
+    // Killed before the stop landed: in error it doesn't say so, and its check would never end.
+    void oneInErrorIsStoppedAgainAfterAQuit()
+    {
+        poll();
+        m_checks->add({kHash}, QString(), true, false);
+        make(m_checks->store());
+        for (int i = 0; i < 4; ++i)
+            poll(i == 0);
+        QCOMPARE(m_asked, (QStringList{QStringLiteral("stop"), QStringLiteral("recheck")}));
+    }
+
+    void aStopFromElsewhereHolds()
+    {
+        m_rows[kHash].size = 100LL << 30;
+        point(true, true);
+        read(QStringLiteral("checkingUP"), 0.01);
+        read(QStringLiteral("checkingUP"), 0.02);
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked, QStringList{QStringLiteral("recheck")}); // finished, for its reading
+        read(QStringLiteral("checkingUP"), 0.9);
+        read(QStringLiteral("checkingUP"), 0.99);
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked.size(), 1);
+        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Short, 100)}));
+    }
+
+    // Seen once, the next check's pace says that the first couldn't have ended.
+    void aStopSeenOnceHoldsToo()
+    {
+        m_rows[kHash].size = 100LL << 30;
+        point();
+        read(QStringLiteral("checkingUP"), 0.01);
+        read(QStringLiteral("stoppedUP"), 1);
+        for (double done : {0.05, 0.25, 0.45, 0.65, 0.85, 0.96})
+            read(QStringLiteral("checkingUP"), done);
+        m_asked.clear();
+        poll(false, 1);
+        read(QStringLiteral("stoppedUP"), 1);
+        QVERIFY(m_asked.isEmpty());
+    }
+
+    void aRemovedOneIsForgotten()
+    {
+        point();
+        const Row row = m_rows.take(kHash);
+        poll();
+        QVERIFY(!m_checks->waits(kHash));
+        m_rows.insert(kHash, row);
+        for (int i = 0; i < 5; ++i)
+            read(QStringLiteral("stoppedUP"), 1);
+        QVERIFY(m_asked.isEmpty());
+    }
+
+    // Transmission's (CheckReading::startsByItself): the start and the stop come before the check.
+    void oneThatStartsByItselfIsStartedAndStoppedFirst()
+    {
+        const auto lost = [this]() {
+            poll();
+            omaseed::core::Torrent values;
+            values.hash = kHash;
+            values.errorMessage = QStringLiteral("No data found! Ensure your drives are connected");
+            m_model->applyPartial({omaseed::core::TorrentPatch::of(
+                                      values, omaseed::core::TorrentField::ErrorMessage)},
+                                  {});
+        };
+        lost();
+        m_checks->add({kHash}, QString(), true, false);
+        make(m_checks->store()); // after a quit too
+        for (int i = 0; i < 4 && !m_asked.contains(QStringLiteral("cycle")); ++i)
+            poll(i == 0);
+        QCOMPARE(m_asked, (QStringList{QStringLiteral("stop"), QStringLiteral("cycle")}));
+        m_checks->onStartThenStopResult({kHash}, ApiError());
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked.size(), 2);
+        poll();
+        QCOMPARE(m_asked.last(), QStringLiteral("recheck"));
     }
 
     void oneStartedOrRemovedWhileAwayIsLeftAlone()
@@ -342,6 +471,22 @@ private slots:
         m_checks->onStartResult({kHash}, ApiError(ApiError::Kind::Timeout, QStringLiteral("late")));
         poll();
         QCOMPARE(m_asked.count(QStringLiteral("start")), 2);
+
+        // With no answer, for as long as it takes; refused, a few times, and then it is said.
+        for (int i = 0; i < 5; ++i) {
+            m_checks->onStartResult({kHash},
+                                    ApiError(ApiError::Kind::Timeout, QStringLiteral("late")));
+            poll();
+        }
+        QCOMPARE(m_asked.count(QStringLiteral("start")), 7);
+        QVERIFY(m_ended.isEmpty());
+        for (int i = 0; i < 3; ++i) {
+            m_checks->onStartResult({kHash},
+                                    ApiError(ApiError::Kind::Conflict, QStringLiteral("no")));
+            poll();
+        }
+        QCOMPARE(m_ended, (QList{qMakePair(CheckedStart::Why::Short, 100)}));
+        QVERIFY(!m_checks->waits(kHash));
     }
 };
 

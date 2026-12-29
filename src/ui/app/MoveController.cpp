@@ -3,6 +3,7 @@
 #include "ui/app/MoveWords.hpp"
 #include "ui/app/OwnershipRead.hpp"
 
+#include "core/CheckedStart.hpp"
 #include "core/CopyJournal.hpp"
 #include "core/DeleteKeeps.hpp"
 #include "core/EmptyFolders.hpp"
@@ -378,6 +379,7 @@ void MoveController::attachJob()
     if (m_hooks.engine != nullptr) {
         m_feed = std::make_unique<core::MoveFeed>(m_hooks.engine, m_job.get());
         m_feed->setFreeSpace(m_hooks.probe);
+        m_feed->setChecks(m_hooks.checks);
         m_feed->setFeatures(m_features);
     }
     if (m_job->restore()) {
@@ -1208,6 +1210,16 @@ QString MoveController::newPath() const
     if (holding())
         return m_held->newPath;
     return m_job == nullptr ? QString() : m_job->newPath();
+}
+
+QStringList MoveController::stoppedToRun() const
+{
+    return m_job == nullptr ? QStringList() : m_job->stoppedToRun();
+}
+
+QStringList MoveController::noteStopped(const QStringList &hashes)
+{
+    return m_job == nullptr ? QStringList() : m_job->noteStopped(hashes);
 }
 
 QStringList MoveController::jobHashes() const
@@ -3362,30 +3374,23 @@ void MoveController::recheckNext()
     if (m_hooks.engine == nullptr || m_hooks.engine->client() == nullptr)
         return;
     core::TorrentModel *torrents = m_hooks.engine->torrents();
-    if (!m_recheckHash.isEmpty()) {
-        if (torrents->indexOfHash(m_recheckHash) < 0) {
-            m_recheckHash.clear();
-        } else {
-            const core::Torrent &torrent = torrents->torrent(m_recheckHash);
-            const core::TorrentPhase phase = torrent.status.phase;
-            if (isChecking(torrent.status)) {
-                m_recheckSeenChecking = true;
-                // #418: one that never ends doesn't hold the ones after it.
-                if (!m_recheckRead.checkStuck(core::CheckReading::readingOfAll(*torrents), now()))
-                    return;
-                qWarning().noquote() << QStringLiteral("recheck: %1 didn't end, the next one goes")
-                                            .arg(torrent.name);
-            } else if (!m_recheckSeenChecking && ++m_recheckPolls < kRecheckQuietPolls) {
+    if (!m_recheckHash.isEmpty() && torrents->indexOfHash(m_recheckHash) >= 0) {
+        const core::Torrent &torrent = torrents->torrent(m_recheckHash);
+        if (m_recheckAsksRan || (m_recheckStopped && m_hooks.checks->waits(m_recheckHash)))
+            return; // it lets go of one that never ends, too
+        if (!m_recheckStopped && isChecking(torrent.status)) {
+            m_recheckSeenChecking = true;
+            // #418: one that never ends doesn't hold the ones after it.
+            if (!m_recheckRead.checkStuck(core::CheckReading::readingOfAll(*torrents), now()))
                 return;
-            } else if (torrent.progress >= 1.0 && phase != core::TorrentPhase::Errored &&
-                       phase != core::TorrentPhase::Missing &&
-                       m_recheckStarts.contains(m_recheckHash)) {
-                m_hooks.engine->problems()->noteStarted({m_recheckHash}); // DECISIONS C39
-                m_hooks.engine->client()->start({m_recheckHash});
-            }
-            m_recheckHash.clear();
+            qWarning().noquote()
+                << QStringLiteral("recheck: %1 didn't end, the next one goes").arg(torrent.name);
+        } else if (!m_recheckStopped && !m_recheckSeenChecking &&
+                   ++m_recheckPolls < kRecheckQuietPolls) {
+            return;
         }
     }
+    m_recheckHash.clear();
     if (m_rechecks.isEmpty()) {
         Q_EMIT rechecksChanged();
         return;
@@ -3395,28 +3400,35 @@ void MoveController::recheckNext()
     m_recheckPolls = 0;
     m_recheckRead = {};
     const QString hash = m_recheckHash;
-    // One that wasn't checked isn't whole, whatever it reads.
-    const auto taken = [this, hash](const core::Result<core::Done> &result) {
-        if (result.isError())
-            m_recheckStarts.remove(hash);
-    };
     const core::TorrentPhase phase = torrents->torrent(hash).status.phase;
-    if (phase != core::TorrentPhase::Errored && phase != core::TorrentPhase::Missing) {
-        m_hooks.engine->client()->recheck({hash})->then(this, taken);
-        Q_EMIT rechecksChanged();
-        return;
+    const bool failed =
+        phase == core::TorrentPhase::Errored || phase == core::TorrentPhase::Missing;
+    const bool starts = m_recheckStarts.contains(hash);
+    m_recheckStopped =
+        m_hooks.checks != nullptr && (failed || (starts && phase == core::TorrentPhase::Stopped));
+    m_recheckAsksRan = false;
+    if (!m_recheckStopped) {
+        // It runs without an error, or is to stay stopped: the engine's own (C88 PE3).
+        m_hooks.engine->client()->recheck({hash});
+    } else if (!failed || !starts || m_features.moveStopsOnFailure) {
+        // One that such an engine stopped itself says nothing of a person's: as the job knew it.
+        recheckStopped(hash, starts);
+    } else {
+        m_recheckAsksRan = true;
+        m_hooks.engine->askRan(
+            {hash}, [this, hash](const core::Result<core::SyncEngine::Ran> &ran) {
+                if (m_recheckHash != hash || !std::exchange(m_recheckAsksRan, false))
+                    return;
+                recheckStopped(hash, !ran.isError() && ran.value().ran.contains(hash));
+            });
     }
-    // #418: qBittorrent never ends the check of one in error that isn't stopped, and runs one
-    // missing its files at the end of it, whatever it read (C88 PE1). It starts again above.
-    m_hooks.engine->client()->stop({hash})->then(
-        this, [this, hash, taken](const core::Result<core::Done> &result) {
-            if (result.isError() || m_recheckHash != hash) {
-                taken(result);
-                return;
-            }
-            m_hooks.engine->client()->recheck({hash})->then(this, taken);
-        });
     Q_EMIT rechecksChanged();
+}
+
+void MoveController::recheckStopped(const QString &hash, bool ran)
+{
+    m_hooks.checks->add({hash}, QString(), ran, false);
+    m_hooks.checks->go({hash}, false);
 }
 
 void MoveController::retryFailed()
