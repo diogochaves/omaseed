@@ -48,6 +48,9 @@ constexpr qint64 kCheckGapFloorMs = 1000;
 /// One this small, never seen running, ended between two polls; a bigger one is believed when
 /// it happens twice in a row. So is one this small seen once, early: too early for a pace.
 constexpr qint64 kQuickCheckBytes = 256LL * 1024 * 1024;
+/// #407: the pace of a check whose journal doesn't say one was cut: so slow that none ends
+/// between two polls. One seen at its own pace is faster, and takes its place.
+constexpr double kPaceNotKept = 1e-15;
 /// A check that left early, or too early to tell, is asked again this many times.
 constexpr int kCheckRepeats = 3;
 
@@ -1051,9 +1054,11 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             return true;
         }
         if (checking(phase)) {
+            const bool paced = entry.checkOwnPace > 0;
             noteCheck(entry, torrent, at);
+            // #407: written down once known, so a kill during the check keeps it.
             if (!checkStuck(entry, torrent, at))
-                return false;
+                return !paced && entry.checkOwnPace > 0;
             // DECISIONS C61 FT5 (#330's B2): a check that never ends proves nothing: back to
             // its old folder as a short one, in its own words; nothing deleted.
             goShort(entry, torrent, ShortWhy::Stuck);
@@ -1876,6 +1881,11 @@ QJsonObject MoveJob::toJson() const
                 json.insert(QStringLiteral("deletedBytes"), entry.deletedBytes);
             if (entry.checkingAt.isValid())
                 json.insert(QStringLiteral("checkingAt"), dateText(entry.checkingAt));
+            // #407: 0 too, "none was seen": without the key it isn't known (fromJson).
+            if (entry.step == Step::Checking || entry.step == Step::Checked) {
+                json.insert(QStringLiteral("checkOwnPace"), entry.checkOwnPace);
+                json.insert(QStringLiteral("checksCut"), entry.checksCut);
+            }
         }
         const auto put = [&json](const char *key, const QString &value) {
             if (!value.isEmpty())
@@ -1979,6 +1989,11 @@ bool MoveJob::fromJson(const QJsonObject &json)
             entry.backStage = item.value(QStringLiteral("backStage")).toInt();
             entry.deletedBytes = item.value(QStringLiteral("deletedBytes")).toInteger(-1);
             entry.checkingAt = dateOf(item.value(QStringLiteral("checkingAt")));
+            if (entry.step == Step::Checking || entry.step == Step::Checked) {
+                entry.checkOwnPace =
+                    item.value(QStringLiteral("checkOwnPace")).toDouble(kPaceNotKept);
+                entry.checksCut = item.value(QStringLiteral("checksCut")).toInt();
+            }
         }
         m_entries << entry;
     }

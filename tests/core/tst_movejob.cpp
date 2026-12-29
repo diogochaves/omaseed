@@ -3,7 +3,9 @@
 #include "core/MoveJob.hpp"
 #include "core/TorrentModel.hpp"
 
+#include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1620,6 +1622,108 @@ private slots:
         poll();
         QVERIFY(m_checked.isEmpty());
         QCOMPARE(m_job->summary().bytesDeleted, 3 * kMiB);
+    }
+
+    void aCheckCutBeforeARestartIsNotBelievedUnseen_data()
+    {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("cut, then quit") << QStringLiteral("cut");
+        QTest::newRow("quit during it") << QStringLiteral("quit");
+        QTest::newRow("killed during it") << QStringLiteral("kill");
+        QTest::newRow("a journal from before") << QStringLiteral("old");
+    }
+
+    void aCheckCutBeforeARestartIsNotBelievedUnseen()
+    {
+        // #407: at 2 % a second, a check no poll saw running never ended between two polls. The
+        // journal keeps that pace: believed after a restart, it would let the source copy go.
+        QFETCH(const QString, how);
+        QTemporaryDir tmp;
+        const QString path = tmp.filePath(QStringLiteral("home.json"));
+        const auto journal = [&path]() {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object()
+                                                  : QJsonObject();
+        };
+        m_library.add(1, 200 * kMiB);
+        poll();
+        m_job->setFilePath(path);
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        if (how != u"old") {
+            checkingPoll(1, 0.02);
+            m_job->saveNow();
+            checkingPoll(1, 0.04);
+        }
+        if (how == u"cut")
+            stoppedPoll(1);
+        if (how == u"kill")
+            QTest::qWait(1500); // only what it had written by itself
+        else
+            m_job->saveNow();
+        if (how == u"old") {
+            QJsonObject json = journal();
+            QJsonObject entry = json.value(QStringLiteral("entries")).toArray().at(0).toObject();
+            QCOMPARE(entry.value(QStringLiteral("step")).toString(), QStringLiteral("Checking"));
+            entry.remove(QStringLiteral("checkOwnPace"));
+            entry.remove(QStringLiteral("checksCut"));
+            json.insert(QStringLiteral("entries"), QJsonArray{entry});
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(QJsonDocument(json).toJson());
+        }
+
+        newJob();
+        m_job->setFilePath(path);
+        QVERIFY(m_job->restore());
+        m_library.state(1, QStringLiteral("stoppedUP"));
+        m_library.rows[hashOf(1)].progress = 1.0;
+        poll(true);
+        int asked = 0;
+        for (; m_job->entry(hashOf(1))->step == MoveJob::Step::Checking && asked < 10; ++asked) {
+            m_job->onRecheckResult({hashOf(1)}, ApiError());
+            for (int i = 0; i < 4; ++i)
+                stoppedPoll(1);
+            QVERIFY(m_checked.isEmpty());
+        }
+        // The one cut before the restart counts among those asked again.
+        QCOMPARE(asked, how == u"cut" ? 3 : 4);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Short);
+    }
+
+    void aSmallCheckStillPassesAfterARestart_data()
+    {
+        QTest::addColumn<bool>("old");
+        QTest::newRow("no poll sees it") << false;
+        QTest::newRow("a journal from before, seen to its end") << true;
+    }
+
+    void aSmallCheckStillPassesAfterARestart()
+    {
+        // The other side of #407: nothing was cut before the quit, so nothing is doubted; and a
+        // journal that doesn't say is only doubted until a check is seen at its own pace.
+        QFETCH(const bool, old);
+        m_library.add(1, 200 * kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        QJsonObject json = m_job->toJson();
+        if (old) {
+            QJsonObject entry = json.value(QStringLiteral("entries")).toArray().at(0).toObject();
+            entry.remove(QStringLiteral("checkOwnPace"));
+            json.insert(QStringLiteral("entries"), QJsonArray{entry});
+        }
+        newJob();
+        QVERIFY(m_job->fromJson(json));
+        poll(true);
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        if (old) {
+            checkingPoll(1, 0.4);
+            checkingPoll(1, 0.8);
+        }
+        for (int i = 0; i < 4; ++i)
+            stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
     }
 
     void aServerLostMidCheckStartsTheCheckAgain()

@@ -13,6 +13,8 @@ before it will tag a release.
   now says that a file already at the destination may be replaced, as the window's sheet does.
 - A server whose default drive is full no longer holds back a move that waits its turn, the loose
   files a move carries, or the deletes after it. On Transmission such a waiting move was dropped.
+- A move that uses a copy already there no longer trusts a check that was cut short before omaseed
+  restarted: the old copy is deleted only after a check that is known to have ended.
 
 ## v0.30.2 — 2026-12-23
 

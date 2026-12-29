@@ -4835,3 +4835,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   taken at its word then, a carry would end with nothing carried and a source copy would stay for good.
 - **FD2** (C75 ME5). A full default drive's 0 is shown and checked as room only where omaseed sees the disks.
   Elsewhere it stays "can't tell": nothing there tells a move within that drive, which needs no room.
+- **CK1** (completes C61 FT5). A job's file keeps the pace of its copies' checks, written as soon as one is
+  known, and how many were cut. A file without them (an omaseed before this) reads as one cut at the
+  slowest pace: a check no poll sees running is then never believed, and after three more tries the
+  torrent goes back to its old folder, both copies kept. That the last check went unseen, or was cut
+  seen once, isn't kept: without it one more check is asked.
