@@ -49,7 +49,8 @@ before it will tag a release.
   One you had stopped stays stopped.
 - On qBittorrent, "download the rest there" on a torrent in error stayed at "checking" for good. It is now
   checked there and runs again. A move that uses a copy already there checks such a torrent too, and leaves
-  it stopped.
+  it stopped. One that had passed its check and was in error when omaseed came back is checked too, and runs
+  again unless you had stopped it.
 - On qBittorrent, the recheck of a torrent in error that nobody had stopped stayed at "checking" for good,
   and held up the rechecks after a move. It now ends, and the torrent runs again if its files are whole. If
   they turn out changed, one that was complete stays stopped instead of downloading over them.

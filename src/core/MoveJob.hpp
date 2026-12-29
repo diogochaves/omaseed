@@ -175,6 +175,9 @@ public:
         bool rejoins = false;
         QDateTime ranAskedAt; ///< whether it runs was asked, no answer yet (not saved)
         int ranAsks = 0;      ///< asks with no answer (not saved)
+        /// It was stopped for a check and the next poll asks for that check: one that reaches
+        /// qBittorrent before the stop never ends (#415; not saved).
+        bool checkNext = false;
         /// The source copy's bytes deleted after it checked (noteSourceDeleted), -1 none yet.
         qint64 deletedBytes = -1;
         /// FT8: when it was first rechecked at `to` (the story's "Checking in TO"). Saved.
@@ -503,6 +506,7 @@ private:
     /// Entry::wasRunning as it is now, before the job stops it: read off its state, or asked of
     /// the server. False while the answer is awaited.
     bool tellRan(Entry &entry);
+    void stopForCheck(Entry &entry);
     /// One poll's reading of a copy; true when it changed.
     bool followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at);
     void askRecheck(Entry &entry);

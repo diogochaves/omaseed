@@ -1010,11 +1010,20 @@ void MoveJob::onRanResult(const QString &hash, std::optional<bool> ran, const Ap
     entry->ranAsks = 0;
     if (ran.has_value())
         entry->wasRunning = *ran;
-    if (entry->rejoins && entry->step == Step::Waiting && m_connected && copiesBusy() == 0 &&
-        (m_state == State::Running || m_state == State::Ending || m_state == State::Ended)) {
+    if (entry->step == Step::Checking) {
+        stopForCheck(*entry);
+    } else if (entry->rejoins && entry->step == Step::Waiting && m_connected && copiesBusy() == 0 &&
+               (m_state == State::Running || m_state == State::Ending || m_state == State::Ended)) {
         pointCopy(*entry); // else it is asked again at its turn
     }
     touch();
+}
+
+void MoveJob::stopForCheck(Entry &entry)
+{
+    entry.checkNext = true;
+    const QString hash = entry.hash;
+    Q_EMIT stopRequested({hash});
 }
 
 void MoveJob::pointCopy(Entry &entry)
@@ -1141,6 +1150,19 @@ bool MoveJob::followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, 
             entry.reason = tr("it was pointed at %1 during its check; nothing deleted").arg(save);
             if (entry.wasRunning)
                 Q_EMIT startRequested({hash});
+            return true;
+        }
+        // restoreCopies() found it in error: stopped first, checked from the next poll on.
+        if (entry.ranAskedAt.isValid()) {
+            if (tellRan(entry))
+                stopForCheck(entry);
+            return false;
+        }
+        if (entry.checkNext) {
+            if (m_restored)
+                return false;
+            entry.checkNext = false;
+            askRecheck(entry);
             return true;
         }
         // The last ask got no answer to trust, or the server was lost or restarted since: a
@@ -1287,8 +1309,14 @@ void MoveJob::restoreCopies()
             continue;
         const bool rechecking =
             entry.step == Step::Checking || (entry.step == Step::Short && entry.backStage == 2);
+        const bool failed =
+            m_torrents->indexOfHash(entry.hash) >= 0 && inError(m_torrents->torrent(entry.hash));
         if (rechecking) {
-            askRecheck(entry);
+            // In error it may not have been stopped yet; whether it ran is known, or was asked.
+            if (failed && entry.step == Step::Checking && !entry.rejoins)
+                stopForCheck(entry);
+            else
+                askRecheck(entry);
             continue;
         }
         if (entry.step != Step::Checked || entry.keepSource || entry.deletedBytes >= 0 ||
@@ -1304,7 +1332,11 @@ void MoveJob::restoreCopies()
             Q_EMIT copyChecked(hash);
         } else {
             entry.step = Step::Checking;
-            askRecheck(entry);
+            // In error and not stopped, qBittorrent never ends its check (#415).
+            if (!failed)
+                askRecheck(entry);
+            else if (tellRan(entry))
+                stopForCheck(entry);
         }
     }
 }

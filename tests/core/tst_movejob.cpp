@@ -2096,6 +2096,54 @@ private slots:
         QCOMPARE(m_job->summary().bytesDeleted, 3 * kMiB);
     }
 
+    void aPassedCopyInErrorIsStoppedForItsCheck_data()
+    {
+        QTest::addColumn<bool>("byPerson");
+        QTest::addColumn<bool>("quitAgain");
+        QTest::newRow("it ran") << false << false;
+        QTest::newRow("a person stopped it") << true << false;
+        QTest::newRow("omaseed quits during that check") << false << true;
+    }
+    void aPassedCopyInErrorIsStoppedForItsCheck()
+    {
+        // It passed and ran, no delete noted, and is in error once omaseed is back: not stopped,
+        // qBittorrent's check of it never ends (research/415-point-in-error).
+        QFETCH(const bool, byPerson);
+        QFETCH(const bool, quitAgain);
+        m_library.add(1, kMiB);
+        poll();
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        pointCopy(1);
+        checkingPoll(1, 0.9);
+        stoppedPoll(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checked);
+        m_library.state(1, QStringLiteral("error"));
+        m_library.rows[hashOf(1)].progress = 0;
+        if (byPerson)
+            m_byPerson << hashOf(1);
+        for (int i = 0; i < (quitAgain ? 2 : 1); ++i) {
+            const QJsonObject json = m_job->toJson();
+            newJob();
+            QVERIFY(m_job->fromJson(json));
+            m_stopped.clear();
+            m_rechecked.clear();
+            m_checked.clear();
+            m_started.clear();
+            wait(1);
+            poll(true);
+            QCOMPARE(m_stopped, QList<QStringList>({{hashOf(1)}}));
+            QVERIFY(m_rechecked.isEmpty()); // a poll later: the stop goes first
+            wait(1);
+            poll();
+            QCOMPARE(m_rechecked, QList<QStringList>({{hashOf(1)}}));
+        }
+        m_job->onRecheckResult({hashOf(1)}, ApiError());
+        checkingPoll(1, 0.9);
+        stoppedPoll(1);
+        QCOMPARE(m_checked, QStringList({hashOf(1)}));
+        QCOMPARE(m_started, byPerson ? QList<QStringList>() : QList<QStringList>({{hashOf(1)}}));
+    }
+
     void aCheckCutBeforeARestartIsNotBelievedUnseen_data()
     {
         QTest::addColumn<QString>("how");

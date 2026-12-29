@@ -4901,7 +4901,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
     read, a stop or not. It forgets that only by a start and a stop, so omaseed sends both once it is
     pointed, a fraction of a second apart. There the error is what says that it was to run.
 - **PE2** (completes C61 FT2). A copy's torrent in error is stopped before its re-point, on every engine. It
-  wasn't running (C20), so it stays stopped after the check.
+  wasn't running (C20), so it stays stopped after the check. One that had passed and is in error when
+  omaseed is back is stopped before it is checked again, a poll earlier; it ran after its first check, so it
+  runs again unless a person stopped it (`stoppedAmong`).
 - **PE3** (#418). A recheck of a torrent in error or missing its files that nobody stopped goes the same
   way, from the window or an agent. It starts at 100 %, or whatever it reads when it was downloading before
   (never complete, or partly read now): what it lacks is its to fill. The recheck of a torrent that runs
