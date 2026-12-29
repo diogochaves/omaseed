@@ -32,6 +32,8 @@ before it will tag a release.
   half done download read as "no file on disk to delete".
 - "Delete the files and that torrent too" counted the files of a third torrent, which stay. They are out of
   its size now, and the choice says "NAME keeps its own files".
+- A torrent deleted with its files just as its server's list came in could stay where it was, with
+  nothing said. The list is now read and the delete goes on, keeping what other torrents use.
 
 ## v0.30.2 — 2026-12-23
 

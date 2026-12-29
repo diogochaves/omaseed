@@ -4878,3 +4878,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   queued behind another or copy for hours, and that line would only have waited to be refused.
 - **SZ1** (completes C56 RF3 with C68 FP11). What `do delete` says it frees counts an unfinished file by
   its NAME.!qB or NAME.part where NAME isn't there, on every engine.
+
+## C88 — A list that comes late, a check that never ends, files two torrents share (#415, #416, #417; assumed 2026-12-29)
+
+- **LL1** (completes C56 RF2). A torrent the server's list didn't hold when a delete's check began, and holds
+  when it ends, wasn't looked at: everything is read again with it, and the delete goes on from that.

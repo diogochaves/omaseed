@@ -202,6 +202,18 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
             failAll(check.failure, true);
             return;
         }
+        // #416: one the list didn't hold when the check began, and holds now, wasn't looked at:
+        // everything is read again with it. One listed as a check begins is in what it says, so
+        // this ends.
+        if (std::any_of(hashes.cbegin(), hashes.cend(), [model, &check](const QString &hash) {
+                return model->indexOfHash(hash) >= 0 &&
+                       std::none_of(check.torrents.cbegin(),
+                                    check.torrents.cend(),
+                                    [&hash](const auto &one) { return one.hash == hash; });
+            })) {
+            deleteWithFiles(hashes, act, own);
+            return;
+        }
         // #385: before the list is in, every torrent looks like one added a moment ago, and would
         // be deleted unchecked.
         if (!m_engine->globalState()->connected() &&

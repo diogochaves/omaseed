@@ -271,6 +271,8 @@ private slots:
     void anAskEndsWithItsServer();
     void aRunningPlanEndsWithItsServer();
     void nothingIsDeletedBeforeTheListIsIn();
+    void aListThatComesDuringTheCheckIsRead_data();
+    void aListThatComesDuringTheCheckIsRead();
 
 private:
     /// The first group of the window a plan of these delete lines opens (refused then).
@@ -1018,6 +1020,7 @@ void TestAppAgentDelete::nothingIsDeletedBeforeTheListIsIn()
     start();
     const QString id = addOther(other, others);
     QSignalSpy failed(m_app.get(), &App::actionFailed);
+    other.hold = true; // its list never comes during the check
     QVERIFY(m_app->setDefaultServer(id));
     QCOMPARE(m_app->engine()->torrents()->count(), 0);
     m_app->remove({kSingle}, true);
@@ -1025,6 +1028,49 @@ void TestAppAgentDelete::nothingIsDeletedBeforeTheListIsIn()
     QCOMPARE(others.deleteFiles, QStringList());
     QCOMPARE(failed.first().at(1).toString(),
              QStringLiteral("Not deleted: other's list of torrents isn't in yet"));
+}
+
+void TestAppAgentDelete::aListThatComesDuringTheCheckIsRead_data()
+{
+    QTest::addColumn<QString>("hash");
+    QTest::addColumn<QStringList>("deletes"); // each delete's deleteFiles
+    QTest::newRow("its own files") << kSingle << QStringList{QStringLiteral("true")};
+    // The torrent only: kTwin has the same files, so they stay.
+    QTest::newRow("files another one uses") << kPack << QStringList{QStringLiteral("false")};
+}
+
+// #416: the server's list comes while the check, begun without it, is still running. The delete
+// went nowhere and said nothing; now everything is read again, and who uses the files counts.
+void TestAppAgentDelete::aListThatComesDuringTheCheckIsRead()
+{
+    QFETCH(QString, hash);
+    QFETCH(QStringList, deletes);
+    write(path(QStringLiteral("lib/Single.bin")), 50000);
+    write(path(QStringLiteral("lib/Unicode Pack/a.txt")), 2000);
+    write(path(QStringLiteral("lib/Unicode Pack/b.txt")), 2226);
+    Qbt others;
+    FakeServer other;
+    start();
+    const QString id = addOther(other, others);
+    QSignalSpy failed(m_app.get(), &App::actionFailed);
+    // Every worker busy, so the check waits for its look at the disk.
+    const auto free = std::make_shared<QSemaphore>();
+    const int workers = QThreadPool::globalInstance()->maxThreadCount();
+    const auto unblock = qScopeGuard([free, workers]() { free->release(workers); });
+    for (int i = 0; i < workers; ++i)
+        QThreadPool::globalInstance()->start([free]() { free->acquire(); });
+    QVERIFY(m_app->setDefaultServer(id));
+    QCOMPARE(m_app->engine()->torrents()->count(), 0);
+    m_app->remove({hash}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->count(), 3, 5000);
+    QCOMPARE(others.deleteFiles, QStringList());
+    free->release(workers);
+    QTRY_COMPARE_WITH_TIMEOUT(others.deleteFiles, deletes, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->count(), 2, 5000);
+    QCOMPARE(failed.count(), 0);
+    QVERIFY(QFile::exists(path(QStringLiteral("lib/Unicode Pack/a.txt"))));
+    QVERIFY(QFile::exists(path(QStringLiteral("lib/Unicode Pack/b.txt"))));
+    QCOMPARE(m_qbt.deleteFiles, QStringList());
 }
 
 QTEST_MAIN(TestAppAgentDelete)
