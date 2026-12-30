@@ -380,6 +380,36 @@ private slots:
         QVERIFY(m_checks->store().isEmpty());
     }
 
+    // PT5: its check had no answer. It is asked again, with the torrent stopped for it.
+    void aBorrowedOneIsCheckedAgainWithNoAnswer()
+    {
+        const auto borrow = [this]() {
+            m_rows[kHash] = {QStringLiteral("stoppedUP")};
+            m_checks->borrow(kHash, true);
+            m_checks->borrowedLosesPieces(kHash);
+            QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Now);
+            m_checks->onStartResult({kHash}, ApiError());
+        };
+        borrow();
+        m_checks->borrowedIsChecked(kHash, ApiError(ApiError::Kind::Network, QString()));
+        for (int i = 0; i < 4; ++i)
+            read(QStringLiteral("stalledUP"), 1);
+        QCOMPARE(m_asked, QStringList{QStringLiteral("stop")});
+        read(QStringLiteral("stoppedUP"), 1);
+        poll();
+        QCOMPARE(m_asked, (QStringList{"stop", "recheck"}));
+        read(QStringLiteral("checkingUP"), 0.5);
+        read(QStringLiteral("stoppedDL"), 0.9);
+        QCOMPARE(m_asked, (QStringList{"stop", "recheck", "start"}));
+        m_checks->onStartResult({kHash}, ApiError());
+        QVERIFY(m_checks->store().isEmpty());
+        QVERIFY(m_ended.isEmpty());
+
+        borrow();
+        m_checks->borrowedIsChecked(kHash, ApiError::fromHttpStatus(409));
+        QVERIFY(m_checks->store().isEmpty());
+    }
+
     // The stop cut a check of omaseed's own: that is asked again, and decides.
     void aBorrowedOneGoesBackToItsCheck()
     {

@@ -271,11 +271,17 @@ void CheckedStart::borrowedLosesPieces(const QString &hash, bool loses)
     save();
 }
 
-void CheckedStart::borrowedIsChecked(const QString &hash)
+void CheckedStart::borrowedIsChecked(const QString &hash, const ApiError &error)
 {
-    const auto it = m_items.constFind(hash);
-    if (it != m_items.cend() && it->lent && it->stage == Stage::Starting)
+    const auto it = m_items.find(hash);
+    if (it == m_items.end() || !it->lent || it->stage != Stage::Starting)
+        return;
+    if (!error.leavesUnknown()) {
         remove({hash});
+        return;
+    }
+    it->stage = Stage::Held;
+    go({hash}, false);
 }
 
 void CheckedStart::borrowRefused(const QString &hash)

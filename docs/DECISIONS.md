@@ -5317,7 +5317,9 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   isn't taken up again. If files with downloaded pieces had gone, it is checked first, then started whatever that
   reads. After a quit it is the same. The footer says "it starts again when omaseed is back on that server".
   - Assumed: that check is kept until the server answered it. Already started by then, the torrent is stopped, checked and
-    started, since the server still believes it has the pieces that went.
+    started, since the server still believes it has the pieces that went. A check that timed out, or was lost with the
+    connection, is asked again the same way, with no switch: the footer adds "omaseed asks again". One
+    the server refused isn't.
   - With that server removed nothing starts it: the strip says "1 torrent omaseed had stopped stays stopped", now the
     words for those stopped for a check too (C88 RU).
   - A stopped torrent that was started for a moment so that qBittorrent let go of its files, cut off then, "may have

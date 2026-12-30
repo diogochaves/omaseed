@@ -313,9 +313,13 @@ void FreeSkippedJob::recheck()
         if (self.isNull() || self->switched())
             return;
         if (!self->m_input.checks.isNull())
-            self->m_input.checks->borrowedIsChecked(self->m_input.hash);
+            self->m_input.checks->borrowedIsChecked(self->m_input.hash,
+                                                    r.isError() ? r.error() : ApiError());
         if (r.isError()) {
-            self->finish(tr("couldn't recheck it: %1").arg(r.error().toString()));
+            QString why = tr("couldn't recheck it: %1").arg(r.error().toString());
+            if (!self->m_input.checks.isNull() && self->m_input.checks->reads(self->m_input.hash))
+                why += tr("; omaseed asks again");
+            self->finish(why);
             return;
         }
         self->m_outcome.rechecked = true;

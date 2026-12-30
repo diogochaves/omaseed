@@ -221,6 +221,8 @@ private Q_SLOTS:
     void aPauseOrAStopInBetweenHolds();
     void aSwitchBeforeItsCheckKeepsIt_data();
     void aSwitchBeforeItsCheckKeepsIt();
+    void aCheckWithNoAnswerIsKept_data();
+    void aCheckWithNoAnswerIsKept();
     void nothingIsStartedToLetGoDuringAPause();
     void anotherRecheckTakesTheClientsPlace();
     void aFileAnotherPathReachesStays_data();
@@ -555,6 +557,40 @@ void TestFreeSkippedJob::aSwitchBeforeItsCheckKeepsIt()
     QCOMPARE(checks.store().value(home).toObject().value(kHash).toObject().contains(
                  QStringLiteral("fills")),
              switches);
+}
+
+// C96 PT5: it lost pieces and runs; only an answer from the server ends the note of it.
+void TestFreeSkippedJob::aCheckWithNoAnswerIsKept_data()
+{
+    QTest::addColumn<ApiError>("error");
+    QTest::addColumn<bool>("kept");
+    QTest::newRow("timed out") << ApiError(ApiError::Kind::Timeout, QStringLiteral("timed out"))
+                               << true;
+    QTest::newRow("refused") << ApiError::fromHttpStatus(409, QStringLiteral("no")) << false;
+}
+
+void TestFreeSkippedJob::aCheckWithNoAnswerIsKept()
+{
+    QFETCH(ApiError, error);
+    QFETCH(bool, kept);
+    letGo();
+    CheckedStart checks;
+    checks.setServer(QStringLiteral("home"));
+    FakeEngine engine;
+    engine.pieces = QByteArray(64, char(2));
+    FreeSkippedJob job(&engine);
+    QSignalSpy finished(&job, &FreeSkippedJob::finished);
+    FreeSkippedJob::Input in = input();
+    in.running = true;
+    in.checks = &checks;
+    in.recheck = [&](const std::function<void(const Result<Done> &)> &answer) { answer(error); };
+    job.start(in);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
+    QVERIFY(!outcome.ok);
+    QVERIFY(outcome.started);
+    QCOMPARE(outcome.error.contains(QStringLiteral("omaseed asks again")), kept);
+    QCOMPARE(checks.reads(kHash), kept);
 }
 
 // A pause isn't broken for files qBittorrent still has open: they stay, named.

@@ -108,9 +108,9 @@ public:
     /// started whatever that reads (what it lacks is its to fill, as it ran). `loses` false: they
     /// stayed after all.
     void borrowedLosesPieces(const QString &hash, bool loses = true);
-    /// Started again by who borrowed it, its check was asked, or refused. Until then it is kept:
-    /// left there, it is stopped and checked once its server is back.
-    void borrowedIsChecked(const QString &hash);
+    /// Started again by who borrowed it, its check was asked, or refused (`error`). Until then it
+    /// is kept: with no answer, or its server left, it is stopped, checked and started from here.
+    void borrowedIsChecked(const QString &hash, const ApiError &error = {});
     /// The server refused that stop: it runs on.
     void borrowRefused(const QString &hash);
     /// It may run again.
