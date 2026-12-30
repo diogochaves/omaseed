@@ -392,9 +392,8 @@ void AltPresets::setMode(bool on, std::function<void(const ApiError &)> done)
     });
 }
 
-std::pair<bool, bool> AltPresets::areOurs(qint64 dl, qint64 up) const
+std::pair<bool, bool> AltPresets::areOurs(const QJsonObject &run, qint64 dl, qint64 up) const
 {
-    const QJsonObject run = running();
     auto sets = m_ours;
     sets.append(
         {run.value(QStringLiteral("dl")).toInteger(), run.value(QStringLiteral("up")).toInteger()});
@@ -500,11 +499,7 @@ bool AltPresets::startBurst(int minutes)
         return false;
     const quint64 picks = ++m_picks;
     if (burstOn()) {
-        // Its turtle is kept already; what the server has is burst's.
-        const QJsonObject run = running();
-        beginBurst(minutes,
-                   run.value(QStringLiteral("turtleDl")).toInteger(),
-                   run.value(QStringLiteral("turtleUp")).toInteger());
+        startBurstAgain(minutes);
         return true;
     }
     // The turtle is the server's set now, not as last read: another client may have changed it
@@ -526,6 +521,38 @@ bool AltPresets::startBurst(int minutes)
                        pending.contains(kTurtleUp) ? readUp : limitOf(set.altUpload.value_or(0)));
         });
     return true;
+}
+
+void AltPresets::startBurstAgain(int minutes)
+{
+    const QJsonObject before = running();
+    const quint64 picks = m_picks;
+    ++m_writes; // no tick starts an end meanwhile
+    m_client->globalLimits()->then(
+        this, [this, picks, minutes, before](const Result<GlobalLimits> &result) {
+            --m_writes;
+            if (picks != m_picks)
+                return; // another pick, a quit or a switch meanwhile
+            if (result.isError()) {
+                armTimer(); // the burst is as it was, its end too
+                fail(QStringLiteral("burst"), result.error());
+                return;
+            }
+            // Its end may have landed since: the turtle it kept is the server's again.
+            const QJsonObject run = burstOn() ? running() : before;
+            const qint64 dl = limitOf(result.value().altDownload.value_or(0));
+            const qint64 up = limitOf(result.value().altUpload.value_or(0));
+            const auto [oursDl, oursUp] = areOurs(before, dl, up);
+            // Someone's choice is the turtle from here on, but not over one typed here since.
+            const auto turtle = [&](const QString &key, bool ours, qint64 read) {
+                return ours || run.value(key) != before.value(key) ? run.value(key).toInteger()
+                                                                   : read;
+            };
+            const qint64 turtleDl = turtle(QStringLiteral("turtleDl"), oursDl, dl);
+            const qint64 turtleUp = turtle(QStringLiteral("turtleUp"), oursUp, up);
+            ++m_picks; // an end still reading the set was the old burst's
+            beginBurst(minutes, turtleDl, turtleUp);
+        });
 }
 
 void AltPresets::beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp)
@@ -659,7 +686,7 @@ void AltPresets::finishBurst(bool mode, std::function<void(const ApiError &, qin
             // C85 RC4: a limit this burst didn't write is someone's choice: it stays, the turtle's
             // from here on, and the other goes back. Not over one typed here since the end began
             // (C76 BU1).
-            const auto [oursDl, oursUp] = areOurs(dl, up);
+            const auto [oursDl, oursUp] = areOurs(running(), dl, up);
             const bool chosen = !(oursDl && oursUp) && running() == before;
             if (chosen) {
                 QJsonObject e = entry();
@@ -685,9 +712,9 @@ void AltPresets::finishBurst(bool mode, std::function<void(const ApiError &, qin
                 }
                 QJsonObject e = m_store.value(server).toObject();
                 const QJsonObject left = e.value(kRunning).toObject();
-                if (left != run) {
-                    // A new burst meanwhile, or the same one with another turtle typed: that is
-                    // the one to write back.
+                if (left != run || (server == m_server && !m_endSent)) {
+                    // A new burst meanwhile (its record may read the same), or the same one with
+                    // another turtle typed: that is the one to write back.
                     if (picks == m_picks && server == m_server && !left.isEmpty())
                         finishBurst(mode, done);
                     return;

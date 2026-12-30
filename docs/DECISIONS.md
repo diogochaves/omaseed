@@ -5284,3 +5284,10 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   - Not under a folder that gets a new name in the same import either, as on Deluge.
   - An unfinished file counts under its `.part` name, which a rename moves with it.
   - The other direction (1 to 2, 2 to 3) stays as it was: never sent, the torrent stopped and named as misplaced.
+- **BP1** (completes C76 BU2, C85 RC4). Burst picked again on a burst omaseed still keeps, as after its mode was turned off
+  elsewhere or its end only half landed, reads the server's limits first. Burst's go in force, as picked, and a
+  limit someone else chose since is the turtle's from then on: it comes back when the burst ends. Each limit by
+  itself. A turtle typed in omaseed while they are read wins. When they can't be read nothing is written, the
+  footer says so, and the burst and its end are as they were.
+  - More minutes for a burst in force still move only its end (C67 WT2 a) and read nothing.
+  - An end still on its way when burst is picked again never takes the new burst's record with it.

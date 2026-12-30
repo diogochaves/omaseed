@@ -57,6 +57,12 @@ private slots:
     void theBurstsOwnSetIsKnownHoweverItGotThere();
     void anEndThatCantReadTheSetIsOwed();
     void aQuitBeforeTheSetIsReadWritesNothing();
+    void aBurstPickedAgainKeepsWhatWasChosenElsewhere_data();
+    void aBurstPickedAgainKeepsWhatWasChosenElsewhere();
+    void aBurstPickedAgainThatCantReadTheSetWritesNothing();
+    void aTurtleTypedWhileABurstStartsAgainWins();
+    void aBurstPickedWhileItsEndIsOnItsWayKeepsTheTurtle_data();
+    void aBurstPickedWhileItsEndIsOnItsWayKeepsTheTurtle();
 };
 
 namespace {
@@ -911,6 +917,103 @@ void TestAltPresets::aQuitBeforeTheSetIsReadWritesNothing()
                 .value(QStringLiteral("public"))
                 .toObject()
                 .contains(QStringLiteral("running")));
+}
+
+void TestAltPresets::aBurstPickedAgainKeepsWhatWasChosenElsewhere_data()
+{
+    QTest::addColumn<bool>("down");
+    QTest::addColumn<bool>("up");
+    QTest::newRow("neither") << false << false;
+    QTest::newRow("download") << true << false;
+    QTest::newRow("upload") << false << true;
+    QTest::newRow("both") << true << true;
+}
+
+// #422, C96 BP1: the alternative limits turned off and changed elsewhere while a burst is kept,
+// then burst picked again: it runs, and what was chosen is what comes back after it.
+void TestAltPresets::aBurstPickedAgainKeepsWhatWasChosenElsewhere()
+{
+    QFETCH(const bool, down);
+    QFETCH(const bool, up);
+    Stand at;
+    at.burst(60);
+    at.on = false;
+    at.synced();
+    if (down)
+        at.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+    if (up)
+        at.set.insert(QStringLiteral("alt_up_limit"), 90 * 1024);
+    at.burst(1);
+    QCOMPARE(at.presets.turtleDl(), (down ? 900 : 300) * 1024);
+    QCOMPARE(at.presets.turtleUp(), (up ? 90 : 50) * 1024);
+    at.now = at.now.addSecs(61);
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QCOMPARE(at.dl(), (down ? 900 : 300) * 1024);
+    QCOMPARE(at.up(), (up ? 90 : 50) * 1024);
+    QVERIFY(!at.on);
+}
+
+// Nothing is written on a guess (C76 BU2): the pick failed and is said, the burst is as it was, and
+// its end still comes.
+void TestAltPresets::aBurstPickedAgainThatCantReadTheSetWritesNothing()
+{
+    Stand at;
+    at.burst(1);
+    at.on = false;
+    at.synced();
+    at.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+    at.refused.insert("app/preferences", 500);
+    QSignalSpy failed(&at.presets, &AltPresets::pickFailed);
+    QVERIFY(at.presets.pick(QStringLiteral("burst")));
+    QTRY_COMPARE(failed.count(), 1);
+    QVERIFY(at.posts.isEmpty());
+    QVERIFY(at.presets.burstOn());
+    at.refused.clear();
+    at.now = at.now.addSecs(61);
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    QCOMPARE(at.dl(), 900 * 1024);
+    QCOMPARE(at.up(), 50 * 1024);
+}
+
+void TestAltPresets::aTurtleTypedWhileABurstStartsAgainWins()
+{
+    Stand at;
+    at.burst(60);
+    at.on = false;
+    at.synced();
+    at.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+    at.set.insert(QStringLiteral("alt_up_limit"), 90 * 1024);
+    QSignalSpy landed(&at.presets, &AltPresets::picked);
+    QVERIFY(at.presets.pick(QStringLiteral("burst")));
+    at.presets.apply({{QStringLiteral("alt_dl_limit"), 700 * 1024}});
+    QTRY_COMPARE(landed.count(), 1);
+    QVERIFY(at.holdsBurst());
+    QCOMPARE(at.presets.turtleDl(), 700 * 1024); // typed here, the newer choice
+    QCOMPARE(at.presets.turtleUp(), 90 * 1024);
+}
+
+void TestAltPresets::aBurstPickedWhileItsEndIsOnItsWayKeepsTheTurtle_data()
+{
+    QTest::addColumn<int>("minutes");
+    QTest::newRow("for an hour") << 60;
+    QTest::newRow("until stopped") << 0; // its record then reads as the one before it
+}
+
+// Off, and burst again before the server took it: the turtle kept is still the turtle.
+void TestAltPresets::aBurstPickedWhileItsEndIsOnItsWayKeepsTheTurtle()
+{
+    QFETCH(const int, minutes);
+    Stand at;
+    at.burst(minutes);
+    QVERIFY(at.presets.pick(QStringLiteral("off")));
+    QTRY_VERIFY(!at.posts.isEmpty()); // the end is written, its answers on their way
+    QVERIFY(at.presets.pickFor(QStringLiteral("burst"), minutes));
+    QTRY_VERIFY_WITH_TIMEOUT(at.holdsBurst() && at.presets.burstOn(), 3000);
+    QTest::qWait(150);
+    QVERIFY(at.holdsBurst());
+    QVERIFY(at.presets.burstOn());
+    QCOMPARE(at.presets.turtleDl(), 300 * 1024);
+    QCOMPARE(at.presets.turtleUp(), 50 * 1024);
 }
 
 QTEST_MAIN(TestAltPresets)

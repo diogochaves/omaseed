@@ -170,7 +170,10 @@ private:
     QString endIn(int minutes) const;
     /// pick("burst") for `minutes` (0 until it is stopped).
     bool startBurst(int minutes);
-    /// Its second half, once the turtle is known: kept, then burst written over the set.
+    /// The same on a burst already kept: a limit someone else chose since is the turtle's (C96
+    /// BP1).
+    void startBurstAgain(int minutes);
+    /// The second half of both, once the turtle is known: kept, then burst written over the set.
     void beginBurst(int minutes, qint64 turtleDl, qint64 turtleUp);
     QJsonObject entry() const;
     void setEntry(const QJsonObject &entry);
@@ -183,9 +186,9 @@ private:
     /// Writes the set (an empty one: the mode alone) and the mode, then reads the preferences
     /// again; `done` after both, with the first error of the two.
     void write(const GlobalLimits &set, bool on, std::function<void(const ApiError &)> done);
-    /// Whether each of these limits on the server is this burst's doing: burst's, the turtle's, or
-    /// any it wrote on the way (C85 RC4), as an engine rounds them.
-    std::pair<bool, bool> areOurs(qint64 dl, qint64 up) const;
+    /// Whether each of these limits on the server is the doing of the burst `run`: burst's, the
+    /// turtle's, or any it wrote on the way (C85 RC4), as an engine rounds them.
+    std::pair<bool, bool> areOurs(const QJsonObject &run, qint64 dl, qint64 up) const;
     /// pickFailed(), unless the request was dropped with its server.
     void fail(const QString &kind, const ApiError &error);
     /// Reads the set, writes the turtle over burst's (C85 RC4) and the mode. `done` with the
@@ -216,7 +219,7 @@ private:
     quint64 m_picks = 0;    ///< picks made: what a write that lands looks at for a newer one
     /// The sets this burst found, wrote or left as someone else's: what areOurs() knows.
     QList<std::pair<qint64, qint64>> m_ours;
-    int m_writes = 0; ///< writes on their way, and an end's read
+    int m_writes = 0; ///< writes on their way, and the reads before an end or a burst again
     int m_tickMs = kTickMs;
 };
 
