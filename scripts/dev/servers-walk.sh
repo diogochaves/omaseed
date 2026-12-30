@@ -504,8 +504,18 @@ check "omaseed kept private's list as it left it" test -s "$home/.config/omaseed
 check "public has tiny-notes too, over the same file" stopped public "$TINY"
 keys ctrl+k -s 400ms -t tiny -s 300ms Return -s 600ms shift+d -s 2000ms
 step "Delete what private uses" "The confirm, also delete files from disk on: a yellow line, A torrent on private uses its files: 4 KB stays. No question, the button says delete; no line about a server omaseed doesn't know."
-keys l Return -s 3000ms # the confirm opens on cancel
-step "Deleted, its file kept" "The strip: ✓ tiny-notes.txt deleted · files a torrent on private uses were kept. One row left, the sampler."
+keys l Return # the confirm opens on cancel
+# A done strip goes after 6 s (C18 D3), and a step's shot first waits for a still window.
+strip_said() {
+    local shot=()
+    [ "$INTERACTIVE" = 1 ] || shot=(--shot "$OUT/kept-strip.png")
+    omabox wait -b "$BOX" --timeout 5s tree "files a torrent on private uses were kept" \
+        --window "$APP_ID" "${shot[@]}" >/dev/null 2>&1
+}
+check "the strip: files a torrent on private uses were kept" strip_said
+[ "$INTERACTIVE" = 1 ] ||
+    printf -- '- **Its file kept**: the strip, "✓ tiny-notes.txt deleted · files a torrent on private uses were kept".\n  ![](kept-strip.png)\n' >>"$OUT/index.md"
+step "Deleted, its file kept" "One row left, the sampler."
 check "public has only the sampler" test "$(count public)" = 1
 check "tiny-notes' file is still on the disk" test -s "$home/Downloads/private/$TINY"
 check "private still has all five" test "$(count private)" = 5
