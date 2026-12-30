@@ -681,7 +681,7 @@ main_shows() {
     done
     return 1
 }
-main_sheet_gone() { tree_absent "title:^omaseed\$" "$BOTH_NAME"; }
+main_sheet_gone() { tree_absent "title:^omaseed\$" 'dialog "Add torrent"'; }
 both_step() {
     local ws magnet
     magnet="$(seeder_field "$PUBLIC" magnet_uri)"
@@ -700,7 +700,8 @@ both_step() {
     go_to_ws "$ws"
     check "two sheets: the main sheet's own wait went on (#408)" main_shows "The file list may never come"
     step "The main sheet's own wait" "Workspace $ws: the main window's sheet for $BOTH_NAME, Files \"no list after 1 min …\" in yellow: its lookup went on beside the add window's, and after it closed."
-    keys Escape
+    # The guarded sheet's ladder: the field cleared, the keyboard on cancel, the sheet closed.
+    keys Escape Escape Escape
     sleep 1
     check "two sheets: escape closed the main window's" main_sheet_gone
 }
