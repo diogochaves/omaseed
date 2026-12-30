@@ -17,29 +17,28 @@
 #                                              # state up, says what to check, waits for enter
 #
 # What it sets up, all of it thrown away at the end (also on ^C), none of it root:
-# - a small FAT image (24 MiB, 14 of them a filler), attached and mounted with udisksctl, the
-#   full destination;
+# - a small tmpfs (24 MiB, 14 of them a filler), the full destination, in a mount namespace of
+#   its own (unshare as an ordinary user: no password, #424). Only the qBittorrent below runs in
+#   there; this script reads it through /proc (SEEN), and to anyone else MOUNT is an empty folder;
 # - a throwaway qBittorrent of its own (scripts/dev/test-server.sh with its own profile, port
 #   $PORT), never the playground, so no lock is needed and nothing shared changes;
 # - a torrent made here whose 12 MiB of files are already in the incomplete folder: added with
-#   that folder as its download path and the image as its save path, it checks as complete
+#   that folder as its download path and the tmpfs as its save path, it checks as complete
 #   and qBittorrent moves it at once, into a disk with less room than it needs.
 # The box mounts the profile read-only at its own path and reaches only that qBittorrent's port.
-# It can't mount the image (omabox refuses anything under /run, where udisks mounts), so omaseed
-# can't see the destination there and says partial copies "may be left"; tst_partialcopies and
-# tst_Details check the named case.
+# The full destination is in another namespace, so omaseed can't see it and says partial copies
+# "may be left"; tst_partialcopies and tst_Details check the named case.
 #
 # Then the add's room with a temp folder (board 64 §5, DECISIONS C47 I8–I12, #275), on a box
 # with its own qBittorrent (scripts/dev/app-box.sh up --qbt), whose temp folder is in the box's
-# /tmp: a tmpfs, so another drive than ~/Torrents, and one omaseed sees (the image above it
+# /tmp: a tmpfs, so another drive than ~/Torrents, and one omaseed sees (the full one above it
 # can't). A one-file torrent made here a little bigger than that tmpfs has room for (fake
 # pieces: nothing is ever downloaded, every add is stopped) shows two lines, the first red with
 # its "download straight to …"; the switch off adds it straight to Save to (qBittorrent's
 # download_path ""); a small one with the switch on gets the temp folder; a category with its
 # own incomplete folder, picked under automatic management, moves the first line there, and
 # qBittorrent puts the torrent there.
-#   OMASEED_STUCK_WALK_FROM=temp scripts/dev/stuck-walk.sh [OUT_DIR]   # that part alone (no
-#                                                                      # udisks, no image)
+#   OMASEED_STUCK_WALK_FROM=temp scripts/dev/stuck-walk.sh [OUT_DIR]   # that part alone
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -61,7 +60,9 @@ refuse_home "$API" "$BT_PORT"
 WORK="${OMASEED_STUCK_DIR:-$HOME/.local/share/omaseed-stuck}"
 PROFILE="$WORK/qbt"
 INCOMPLETE="$WORK/incomplete"
-IMAGE="$WORK/full.img"
+# The full destination as its qBittorrent names it. Beside WORK, not in it: the box sees WORK, and
+# would take the empty folder this is out there for the destination.
+MOUNT="$WORK-full"
 NAME="Stuck Move Sampler"
 APP_ID=io.github.diogochaves.omaseed
 BOX="${OMASEED_STUCK_BOX:-stuck-walk}"
@@ -83,7 +84,7 @@ esac
 
 [ -x build/omaseed ] || { echo "build first: cmake --build build" >&2; exit 1; }
 tools=(qbittorrent-nox python3 curl)
-[ "$FROM" = temp ] || tools+=(udisksctl mkfs.vfat)
+[ "$FROM" = temp ] || tools+=(unshare nsenter)
 for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 1; }
 done
@@ -93,8 +94,8 @@ server() {
         scripts/dev/test-server.sh "$@"
 }
 
-LOOP=""
-MOUNT=""
+HOLDER="" # the process that keeps the destination's namespace
+SEEN=""   # MOUNT as this script reaches it
 
 STEP=0
 CHECKS=""
@@ -130,10 +131,11 @@ cleanup() {
         [ "$TEMP_UP" = 0 ] || "$APP_BOX" down -b "$TEMP_BOX" >/dev/null 2>&1 || true
     fi
     server stop >/dev/null 2>&1 || true
-    if [ -n "$LOOP" ]; then
-        udisksctl unmount --no-user-interaction -b "$LOOP" >/dev/null 2>&1 || true
-        udisksctl loop-delete --no-user-interaction -b "$LOOP" >/dev/null 2>&1 || true
+    if [ -n "$HOLDER" ]; then # the tmpfs goes with the last process in there
+        kill "$HOLDER" 2>/dev/null || true
+        wait "$HOLDER" 2>/dev/null || true
     fi
+    rmdir -- "$MOUNT" 2>/dev/null || true
     rm -rf -- "$WORK"
 }
 trap cleanup EXIT
@@ -175,10 +177,10 @@ wait_for() {
     return 1
 }
 
-partial_copies() { [ -n "$(find "$MOUNT/$NAME" -type f 2>/dev/null | head -1)" ]; }
-destination_full() {
-    [ "$(df --output=avail -B1 "$MOUNT" | tail -1 | tr -d ' ')" -lt 1048576 ]
-}
+partial_copies() { [ -n "$(find "$SEEN/$NAME" -type f 2>/dev/null | head -1)" ]; }
+# destination_free: its free bytes. Not df, which looks SEEN up among this side's own mounts.
+destination_free() { echo $(($(stat -f -c '%a * %S' "$SEEN"))); }
+destination_full() { [ "$(destination_free)" -lt 1048576 ]; }
 
 # in_tree TEXT: a node of the app's accessibility tree named TEXT, or starting with it.
 in_tree() {
@@ -223,7 +225,7 @@ finish() {
     fi
     echo
     if [ "$INTERACTIVE" = 1 ]; then
-        echo "done. enter takes everything down (the boxes, the qBittorrent, the image)"
+        echo "done. enter takes everything down (the boxes, the qBittorrent, the full disk)"
         read -r _
     else
         echo "done: $OUT/index.md"
@@ -372,21 +374,20 @@ fi
 
 # ---- the full destination -----------------------------------------------------------------
 rm -rf -- "$WORK"
-mkdir -p "$INCOMPLETE/$NAME"
-truncate -s 24M "$IMAGE"
-mkfs.vfat -n OMASEEDFULL "$IMAGE" >/dev/null
-LOOP="$(udisksctl loop-setup --no-user-interaction -f "$IMAGE" | sed -n 's/.* as \(\/dev\/loop[0-9]*\)\.$/\1/p')"
-[ -n "$LOOP" ] || { echo "udisksctl loop-setup gave no device" >&2; exit 1; }
-# A desktop automounter may mount it first; either way, its mount point.
-for _ in $(seq 1 20); do
-    MOUNT="$(lsblk -no MOUNTPOINT "$LOOP" 2>/dev/null | head -1)"
-    [ -n "$MOUNT" ] && break
-    udisksctl mount --no-user-interaction -b "$LOOP" >/dev/null 2>&1 || true
+mkdir -p "$INCOMPLETE/$NAME" "$MOUNT"
+# shellcheck disable=SC2016 # $1 is the inner shell's
+unshare --user --map-root-user --mount sh -c \
+    'mount -t tmpfs -o size=24M,mode=700 omaseed-full "$1" && exec sleep infinity' sh "$MOUNT" &
+HOLDER=$!
+SEEN="/proc/$HOLDER/root$MOUNT"
+mounted() { [ "$(stat -f -c %T "$SEEN" 2>/dev/null)" = tmpfs ]; }
+for _ in $(seq 1 40); do
+    mounted && break
     sleep 0.25
 done
-[ -n "$MOUNT" ] && [ -w "$MOUNT" ] || { echo "the image is not mounted writable ($LOOP)" >&2; exit 1; }
-head -c $((14 * 1048576)) /dev/zero >"$MOUNT/filler.bin"
-echo "full destination: $MOUNT ($(df -h --output=avail "$MOUNT" | tail -1 | tr -d ' ') free)"
+mounted && [ -w "$SEEN" ] || { echo "no small tmpfs: are user namespaces off for ordinary users?" >&2; exit 1; }
+head -c $((14 * 1048576)) /dev/zero >"$SEEN/filler.bin"
+echo "full destination: $MOUNT ($(destination_free) bytes free)"
 
 # ---- the torrent: its files already in the incomplete folder ------------------------------
 for n in $(seq -w 1 12); do
@@ -411,7 +412,10 @@ open(out, "wb").write(enc({"announce": "http://127.0.0.1:9/announce", "info": in
 PY
 
 # ---- the qBittorrent ----------------------------------------------------------------------
-server start >/dev/null
+# In the destination's namespace, where MOUNT is the full disk.
+OMASEED_TEST_PROFILE="$PROFILE" OMASEED_TEST_PORT="$PORT" OMASEED_TEST_BT_PORT="$BT_PORT" \
+    nsenter --target "$HOLDER" --user --mount --preserve-credentials --wd="$repo" \
+    scripts/dev/test-server.sh start >/dev/null
 curl -fs "$API/torrents/add" -F "torrents=@$WORK/stuck.torrent" -F "savepath=$MOUNT" \
     -F "useDownloadPath=true" -F "downloadPath=$INCOMPLETE" -F "autoTMM=false" >/dev/null
 check "qBittorrent logged the failed move" wait_for "a Failed to move torrent line" 60 move_failed_logged
@@ -466,7 +470,7 @@ omabox keys -b "$BOX" --window "$APP_ID" --wait Escape >/dev/null || true
 
 # Room made (the filler and the partial copies go), then the block's `c recheck` (C28, #158):
 # once it checks complete, qBittorrent moves it to its save path. The block goes with it.
-rm -rf -- "${MOUNT:?}/filler.bin" "${MOUNT:?}/$NAME"
+rm -rf -- "${SEEN:?}/filler.bin" "${SEEN:?}/$NAME"
 omabox keys -b "$BOX" --window "$APP_ID" --wait c >/dev/null || true
 arrived() { [[ "$(torrent_info content_path)" == "$MOUNT"/* ]]; }
 check "after c recheck with room made, it moved into the destination" wait_for "the move" 60 arrived
