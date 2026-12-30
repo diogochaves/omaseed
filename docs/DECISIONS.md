@@ -5270,3 +5270,6 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     machine's paths. While its disks aren't seen, a name in common with another server's content is also said, "attic
     may use these files too: omaseed can't tell from here". A folder it first names while unseen counts both as
     one here (files stay) and as one that can't be placed (said).
+  - A delete takes this machine's paths once, as its check begins, for the check and for its own delete. Taken again,
+    disks unseen for that moment made the check forget what it had found, or left the files of a torrent already
+    removed. A torrent whose folder has no name here by then has its files in "omaseed couldn't delete these files".

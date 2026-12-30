@@ -145,6 +145,7 @@ private slots:
     void oneAddedJustBeforeLeavingHasItsList();
     void aServerMovedOutOfSightMayUseThem();
     void aListIsAsOldAsItsLastAnswer();
+    void disksUnseenDuringTheCheckKeepWhatItFound();
     void aLargeDeleteLooksOnce();
 
 private:
@@ -558,6 +559,48 @@ void TestAppOtherServers::aListIsAsOldAsItsLastAnswer()
         !at().value(QStringLiteral("here")).toObject().value(m_disk->path()).isUndefined(), 5000);
     const qint64 read = at().value(QStringLiteral("at")).toInteger();
     QVERIFY2(read <= lost, qPrintable(QString::number(read - lost)));
+    app.engine()->stop();
+}
+
+// C95 DM4: the disks read as not seen while a delete checks. Asked again after each step, the
+// answer changed on the way: what the check had found was forgotten, or the torrent went and its
+// files stayed, unsaid. It ends as it began.
+void TestAppOtherServers::disksUnseenDuringTheCheckKeepWhatItFound()
+{
+    QFile notes(m_disk->filePath(QStringLiteral("Film/notes.txt"))); // no torrent's
+    QVERIFY(notes.open(QIODevice::WriteOnly));
+    QCOMPARE(notes.write("mine"), 4);
+    notes.close();
+    using namespace std::chrono_literals;
+    App app;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    const QString first = add(app, "first", *m_first);
+    QVERIFY(switchTo(app, first));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.freeSpaceProbe().seesServerDisks() && app.torrents()->indexOfHash(kFilm) >= 0, 5000);
+    auto reached = std::make_shared<QSemaphore>();
+    auto go = std::make_shared<QSemaphore>();
+    const auto free = qScopeGuard([go] {
+        go->release(100);
+        FilePlaces::setBeforeFolder({});
+    });
+    FilePlaces::setBeforeFolder([reached, go](const QString &) {
+        reached->release();
+        go->acquire();
+    });
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.remove({kFilm}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(reached->available() > 0, 5000);
+    m_first->stale = true;
+    QTRY_VERIFY_WITH_TIMEOUT(!app.freeSpaceProbe().seesServerDisks(), 5000);
+    go->release(100);
+    QTRY_COMPARE_WITH_TIMEOUT(m_first->deletes.size(), 1, 5000);
+    QVERIFY(m_first->deletes.first().contains("deleteFiles=false"));
+    QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(m_disk->filePath(QStringLiteral("Film/film.mkv"))),
+                             5000);
+    QVERIFY(notes.exists());
+    QCOMPARE(failed.size(), 0);
     app.engine()->stop();
 }
 

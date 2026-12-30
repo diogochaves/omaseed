@@ -25,6 +25,9 @@ before it will tag a release.
   drive that no longer answers. omaseed now waits 30 seconds. A torrent whose files could be
   there too stays, and the footer names the folder; the others are deleted. A move that deletes the old copy looks
   twice more, half a minute apart, before it keeps it for such a folder.
+- A delete with files that omaseed makes itself, to keep what isn't the torrent's in its folder, could remove the
+  torrent and leave all its files with no word, or take the other files too, when the server's free space changed
+  while the folder was checked.
 - A library imported into a Deluge whose disks omaseed can't see could put a half-downloaded file in the
   place of a whole one: a link's files were renamed while it was downloading. omaseed now stops the
   torrent as soon as its details arrive, renames its files only if nothing was downloaded yet, and

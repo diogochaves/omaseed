@@ -85,6 +85,9 @@ struct DeleteKeeps
     QString failure;
     /// The library the check read (each list it needed known), for deleteOwn.
     QList<OwnershipTorrent> library;
+    /// This machine's paths as the check took them (App::checkDelete), for deleteOwn too: taken
+    /// again, a disk that reads as not seen by then has no paths to delete.
+    FileOwnership::LocalFor localFor;
 
     /// Whether any torrent's folder wasn't checked.
     bool unchecked() const;
@@ -129,7 +132,8 @@ struct DeleteKeeps
     /// symlink, nor a file a torrent outside `hashes` owns. A file (or working copy) whose size
     /// on disk isn't the size in its torrent's list isn't the torrent's: it stays, in `failed`.
     /// One already gone is no failure. Then the folders below each save path that leaves
-    /// empty, `rmdir` only. A file that can't be deleted is in `failed` and the rest goes on.
+    /// empty, `rmdir` only. A file that can't be deleted is in `failed` and the rest goes on; so is
+    /// the content of a torrent whose save path `localFor` has no name for, or "/".
     /// Where the files really are is read again here (FilePlaces), as deleteSource does.
     static Deleted deleteOwn(const QList<OwnershipTorrent> &library,
                              const QStringList &hashes,

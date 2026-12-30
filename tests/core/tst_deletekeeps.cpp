@@ -155,6 +155,7 @@ private slots:
     void aFolderThatDoesntAnswerKeepsWhatItMayShare();
     void ownFolderThatDoesntAnswerIsLeftAlone();
     void aLinkToADeadDiskLeavesTheRest();
+    void aFolderThatCantBeToldIsSaid();
     void nothingUnansweredIsLooseOrFree();
 };
 
@@ -1119,6 +1120,24 @@ void TestDeleteKeeps::ownFolderThatDoesntAnswerIsLeftAlone()
     QCOMPARE(check.left(), QStringList{both.at(0)});
     QCOMPARE(check.torrents.first().leftReason(),
              dead + QStringLiteral(" doesn't answer: nothing done"));
+}
+
+// Its torrent is gone from the server by then: files left behind and not said read as deleted.
+void TestDeleteKeeps::aFolderThatCantBeToldIsSaid()
+{
+    QTemporaryDir dir;
+    write(dir.filePath(QStringLiteral("Film/film.mkv")), 100);
+    const QList<OwnershipTorrent> library{torrent(QStringLiteral("a"),
+                                                  QStringLiteral("Film"),
+                                                  dir.path(),
+                                                  {{QStringLiteral("Film/film.mkv"), 100, 100}})};
+    for (const QString &save : {QString(), QStringLiteral("/")}) {
+        const DeleteKeeps::Deleted own = DeleteKeeps::deleteOwn(
+            library, {QStringLiteral("a")}, [&save](const QString &) { return save; });
+        QCOMPARE(own.files, 0);
+        QCOMPARE(own.failed.size(), 1);
+        QCOMPARE(own.failed.first().first, dir.filePath(QStringLiteral("Film")));
+    }
 }
 
 // A link in the save folder that leads to it is the only thing there that says nothing.

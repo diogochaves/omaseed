@@ -245,8 +245,12 @@ DeleteKeeps::Deleted DeleteKeeps::deleteOwn(const QList<OwnershipTorrent> &libra
         const QString save =
             localFor ? SharedData::normalize(localFor(SharedData::normalize(it->savePath)))
                      : QString();
-        if (save.isEmpty() || save == QLatin1String("/"))
+        if (save.isEmpty() || save == QLatin1String("/")) {
+            // Its torrent is gone by now: files left behind are said, never taken as deleted.
+            out.failed.append({it->contentPath.isEmpty() ? it->savePath : it->contentPath,
+                               QStringLiteral("not deleted: this machine can't tell its folder")});
             continue;
+        }
         // A folder that stopped answering since the check: whose the files are can't be told now.
         if (const FileOwnership::Unanswered one = all.unansweredFor(hash, deleting);
             !one.folder.isEmpty()) {

@@ -57,6 +57,10 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
             elsewhere.insert(hash);
     }
     auto read = std::make_shared<OwnershipRead>(model, filesAlsoAt(), otherUsers());
+    // This machine's paths, once for the whole check and the delete after it: the disks may read as
+    // not seen for a moment meanwhile (C95 DM4).
+    const FileOwnership::LocalFor localFor = ownershipLocalFor();
+    const FileOwnership::LocalFor nameFor = ownershipNameFor();
     QPointer<App> self(this);
     QPointer<QObject> guard(context);
     // Their own lists first: their roots come from them. Then where the library's folders really
@@ -76,7 +80,7 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
         m_client,
         this,
         hashes,
-        [self, guard, read, hashes, elsewhere, done, gone, switched](bool ok) {
+        [self, guard, read, hashes, elsewhere, done, gone, switched, localFor, nameFor](bool ok) {
             if (self.isNull() || guard.isNull())
                 return;
             if (!ok || switched()) {
@@ -84,13 +88,12 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                 return;
             }
             FileOwnership::run<FilePlaces>(
-                FileOwnership(
-                    read->library, self->ownershipLocalFor(), {}, self->ownershipNameFor()),
+                FileOwnership(read->library, localFor, {}, nameFor),
                 [hashes](const FileOwnership &ownership) {
                     return ownership.readPlacesFor(hashes);
                 },
                 guard.data(),
-                [self, guard, read, hashes, elsewhere, done, gone, switched](
+                [self, guard, read, hashes, elsewhere, done, gone, switched, localFor, nameFor](
                     const FilePlaces &places) {
                     if (self.isNull() || guard.isNull())
                         return;
@@ -98,15 +101,23 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                         gone();
                         return;
                     }
-                    const FileOwnership ownership(
-                        read->library, self->ownershipLocalFor(), places, self->ownershipNameFor());
+                    const FileOwnership ownership(read->library, localFor, places, nameFor);
                     OwnershipRead::fill(
                         read,
                         self->m_client,
                         self.data(),
                         ownership.missingFilesForDelete(hashes),
-                        [self, guard, read, hashes, elsewhere, places, done, gone, switched](
-                            bool ok) {
+                        [self,
+                         guard,
+                         read,
+                         hashes,
+                         elsewhere,
+                         places,
+                         done,
+                         gone,
+                         switched,
+                         localFor,
+                         nameFor](bool ok) {
                             if (self.isNull() || guard.isNull())
                                 return;
                             if (!ok || switched()) {
@@ -116,22 +127,21 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                             const QList<OwnershipTorrent> library = read->library;
                             // The walk reads disk: never on the main thread (#327).
                             FileOwnership::run<DeleteKeeps>(
-                                FileOwnership(library,
-                                              self->ownershipLocalFor(),
-                                              places,
-                                              self->ownershipNameFor()),
+                                FileOwnership(library, localFor, places, nameFor),
                                 [library, hashes, elsewhere](const FileOwnership &ownership) {
                                     return DeleteKeeps::check(
                                         ownership, library, hashes, elsewhere);
                                 },
                                 guard.data(),
-                                [self, done, gone, switched](const DeleteKeeps &check) {
+                                [self, done, gone, switched, localFor](const DeleteKeeps &check) {
                                     if (self.isNull())
                                         return;
+                                    DeleteKeeps found = check;
+                                    found.localFor = localFor;
                                     if (switched())
                                         gone();
                                     else
-                                        done(check);
+                                        done(found);
                                 });
                         });
                 });
@@ -298,7 +308,8 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
             return;
         // C56 RF2: the torrent only; then omaseed deletes its own files and the folders that
         // leaves empty, so what else is in the folder stays.
-        const FileOwnership::LocalFor localFor = ownershipLocalFor();
+        // At the paths the check looked at.
+        const FileOwnership::LocalFor localFor = check.localFor;
         m_client->remove(keeping, false)
             ->then(this, [this, answer, keeping, check, own, localFor](const Result<Done> &result) {
                 if (result.isError()) {
