@@ -633,7 +633,7 @@ table_on "$NAME"
 keys d
 expect_text "the delete confirm is open" "Delete this torrent?" 10
 keys Tab Tab space
-if omabox tree -b "$BOX" --window omaseed --find "also delete files" 2>/dev/null | grep '\[[^]]*checked' >/dev/null; then
+if omabox tree -b "$BOX" --window omaseed --find 'check box "also delete files from disk" [checked]' >/dev/null 2>&1; then
     pass "the toggle is on"
 else
     fail "the toggle \"also delete files from disk\" is not on"

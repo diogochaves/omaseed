@@ -45,6 +45,8 @@ cd "$repo"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 PLAY_PORT="${OMASEED_TEST_PORT:-8081}"
 refuse_home "$PLAY_PORT"
 APP_ID=io.github.diogochaves.omaseed
@@ -421,7 +423,7 @@ import json, sys
 sys.exit(0 if any(n.get("name") == "filters" and "focused" in n.get("states", [])
                   for n in json.load(sys.stdin)) else 1)'
 }
-rail_not_focused() { ! rail_focused; }
+rail_not_focused() { tree_absent "$APP_ID" '"filters" [focused]'; }
 
 put_layout sides '{"version": 1, "description": "The rail on the right, the status line on top.",
  "rail": {"side": "right"}, "statusLine": "top"}'

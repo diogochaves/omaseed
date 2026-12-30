@@ -99,6 +99,8 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/dev/chooser.sh
 . "$repo/scripts/dev/chooser.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 # DECISIONS C24 H4: a new install shows the rows display, and a box is a new install. This
 # walk reads the table (its columns, its rows' order), so it pins the table: every scope starts
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
@@ -524,11 +526,10 @@ hy_sums() {
         sort -k 2
 }
 
-# not_shown "WHAT" TEXT: omaseed's window holds no TEXT now.
+# not_shown "WHAT" TEXT: omaseed's window holds no TEXT now. A note under the rows is one name, its
+# sentences past the 80 characters the plain tree prints: --find reads it whole.
 not_shown() {
-    if grep -qF -- "$2" < <(omabox tree -b "$BOX" --window omaseed 2>/dev/null); then
-        fail "$1 (\"$2\" is in the window)"
-    fi
+    tree_absent omaseed "$2" || fail "$1 ($TREE_WHY)"
     pass "$1"
 }
 
@@ -775,7 +776,7 @@ PY
     expect_text "all six go" "import 6"
     not_shown "no can't-be-added line on a Deluge" "can't be added"
     not_shown "no padding line on a Deluge" "hybrids of several files"
-    not_shown "no top-folder line on a Deluge" "without their top folder"
+    not_shown "no top-folder line on a Deluge" "top folder: "
     not_shown "no .part line on a Deluge" "will stay short of 100 %"
     shot "Import 6 torrents into deluge, From box's export … · qBittorrent 5.x: new 6; none of board 73's lines; import 6." sheet
     keys Return
@@ -982,7 +983,7 @@ print(sum(1 for t in json.load(sys.stdin)["result"]["torrents"]
     pass "both still stopped at 50 %"
     pb_journal_clear || fail "the import journal still holds partialNames: $(cat "$home/.local/share/omaseed/imports/transmission.json")"
     pass "the import journal holds no partialNames"
-    not_shown "the .part line is gone, counted again after the export" "have unfinished files named .part"
+    not_shown "the .part line is gone, counted again after the export" "unfinished files named .part"
 
     step "Export with the switch off" "The files named .part again (a verify), omaseed started again, Backup again: the line, j to the switch, space turns it off (the line keeps its first sentence); k, enter, the save dialog, enter. The result repeats the warning; nothing is renamed; the setting is left on."
     pb_named_part
@@ -991,10 +992,7 @@ print(sum(1 for t in json.load(sys.stdin)["result"]["torrents"]
     expect_text "the .part line again" "$n have unfinished files named .part"
     keys j
     keys space
-    if omabox tree -b "$BOX" --window omaseed --find 'name unfinished files back [checked]' >/dev/null 2>&1; then
-        fail "the switch is still on after space"
-    fi
-    pass "the switch is off"
+    expect_text "the switch is off" 'name unfinished files back [unchecked]' 5
     not_shown "the line drops what the checks cost" "omaseed checks those"
     shot "Backup: the yellow ! $n have unfinished files named .part: qBittorrent or Deluge would not find them. alone, the switch off (cursor)." off
     keys k

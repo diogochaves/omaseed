@@ -61,6 +61,8 @@ SWARM="$repo/scripts/dev/swarm.sh"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 PLAY_PORT="${OMASEED_TEST_PORT:-8081}"
 PLAY="http://127.0.0.1:$PLAY_PORT/api/v2"
 refuse_home "$PLAY"
@@ -273,7 +275,7 @@ gate() {
     done
     main_keys Tab
     for _ in $(seq 1 20); do
-        omabox tree -b "$BOX" --window "$MAIN" --find "find a setting" >/dev/null 2>&1 || break
+        tree_absent "$MAIN" "find a setting" && break
         sleep 0.25
     done
     for _ in 1 2 3; do
@@ -320,7 +322,7 @@ ask_gone() {
 }
 # ask_focused TEXT: the ask's button whose name starts with TEXT has the keyboard.
 ask_focused() {
-    omabox tree -b "$BOX" --window "$ASK" 2>/dev/null | grep "button \"$1[^\"]*\" \[focused" >/dev/null ||
+    omabox tree -b "$BOX" --window "$ASK" --find "button \"$1 [focused]" >/dev/null 2>&1 ||
         { echo "  (no focused button \"$1…\" in the ask)" >&2; return 1; }
 }
 # allow_ask BUTTON: V17's only way to allow: tab to the button (refuse is first, BUTTON next),
@@ -676,7 +678,10 @@ asking plan "do" --plan "$TW/plan.json" --json
 check "the plan: one ask opens" ask_open
 step "The plan's ask" "'An agent asks to run a plan', 540 wide: Recheck 2 ($TA_NAME, $TB_NAME) and Reannounce 1, each ticked; the foot '3 ticked: 2 rechecks, 1 reannounce' over 'space ticks · tab · ↵ on a button · esc refuses'; refuse, allow these."
 ask_keys Tab space
-check "space unticks the first row" bash -c "omabox tree -b '$BOX' --window '$ASK' | grep -q 'check box \"$TA_NAME\" \[focused unchecked\]'"
+first_unticked() {
+    omabox tree -b "$BOX" --window "$ASK" --find "check box \"$TA_NAME\" [focused unchecked]" >/dev/null 2>&1
+}
+check "space unticks the first row" first_unticked
 ask_keys Tab Tab Tab Tab
 if ask_focused "allow these"; then omabox keys -b "$BOX" --window "$ASK" Return >/dev/null 2>&1 || true; fi
 collect plan
@@ -779,7 +784,7 @@ check "the plan: one ask opens" ask_open
 # The group's head is drawn, elided in its middle, not on the accessibility tree: the step's
 # shot shows it; its box is on the tree.
 plan_copy_box() {
-    omabox tree -b "$BOX" --window "$ASK" 2>/dev/null | grep "check box \"$TF_NAME\"" >/dev/null
+    omabox tree -b "$BOX" --window "$ASK" --find "check box \"$TF_NAME\"" >/dev/null 2>&1
 }
 check "the plan's window: $TF_NAME's box" plan_copy_box
 step "The plan's copies" "'An agent asks to run a plan': one group 'Use the copies in …/there · 1', $TF_NAME ticked with '1 file · 30.0 KB', and 'Points it at the copy there and rechecks it, then deletes its 1 file (30.0 KB) from …/in once it checks.'; the foot '1 copy ticked'."

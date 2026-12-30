@@ -42,6 +42,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Space is the display under test (DECISIONS C24 H4: a box starts on rows unless pinned).
 export OMASEED_DISPLAY=space
 cd "$repo"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 APP_ID=io.github.diogochaves.omaseed
 BOX="${OMASEED_SPACE_WALK_BOX:-b69w-space}"
@@ -99,8 +101,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The window's tree, for people to read; the checks read tree_json (whole, no list cut) or has.
-tree() { omabox tree -b "$BOX" --window "$APP_ID" 2>/dev/null; }
+# The window's tree, whole; the text view stops at 50 rows of a list.
 tree_json() { omabox tree -b "$BOX" --window "$APP_ID" --json 2>/dev/null || echo '[]'; }
 # has TEXT: a line of the window's tree holds TEXT, `"NAME" [STATE]` too.
 has() { omabox tree -b "$BOX" --window "$APP_ID" --find "$1" >/dev/null 2>&1; }
@@ -316,8 +317,8 @@ until_tree() {
     return 1
 }
 until_gone() {
-    for _ in $(seq 1 10); do has "omaseed menu" && ! has "$1" && return 0; sleep 0.5; done
-    echo "  (the tree still has $1)" >&2
+    for _ in $(seq 1 10); do tree_absent "$APP_ID" "$1" && return 0; sleep 0.5; done
+    echo "  ($TREE_WHY)" >&2
     return 1
 }
 
@@ -635,7 +636,7 @@ check "127.0.0.2 is a group of the map ($B_NAME)" test -n "$B_NAME"
 omabox click -b "$BOX" --window "$APP_ID" --find "$B_NAME" >/dev/null
 check "a click on 127.0.0.2's name: the rail on 127.0.0.2" until_place 127.0.0.2
 check "and Space stays: the map's line still \"by tracker\"" until_by tracker
-tree >"$ANSWERS/tree-place.txt"
+tree_json >"$ANSWERS/tree-place.json"
 step "A tracker's name clicked" "The title says 127.0.0.2 and its rail row is lit; still Space, by tracker, health paint: one group, no frame, its strip under the map's line."
 
 # SB7: a click on the strip's "alone" piece: the word seeds:alone in the filter, inside the
@@ -649,13 +650,13 @@ omabox click -b "$BOX" --window "$APP_ID" --find "alone" >/dev/null
 check "a click on the strip's alone: the filter says seeds:alone" until_tree 'seeds:alone'
 check "the map shows the $ALONE alone on 127.0.0.2, no other" shown_are_alone
 check "nothing is selected by the click" until_gone ' selected"'
-tree >"$ANSWERS/tree-seeds.txt"
+tree_json >"$ANSWERS/tree-seeds.json"
 step "seeds:alone from the strip" "The filter field holds a seeds:alone chip; the map shows only the red alone blocks of 127.0.0.2 (\"only you\"); nothing selected."
 key colon
 omabox keys -b "$BOX" --window "$APP_ID" -t "show as rows" >/dev/null || true
 key Return
 check "the palette's show as rows: the rows display" until_gone '"by tracker"'
-tree >"$ANSWERS/tree-rows.txt"
+tree_json >"$ANSWERS/tree-rows.json"
 check "rows: the same $ALONE torrents" shown_are_alone
 step "seeds:alone in rows" "The rows display, still 127.0.0.2 and seeds:alone: the same $ALONE torrents."
 key ctrl+a

@@ -63,6 +63,8 @@ cd "$repo"
 SWARM="$repo/scripts/dev/swarm.sh"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 PLAY_PORT="${OMASEED_TEST_PORT:-8081}"
 PLAY="http://127.0.0.1:$PLAY_PORT/api/v2"
 refuse_home "$PLAY"
@@ -275,7 +277,7 @@ add_shows() {
     return 1
 }
 # add_focus_on NAME: the add window's control called NAME has the keyboard.
-add_focus_on() { omabox tree -b "$BOX" --window "$ADD_WIN" --find "$1" 2>/dev/null | grep "\"$1\".*\[focused" >/dev/null; }
+add_focus_on() { omabox tree -b "$BOX" --window "$ADD_WIN" --find "\"$1\" [focused]" >/dev/null 2>&1; }
 # close_window main|add: what super+w does to that window. Hyprland 0.56's close takes the
 # window in a table: given a bare string, it ignores it and closes the active window.
 close_window() {
@@ -552,7 +554,7 @@ guess_setup() {
             -d stopped=true -d paused=true -d "category=$category" >/dev/null
     done
 }
-guess_line_gone() { ! omabox tree -b "$BOX" --window "$ADD_WIN" --find "guessed:" >/dev/null 2>&1; }
+guess_line_gone() { tree_absent "$ADD_WIN" "guessed:"; }
 guess_step() {
     local n films_path
     films_path="$HOME_IN_BOX/Torrents/films"
@@ -679,7 +681,7 @@ main_shows() {
     done
     return 1
 }
-main_sheet_gone() { ! omabox tree -b "$BOX" --window "title:^omaseed\$" --find "$BOTH_NAME" >/dev/null 2>&1; }
+main_sheet_gone() { tree_absent "title:^omaseed\$" "$BOTH_NAME"; }
 both_step() {
     local ws magnet
     magnet="$(seeder_field "$PUBLIC" magnet_uri)"
@@ -1199,7 +1201,7 @@ check "the Sampler is off the box again" gone_from_box "$SAMPLER_HASH"
 # Sampler still listed would make its magnet a duplicate there.
 gone_from_app() {
     for _ in $(seq 1 20); do
-        omabox tree -b "$BOX" --find "$PUBLIC" >/dev/null 2>&1 || return 0
+        tree_absent "title:^omaseed\$" "$PUBLIC" && return 0
         sleep 0.5
     done
     return 1
@@ -1280,23 +1282,20 @@ step "The private magnet added" "The sheet is gone; $PRIVATE_NAME is a row at \"
 # shows at the top on the sync that brings it, never at the end first.
 # rows_in_order: the table's rows on screen, top to bottom, one name a line.
 rows_in_order() {
-    omabox tree -b "$BOX" 2>/dev/null | python3 -c '
-import re, sys
+    omabox tree -b "$BOX" --window "title:^omaseed\$" --json 2>/dev/null | python3 -c '
+import json, sys
 rows, depth = [], None
-for line in sys.stdin:
-    indent = len(line) - len(line.lstrip())
+for node in json.load(sys.stdin):
     if depth is None:
-        if re.match(r"\s*list \"torrents\"", line):
-            depth = indent
+        if node["role"] == "list" and node["name"] == "torrents":
+            depth = node["depth"]
         continue
-    if indent <= depth:
+    if node["depth"] <= depth:
         break
-    m = re.match(r"\s*list item \"(.*)\" @\d+,(\d+)", line)
-    if m:
-        rows.append((int(m.group(2)), m.group(1)))
+    if node["role"] == "list item" and node["name"]:
+        rows.append((node["y"], node["name"]))
 print("\n".join(name for _, name in sorted(rows)))'
 }
-sheet_up() { omabox tree -b "$BOX" --find "Add torrent" 2>/dev/null | grep 'dialog "Add torrent"' >/dev/null; }
 # sheet_for NAME: until the add sheet is up with NAME in it.
 sheet_for() {
     for _ in $(seq 1 40); do
@@ -1307,7 +1306,7 @@ sheet_for() {
 }
 sheet_gone() {
     for _ in $(seq 1 20); do
-        sheet_up || return 0
+        tree_absent "title:^omaseed\$" 'dialog "Add torrent"' && return 0
         sleep 0.25
     done
     return 1

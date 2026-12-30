@@ -56,6 +56,8 @@ cd "$repo"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 BOX=settings-walk
 BUILD="${OMASEED_BUILD:-build}"
 QBT_PORT=8090      # app-box.sh's qBittorrent in the box
@@ -288,11 +290,13 @@ check "back to Omarchy" "$(saved_skin)" omarchy
 keys Escape Escape
 
 # ---- finding a row by its title -------------------------------------------------------------
-# in_tree TEXT: yes when omaseed's accessibility tree has TEXT, else no. --find reads every
-# node: the plain tree reads 50 children of one node, and Settings' rows alone can pass that.
-# TEXT may end in [STATE ...] (omabox help tree).
+# in_tree TEXT: yes when omaseed's accessibility tree has TEXT, no when it was read whole and has
+# none, else unread. --find reads every node: the plain tree reads 50 children of one node, and
+# Settings' rows alone can pass that. TEXT may end in [STATE ...] (omabox help tree).
 in_tree() {
-    if omabox tree -b "$BOX" --window omaseed --find "$1" >/dev/null 2>&1; then echo yes; else echo no; fi
+    local code=0
+    tree_absent omaseed "$1" || code=$?
+    case "$code" in 0) echo no ;; 1) echo yes ;; *) echo unread ;; esac
 }
 
 # wait_tree TEXT: until in_tree TEXT (10 s).

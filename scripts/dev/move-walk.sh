@@ -52,6 +52,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
 cd "$repo"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 BOX="${OMASEED_MOVE_BOX:-move-walk}"
 BOX_HOME=/home/sbx
@@ -170,22 +172,6 @@ expect_disk() {
 # a name, or a role with one, like 'button "close"'. Always by --find: read as text, the tree
 # stops at 50 rows of a list, and the library's come before a dialog's nodes.
 find_text() { omabox tree -b "$BOX" --window omaseed --find "$1" >/dev/null 2>&1; }
-
-# absent TEXT: the whole tree was read and no node holds TEXT; a read that failed or was cut short
-# says nothing, and is made again. On a failure WHY says which it was.
-absent() {
-    WHY=""
-    for _ in 1 2 3 4 5; do
-        if WHY="$(omabox tree -b "$BOX" --window omaseed --find "$1" 2>&1 >/dev/null)"; then
-            WHY="$1 is in the window's tree"
-            return 1
-        fi
-        case "$WHY" in *"nothing in the window holds"*) return 0 ;; esac
-        sleep 1
-    done
-    WHY="the window's tree couldn't be read whole: ${WHY##*$'\n'}"
-    return 1
-}
 
 # expect_text "WHAT" TEXT [SECONDS]: wait until the window shows TEXT.
 expect_text() {
@@ -373,13 +359,13 @@ for node in json.load(sys.stdin):
 
 # no_tree "WHAT" STRING: no node of the window's tree holds STRING.
 no_tree() {
-    absent "$2" || fail "$1 ($WHY)"
+    tree_absent omaseed "$2" || fail "$1 ($TREE_WHY)"
     pass "$1"
 }
 
 # no_text "WHAT" TEXT: the window doesn't show TEXT.
 no_text() {
-    absent "$2" || fail "$1 ($WHY)"
+    tree_absent omaseed "$2" || fail "$1 ($TREE_WHY)"
     pass "$1"
 }
 

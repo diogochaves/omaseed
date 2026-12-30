@@ -34,6 +34,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # table.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
 cd "$repo"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 FAKE="$repo/scripts/dev/fake-diskstats.py"
 APP_ID=io.github.diogochaves.omaseed
@@ -117,7 +119,7 @@ trap cleanup EXIT
 # tree_has TEXT: the window's accessibility tree names TEXT.
 tree_has() { omabox tree -b "$BOX" --window "$APP_ID" --find "$1" >/dev/null 2>&1; }
 # tree_line TEXT: the first line of the tree naming TEXT.
-tree_line() { grep -F -m 1 -- "$1" <<<"$(omabox tree -b "$BOX" --window "$APP_ID" 2>/dev/null)" || true; }
+tree_line() { grep -F -m 1 -- "$1" <<<"$(omabox tree -b "$BOX" --window "$APP_ID" --find "$1" 2>/dev/null)" || true; }
 # until_has TEXT SECONDS / until_gone TEXT SECONDS: wait for the tree to name it, or not.
 until_has() {
     for _ in $(seq 1 "$2"); do tree_has "$1" && return 0; sleep 1; done
@@ -125,19 +127,19 @@ until_has() {
     return 1
 }
 until_gone() {
-    for _ in $(seq 1 "$2"); do tree_has "$1" || return 0; sleep 1; done
-    echo "  (waited $2 s: the window still names \"$1\")" >&2
+    for _ in $(seq 1 "$2"); do tree_absent "$APP_ID" "$1" && return 0; sleep 1; done
+    echo "  (waited $2 s: $TREE_WHY)" >&2
     return 1
 }
-# never_has TEXT SECONDS: the tree never names TEXT in that time.
+# never_has SECONDS TEXT: the tree, read each second of that time, never names TEXT.
 never_has() {
     for _ in $(seq 1 "$1"); do
-        if tree_has "$2"; then echo "  (the window named \"$2\")" >&2; return 1; fi
+        tree_absent "$APP_ID" "$2" || { echo "  ($TREE_WHY)" >&2; return 1; }
         sleep 1
     done
 }
 has() { tree_has "$1"; }
-hasnt() { ! tree_has "$1"; }
+hasnt() { tree_absent "$APP_ID" "$1" || { echo "  ($TREE_WHY)" >&2; return 1; }; }
 
 # word NAME ARGS…: omaseed ARGS… asked in the box as an agent would (C60 BZ8), its answer kept
 # in $ANSWERS/NAME.json (--json) or NAME.txt.
@@ -278,7 +280,7 @@ down_plain() { ! down_marked; }
 click_word() {
     local name
     name="$(sed -nE 's/.*button "([^"]* % busy)".*/\1/p' \
-        <<<"$(omabox tree -b "$BOX" --window "$APP_ID" 2>/dev/null)" | head -n 1)"
+        <<<"$(omabox tree -b "$BOX" --window "$APP_ID" --find "% busy" 2>/dev/null)" | head -n 1)"
     [ -n "$name" ] || { echo "  (no drive word to click)" >&2; return 1; }
     omabox click -b "$BOX" --window "$APP_ID" --find "$name" >/dev/null
     pointer_away

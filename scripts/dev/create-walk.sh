@@ -37,6 +37,8 @@ APP_BOX="$repo/scripts/dev/app-box.sh"
 TORRENT_PY="$repo/scripts/dev/torrent-file.py"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 BOX="${OMASEED_CREATE_BOX:-create-walk}"
 BUILD="${OMASEED_BUILD:-build}"
 QBT_PORT=8090 # app-box.sh's qBittorrent in the box
@@ -115,12 +117,6 @@ wait_text() {
     return 1
 }
 
-# all_text: every accessible name in the window, one a line.
-all_text() {
-    omabox tree -b "$BOX" --window omaseed --json 2>/dev/null |
-        python3 -c 'import json, sys; [print(n.get("name") or "") for n in json.load(sys.stdin)]'
-}
-
 # click_text TEXT: a click on the first element whose accessible name starts with TEXT.
 click_text() {
     local at
@@ -190,21 +186,20 @@ wait_for() {
     check "$what" "$got" "$expected"
 }
 
-# no_key_shown "where": the passkey is in no accessible text of the window (C27 CR5).
+# no_key_shown "where": the passkey is in no accessible text of the window, a name, a field's text
+# or a value (C27 CR5).
 no_key_shown() {
     check "the passkey isn't in the window's text ($1)" \
-        "$(all_text | grep -F -- "$KEY" >/dev/null && echo shown || echo hidden)" hidden
+        "$(tree_absent omaseed "$KEY" && echo hidden || echo "shown, or not read")" hidden
 }
 
-# a_dialog: a sheet is up (the add sheet, the create sheet).
-a_dialog() {
-    omabox tree -b "$BOX" --window omaseed 2>/dev/null | grep -E '^[[:space:]]*dialog "(Add torrent|Create a torrent)' >/dev/null
-}
+# no_dialog: no sheet is up (the add sheet, the create sheet).
+no_dialog() { tree_absent omaseed 'dialog "Add torrent' && tree_absent omaseed 'dialog "Create a torrent'; }
 
 # close_sheets: esc until no sheet is up (a guarded sheet takes two, a field's text one more).
 close_sheets() {
     for _ in 1 2 3 4 5; do
-        a_dialog || return 0
+        no_dialog && return 0
         keys Escape
     done
 }

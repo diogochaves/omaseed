@@ -117,6 +117,11 @@ step, so it is checked every time after.
   servers the scripts start themselves (`scripts/dev/detach.sh`: qBittorrent, the swarm's
   tracker and leecher) take none of their caller's descriptors, so a walk that restarts the
   playground (`error-walk.sh`) doesn't hand the lock to it either (#141).
+- **Ask the window's tree for a node, never grep the whole of it (#406).** The plain `omabox tree`
+  stops at 50 rows of a list and at 80 characters of a name, so a grep of it can miss what is
+  there. Read with `--find` (its states in any order: `"NAME" [focused checked]`) or `--json`, never
+  `--all`, which lists hidden nodes. That something is *not* there goes by `tree_absent`
+  (`scripts/dev/tree.sh`): a read that failed or was cut short doesn't pass for an absence.
 - **No writes a check doesn't need (DECISIONS C63).** Solid-state drives wear with every
   write, so a test writes only the bytes its check is about. Load is faked, never made: a busy
   or saturated disk is `scripts/dev/fake-diskstats.py` writing counters to a tmpfs, read through

@@ -50,6 +50,8 @@ cd "$repo"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 BOX=search-walk
 BUILD="${OMASEED_BUILD:-build}"
 QBT_PORT=8090 # app-box.sh's qBittorrent in the box
@@ -126,10 +128,13 @@ wait_text() {
     return 1
 }
 
+# is_gone TEXT: the window, read whole, doesn't show TEXT now.
+is_gone() { tree_absent omaseed "$1"; }
+
 # wait_gone TEXT [SECONDS]: until the window no longer shows TEXT; 0 when it went.
 wait_gone() {
     for _ in $(seq 1 "${2:-15}"); do
-        find_text "$1" || return 0
+        is_gone "$1" && return 0
         sleep 1
     done
     return 1
@@ -343,7 +348,7 @@ step "Plugin c off" "plugin c's switch off, its name dim; the others on."
 click_text "use plugin c" || true
 wait_for "plugin c switched on again" on 10 plugin_state omaseed_plugin_c
 keys Escape Escape Escape
-check "settings closed" "$(find_text "a search plugin to install" && echo open || echo closed)" closed
+check "settings closed" "$(is_gone "a search plugin to install" && echo closed || echo open)" closed
 
 # ---- a search, filling in (SR1–SR5) ------------------------------------------------------------
 keys ctrl+f -t "sampler" Return
@@ -397,7 +402,7 @@ shows "hide dead says what it hid" "1 hidden" 5
 step "Hide dead" "The 0-seed row gone, a line under the rows: '1 hidden: no seeds when the plugin looked · rows whose seeds aren't reported stay'; the chip '✓ hide dead'."
 click_text "✓ hide dead" || true
 keys ctrl+f Down slash -t "nested"
-check "/ narrows the rows" "$(find_text "Public Domain Sampler" && echo shown || echo gone)" gone
+check "/ narrows the rows" "$(is_gone "Public Domain Sampler" && echo gone || echo shown)" gone
 step "/ filters the results" "The title bar's filter holds 'nested' and counts '1 of 3'; only the Nested Library Sampler row is left; nothing was asked again."
 keys Escape
 
@@ -425,7 +430,7 @@ step "× esc at the field's end" "The field holds 'sampler' and ends in a '× es
 click_text "clear the search" || true
 shows "the face before search" "Type what you are looking for" 5
 wait_for "the clear deleted every job on the server" 0 10 job_count
-check "no × esc once cleared" "$(find_text "clear the search" && echo shown || echo gone)" gone
+check "no × esc once cleared" "$(is_gone "clear the search" && echo gone || echo shown)" gone
 step "Cleared" "The face before search: an empty field with its placeholder and no × esc, the sentence 'asks the 3 plugins that are on', no plugins' line, no rows, the idle words."
 
 # ---- uninstall (SR10) ---------------------------------------------------------------------------
@@ -442,7 +447,7 @@ keys Escape Escape Escape
 # Left: plugin b (off since its failure), plugin c and plugin d (slow) on; "sampler" in recent.
 keys ctrl+f
 shows "the rail's plugins group" "install a plugin" 5
-check "plugins ▾ left the bar with the rail open" "$(find_text "2 plugins ▾" && echo shown || echo gone)" gone
+check "plugins ▾ left the bar with the rail open" "$(is_gone "2 plugins ▾" && echo gone || echo shown)" gone
 click_text "plugin d" || true
 click_text "sampler" || true
 shows "recent asked again" "sampler commentary track" 15
@@ -458,7 +463,7 @@ click_text "plugin b" || true
 shows "an off plugin opens its pane" "a search plugin to install" 5
 step "The pane on plugin b" "Settings › qBittorrent › Search plugins opened from the rail's plugin b: the cursor on plugin b's row (off)."
 keys Escape
-check "esc from plugin b's pane: settings closed" "$(find_text "a search plugin to install" && echo open || echo closed)" closed
+check "esc from plugin b's pane: settings closed" "$(is_gone "a search plugin to install" && echo closed || echo open)" closed
 click_text "install a plugin" || true
 shows "install a plugin… opens the pane" "a search plugin to install" 5
 # No click into the field: the keys land there only if it opened focused.
@@ -467,7 +472,7 @@ shows "install a plugin…: the install field focused" "installing" 5
 step "install a plugin… from the rail" "The pane opened from the rail's foot row, the caret in 'install a plugin' after the typed path, 'installing · waiting for box to list it' under it."
 keys Escape
 find_text "a search plugin to install" && keys Escape
-check "esc from the rail's pane: settings closed" "$(find_text "a search plugin to install" && echo open || echo closed)" closed
+check "esc from the rail's pane: settings closed" "$(is_gone "a search plugin to install" && echo closed || echo open)" closed
 
 # ---- folded, the bar takes them back (C34 D5s a, D20 a) ------------------------------------------
 keys ctrl+b
@@ -490,7 +495,7 @@ shows "typed into the focused install field: an install starts" "installing" 5
 step "The pane, its install field focused" "Settings › qBittorrent › Search plugins, opened from search: the caret in 'install a plugin' after the typed path, 'installing · waiting for box to list it' under it."
 keys Escape
 find_text "a search plugin to install" && keys Escape
-check "esc from the pane: settings closed" "$(find_text "a search plugin to install" && echo open || echo closed)" closed
+check "esc from the pane: settings closed" "$(is_gone "a search plugin to install" && echo closed || echo open)" closed
 # The rail's last search is still on show: its rows, not the idle words.
 shows "esc from the pane: back in search" "sampler commentary track" 5
 step "Back in the search" "The search face as it was: the rail folded, the field focused with sampler, its rows; no Settings."

@@ -52,6 +52,8 @@ export OMASEED_LAYOUT=omarchy
 cd "$repo"
 # shellcheck source=scripts/dev/home-guard.sh
 . "$repo/scripts/dev/home-guard.sh"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 PORT="${OMASEED_STUCK_PORT:-8097}"
 BT_PORT="${OMASEED_STUCK_BT_PORT:-26987}"
 API="http://127.0.0.1:$PORT/api/v2"
@@ -265,7 +267,7 @@ open_add() {
 # add_stopped: the sheet's add stopped, and the sheet gone.
 add_stopped() {
     click_text "add stopped" || { check "the sheet's add stopped button" false; return 0; }
-    sheet_gone() { ! in_tree "Add torrent"; }
+    sheet_gone() { tree_absent "$APP_ID" 'dialog "Add torrent'; }
     check "the sheet closed" wait_for "the sheet to close" 10 sheet_gone
 }
 
@@ -468,7 +470,7 @@ rm -rf -- "${MOUNT:?}/filler.bin" "${MOUNT:?}/$NAME"
 omabox keys -b "$BOX" --window "$APP_ID" --wait c >/dev/null || true
 arrived() { [[ "$(torrent_info content_path)" == "$MOUNT"/* ]]; }
 check "after c recheck with room made, it moved into the destination" wait_for "the move" 60 arrived
-block_gone() { ! in_tree "Finished, but its files never reached"; }
+block_gone() { tree_absent "$APP_ID" '"Finished, but its files never reached'; }
 check "the block went with it" wait_for "the block to go" 20 block_gone
 step "Arrived" "The row reads seeding again (no move failed), the story has no red block, its save path $MOUNT."
 

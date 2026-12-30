@@ -59,6 +59,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # on it (App's OMASEED_DISPLAY), passed to each launch here and by app-box.sh.
 export OMASEED_DISPLAY="${OMASEED_DISPLAY:-table}"
 cd "$repo"
+# shellcheck source=scripts/dev/tree.sh
+. "$repo/scripts/dev/tree.sh"
 APP_BOX="$repo/scripts/dev/app-box.sh"
 BOX="${OMASEED_ACTIONS_BOX:-actions-walk}"
 BOX_HOME=/home/sbx
@@ -213,13 +215,10 @@ expect_text() {
 expect_no_text() {
     local what="$1" text="$2" limit="${3:-20}"
     for _ in $(seq 1 "$limit"); do
-        omabox tree -b "$BOX" --window omaseed --find "$text" >/dev/null 2>&1 || {
-            pass "$what"
-            return 0
-        }
+        tree_absent omaseed "$text" && { pass "$what"; return 0; }
         sleep 1
     done
-    fail "$what (after ${limit}s \"$text\" is still in the window)"
+    fail "$what (after ${limit}s: $TREE_WHY)"
 }
 
 # expect_read "WHAT" PREFIX TEXT [SECONDS]: wait until the window's node whose name holds PREFIX
@@ -1177,7 +1176,8 @@ find_text_aw "didn't move in the queue" || fail "the refusal went by itself (D3:
 pass "it is still there after 7 s"
 shot "The red strip: ✕ … didn't move in the queue, refused: Torrent queueing must be enabled, details, ×; the row reads ✕ didn't move in the queue." refused
 keys Escape
-if find_text_aw "didn't move in the queue"; then fail "esc left the strip"; else pass "esc closed it"; fi
+tree_absent omaseed "didn't move in the queue" || fail "esc left the strip ($TREE_WHY)"
+pass "esc closed it"
 api app/setPreferences --data-urlencode 'json={"queueing_enabled": true}' >/dev/null
 
 # docs/30 §7: the command palette runs a command as its key would, menu-only ones included.
