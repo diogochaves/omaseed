@@ -5,14 +5,20 @@
 #include "core/DeleteKeeps.hpp"
 #include "core/LooseFiles.hpp"
 #include "core/SharedData.hpp"
+#include "core/SkippedOnDisk.hpp"
 
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <atomic>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <unistd.h>
 
 using omaseed::core::DeleteKeeps;
@@ -56,6 +62,56 @@ FileOwnership::LocalFor same()
     return [](const QString &path) { return path; };
 }
 
+/// Folders that say nothing until it goes, as those of a dead network mount.
+class DeadFolders
+{
+public:
+    explicit DeadFolders(const QStringList &folders)
+    {
+        FilePlaces::setBeforeFolder(
+            [state = m_state, folders](const QString &folder) {
+                if (!folders.contains(folder))
+                    return;
+                ++state->asked;
+                std::unique_lock<std::mutex> held(state->lock);
+                state->wake.wait(held, [&] { return state->back; });
+            },
+            std::chrono::milliseconds(150));
+    }
+    ~DeadFolders()
+    {
+        comeBack();
+        FilePlaces::setBeforeFolder({});
+    }
+    void comeBack()
+    {
+        const std::lock_guard<std::mutex> held(m_state->lock);
+        m_state->back = true;
+        m_state->wake.notify_all();
+    }
+    int asked() const { return m_state->asked; }
+
+private:
+    struct State
+    {
+        std::mutex lock;
+        std::condition_variable wake;
+        bool back = false;
+        std::atomic<int> asked{0};
+    };
+    std::shared_ptr<State> m_state = std::make_shared<State>();
+};
+
+/// `one`, as omaseed keeps another saved server's.
+OwnershipTorrent on(const QString &server, OwnershipTorrent one)
+{
+    one.hash = server + QLatin1Char('/') + one.hash;
+    one.otherServer = server;
+    one.files.clear();
+    one.filesKnown = false;
+    return one;
+}
+
 } // namespace
 
 class TestDeleteKeeps : public QObject
@@ -96,6 +152,10 @@ private slots:
     void aThirdTorrentsFileStaysInAChain();
     void aTorrentAboutToUseTheFilesKeepsThem_data();
     void aTorrentAboutToUseTheFilesKeepsThem();
+    void aFolderThatDoesntAnswerKeepsWhatItMayShare();
+    void ownFolderThatDoesntAnswerIsLeftAlone();
+    void aLinkToADeadDiskLeavesTheRest();
+    void nothingUnansweredIsLooseOrFree();
 };
 
 // The film's folder holds a subtitle no torrent has: kept, named; the film, its part file and
@@ -978,6 +1038,139 @@ void TestDeleteKeeps::aTorrentAboutToUseTheFilesKeepsThem()
     QCOMPARE(source.files, 0);
     QCOMPARE(source.sharedWith, QStringList{QStringLiteral("Album")});
     QVERIFY(QFile::exists(to + QLatin1Char('/') + song));
+}
+
+// C95 DM1: another saved server's folder is on a network mount that is gone, where every look waits
+// for ever. What its torrents could share by their names stays, and is said; the rest is deleted.
+void TestDeleteKeeps::aFolderThatDoesntAnswerKeepsWhatItMayShare()
+{
+    QTemporaryDir dir;
+    const QString save = dir.filePath(QStringLiteral("films"));
+    const QString dead = dir.filePath(QStringLiteral("nas"));
+    const QString film = save + QStringLiteral("/Film/film.mkv");
+    write(film, 100);
+    write(save + QStringLiteral("/Other/other.mkv"), 100);
+    write(dead + QStringLiteral("/readme"), 1);
+    const QString a = QStringLiteral("a");
+    const QString b = QStringLiteral("b");
+    const QList<OwnershipFile> files{{QStringLiteral("Film/film.mkv"), 100, 100}};
+    const QList<OwnershipTorrent> library{
+        torrent(a, QStringLiteral("Film"), save, files),
+        torrent(b, QStringLiteral("Other"), save, {{QStringLiteral("Other/other.mkv"), 100, 100}}),
+        on(QStringLiteral("attic"), torrent(a, QStringLiteral("Film"), dead, {})),
+        on(QStringLiteral("attic"), torrent(b, QStringLiteral("Song"), dead, {}))};
+    DeadFolders folders({dead});
+    QElapsedTimer timer;
+    timer.start();
+    const auto checked = [&] {
+        const FilePlaces places = FileOwnership(library, same()).readPlacesFor({a, b});
+        return DeleteKeeps::check(FileOwnership(library, same(), places), library, {a, b}, {});
+    };
+    DeleteKeeps check = checked();
+    QVERIFY2(timer.elapsed() < 3000, "a dead folder was waited for");
+    QCOMPARE(check.left(), QStringList{a});
+    QCOMPARE(check.torrents.first().leftReason(),
+             dead + QStringLiteral(" doesn't answer, so omaseed can't tell whether a torrent on "
+                                   "attic uses its files: nothing done"));
+    QVERIFY(check.keeping().isEmpty()); // b is the engine's to delete, as ever
+    // The confirm and the delete itself look again: the folder isn't asked twice meanwhile.
+    QCOMPARE(checked().left(), QStringList{a});
+    QCOMPARE(folders.asked(), 1);
+
+    // Gone between the check and omaseed's own delete, or a move's of its source copy.
+    const DeleteKeeps::Deleted own = DeleteKeeps::deleteOwn(library, {a}, same());
+    QCOMPARE(own.files, 0);
+    QCOMPARE(own.failed.size(), 1);
+    QList<OwnershipTorrent> moved = library;
+    moved[0].savePath = dir.filePath(QStringLiteral("far"));
+    moved[0].contentPath = moved.at(0).savePath + QStringLiteral("/Film");
+    write(moved.at(0).contentPath + QStringLiteral("/film.mkv"), 100);
+    const DeleteKeeps::SourceDeleted source =
+        DeleteKeeps::deleteSource(a, save, moved.at(0).savePath, files, moved, same(), {}, {}, {});
+    QCOMPARE(source.files, 0);
+    QVERIFY(source.unanswered);
+    QVERIFY(QFile::exists(film));
+
+    // It answers again: another folder than this one, as it turns out.
+    folders.comeBack();
+    QTRY_VERIFY(checked().left().isEmpty());
+}
+
+void TestDeleteKeeps::ownFolderThatDoesntAnswerIsLeftAlone()
+{
+    QTemporaryDir dir;
+    const QString save = dir.filePath(QStringLiteral("films"));
+    const QString dead = dir.filePath(QStringLiteral("nas"));
+    write(save + QStringLiteral("/Other/other.mkv"), 100);
+    write(dead + QStringLiteral("/Film/film.mkv"), 100);
+    const QStringList both{QStringLiteral("a"), QStringLiteral("b")};
+    const QList<OwnershipTorrent> library{torrent(both.at(0),
+                                                  QStringLiteral("Film"),
+                                                  dead,
+                                                  {{QStringLiteral("Film/film.mkv"), 100, 100}}),
+                                          torrent(both.at(1),
+                                                  QStringLiteral("Other"),
+                                                  save,
+                                                  {{QStringLiteral("Other/other.mkv"), 100, 100}})};
+    const DeadFolders folders({dead});
+    const FilePlaces places = FileOwnership(library, same()).readPlacesFor(both);
+    const DeleteKeeps check =
+        DeleteKeeps::check(FileOwnership(library, same(), places), library, both, {});
+    QCOMPARE(check.left(), QStringList{both.at(0)});
+    QCOMPARE(check.torrents.first().leftReason(),
+             dead + QStringLiteral(" doesn't answer: nothing done"));
+}
+
+// A link in the save folder that leads to it is the only thing there that says nothing.
+void TestDeleteKeeps::aLinkToADeadDiskLeavesTheRest()
+{
+    QTemporaryDir dir;
+    const QString save = dir.filePath(QStringLiteral("films"));
+    write(save + QStringLiteral("/Film/film.mkv"), 100);
+    write(dir.filePath(QStringLiteral("nas/readme")), 1);
+    const QString link = save + QStringLiteral("/nas");
+    QVERIFY(QFile::link(dir.filePath(QStringLiteral("nas")), link));
+    const DeadFolders folders({link});
+    const FilePlaces places = FilePlaces::read({save});
+    QCOMPARE(places.unanswered(), QSet<QString>{link});
+    QCOMPARE(places.unansweredFolder(save + QStringLiteral("/Film/film.mkv")), QString());
+    QCOMPARE(places.unansweredFolder(link + QStringLiteral("/Film")), link);
+}
+
+// The other two that take files: a folder move's loose files, and "Free the space…".
+void TestDeleteKeeps::nothingUnansweredIsLooseOrFree()
+{
+    QTemporaryDir dir;
+    const QString save = dir.filePath(QStringLiteral("films"));
+    const QString dead = dir.filePath(QStringLiteral("nas"));
+    write(save + QStringLiteral("/Film/film.mkv"), 100);
+    write(save + QStringLiteral("/note.txt"), 100);
+    write(dead + QStringLiteral("/readme"), 1);
+    const DeadFolders folders({dead});
+    const FilePlaces places = FilePlaces::read({save, dead});
+    const QString theirs = dead + QStringLiteral("/Film");
+    const LooseFiles::Result loose = LooseFiles::scan(save,
+                                                      {theirs},
+                                                      QDateTime::currentDateTimeUtc().addDays(1),
+                                                      std::chrono::minutes(15),
+                                                      {},
+                                                      places);
+    QCOMPARE(loose.loose, 1); // note.txt
+    QCOMPARE(loose.unknown, 1);
+
+    omaseed::core::SkippedReading reading;
+    omaseed::core::SkippedFile file;
+    file.localPath = save + QStringLiteral("/Film/film.mkv");
+    file.allocated = 100;
+    reading.files = {file};
+    using omaseed::core::FreeItem;
+    const auto verdict = [&](const QString &other) {
+        const omaseed::core::FreePlan plan = omaseed::core::SkippedOnDisk::plan(
+            reading, omaseed::core::HashVersion::V1, save, {other}, {}, places);
+        return plan.items.isEmpty() ? FreeItem::Verdict::Open : plan.items.first().verdict;
+    };
+    QCOMPARE(verdict(theirs), FreeItem::Verdict::Shared);
+    QCOMPARE(verdict(dead + QStringLiteral("/Song")), FreeItem::Verdict::Delete);
 }
 
 QTEST_GUILESS_MAIN(TestDeleteKeeps)

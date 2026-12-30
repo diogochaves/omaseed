@@ -126,6 +126,7 @@ private slots:
     void theSameTorrentOnTwoServersIsTwoOwners();
     void oneServerSavedTwiceIsNoOther_data();
     void oneServerSavedTwiceIsNoOther();
+    void aTorrentWithNoListYetMayUseThem();
     void whatCantBeRuledOut_data();
     void whatCantBeRuledOut();
     void theFilesTheyUseAreCountedOnce();
@@ -367,6 +368,67 @@ void TestOtherLibraries::oneServerSavedTwiceIsNoOther()
     OtherLibraries others(m_dir->path());
     others.keep("second", readOf(m_second, {{a, "/data", "/data/Film"}}));
     QCOMPARE(others.users(m_first, {m_first, m_second}, true).size(), other ? 1 : 0);
+}
+
+// C95 DM3: "open it once, and omaseed knows", not "uses its files", which nothing says.
+void TestOtherLibraries::aTorrentWithNoListYetMayUseThem()
+{
+    TorrentModel model;
+    TorrentPatch patch(b);
+    patch.set(&Torrent::savePath, TorrentField::SavePath, QStringLiteral("/data"));
+    patch.set(&Torrent::contentPath, TorrentField::ContentPath, QStringLiteral("/data"));
+    patch.set(&Torrent::totalSize, TorrentField::TotalSize, 100);
+    model.applyFullUpdate({patch});
+    const auto read = [&](const QHash<QString, QStringList> &lists) {
+        return OtherLibraries::read(&model,
+                                    {},
+                                    probeOf(m_second, true),
+                                    m_second,
+                                    true,
+                                    lists,
+                                    nullptr,
+                                    QDateTime::fromSecsSinceEpoch(1000));
+    };
+    // A link's list, empty until its details came, is no list of what it has now.
+    QVERIFY(!read({{b, {}}}).rootless.value(b).listed);
+    QVERIFY(read({{b, {"x.mkv"}}}).rootless.value(b).listed);
+
+    OtherLibraries others(m_dir->path());
+    others.keep("second", read({}));
+    const QList<Server> both{m_first, m_second};
+    const auto unsure = [&](const QString &path) {
+        return OtherLibraries::unsureText(others.unsure(m_first, true, both, true, {path}, {path}));
+    };
+    QCOMPARE(unsure("/data/Film"),
+             QStringLiteral("second may use these files too: open it once, and omaseed knows."));
+    QCOMPARE(unsure("/far/Film"), QString());
+    OwnershipTorrent film;
+    film.hash = a;
+    film.savePath = QStringLiteral("/data");
+    film.contentPath = QStringLiteral("/data/Film");
+    film.files = {{QStringLiteral("Film/a.mkv"), 5, 5}};
+    film.filesKnown = true;
+    const FileOwnership::LocalFor local = [](const QString &path) { return path; };
+    const auto ownership = [&] {
+        return FileOwnership(QList<OwnershipTorrent>{film} + others.users(m_first, both, true),
+                             local);
+    };
+    FileOwnership::Elsewhere used = ownership().usedElsewhere({a});
+    QVERIFY(used.servers.isEmpty());
+    QCOMPARE(used.maybe.value(a), QStringList{"second"});
+    QCOMPARE(used.bytes, 0);
+    const QList<OwnershipTorrent> library =
+        QList<OwnershipTorrent>{film} + others.users(m_first, both, true);
+    const DeleteKeeps check = DeleteKeeps::check(ownership(), library, {a}, {});
+    QCOMPARE(check.left(), QStringList{a}); // never deleted on a guess
+    QCOMPARE(check.torrents.first().leftReason(),
+             QStringLiteral("second may use its files (open it once, and omaseed knows): nothing "
+                            "done"));
+    // Its list says that it doesn't.
+    others.keep("second", read({{b, {"x.mkv"}}}));
+    QCOMPARE(unsure("/data/Film"), QString());
+    used = ownership().usedElsewhere({a});
+    QVERIFY(used.servers.isEmpty() && used.maybe.isEmpty());
 }
 
 void TestOtherLibraries::whatCantBeRuledOut_data()

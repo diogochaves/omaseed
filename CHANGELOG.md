@@ -15,7 +15,12 @@ before it will tag a release.
   and keeps those files. The delete's question names that server and leaves those files out of what goes,
   and the line after it says they were kept; the move's sheet names it too. A server you haven't opened
   since this version is named as one that may use them, and the ticks that carry loose files or delete
-  an old copy start off. An agent's delete of such files is refused, and `omaseed files` lists them.
+  an old copy start off. An agent's delete of such files is refused, and `omaseed files` lists them. While
+  omaseed can't know whether that server uses a torrent's files, the torrent isn't deleted, and the footer
+  says why.
+- A delete with files said "Checking…" for ever when a folder of the library, or a link in one, was on a network
+  drive that no longer answers. omaseed now waits 10 seconds. A torrent whose files could be
+  there too stays, and the footer names the folder; the others are deleted.
 - A library imported into a Deluge whose disks omaseed can't see could put a half-downloaded file in the
   place of a whole one: a link's files were renamed while it was downloading. omaseed now stops the
   torrent as soon as its details arrive, renames its files only if nothing was downloaded yet, and

@@ -3024,7 +3024,8 @@ QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
     int changed = 0;   // FT3: files whose size changed since the move was checked
     int oneFolder = 0; // FROM and TO are one folder under two names: nothing to delete
     int unseen = 0;    // refused: nothing deleted
-    int deleting = 0;  // passed, its delete still to come
+    int unanswered = 0;
+    int deleting = 0; // passed, its delete still to come
     for (const MoveJob::Entry &entry : m_job->entries()) {
         if (!entry.useCopy || entry.step != MoveJob::Step::Checked)
             continue;
@@ -3040,7 +3041,7 @@ QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
             continue;
         }
         if (!done->refused.isEmpty()) {
-            ++unseen;
+            ++(done->unanswered ? unanswered : unseen);
             continue;
         }
         seeded += done->sharedWith.isEmpty() ? 0 : 1;
@@ -3078,6 +3079,13 @@ QStringList MoveController::copySummary(const MoveJob::Summary &summary) const
         out << counted(unseen,
                        tr("%1 copy stays in %2: this machine can't see it"),
                        tr("%1 copies stay in %2: this machine can't see them"))
+                   .arg(from);
+    if (unanswered > 0)
+        out << counted(unanswered,
+                       tr("%1 copy stays in %2: a folder here doesn't answer, so omaseed can't "
+                          "tell who else uses it"),
+                       tr("%1 copies stay in %2: a folder here doesn't answer, so omaseed can't "
+                          "tell who else uses them"))
                    .arg(from);
     return out;
 }

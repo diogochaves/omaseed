@@ -3,6 +3,7 @@
 #include "core/EmptyFolders.hpp"
 #include "core/Format.hpp"
 #include "core/LocateCheck.hpp"
+#include "core/OtherLibraries.hpp"
 #include "core/SecondCopy.hpp"
 #include "core/SharedData.hpp"
 
@@ -67,14 +68,31 @@ QString DeleteKeeps::unreadableReason()
     return QStringLiteral("couldn't read its file list: nothing done");
 }
 
-QString DeleteKeeps::doubtReason()
+QString DeleteKeeps::doubtReason(const QStringList &servers)
 {
-    return QStringLiteral("couldn't read the file list of a torrent beside it: nothing done");
+    if (servers.isEmpty())
+        return QStringLiteral("couldn't read the file list of a torrent beside it: nothing done");
+    return QStringLiteral("%1 may use its files (open %2 once, and omaseed knows): nothing done")
+        .arg(OtherLibraries::namesText(servers),
+             servers.size() == 1 ? QStringLiteral("it") : QStringLiteral("each"));
 }
 
-QString DeleteKeeps::sharedReason()
+QString DeleteKeeps::sharedReason(const QStringList &servers)
 {
-    return QStringLiteral("another torrent uses its files: nothing done");
+    return QStringLiteral("%1 uses its files: nothing done")
+        .arg(servers.isEmpty() ? QStringLiteral("another torrent")
+                               : OtherLibraries::torrentOn(OtherLibraries::namesText(servers)));
+}
+
+QString DeleteKeeps::unansweredReason(const FileOwnership::Unanswered &one)
+{
+    if (one.own)
+        return QStringLiteral("%1 doesn't answer: nothing done").arg(one.folder);
+    return QStringLiteral("%1 doesn't answer, so omaseed can't tell whether %2 uses its files: "
+                          "nothing done")
+        .arg(one.folder,
+             one.server.isEmpty() ? QStringLiteral("another torrent")
+                                  : OtherLibraries::torrentOn(one.server));
 }
 
 QString DeleteKeeps::serverGoneReason()
@@ -128,6 +146,7 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
     for (Torrent &torrent : out.torrents)
         if (!torrent.elsewhere)
             torrent.otherServers = elsewhereUsed.value(torrent.hash);
+    QSet<QString> going = deleting;
     // One left alone is outside the delete too: the rest are looked at again beside it, until no
     // other is.
     for (bool again = true; again;) {
@@ -149,12 +168,14 @@ DeleteKeeps DeleteKeeps::check(const FileOwnership &ownership,
                 const FileOwnership::Use use = ownership.usedOutside(torrent.hash, outside);
                 torrent.sharesFiles = use.used;
                 torrent.doubt = use.doubt;
+                torrent.unanswered = ownership.unansweredFor(torrent.hash, going);
             }
             if (torrent.left())
                 stay << torrent.hash;
         }
         for (const QString &hash : std::as_const(stay)) {
             ownership.addOutside(hash, &outside);
+            going.remove(hash);
             again = true;
         }
     }
@@ -177,6 +198,7 @@ DeleteKeeps::Deleted DeleteKeeps::deleteOwn(const QList<OwnershipTorrent> &libra
     // by another path stays (#397).
     const FilePlaces places = FileOwnership(library, localFor).readPlacesFor(hashes);
     const FileOwnership others(rest, localFor, places);
+    const FileOwnership all(library, localFor, places);
 
     // `size`: the size its torrent's list gives, checked against the file's own before it
     // goes (-1: none to check, qBittorrent's `.parts`).
@@ -225,6 +247,12 @@ DeleteKeeps::Deleted DeleteKeeps::deleteOwn(const QList<OwnershipTorrent> &libra
                      : QString();
         if (save.isEmpty() || save == QLatin1String("/"))
             continue;
+        // A folder that stopped answering since the check: whose the files are can't be told now.
+        if (const FileOwnership::Unanswered one = all.unansweredFor(hash, deleting);
+            !one.folder.isEmpty()) {
+            out.failed.append({all.contentPath(hash), unansweredReason(one)});
+            continue;
+        }
         for (const OwnershipFile &file : it->files) {
             const QString local = QDir::cleanPath(save + QLatin1Char('/') + relativeOf(file.path));
             // Only inside its save path, never the save path itself.
@@ -298,6 +326,24 @@ DeleteKeeps::SourceDeleted DeleteKeeps::deleteSource(const QString &hash,
     const FilePlaces places =
         FileOwnership::readPlaces(library, localFor, {serverSave, targetSave}, atStake);
     const FileOwnership ownership(library, localFor, places);
+    // The torrent as it was there, to ask who else may use its files.
+    if (!places.unanswered().isEmpty()) {
+        OwnershipTorrent there;
+        there.hash = QStringLiteral("source");
+        there.savePath = serverSave;
+        there.contentPath = serverSave;
+        there.files = files;
+        there.filesKnown = true;
+        const FileOwnership with(library + QList<OwnershipTorrent>{there}, localFor, places);
+        FileOwnership::Unanswered one = with.unansweredFor(there.hash, {hash});
+        if (const QString to = places.unansweredFolder(target); !to.isEmpty())
+            one = {to, true};
+        if (!one.folder.isEmpty()) {
+            out.refused = unansweredReason(one);
+            out.unanswered = true;
+            return out;
+        }
+    }
     QList<OwnershipTorrent> rest;
     for (const OwnershipTorrent &other : library)
         if (other.hash != hash)

@@ -101,6 +101,8 @@ private:
 
     /// The probe's localPathFor (C14 E11), for FileOwnership.
     core::FileOwnership::LocalFor localFor() const;
+    /// App::ownershipNameFor.
+    core::FileOwnership::LocalFor nameFor() const;
 
     App *m_app;
     AgentDo *m_do = nullptr;

@@ -8,6 +8,7 @@
 #include "core/Reply.hpp"
 #include "core/ServerListModel.hpp"
 #include "core/ServerStore.hpp"
+#include "core/SharedData.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/engines/DetailsData.hpp"
 #include "core/engines/EngineClient.hpp"
@@ -17,6 +18,7 @@
 #include <QTimer>
 
 #include <chrono>
+#include <utility>
 
 namespace omaseed::app {
 
@@ -44,6 +46,8 @@ void App::setUpOtherServers()
             (!m_libraryKept || (!m_librarySeen && m_freeSpace.seesServerDisks())))
             keepLibrary();
     });
+    connect(m_engine, &SyncEngine::synced, this, &App::askRootless);
+    connect(m_engine->torrents(), &TorrentModel::updated, this, &App::lookForRootless);
     connect(m_servers, &ServerStore::removed, this, [this](const QString &id) {
         m_otherLibraries->forget(id);
     });
@@ -72,16 +76,38 @@ void App::keepLibrary()
     m_otherLibraries->keep(m_server.id, library);
     m_libraryKept = true;
     m_librarySeen = library.seesDisks;
-    for (auto it = library.rootless.cbegin(); it != library.rootless.cend(); ++it) {
-        // Once a session, and again for a link whose details came since: its list was empty.
-        const QString ask = it.key() + QLatin1Char('/') +
-                            QString::number(m_engine->torrents()->torrent(it.key()).totalSize);
-        if (m_rootlessAsked.contains(ask))
-            continue;
-        m_rootlessAsked.insert(ask);
-        m_rootlessQueue << it.key();
+    for (auto it = library.rootless.cbegin(); it != library.rootless.cend(); ++it)
+        askRootlessOf(m_engine->torrents()->torrent(it.key()));
+    m_rootlessKeep = !m_rootlessQueue.isEmpty() || m_rootlessInFlight > 0;
+    askRootless();
+}
+
+void App::lookForRootless()
+{
+    if (m_demoMode || !m_hasServer || !m_servers->byId(m_server.id))
+        return;
+    const TorrentModel *model = m_engine->torrents();
+    const TorrentModel::Change change = model->lastChange();
+    if (change.full) {
+        for (int row = 0; row < model->count(); ++row)
+            askRootlessOf(model->torrentAt(row));
+    } else {
+        for (const QString &hash : change.changed)
+            askRootlessOf(model->torrent(hash));
     }
     askRootless();
+}
+
+void App::askRootlessOf(const Torrent &torrent)
+{
+    if (!OtherLibraries::isRootless(torrent))
+        return;
+    // Once a session, and again for a link whose details came since: its list was empty.
+    const QString ask = torrent.hash + QLatin1Char('/') + QString::number(torrent.totalSize);
+    if (m_rootlessAsked.contains(ask))
+        return;
+    m_rootlessAsked.insert(ask);
+    m_rootlessQueue << torrent.hash;
 }
 
 void App::askRootless()
@@ -103,10 +129,10 @@ void App::askRootless()
                         files << file.path;
                     m_rootlessLists.insert(hash, files);
                 }
-                if (m_rootlessQueue.isEmpty() && m_rootlessInFlight == 0)
-                    keepLibrary();
-                else
+                if (!m_rootlessQueue.isEmpty() || m_rootlessInFlight > 0)
                     askRootless();
+                else if (std::exchange(m_rootlessKeep, false))
+                    keepLibrary();
             });
     }
 }
@@ -119,12 +145,23 @@ void App::leaveLibrary()
     m_rootlessAsked.clear();
     m_rootlessQueue.clear();
     m_rootlessInFlight = 0;
+    m_rootlessKeep = false;
+}
+
+bool App::disksSeenOnce() const
+{
+    if (m_freeSpace.seesServerDisks())
+        return true;
+    if (m_disksSeenAt == OtherLibraries::address(m_server, pathMapEnabled()))
+        return true;
+    const OtherLibraries::Library *library = m_otherLibraries->find(m_server, pathMapEnabled());
+    return library != nullptr && library->seesDisks;
 }
 
 QList<OwnershipTorrent> App::otherUsers() const
 {
     // Paths are compared on this machine: without its disks here, unsureServers() says so.
-    if (m_demoMode || !m_hasServer || !m_freeSpace.seesServerDisks())
+    if (m_demoMode || !m_hasServer || !disksSeenOnce())
         return {};
     return m_otherLibraries->users(m_server, m_servers->servers(), pathMapEnabled());
 }
@@ -133,8 +170,14 @@ QList<OtherLibraries::Unsure> App::unsureServers(const QStringList &paths) const
 {
     if (m_demoMode || !m_hasServer)
         return {};
+    const bool seen = disksSeenOnce();
+    QStringList here;
+    if (seen)
+        for (const QString &path : paths)
+            here << SharedData::normalize(m_freeSpace.nameHere(path));
+    here.removeAll(QString());
     QList<OtherLibraries::Unsure> out = m_otherLibraries->unsure(
-        m_server, m_freeSpace.seesServerDisks(), m_servers->servers(), pathMapEnabled(), paths);
+        m_server, seen, m_servers->servers(), pathMapEnabled(), paths, here);
     for (OtherLibraries::Unsure &one : out)
         if (one.why != OtherLibraries::Unsure::Why::NoList)
             one.at = otherListAt(one.id);
@@ -177,14 +220,23 @@ QVariantMap App::sharedElsewherePlaced(const QStringList &hashes,
     }
 
     FileOwnership::Elsewhere used;
+    QStringList noList;
+    QStringList unanswered;
     bool pending = false;
     QStringList unread;
     if (const QList<OwnershipTorrent> others = otherUsers(); !others.isEmpty()) {
-        used = FileOwnership(library + others, ownershipLocalFor(), m_sharedPlaces)
-                   .usedElsewhere(looked);
+        const FileOwnership ownership(
+            library + others, ownershipLocalFor(), m_sharedPlaces, ownershipNameFor());
+        used = ownership.usedElsewhere(looked);
         // Their own lists tell how much of them that is, and settle one with no folder of its own.
-        const QStringList need = used.servers.keys();
+        const QStringList need = used.servers.keys() + used.maybe.keys();
         pending = fetchSharedFiles(need);
+        if (!pending) {
+            for (const QStringList &names : std::as_const(used.maybe))
+                noList += names;
+            for (const QStringList &names : ownership.unansweredElsewhere(looked))
+                unanswered += names;
+        }
         for (const QString &hash : need)
             if (m_sharedUnread.contains(hash))
                 unread << hash;
@@ -207,7 +259,10 @@ QVariantMap App::sharedElsewherePlaced(const QStringList &hashes,
             {QStringLiteral("size"), used.bytes},
             {QStringLiteral("pending"), pending},
             {QStringLiteral("unread"), unread},
-            {QStringLiteral("unsure"), contents.isEmpty() ? QString() : unsureText(contents)}};
+            {QStringLiteral("unsure"),
+             contents.isEmpty() ? QString()
+                                : OtherLibraries::unsureText(OtherLibraries::withDoubts(
+                                      unsureServers(contents), noList, unanswered))}};
 }
 
 QDateTime App::otherListAt(const QString &serverId) const

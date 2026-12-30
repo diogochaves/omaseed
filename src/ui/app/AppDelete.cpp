@@ -31,6 +31,13 @@ core::FileOwnership::LocalFor App::ownershipLocalFor() const
         [probe = m_freeSpace](const QString &serverPath) { return probe.localPathFor(serverPath); };
 }
 
+core::FileOwnership::LocalFor App::ownershipNameFor() const
+{
+    if (!disksSeenOnce())
+        return ownershipLocalFor();
+    return [probe = m_freeSpace](const QString &serverPath) { return probe.nameHere(serverPath); };
+}
+
 QHash<QString, QStringList> App::filesAlsoAt() const
 {
     const MoveJob *job = m_move == nullptr ? nullptr : m_move->job();
@@ -77,7 +84,8 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                 return;
             }
             FileOwnership::run<FilePlaces>(
-                FileOwnership(read->library, self->ownershipLocalFor()),
+                FileOwnership(
+                    read->library, self->ownershipLocalFor(), {}, self->ownershipNameFor()),
                 [hashes](const FileOwnership &ownership) {
                     return ownership.readPlacesFor(hashes);
                 },
@@ -90,7 +98,8 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                         gone();
                         return;
                     }
-                    const FileOwnership ownership(read->library, self->ownershipLocalFor(), places);
+                    const FileOwnership ownership(
+                        read->library, self->ownershipLocalFor(), places, self->ownershipNameFor());
                     OwnershipRead::fill(
                         read,
                         self->m_client,
@@ -107,7 +116,10 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
                             const QList<OwnershipTorrent> library = read->library;
                             // The walk reads disk: never on the main thread (#327).
                             FileOwnership::run<DeleteKeeps>(
-                                FileOwnership(library, self->ownershipLocalFor(), places),
+                                FileOwnership(library,
+                                              self->ownershipLocalFor(),
+                                              places,
+                                              self->ownershipNameFor()),
                                 [library, hashes, elsewhere](const FileOwnership &ownership) {
                                     return DeleteKeeps::check(
                                         ownership, library, hashes, elsewhere);

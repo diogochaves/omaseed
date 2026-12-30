@@ -41,6 +41,7 @@ namespace omaseed::core {
 
 class FreeSpaceProbe;
 class TorrentModel;
+struct Torrent;
 
 class OtherLibraries
 {
@@ -64,7 +65,6 @@ public:
         QMap<QString, QStringList> here; ///< folder → the contents in it, below it
         QMap<QString, QStringList> there;
         QMap<QString, Rootless> rootless; ///< by hash
-
         bool sameFiles(const Library &other) const;
     };
 
@@ -72,7 +72,7 @@ public:
     struct Unsure
     {
         enum class Why {
-            NoList, ///< never read at this address
+            NoList, ///< never read at this address, or a torrent's file list wasn't yet
             Unseen, ///< it has content of these names, in folders this machine can't place
         };
         QString id;
@@ -88,6 +88,10 @@ public:
     /// The one line that says `servers` can't be ruled out, and how to know where opening them once
     /// would tell; "" for none.
     static QString unsureText(const QList<Unsure> &servers);
+    /// `servers` with those only a look at the files leaves in doubt: `noList`, a torrent there has
+    /// no file list yet; `unseen`, its folder doesn't answer. Each server once.
+    static QList<Unsure>
+    withDoubts(QList<Unsure> servers, const QStringList &noList, const QStringList &unseen);
 
     explicit OtherLibraries(QString folder = defaultFolder());
     ~OtherLibraries();
@@ -103,6 +107,10 @@ public:
     /// Whether two saved entries are one server, by two names of this computer or by the same one:
     /// it isn't another user of its own files.
     static bool isSameServer(const Server &a, const Server &b);
+
+    /// Whether its content is its save folder (or its incomplete folder) itself: only its file list
+    /// says what in it is its own.
+    static bool isRootless(const Torrent &torrent);
 
     /// `torrents` as they are now. `alsoAt`: MoveJob::filesAlsoAt. `lists`: the file lists of
     /// the rootless ones read so far, by hash; one not there keeps `before`'s. `before`: the
@@ -132,12 +140,15 @@ public:
     /// The servers of `saved` that may use `paths` (the current server's, as it writes them: the
     /// content of what is deleted, the folder moved and the loose files in it) though users()
     /// can't say so. `currentSeen`: this machine sees the current server's disks. A server on
-    /// another machine, with nothing of it here, is never one.
+    /// another machine, with nothing of it here, is never one. `here`: `paths` as this machine
+    /// names them, where it sees those disks; a torrent there with no folder of its own nor a list
+    /// yet may use any of them.
     QList<Unsure> unsure(const Server &current,
                          bool currentSeen,
                          const QList<Server> &saved,
                          bool mapEnabled,
-                         const QStringList &paths);
+                         const QStringList &paths,
+                         const QStringList &here = {});
 
     /// Waits for the files being written.
     void waitForWrites() { m_writer.waitForDone(); }

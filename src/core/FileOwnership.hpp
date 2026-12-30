@@ -51,6 +51,7 @@
 #include <QThreadPool>
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 namespace omaseed::core {
@@ -109,12 +110,17 @@ public:
         bool capped = false;  ///< true: stopped after `cap` files; more may be there
     };
 
+    /// `nameFor`: what a server folder is called on this machine, to compare it with another
+    /// server's files where `localFor` doesn't trust it to open (this server's disks were seen
+    /// once and aren't right now; C85 RC1). `localFor` when not given.
     FileOwnership(const QList<OwnershipTorrent> &library,
                   LocalFor localFor,
-                  FilePlaces places = {});
+                  FilePlaces places = {},
+                  LocalFor nameFor = {});
 
     /// Where the library's folders really are, with `folders` (server paths) compared besides.
     /// `atStake`: the files (server paths) a delete or a move may take, looked for across a pool.
+    /// `localFor`: the constructor's `nameFor`, where there is one.
     /// Reads the disk: on a worker. Empty where this machine can't see the server's disks.
     static FilePlaces readPlaces(const QList<OwnershipTorrent> &library,
                                  const LocalFor &localFor,
@@ -177,9 +183,22 @@ public:
     struct Elsewhere
     {
         QHash<QString, QStringList> servers; ///< by hash, the servers' names; none left out
+        QHash<QString, QStringList> maybe;   ///< servers whose torrent there has no list yet
         qint64 bytes = 0; ///< those files' sizes, each once, as far as their lists are known
     };
     Elsewhere usedElsewhere(const QStringList &hashes) const;
+    /// A folder that didn't answer (FilePlaces), and with it whether a file is shared.
+    struct Unanswered
+    {
+        QString folder; ///< this machine's; "" for none
+        bool own = false;
+        QString server = {}; ///< the other saved server's with a torrent there; "" for this one's
+    };
+    /// The one that leaves in doubt who uses the files of `hash`: its own, or that of a torrent not
+    /// in `deleting` whose files could be the same by their names.
+    Unanswered unansweredFor(const QString &hash, const QSet<QString> &deleting) const;
+    /// The other servers' names of those, by hash.
+    QHash<QString, QStringList> unansweredElsewhere(const QStringList &hashes) const;
     /// Whether one of them has files at or under the server path `path`, or may: its list is
     /// unknown and its content path holds `path`.
     bool isOutsideAt(const QString &path, const Outside &outside) const;
@@ -256,6 +275,16 @@ private:
     Use fileUsedOutside(const QString &path, const Outside &outside) const;
     /// What each other server's torrents use, by its name.
     QMap<QString, Outside> otherServers() const;
+    /// Its files' paths, as named on this machine: its content's where its list isn't known.
+    QStringList namesOf(const OwnershipTorrent &torrent) const;
+    /// Every torrent with a folder that didn't answer: that folder, and its files.
+    struct Lost
+    {
+        qsizetype row = 0; ///< in m_library
+        QString folder;
+        QStringList paths; ///< empty: any file there may be its
+    };
+    const QList<Lost> &lost() const;
     static QList<Spot> spotsOf(const OwnershipTorrent &torrent);
     static QList<File> filesAt(const OwnershipTorrent &torrent, const QString &save);
     /// SharedData::find for `hash` alone, with every known file list.
@@ -269,8 +298,10 @@ private:
     QList<OwnershipTorrent> m_library;
     QHash<QString, qsizetype> m_index;
     LocalFor m_localFor;
+    LocalFor m_nameFor;
     FilePlaces m_places;
     mutable QHash<QString, QString> m_localCache;
+    mutable std::optional<QList<Lost>> m_lost;
     mutable bool m_ownedBuilt = false;
     mutable QSet<QString> m_owned;      ///< local paths of every known file, and their places
     mutable QSet<QString> m_ownedWhole; ///< local content paths of unknown lists, and their places

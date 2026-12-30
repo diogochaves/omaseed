@@ -16,7 +16,6 @@
 #include <QJsonObject>
 #include <QNetworkInterface>
 #include <QSaveFile>
-#include <QSet>
 
 #include <algorithm>
 
@@ -206,6 +205,16 @@ bool OtherLibraries::isSameServer(const Server &a, const Server &b)
             pathOf(a.url) == pathOf(b.url) && isSameHost(a, b));
 }
 
+bool OtherLibraries::isRootless(const Torrent &torrent)
+{
+    if (torrent.contentPath.trimmed().isEmpty())
+        return false;
+    const QString content = SharedData::normalize(torrent.contentPath);
+    return content == SharedData::normalize(torrent.savePath) ||
+           (!torrent.downloadPath.isEmpty() &&
+            content == SharedData::normalize(torrent.downloadPath));
+}
+
 QString OtherLibraries::torrentOn(const QString &server)
 {
     return QCoreApplication::translate("OtherLibraries", "a torrent on %1").arg(server);
@@ -240,6 +249,22 @@ QString OtherLibraries::unsureText(const QList<Unsure> &servers)
                     "OtherLibraries", "%1 may use these files too: omaseed can't tell from here.")
                     .arg(namesText(unseen));
     return said.join(QLatin1Char(' '));
+}
+
+QList<OtherLibraries::Unsure> OtherLibraries::withDoubts(QList<Unsure> servers,
+                                                         const QStringList &noList,
+                                                         const QStringList &unseen)
+{
+    const auto add = [&servers](const QStringList &names, Unsure::Why why) {
+        for (const QString &name : names)
+            if (std::none_of(servers.cbegin(), servers.cend(), [&name](const Unsure &one) {
+                    return one.name == name;
+                }))
+                servers << Unsure{{}, name, why, {}};
+    };
+    add(noList, Unsure::Why::NoList);
+    add(unseen, Unsure::Why::Unseen);
+    return servers;
 }
 
 OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
@@ -279,11 +304,10 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
         const QString content = torrent.contentPath.trimmed().isEmpty()
                                     ? joined(save, torrent.name)
                                     : SharedData::normalize(torrent.contentPath);
-        const QString incomplete = SharedData::normalize(torrent.downloadPath);
         QStringList saves{save};
         for (const QString &also : alsoAt.value(torrent.hash))
             saves << SharedData::normalize(also);
-        if (content == save || (!incomplete.isEmpty() && content == incomplete)) {
+        if (isRootless(torrent)) {
             if (content != save)
                 saves << content;
             saves.removeDuplicates();
@@ -299,6 +323,8 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
                 one.files = before->rootless.value(torrent.hash).files;
                 one.listed = before->rootless.value(torrent.hash).listed;
             }
+            // A link's list was empty until its details came: that one says nothing now.
+            one.listed = one.listed && (!one.files.isEmpty() || torrent.totalSize <= 0);
             out.rootless.insert(torrent.hash, one);
             continue;
         }
@@ -391,25 +417,12 @@ QList<OtherLibraries::Unsure> OtherLibraries::unsure(const Server &current,
                                                      bool currentSeen,
                                                      const QList<Server> &saved,
                                                      bool mapEnabled,
-                                                     const QStringList &paths)
+                                                     const QStringList &paths,
+                                                     const QStringList &here)
 {
-    // Two views of one folder agree on the end of a path: the content's name is in both.
-    QSet<QString> names; // what each path ends in
-    QSet<QString> parts; // every folder and name of each
-    for (const QString &path : paths) {
-        const QString normal = SharedData::normalize(path);
-        names.insert(lastOf(normal));
-        for (const QString &part : normal.split(QLatin1Char('/'), Qt::SkipEmptyParts))
-            parts.insert(part);
-    }
-    names.remove(QString());
-    const auto meets = [&](const QString &folder, const QString &content) {
-        const QStringList of =
-            (folder + QLatin1Char('/') + content).split(QLatin1Char('/'), Qt::SkipEmptyParts);
-        return !of.isEmpty() && (parts.contains(of.constLast()) ||
-                                 std::any_of(of.cbegin(), of.cend(), [&](const QString &one) {
-                                     return names.contains(one);
-                                 }));
+    const PathNames names(paths);
+    const auto meets = [&names](const QString &folder, const QString &content) {
+        return names.meets(folder + QLatin1Char('/') + content);
     };
     const auto anyMeets = [&](const QMap<QString, QStringList> &folders) {
         for (auto it = folders.cbegin(); it != folders.cend(); ++it)
@@ -435,6 +448,19 @@ QList<OtherLibraries::Unsure> OtherLibraries::unsure(const Server &current,
         const QString name = server.name.isEmpty() ? server.url.host() : server.name;
         if (library == nullptr) {
             out << Unsure{server.id, name, Unsure::Why::NoList, {}};
+            continue;
+        }
+        // What a torrent with no folder of its own has here isn't known before its file list is.
+        if (std::any_of(library->rootless.cbegin(), library->rootless.cend(), [&](const auto &one) {
+                return !one.listed &&
+                       std::any_of(one.here.cbegin(), one.here.cend(), [&](const QString &folder) {
+                           return std::any_of(here.cbegin(), here.cend(), [&](const QString &path) {
+                               return SharedData::isUnder(path, folder) ||
+                                      SharedData::isUnder(folder, path);
+                           });
+                       });
+            })) {
+            out << Unsure{server.id, name, Unsure::Why::NoList, library->at};
             continue;
         }
         const bool rootless = std::any_of(

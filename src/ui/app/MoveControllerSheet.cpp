@@ -1680,7 +1680,8 @@ QHash<QString, QStringList> MoveController::usedElsewhere(const QStringList &has
     const core::FreeSpaceProbe *probe = m_hooks.probe;
     return core::FileOwnership(
                library + others,
-               [probe](const QString &path) { return probe->localPathFor(path); },
+               // Named here, seen now or not: there are others only where it was seen once.
+               [probe](const QString &path) { return probe->nameHere(path); },
                places)
         .usedElsewhere(hashes)
         .servers;

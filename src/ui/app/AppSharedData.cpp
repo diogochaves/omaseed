@@ -92,16 +92,17 @@ App::sharedDataPlaced(const QStringList &hashes, const QHash<QString, QString> &
     // The other servers' folders too, for sharedElsewhere (C85 RC1).
     const bool placing = readSharedPlaces(hashes, users + otherUsers(), &unread);
     // C14 E11: by text alone where this machine can't see the server's disks.
-    const SharedData::PlaceOf placeOf = [this](const QString &serverPath) {
-        const QString local = m_freeSpace.localPathFor(serverPath);
+    const FileOwnership::LocalFor nameFor = ownershipNameFor();
+    const SharedData::PlaceOf placeOf = [this, nameFor](const QString &serverPath) {
+        const QString local = nameFor(serverPath);
         return local.isEmpty() ? QString() : m_sharedPlaces.key(SharedData::normalize(local));
     };
-    const SharedData::Result found = SharedData::find(
-        hashes,
-        library,
-        m_sharedFiles,
-        m_demoMode || !m_freeSpace.seesServerDisks() ? SharedData::PlaceOf() : placeOf,
-        m_sharedFileSizes);
+    const SharedData::Result found =
+        SharedData::find(hashes,
+                         library,
+                         m_sharedFiles,
+                         m_demoMode || !disksSeenOnce() ? SharedData::PlaceOf() : placeOf,
+                         m_sharedFileSizes);
 
     // The no-root case: fetch what is missing, once, and say when it is in.
     const bool pending = fetchSharedFiles(found.needFiles) || placing;
@@ -160,8 +161,9 @@ bool App::readSharedPlaces(const QStringList &hashes,
                            const QList<OwnershipTorrent> &library,
                            QStringList *unread)
 {
-    if (m_demoMode || !m_hasServer || !m_freeSpace.seesServerDisks())
+    if (m_demoMode || !m_hasServer || !disksSeenOnce())
         return false;
+    const FileOwnership::LocalFor nameFor = ownershipNameFor();
     const QSet<QString> asked(hashes.cbegin(), hashes.cend());
     QHash<QString, QStringList> savesOf; // of the asked ones, every place of each
     QSet<QString> saves;
@@ -176,7 +178,7 @@ bool App::readSharedPlaces(const QStringList &hashes,
             saves.insert(save);
             if (!one.otherServer.isEmpty())
                 folders << save; // this machine's already
-            else if (const QString local = m_freeSpace.localPathFor(save); !local.isEmpty())
+            else if (const QString local = nameFor(save); !local.isEmpty())
                 folders << local;
         }
     }
@@ -186,7 +188,7 @@ bool App::readSharedPlaces(const QStringList &hashes,
         QStringList own;
         for (const QStringList &at : std::as_const(savesOf))
             for (const QString &save : at)
-                if (const QString local = m_freeSpace.localPathFor(save); !local.isEmpty())
+                if (const QString local = nameFor(save); !local.isEmpty())
                     own << local;
         if (!m_sharedPlaces.acrossPool(own))
             return false;
@@ -212,11 +214,10 @@ bool App::readSharedPlaces(const QStringList &hashes,
         return true;
     m_sharedPlacesBusy = true;
     const quint64 turn = ++m_sharedPlacesRead;
-    const FileOwnership::LocalFor localFor = ownershipLocalFor();
     FileOwnership::run<FilePlaces>(
-        FileOwnership(library, localFor),
-        [library, localFor, atStake](const FileOwnership &) {
-            return FileOwnership::readPlaces(library, localFor, {}, atStake);
+        FileOwnership(library, nameFor),
+        [library, nameFor, atStake](const FileOwnership &) {
+            return FileOwnership::readPlaces(library, nameFor, {}, atStake);
         },
         this,
         [this, turn, lookAcross, hashes](const FilePlaces &places) {

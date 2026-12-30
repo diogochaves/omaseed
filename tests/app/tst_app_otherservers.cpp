@@ -5,6 +5,7 @@
 
 #include "FakeHttp.hpp"
 
+#include "core/FilePlaces.hpp"
 #include "core/GlobalState.hpp"
 #include "core/OtherLibraries.hpp"
 #include "core/ServerListModel.hpp"
@@ -18,6 +19,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
@@ -30,6 +33,7 @@ using fakehttp::FakeServer;
 using fakehttp::httpResponse;
 using fakehttp::Recorded;
 using omaseed::app::App;
+using omaseed::core::FilePlaces;
 using omaseed::core::OtherLibraries;
 
 namespace {
@@ -52,6 +56,7 @@ struct Qbt
     QMap<QString, Item> items;
     QByteArrayList deletes; ///< torrents/delete's bodies
     int lists = 0;          ///< torrents/files asked
+    bool stale = false;     ///< its free space is an old reading: nothing like the folder's
 
     Qbt()
     {
@@ -90,7 +95,7 @@ struct Qbt
                 {QStringLiteral("server_state"),
                  QJsonObject{{QStringLiteral("connection_status"), QStringLiteral("connected")},
                              {QStringLiteral("free_space_on_disk"),
-                              QStorageInfo(measure).bytesAvailable()}}},
+                              QStorageInfo(measure).bytesAvailable() / (stale ? 2 : 1)}}},
                 {QStringLiteral("torrents"), torrents}}));
         }
         if (path.startsWith("torrents/files")) {
@@ -132,6 +137,10 @@ private slots:
     void aDeleteKeepsWhatTheOtherServerUses_data();
     void aDeleteKeepsWhatTheOtherServerUses();
     void theListFollowsTheServer();
+    void aMomentUnseenDeletesNothingShared_data();
+    void aMomentUnseenDeletesNothingShared();
+    void aDeadMountOfTheOtherServersHoldsUpNothingElse();
+    void oneAddedJustBeforeLeavingHasItsList();
 
 private:
     QString add(App &app, const char *name, const Qbt &qbt, const QVariantMap &more = {});
@@ -348,6 +357,136 @@ void TestAppOtherServers::theListFollowsTheServer()
     QVERIFY(app.removeServer(second));
     QVERIFY(!QFile::exists(listPath(second)));
     QCOMPARE(app.unsureServers({QStringLiteral("/srv/Film")}).size(), 0);
+    app.engine()->stop();
+}
+
+void TestAppOtherServers::aMomentUnseenDeletesNothingShared_data()
+{
+    QTest::addColumn<bool>("restarted");
+    QTest::newRow("just after a large delete") << false;
+    QTest::newRow("just after a start") << true;
+}
+
+// C95 DM4: qBittorrent measures its room every 30 s, so for a while its figure isn't this machine's
+// reading, and its disks read as not seen. The other server's files were then nobody's.
+void TestAppOtherServers::aMomentUnseenDeletesNothingShared()
+{
+    QFETCH(const bool, restarted);
+    m_second->items.insert(kFilm, {QStringLiteral("Film"), {}});
+    using namespace std::chrono_literals;
+    auto app = std::make_unique<App>();
+    app->engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app->start();
+    const QString second = add(*app, "second", *m_second);
+    const QString first = add(*app, "first", *m_first);
+    for (const QString &id : {second, first}) {
+        QVERIFY(switchTo(*app, id));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(id)), 5000);
+    }
+    m_first->stale = true;
+    if (restarted) {
+        app->engine()->stop();
+        app = std::make_unique<App>();
+        app->engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+        app->start();
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(app->freeSpaceProbe().isCalibrated() &&
+                                 !app->freeSpaceProbe().seesServerDisks() &&
+                                 app->torrents()->indexOfHash(kFilm) >= 0,
+                             5000);
+    app->sharedData({kFilm}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !app->sharedData({kFilm}).value(QStringLiteral("pending")).toBool() &&
+            !app->sharedElsewhere({kFilm}).value(QStringLiteral("pending")).toBool(),
+        5000);
+    QCOMPARE(app->sharedElsewhere({kFilm}).value(QStringLiteral("servers")).toString(),
+             QStringLiteral("second"));
+    QSignalSpy failed(app.get(), &App::actionFailed);
+    app->remove({kFilm}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(!failed.isEmpty() || !m_first->deletes.isEmpty(), 5000);
+    QCOMPARE(m_first->deletes, QByteArrayList());
+    QCOMPARE(failed.at(0).at(1).toString(),
+             QStringLiteral("Not deleted: Film: a torrent on second uses its files: nothing done"));
+    app->engine()->stop();
+}
+
+// C95 DM1: the second server saves on a network mount that is gone. The torrent it may share stays,
+// said; another goes, where every delete said "Checking…" for ever.
+void TestAppOtherServers::aDeadMountOfTheOtherServersHoldsUpNothingElse()
+{
+    const QString other = QString(40, QLatin1Char('c'));
+    m_second->folder = m_second->measure = m_home->filePath(QStringLiteral("nas"));
+    QVERIFY(QDir().mkpath(m_second->folder));
+    m_second->items.insert(kFilm, {QStringLiteral("Film"), {}});
+    m_first->items.insert(other, {QStringLiteral("Other"), {QStringLiteral("Other/other.mkv")}});
+    using namespace std::chrono_literals;
+    App app;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    const QString second = add(app, "second", *m_second);
+    const QString first = add(app, "first", *m_first);
+    QVERIFY(switchTo(app, second));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(second)), 5000);
+    QVERIFY(switchTo(app, first));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.freeSpaceProbe().seesServerDisks() && app.torrents()->indexOfHash(kFilm) >= 0, 5000);
+    QCOMPARE(app.otherUsers().size(), 1);
+
+    auto back = std::make_shared<QSemaphore>();
+    const auto answers = qScopeGuard([back] {
+        back->release(100);
+        FilePlaces::setBeforeFolder({});
+    });
+    FilePlaces::setBeforeFolder(
+        [back, dead = m_second->folder](const QString &folder) {
+            if (folder == dead)
+                back->acquire();
+        },
+        200ms);
+    app.sharedData({kFilm}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !app.sharedData({kFilm}).value(QStringLiteral("pending")).toBool() &&
+            !app.sharedElsewhere({kFilm}).value(QStringLiteral("pending")).toBool(),
+        5000);
+    QCOMPARE(app.sharedElsewhere({kFilm}).value(QStringLiteral("unsure")).toString(),
+             QStringLiteral("second may use these files too: omaseed can't tell from here."));
+    QCOMPARE(app.sharedElsewhere({other}).value(QStringLiteral("unsure")).toString(), QString());
+
+    QSignalSpy failed(&app, &App::actionFailed);
+    app.remove({kFilm, other}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(m_first->deletes.size(), 1, 5000);
+    QVERIFY(m_first->deletes.first().contains("deleteFiles=true"));
+    QVERIFY(!m_first->deletes.first().contains(kFilm.toUtf8()));
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.at(0).at(1).toString(),
+             QStringLiteral("Not deleted: Film: %1 doesn't answer, so omaseed can't tell whether a "
+                            "torrent on second uses its files: nothing done")
+                 .arg(m_second->folder));
+    app.engine()->stop();
+}
+
+// C95 DM3: one with no folder of its own, added a moment before the server is left. Without its
+// list it may use anything in that folder, and deletes there waited for the server to be opened.
+void TestAppOtherServers::oneAddedJustBeforeLeavingHasItsList()
+{
+    using namespace std::chrono_literals;
+    App app;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    const QString second = add(app, "second", *m_second);
+    const QString first = add(app, "first", *m_first);
+    QVERIFY(switchTo(app, second));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(second)), 5000);
+    m_second->items.insert(kFlat, {QString(), {QStringLiteral("other.mkv")}});
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(kFlat) >= 0, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(m_second->lists, 1, 1000);
+    QTest::qWait(50);
+    QVERIFY(switchTo(app, first));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.freeSpaceProbe().seesServerDisks() && app.torrents()->indexOfHash(kFilm) >= 0, 5000);
+    app.remove({kFilm}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(m_first->deletes.size(), 1, 5000);
+    QVERIFY(m_first->deletes.first().contains("deleteFiles=true"));
     app.engine()->stop();
 }
 

@@ -5218,3 +5218,27 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
 - **LW1** (completes C15 M9, #376). The walk for loose files compares with the file lists omaseed had as it
   began. When a list it lacked comes in before it ends, the folder is walked again with it: "couldn't be read
   whole" is said only of a list the server didn't give. Until then the sheet says it is looking.
+
+## C95 — Whose a file is when that can't be known (#400; assumed 2026-12-29, after a fifth review)
+
+The rule: what can't be known is said and never deleted, and nothing waits without an end.
+
+- **DM1** (completes C68, C85 RC1). A folder that doesn't answer, as on a dead network mount, is left after 10 s
+  without a sign of life, and the others on that mount with it. The call can't be ended, so a thread of its own
+  waits in it, no pool thread, and nobody asks that folder again until it comes back. A link to a folder, or a
+  mount, inside a save folder is asked by itself, so it holds up only what is in it.
+  - Who uses a file can't then be told for a torrent saved there, nor for one that such a torrent could
+    share by their names (two paths to one file end alike, C85 RC1's test; a torrent with no file list yet could
+    share anything). A delete leaves it: "FOLDER doesn't answer, so omaseed can't tell whether a torrent on attic
+    uses its files: nothing done". The rest of the delete goes. A move keeps its source copy and says so, a
+    loose file is "may be a torrent's", and "Free the space…" keeps it as shared.
+  - All the other servers' folders are still read, not only those with a name in common: a link may lead from
+    another name to the same files.
+- **DM3** (completes C85 RC1). A torrent with no folder of its own is asked for its files on the poll that shows it,
+  and again once a link has its details, not at the next writing of the list, up to 5 minutes later. One left
+  without its list "may use these files too: open it once, and omaseed knows"; a delete there still leaves the
+  torrent alone, for that reason.
+- **DM4** (completes C85 RC1, C14 E11). Disks seen here once at an address are seen for this question, whatever the
+  free space says now: qBittorrent measures it every 30 s, so after a large delete, and at a start, the
+  two figures part for a while. The others' files are then compared by the folders' names here, and a torrent
+  that shares one, or has one in its folder, is left alone: "a torrent on attic uses its files: nothing done".

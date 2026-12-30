@@ -3566,6 +3566,10 @@ public:
     Q_INVOKABLE void checkDeleteFolders(const QStringList &hashes);
     /// The probe's localPathFor (C14 E11) as it is now, safe to call on a worker.
     core::FileOwnership::LocalFor ownershipLocalFor() const;
+    /// What a server path is called here, to compare it with another server's files
+    /// (FileOwnership's `nameFor`): also while this server's disks, seen before, aren't seen
+    /// (disksSeenOnce).
+    core::FileOwnership::LocalFor ownershipNameFor() const;
     /// Where torrents' files are besides their save paths, for fileUsers(): the move under way
     /// (MoveJob::filesAlsoAt).
     QHash<QString, QStringList> filesAlsoAt() const;
@@ -3588,8 +3592,12 @@ private:
     // --- #400: files another saved server uses (AppOtherServers.cpp; DECISIONS C85 RC1) --------
 public:
     /// The other saved servers' torrents as last seen, where they are on this machine, for
-    /// fileUsers(); none while this machine doesn't see the current server's disks.
+    /// fileUsers(); none where this machine never saw the current server's disks (disksSeenOnce).
     QList<core::OwnershipTorrent> otherUsers() const;
+    /// This machine sees the current server's disks, or did at this address. A reading taken a
+    /// moment apart from the server's own (just after a large delete) says for a while that it
+    /// doesn't.
+    bool disksSeenOnce() const;
     /// The saved servers that may use `paths` (the current server's: the content of what is
     /// deleted, the folder moved and what is loose in it) though nothing says whether.
     QList<core::OtherLibraries::Unsure> unsureServers(const QStringList &paths) const;
@@ -3614,6 +3622,10 @@ private:
     void keepLibrary();
     /// The same before the server is left, and what was read of it forgotten.
     void leaveLibrary();
+    /// Asks the file lists of torrents with no folder of their own as soon as they show, so that
+    /// one added just before the server is left has its list.
+    void lookForRootless();
+    void askRootlessOf(const core::Torrent &torrent);
     void askRootless();
     std::unique_ptr<core::OtherLibraries> m_otherLibraries;
     bool m_libraryKept = false; ///< the current server's, in this session
@@ -3623,6 +3635,8 @@ private:
     QSet<QString> m_rootlessAsked;
     QStringList m_rootlessQueue;
     int m_rootlessInFlight = 0;
+    bool m_rootlessKeep = false; ///< the file waits for the lists on their way
+    QString m_disksSeenAt;       ///< OtherLibraries::address() of the server whose disks were seen
     // --- end #400 ------------------------------------------------------------------------------
 
     // --- #328: when the drive is the bottleneck (AppDrives.cpp; DECISIONS C60 BZ1, BZ4) --------

@@ -33,6 +33,7 @@ struct Walk
     std::chrono::seconds minAge;
     const std::function<bool()> *stop = nullptr;
     const FilePlaces *places = nullptr;
+    QStringList unanswered; ///< owned, in a folder that doesn't answer (FilePlaces)
     LooseFiles::Result result;
     int sinceAsked = 0;
 
@@ -93,6 +94,17 @@ struct Walk
                !QFileInfo(at.chopped(end.size())).isDir();
     }
 
+    /// It could be a torrent's by a path nobody can read now (DECISIONS C95 DM1).
+    bool mayBeOwned(const QString &at) const
+    {
+        if (unanswered.isEmpty())
+            return false;
+        const PathNames names({at, places->key(at)});
+        return std::any_of(unanswered.cbegin(), unanswered.cend(), [&names](const QString &path) {
+            return names.meets(path);
+        });
+    }
+
     void folder(const QString &path)
     {
         const QDir dir(path);
@@ -146,6 +158,10 @@ struct Walk
                     tr("changed %1 min ago").arg(std::max<qint64>(0, age / 60)));
                 continue;
             }
+            if (mayBeOwned(at)) {
+                add(info, LooseFile::Verdict::Unknown, tr("may be a torrent's"));
+                continue;
+            }
             add(info, LooseFile::Verdict::Loose, QString());
         }
     }
@@ -188,6 +204,8 @@ LooseFiles::Result LooseFiles::scan(const QString &folder,
     for (const QString &path : owned) {
         walk.owned.insert(clean(path));
         walk.owned.insert(places.key(clean(path)));
+        if (!places.unansweredFolder(path).isEmpty())
+            walk.unanswered << clean(path);
     }
 
     // A folder inside a torrent's content is all the torrent's.
@@ -200,7 +218,8 @@ LooseFiles::Result LooseFiles::scan(const QString &folder,
         return walk.result;
 
     const QFileInfo root(walk.root);
-    if (!root.isDir() || !root.isReadable() || !root.isExecutable()) {
+    if (!places.unansweredFolder(walk.root).isEmpty() || !root.isDir() || !root.isReadable() ||
+        !root.isExecutable()) {
         walk.result.complete = false;
         return walk.result;
     }

@@ -19,6 +19,12 @@
 //   or FUSE mount, nothing is looked for.
 // - Two hard links in two folders are two keys: one can go and the other stays.
 // - Not seen: a link in place of a single file, or deeper in a torrent's folder.
+// - A folder whose disk doesn't answer (a dead network mount) is left after kPatience, the others
+// on
+//   that mount with it (unansweredFolder()). The call into it can't be ended: a thread of its own
+//   waits there, and no later read() asks again meanwhile. Where such a path is can't be known:
+//   PathNames tells whether it could be another's file, and whoever takes files must keep that one
+//   (DECISIONS C95 DM1).
 //
 // Callers compare the text too, and take either as an answer: a key only ever adds a match.
 
@@ -28,11 +34,38 @@
 #include <QString>
 #include <QStringList>
 
+#include <chrono>
+#include <functional>
+
 namespace omaseed::core {
+
+/// Whether two paths may be one file, or one hold the other, seen from two sides (another path map,
+/// a mount of it): both then end alike.
+class PathNames
+{
+public:
+    PathNames() = default;
+    explicit PathNames(const QStringList &paths);
+
+    void add(const QString &path);
+    bool meets(const QString &path) const;
+    bool isEmpty() const { return m_ends.isEmpty(); }
+
+private:
+    QSet<QString> m_ends;  ///< what each path ends in
+    QSet<QString> m_parts; ///< every folder and name of each
+};
 
 class FilePlaces
 {
 public:
+    /// How long a folder may say nothing before it is left: a disk that sleeps wakes sooner.
+    static constexpr std::chrono::milliseconds kPatience{10000};
+    /// Tests: called on the reading thread before each folder is read, where it may block as a
+    /// dead mount does; and the patience then. An empty one is the disk alone.
+    static void setBeforeFolder(std::function<void(const QString &folder)> hook,
+                                std::chrono::milliseconds patience = kPatience);
+
     /// Where `folders` are (this machine's paths: the library's save folders, and any other a
     /// compared path is under). `atStake`: files whose other paths are to be found when a pool
     /// is between two of the folders. Reads the disk: on a worker.
@@ -45,6 +78,11 @@ public:
     /// Whether a pool (or a network or FUSE mount) is between one of `folders` and another folder
     /// read: then only read() with the files at stake can tell.
     bool acrossPool(const QStringList &folders) const;
+
+    /// The folders that didn't answer, as given.
+    const QSet<QString> &unanswered() const { return m_unanswered; }
+    /// The one of them `local` is in, or ""; key() says nothing of what is in it.
+    QString unansweredFolder(const QString &local) const;
 
 private:
     struct Place
@@ -61,6 +99,7 @@ private:
     QHash<QString, Place> m_folders; ///< local path → where it is; also mounts and links in them
     QHash<QString, QString> m_same;  ///< key of a folder → the key it goes by (join)
     QSet<QString> m_read;            ///< the folders given
+    QSet<QString> m_unanswered;
 };
 
 } // namespace omaseed::core

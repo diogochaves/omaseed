@@ -43,6 +43,9 @@ struct DeleteKeeps
         /// The other saved servers (by name) whose torrents, as last seen, use its files or
         /// have some under its roots: counted in the three above (C85 RC1).
         QStringList otherServers = {};
+        /// A folder of this machine that didn't answer leaves in doubt who uses its files (C95
+        /// DM1).
+        FileOwnership::Unanswered unanswered = {};
         /// Its folder wasn't checked: what else is in it isn't known.
         bool unchecked() const { return !seen || capped || elsewhere; }
         /// Its folder holds what isn't its own: the engine mustn't delete its files.
@@ -59,12 +62,21 @@ struct DeleteKeeps
         /// can't delete them itself: it isn't removed at all (#346).
         bool unreadable() const { return doubt || (!filesKnown && holdsOthers()); }
         /// It isn't removed at all: unreadable, or another torrent uses its files and this
-        /// machine can't see them to keep those and delete the rest (#376).
-        bool left() const { return unreadable() || (sharesFiles && !seen); }
-        /// Why it was left, for a sentence: unreadableReason(), doubtReason() or sharedReason().
+        /// machine can't see them to keep those and delete the rest (#376), or can't know that.
+        /// Another server's files under its roots count too: the engine doesn't know them.
+        bool left() const
+        {
+            return !unanswered.folder.isEmpty() || unreadable() ||
+                   ((sharesFiles || !otherServers.isEmpty()) && !seen);
+        }
+        /// Why it was left, for a sentence: unansweredReason(), unreadableReason(), doubtReason()
+        /// or sharedReason().
         QString leftReason() const
         {
-            return !unreadable() ? sharedReason() : filesKnown ? doubtReason() : unreadableReason();
+            return !unanswered.folder.isEmpty() ? unansweredReason(unanswered)
+                   : !unreadable()              ? sharedReason(otherServers)
+                   : filesKnown                 ? doubtReason(otherServers)
+                                                : unreadableReason();
         }
     };
     QList<Torrent> torrents; ///< in the delete's order
@@ -82,10 +94,13 @@ struct DeleteKeeps
     QStringList left() const;
     /// Why an unreadable torrent was left: "couldn't read its file list: nothing done".
     static QString unreadableReason();
-    /// "couldn't read the file list of a torrent beside it: nothing done".
-    static QString doubtReason();
-    /// "another torrent uses its files: nothing done".
-    static QString sharedReason();
+    /// "couldn't read the file list of a torrent beside it: nothing done"; `servers`: "attic may
+    /// use its files (open it once, and omaseed knows): nothing done".
+    static QString doubtReason(const QStringList &servers = {});
+    /// "another torrent uses its files: nothing done", or "a torrent on attic uses…".
+    static QString sharedReason(const QStringList &servers = {});
+    /// "/mnt/nas doesn't answer, so omaseed can't tell whether attic uses its files: nothing done".
+    static QString unansweredReason(const FileOwnership::Unanswered &one);
     /// checkDelete's failure when the client goes away mid-read.
     static QString serverGoneReason();
     /// Every kept file, each once.
@@ -123,13 +138,14 @@ struct DeleteKeeps
     /// What deleteSource did: nothing when `refused` isn't "".
     struct SourceDeleted
     {
-        QString refused;     ///< why nothing was deleted; "" when it ran
-        int files = 0;       ///< files removed
-        qint64 bytes = 0;    ///< their sizes, as noted (the summary's "deleted from FROM")
-        qint64 freed = 0;    ///< allocated bytes of the files removed
-        int gone = 0;        ///< files of the list already gone from the disk: no failure
-        int folders = 0;     ///< empty folders removed
-        QSet<QString> paths; ///< this machine's paths of the files removed
+        QString refused;         ///< why nothing was deleted; "" when it ran
+        bool unanswered = false; ///< `refused`: a folder here doesn't answer (C95 DM1)
+        int files = 0;           ///< files removed
+        qint64 bytes = 0;        ///< their sizes, as noted (the summary's "deleted from FROM")
+        qint64 freed = 0;        ///< allocated bytes of the files removed
+        int gone = 0;            ///< files of the list already gone from the disk: no failure
+        int folders = 0;         ///< empty folders removed
+        QSet<QString> paths;     ///< this machine's paths of the files removed
         QList<QPair<QString, QString>> stayed; ///< a file of the list left, and why
         int oneFile = 0;        ///< files left because FROM and TO are one folder under two names
         QStringList sharedWith; ///< torrents still owning files there (FT6: "NAME seeds it")

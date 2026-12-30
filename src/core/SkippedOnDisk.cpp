@@ -153,10 +153,13 @@ FreePlan SkippedOnDisk::plan(const SkippedReading &reading,
     // The others' content, by text and by place: a file is shared when it is one of them or
     // under one.
     QSet<QString> roots;
+    QStringList unanswered; // those whose place can't be known now (DECISIONS C95 DM1)
     for (const QString &root : sharedRoots) {
         const QString path = SharedData::normalize(root);
         if (path.isEmpty())
             continue;
+        if (!places.unansweredFolder(path).isEmpty())
+            unanswered << path;
         roots.insert(path);
         roots.insert(places.key(path));
     }
@@ -170,13 +173,23 @@ FreePlan SkippedOnDisk::plan(const SkippedReading &reading,
         }
         return false;
     };
+    const auto mayBeShared = [&](const QString &path) {
+        if (!places.unansweredFolder(path).isEmpty())
+            return true;
+        if (unanswered.isEmpty())
+            return false;
+        const PathNames names({path, places.key(path)});
+        return std::any_of(unanswered.cbegin(), unanswered.cend(), [&names](const QString &other) {
+            return names.meets(other);
+        });
+    };
     for (const SkippedFile &file : reading.files) {
         if (!file.holdsSpace() || file.localPath.isEmpty())
             continue;
         FreeItem item;
         item.file = file;
         const QString path = SharedData::normalize(file.localPath);
-        const bool shared = underRoot(path) || underRoot(places.key(path));
+        const bool shared = underRoot(path) || underRoot(places.key(path)) || mayBeShared(path);
         if (contentLocal.isEmpty() ||
             !SharedData::isUnder(path, SharedData::normalize(contentLocal))) {
             item.verdict = FreeItem::Verdict::Outside;

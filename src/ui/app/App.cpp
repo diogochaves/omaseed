@@ -1841,6 +1841,8 @@ void App::updateFreeSpace()
     const bool sawDisks = m_freeSpace.seesServerDisks();
     m_freeSpace.setServer(
         savePath, m_engine->globalState()->freeSpaceOnDisk(), serverPathMap(), pathMapEnabled());
+    if (m_freeSpace.seesServerDisks())
+        m_disksSeenAt = OtherLibraries::address(m_server, pathMapEnabled());
     ++m_freeSpaceRevision;
     Q_EMIT freeSpaceChanged();
     // C66 PB1: the Backup pane's .part count reads the disks only where omaseed sees them, and
