@@ -20,6 +20,9 @@
 #include <QTest>
 #include <QUrlQuery>
 
+#include <memory>
+#include <optional>
+
 using omaseed::core::QbtClient;
 using omaseed::core::QbtEngine;
 using omaseed::core::QbtSettingsExport;
@@ -46,19 +49,22 @@ std::optional<QbtSettingsSnapshot> collect(QbtEngine &client, QString *error)
     return collected.at(0).at(0).value<QbtSettingsSnapshot>();
 }
 
-/// A raw POST behind the surfaces' back, to set a server up.
-bool post(QbtEngine &engine, const QString &path, const QList<QPair<QString, QString>> &fields)
+/// A raw POST behind the surfaces' back, to set a server up: what went wrong, or empty.
+QString post(QbtEngine &engine, const QString &path, const QList<QPair<QString, QString>> &fields)
 {
     QUrlQuery form;
     for (const auto &[key, value] : fields)
         form.addQueryItem(key, QString::fromLatin1(QUrl::toPercentEncoding(value)));
-    bool done = false;
-    bool ok = false;
-    engine.client()->post(path, form)->then(&engine, [&](const Result<QByteArray> &r) {
-        ok = r.isValid();
-        done = true;
+    // Shared, and longer than the client's own 15 s twice (the call, and its login): its error
+    // says why, never this wait's end.
+    const auto answer = std::make_shared<std::optional<Result<QByteArray>>>();
+    engine.client()->post(path, form)->then(&engine, [answer](const Result<QByteArray> &r) {
+        *answer = r;
     });
-    return QTest::qWaitFor([&] { return done; }, 10000) && ok;
+    if (!QTest::qWaitFor([&] { return answer->has_value(); }, 40000))
+        return path + QStringLiteral(": no answer and no error");
+    return (*answer)->isError() ? path + QStringLiteral(": ") + (*answer)->error().toString()
+                                : QString();
 }
 
 } // namespace
@@ -107,12 +113,12 @@ private Q_SLOTS:
         b.setCredentials(to.username(), to.password());
 
         const QString fromSave = from.downloadsPath();
-        QVERIFY(post(
-            a,
-            QStringLiteral("app/setPreferences"),
-            {{QStringLiteral("json"),
-              QString::fromUtf8(
-                  QJsonDocument(QJsonObject{
+        QCOMPARE(post(a,
+                      QStringLiteral("app/setPreferences"),
+                      {{QStringLiteral("json"),
+                        QString::fromUtf8(
+                            QJsonDocument(
+                                QJsonObject{
                                     {QStringLiteral("max_uploads"), 33},
                                     {QStringLiteral("dont_count_slow_torrents"), true},
                                     {QStringLiteral("max_ratio_enabled"), true},
@@ -121,37 +127,45 @@ private Q_SLOTS:
                                     {QStringLiteral("proxy_password"), QStringLiteral("pw-from")},
                                     {QStringLiteral("save_path"), fromSave},
                                 })
-                      .toJson(QJsonDocument::Compact))}}));
-        QVERIFY(post(a,
-                     QStringLiteral("torrents/createCategory"),
-                     {{QStringLiteral("category"), QStringLiteral("films")},
-                      {QStringLiteral("savePath"), fromSave + QStringLiteral("/films")}}));
-        QVERIFY(post(a,
-                     QStringLiteral("torrents/createCategory"),
-                     {{QStringLiteral("category"), QStringLiteral("elsewhere")},
-                      {QStringLiteral("savePath"), QStringLiteral("/opt/not-on-the-target")}}));
-        QVERIFY(post(a,
-                     QStringLiteral("torrents/createTags"),
-                     {{QStringLiteral("tags"), QStringLiteral("hd,keep")}}));
-        QVERIFY(post(
-            a, QStringLiteral("rss/addFolder"), {{QStringLiteral("path"), QStringLiteral("TV")}}));
-        QVERIFY(post(a,
-                     QStringLiteral("rss/addFeed"),
-                     {{QStringLiteral("url"), QStringLiteral("http://127.0.0.1:9/tv.xml")},
-                      {QStringLiteral("path"), QStringLiteral("TV\\Shows")}}));
-        QVERIFY(post(
-            a,
-            QStringLiteral("rss/setRule"),
-            {{QStringLiteral("ruleName"), QStringLiteral("TV 1080p")},
-             {QStringLiteral("ruleDef"),
-              QString::fromUtf8(
-                  QJsonDocument(
-                      QJsonObject{{QStringLiteral("enabled"), true},
-                                  {QStringLiteral("mustContain"), QStringLiteral("1080p")},
-                                  {QStringLiteral("affectedFeeds"),
-                                   QJsonArray{QStringLiteral("http://127.0.0.1:9/tv.xml")}},
-                                  {QStringLiteral("savePath"), fromSave + QStringLiteral("/tv")}})
-                      .toJson(QJsonDocument::Compact))}}));
+                                .toJson(QJsonDocument::Compact))}}),
+                 QString());
+        QCOMPARE(post(a,
+                      QStringLiteral("torrents/createCategory"),
+                      {{QStringLiteral("category"), QStringLiteral("films")},
+                       {QStringLiteral("savePath"), fromSave + QStringLiteral("/films")}}),
+                 QString());
+        QCOMPARE(post(a,
+                      QStringLiteral("torrents/createCategory"),
+                      {{QStringLiteral("category"), QStringLiteral("elsewhere")},
+                       {QStringLiteral("savePath"), QStringLiteral("/opt/not-on-the-target")}}),
+                 QString());
+        QCOMPARE(post(a,
+                      QStringLiteral("torrents/createTags"),
+                      {{QStringLiteral("tags"), QStringLiteral("hd,keep")}}),
+                 QString());
+        QCOMPARE(post(a,
+                      QStringLiteral("rss/addFolder"),
+                      {{QStringLiteral("path"), QStringLiteral("TV")}}),
+                 QString());
+        QCOMPARE(post(a,
+                      QStringLiteral("rss/addFeed"),
+                      {{QStringLiteral("url"), QStringLiteral("http://127.0.0.1:9/tv.xml")},
+                       {QStringLiteral("path"), QStringLiteral("TV\\Shows")}}),
+                 QString());
+        QCOMPARE(post(a,
+                      QStringLiteral("rss/setRule"),
+                      {{QStringLiteral("ruleName"), QStringLiteral("TV 1080p")},
+                       {QStringLiteral("ruleDef"),
+                        QString::fromUtf8(
+                            QJsonDocument(
+                                QJsonObject{
+                                    {QStringLiteral("enabled"), true},
+                                    {QStringLiteral("mustContain"), QStringLiteral("1080p")},
+                                    {QStringLiteral("affectedFeeds"),
+                                     QJsonArray{QStringLiteral("http://127.0.0.1:9/tv.xml")}},
+                                    {QStringLiteral("savePath"), fromSave + QStringLiteral("/tv")}})
+                                .toJson(QJsonDocument::Compact))}}),
+                 QString());
 
         QString error;
         const std::optional<QbtSettingsSnapshot> exported = collect(a, &error);
