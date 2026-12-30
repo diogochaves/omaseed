@@ -28,13 +28,6 @@ namespace {
 /// state.json: server id → the torrents kept as stopped (TorrentModel::stopsUnder).
 const QString kStoppedUnder = QStringLiteral("stoppedUnder");
 
-/// It was downloading, so what its files lack is its to fill. An error may read 0 % on
-/// qBittorrent, whatever it had, so one that was whole once is taken as whole.
-bool wasDownloading(const Torrent &torrent)
-{
-    return !torrent.completionOn.isValid() || (torrent.progress > 0 && torrent.progress < 1);
-}
-
 /// None for the window's own act (its word is empty).
 template<typename Act>
 std::optional<Act> agentOf(const Act &act)
@@ -268,10 +261,11 @@ void App::recheckFailed(const QStringList &failed,
         }
         for (const QString &hash : failed) {
             const bool runs = ran.value().ran.contains(hash);
-            m_checkedStart->add({hash},
-                                QString(),
-                                ran.value().of(hash),
-                                runs && wasDownloading(m_engine->torrents()->torrent(hash)));
+            m_checkedStart->add(
+                {hash},
+                QString(),
+                ran.value().of(hash),
+                runs && CheckedStart::wasDownloading(m_engine->torrents()->torrent(hash)));
         }
         checkStopped(failed, ran.value().stopped, QString(), {}, answer);
     });

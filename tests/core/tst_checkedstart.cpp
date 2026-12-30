@@ -525,6 +525,31 @@ private slots:
         QCOMPARE(m_asked.contains(QStringLiteral("start")), ours);
     }
 
+    // "add it again" hands over a torrent that the list has a poll later (#410). Gone after that,
+    // it was removed.
+    void oneJustAddedIsWaitedFor()
+    {
+        for (const bool comes : {true, false}) {
+            m_rows.clear();
+            m_asked.clear();
+            poll();
+            m_checks->add({kHash}, QString(), true, false);
+            m_checks->go({kHash});
+            poll();
+            QVERIFY(m_checks->waits(kHash));
+            if (comes) {
+                read(QStringLiteral("stoppedDL"), 0);
+                poll();
+                QCOMPARE(m_asked, QStringList{QStringLiteral("recheck")});
+            } else {
+                poll();
+                poll();
+                QVERIFY(!m_checks->waits(kHash));
+                QCOMPARE(m_asked, QStringList());
+            }
+        }
+    }
+
     void aRemovedOneIsForgotten()
     {
         point();

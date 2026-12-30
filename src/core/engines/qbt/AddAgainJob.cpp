@@ -13,6 +13,8 @@
 #include <QTimer>
 #include <QUrlQuery>
 
+#include <algorithm>
+
 namespace omaseed::core {
 
 namespace {
@@ -163,13 +165,23 @@ void AddAgainJob::readRecord()
 
 bool AddAgainJob::namesCanGoBack()
 {
-    if (!TorrentsImportPlan::chained(m_record.renamed))
-        return true;
-    if (!m_input.localPathFor)
-        return false;
-    QStringList seen{m_input.localPathFor(m_record.savePath)};
-    if (!m_record.downloadPath.isEmpty())
-        seen.append(m_input.localPathFor(m_record.downloadPath));
+    const auto local = [this](const QString &path) {
+        return m_input.localPathFor ? m_input.localPathFor(path) : QString();
+    };
+    const bool incomplete = m_record.addedIncomplete();
+    if (!TorrentsImportPlan::chained(m_record.renamed)) {
+        // Another's file under one of its first names: that one would be renamed.
+        const QString base = local(incomplete ? m_record.downloadPath : m_record.savePath);
+        return std::none_of(m_record.renamed.cbegin(),
+                            m_record.renamed.cend(),
+                            [&base](const TorrentRecord::Rename &rename) {
+                                return TorrentsImportPlan::renameWouldReplace(
+                                    base, rename.from, rename.to);
+                            });
+    }
+    QStringList seen{local(m_record.savePath)};
+    if (incomplete)
+        seen.append(local(m_record.downloadPath));
     return TorrentsImportPlan::startApart(m_record, m_torrent, seen);
 }
 
@@ -311,7 +323,7 @@ void AddAgainJob::restore()
                     m_misnamed = true;
                     m_outcome.warnings.append(QStringLiteral("rename: %1").arg(error.toString()));
                 },
-                go);
+                [this, go] { m_misnamed ? go() : awaitNames(0, go); });
         });
     }
     const QMap<int, QList<int>> groups = priorityGroups(m_record);
@@ -344,12 +356,18 @@ void AddAgainJob::restore()
         });
     }
     if (r.started()) {
+        steps->append([this, hash](std::function<void()> go) {
+            // Misnamed, it would download that file again.
+            if (!m_misnamed && m_input.startOnceRead) {
+                Q_EMIT step(QStringLiteral("starting"));
+                m_input.startOnceRead(hash);
+            }
+            go();
+        });
+    } else if (!r.renamed.isEmpty()) {
         steps->append([this, hash, after](std::function<void()> go) {
-            if (m_misnamed)
-                return go(); // it would download that file again
-            Q_EMIT step(QStringLiteral("starting"));
-            m_client->torrentsStart({hash})->then(this, [after, go](const Result<QByteArray> &x) {
-                after(QStringLiteral("start"), x, go);
+            m_client->torrentsRecheck({hash})->then(this, [after, go](const Result<QByteArray> &x) {
+                after(QStringLiteral("check"), x, go);
             });
         });
     }
@@ -373,6 +391,32 @@ void AddAgainJob::restore()
     // Kept alive while its replies are out.
     m_chain = next;
     (*next)();
+}
+
+void AddAgainJob::awaitNames(int waited, const std::function<void()> &go)
+{
+    m_client->torrentsFiles(m_outcome.hash)
+        ->then(this, [this, waited, go](const Result<QJsonArray> &r) {
+            if (switched())
+                return;
+            const QJsonArray files = r.isError() ? QJsonArray() : r.value();
+            const bool there = std::all_of(
+                m_record.renamed.cbegin(),
+                m_record.renamed.cend(),
+                [&files](const TorrentRecord::Rename &rename) {
+                    return files.at(rename.index).toObject().value(QStringLiteral("name")) ==
+                           rename.to;
+                });
+            if (there || waited >= m_input.waitMs) {
+                m_misnamed = !there;
+                go();
+                return;
+            }
+            QTimer::singleShot(m_input.pollMs, this, [this, waited, go]() {
+                if (!switched())
+                    awaitNames(waited + m_input.pollMs, go);
+            });
+        });
 }
 
 bool AddAgainJob::switched()

@@ -8,6 +8,11 @@
 // names and priorities, then start it if it was started. Its ratio, seeding time and added date
 // are lost; the sheet says so before it runs.
 //
+// The start is App's CheckedStart's (`startOnceRead`; DECISIONS C88 RU, C93 CN6): qBittorrent looks
+// for a new torrent's files once, as it is added, under the .torrent's names. Renamed files read
+// 0 % until a recheck, and one started before it downloads them again
+// (research/410-names-already-there, sent.py).
+//
 // Its files stay where they are, under the names they have now. Names that chase each other (01 to
 // 02, 02 to 03) go back only from names none of its files has (TorrentsImportPlan::startApart);
 // where that can't be seen to, nothing is removed. A name refused leaves it stopped (#410).
@@ -61,6 +66,9 @@ public:
         };
         /// A server path as this machine sees it, "" when it doesn't (#410).
         std::function<QString(const QString &)> localPathFor;
+        /// Rechecks the torrent and starts it once its files are read. Without one it is left
+        /// stopped.
+        std::function<void(const QString &hash)> startOnceRead;
         int pollMs = 500;
         int waitMs = 30000;
     };
@@ -95,6 +103,9 @@ private:
     void readRecord();
     /// The record's names can be put back with no file moved; made ready for its add (#410).
     bool namesCanGoBack();
+    /// Goes on once the server lists the files under their names: a rename that fails on disk is
+    /// answered OK all the same, and the torrent then stays stopped (#410).
+    void awaitNames(int waited, const std::function<void()> &go);
     void keepAndRemove();
     void waitGone(int waited);
     void add();

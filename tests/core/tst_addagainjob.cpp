@@ -13,6 +13,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -23,6 +24,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -95,6 +97,7 @@ public:
     QStringList names;        ///< its files' names, when they matter: an add gives them anew
     QStringList renamedFrom;  ///< the names torrents/renameFile took a file from
     bool takesRenames = true; ///< torrents/renameFile: 409 while false
+    bool renames = true;      ///< false: it says OK, and the rename fails on disk
     QStringList calls;
     QByteArray added; ///< the add's body
     QString state = QStringLiteral("stoppedUP");
@@ -105,6 +108,25 @@ public:
     bool answers = true;   ///< torrents/info: 500 while false
     bool goesDown = false; ///< torrents/info answers 500 once the delete came
     std::function<void()> onDelete;
+    std::function<void()> onRecheck;
+    // As measured (research/410-names-already-there, sent.py), for a torrent with `names`: an add
+    // looks for its files under the names it gives them, in the save path; with none there it
+    // reads nothing, and is in its incomplete folder if it was given one. A recheck reads them by
+    // the names they have then. A start doesn't wait for one.
+    QHash<QString, QStringList> disk; ///< folder: the names there
+    QString downloadPath;
+    QString folder = QStringLiteral("/data"); ///< where it is
+    double progress = 1;
+    QList<double> startedAt; ///< what each start found read
+
+    double reads() const
+    {
+        const QStringList there = disk.value(folder);
+        const auto found = std::count_if(names.cbegin(), names.cend(), [&](const QString &name) {
+            return there.contains(name);
+        });
+        return names.isEmpty() ? 1 : double(found) / double(names.size());
+    }
 
 private:
     static QByteArray json(const QJsonArray &array)
@@ -126,6 +148,9 @@ private:
                 QJsonArray{QJsonObject{{QStringLiteral("hash"), hash},
                                        {QStringLiteral("name"), QStringLiteral("Single.bin")},
                                        {QStringLiteral("save_path"), QStringLiteral("/data")},
+                                       {QStringLiteral("download_path"), downloadPath},
+                                       {QStringLiteral("content_path"), folder + u"/Pack"},
+                                       {QStringLiteral("progress"), progress},
                                        {QStringLiteral("state"), state}}});
         }
         if (path == u"torrents/files") {
@@ -157,8 +182,9 @@ private:
                 return httpResponse(409, "Conflict", "The file already exists");
             renamedFrom << from;
             // It answers before it renames (research/396-chained-renames).
-            QTimer::singleShot(
-                60, this, [this, from, to] { names.replace(names.indexOf(from), to); });
+            if (renames)
+                QTimer::singleShot(
+                    60, this, [this, from, to] { names.replace(names.indexOf(from), to); });
         }
         if (path == u"torrents/add") {
             present = adds;
@@ -168,8 +194,24 @@ private:
                                                        ? QStringLiteral("NoSubfolder")
                                                        : QStringLiteral("Original"));
             added = request.body;
+            state = QStringLiteral("stoppedDL");
+            folder = QStringLiteral("/data");
+            progress = reads();
+            if (progress <= 0 && added.contains("name=\"useDownloadPath\"\r\n\r\ntrue"))
+                folder = downloadPath;
             return addAnswer;
         }
+        if (path == u"torrents/recheck") {
+            if (onRecheck)
+                onRecheck();
+            state = QStringLiteral("checkingDL");
+            QTimer::singleShot(150, this, [this] {
+                state = QStringLiteral("stoppedDL");
+                progress = reads();
+            });
+        }
+        if (path == u"torrents/start")
+            startedAt << progress;
         return httpResponse(200, "OK", "Ok.");
     }
 };
@@ -202,11 +244,20 @@ private slots:
     void chainedNamesGoBack_data();
     void chainedNamesGoBack();
     void aRefusedNameLeavesItStopped();
+    void renamedFilesAreReadBeforeItStarts_data();
+    void renamedFilesAreReadBeforeItStarts();
+    void aStoppedOneIsReadUnderItsNames();
+    void aNameThatFailsOnDiskLeavesItStopped();
+    void anothersFileUnderAFirstNameRemovesNothing();
 
 private:
     void switchTo(const QUrl &url);
     AddAgainJob::Input input() const;
     AddAgainJob::Outcome run(const AddAgainJob::Input &input);
+    /// CheckedStart's part: a recheck, and the start once it has ended.
+    void startOnceRead(const QString &hash);
+    /// The pack of three, its files called `names`, running.
+    AddAgainJob::Input pack(const QStringList &names);
 
     std::unique_ptr<QTemporaryDir> m_home;
     std::unique_ptr<StandIn> m_server;
@@ -257,10 +308,39 @@ AddAgainJob::Outcome TestAddAgainJob::run(const AddAgainJob::Input &input)
         m_deleted << path;
         return true;
     };
+    own.startOnceRead = [this](const QString &hash) { startOnceRead(hash); };
     job.start(own);
     if (finished.isEmpty())
         finished.wait(10000);
     return finished.value(0).value(0).value<AddAgainJob::Outcome>();
+}
+
+void TestAddAgainJob::startOnceRead(const QString &hash)
+{
+    m_engine->client()->torrentsRecheck({hash})->then(this, [this, hash](const auto &) {
+        auto *poll = new QTimer(m_engine.get());
+        connect(poll, &QTimer::timeout, this, [this, poll, hash] {
+            if (m_server->state.startsWith(QLatin1String("checking")))
+                return;
+            poll->deleteLater();
+            m_engine->client()->torrentsStart({hash});
+        });
+        poll->start(10);
+    });
+}
+
+AddAgainJob::Input TestAddAgainJob::pack(const QStringList &names)
+{
+    m_server = std::make_unique<StandIn>(packOfThree());
+    m_server->names = names;
+    m_server->disk = {{QStringLiteral("/data"), names}};
+    m_server->priorities = {1, 1, 1};
+    m_server->state = QStringLiteral("stalledUP");
+    m_engine->setBaseUrl(m_server->url());
+    AddAgainJob::Input in = input();
+    in.waitMs = 2000;
+    in.leftovers.clear();
+    return in;
 }
 
 void TestAddAgainJob::aDamagedExportRemovesNothing_data()
@@ -446,18 +526,18 @@ void TestAddAgainJob::aSwitchBeforeTheAddIsAnsweredLeavesAWayBack()
     QCOMPARE(other.requests.size(), 0);
 }
 
-// Its start was still out: it isn't known to run again, so the job says it was cut short.
+// Its check was still out, so the job says it was cut short.
 void TestAddAgainJob::aSwitchBeforeTheLastStepIsAnsweredIsNotBack()
 {
     StandIn other(fixture(QStringLiteral("single_file_v1.torrent")));
-    m_server->state = QStringLiteral("stalledUP");
-    m_onStep = [&](const QString &what) {
-        if (what != QLatin1String("starting"))
-            return;
+    const AddAgainJob::Input in =
+        pack({QStringLiteral("Pack/a"), QStringLiteral("Pack/b"), QStringLiteral("Pack/c")});
+    m_server->state = QStringLiteral("stoppedUP");
+    m_server->onRecheck = [&]() {
         m_server->hold = true;
         QTimer::singleShot(0, this, [&]() { switchTo(other.url()); });
     };
-    const AddAgainJob::Outcome outcome = run(input());
+    const AddAgainJob::Outcome outcome = run(in);
     QVERIFY(!outcome.ok);
     QCOMPARE(outcome.error, QStringLiteral("the server was switched before it was back"));
     QCOMPARE(outcome.hash, m_server->hash);
@@ -509,13 +589,7 @@ void TestAddAgainJob::chainedNamesGoBack()
         onDisk << QStringLiteral("02");
     for (const QString &name : std::as_const(onDisk))
         QVERIFY(QFile(data.filePath(name)).open(QIODevice::WriteOnly));
-    m_server = std::make_unique<StandIn>(packOfThree());
-    m_server->names = names;
-    m_server->priorities = {1, 1, 1};
-    m_server->state = QStringLiteral("stalledUP");
-    m_engine->setBaseUrl(m_server->url());
-    AddAgainJob::Input in = input();
-    in.leftovers.clear();
+    AddAgainJob::Input in = pack(names);
     in.localPathFor = [&](const QString &) { return seen ? data.path() : QString(); };
     const AddAgainJob::Outcome outcome = run(in);
     QCOMPARE(outcome.ok, goes);
@@ -526,8 +600,8 @@ void TestAddAgainJob::chainedNamesGoBack()
         return;
     }
     QVERIFY2(outcome.warnings.isEmpty(), qPrintable(outcome.warnings.join(u"; ")));
-    QCOMPARE(m_server->calls.constLast(), QStringLiteral("torrents/start"));
-    QTRY_COMPARE(m_server->names, names);
+    QCOMPARE(m_server->names, names);
+    QTRY_COMPARE(m_server->startedAt, QList<double>{1});
     for (const QString &from : std::as_const(m_server->renamedFrom))
         QVERIFY2(!names.contains(from), qPrintable(from));
 }
@@ -535,20 +609,109 @@ void TestAddAgainJob::chainedNamesGoBack()
 // Started, it would download the file again under its first name.
 void TestAddAgainJob::aRefusedNameLeavesItStopped()
 {
-    m_server = std::make_unique<StandIn>(packOfThree());
-    m_server->names = {
-        QStringLiteral("Pack/mine"), QStringLiteral("Pack/02"), QStringLiteral("Pack/03")};
-    m_server->priorities = {1, 1, 1};
-    m_server->state = QStringLiteral("stalledUP");
+    const AddAgainJob::Input in =
+        pack({QStringLiteral("Pack/mine"), QStringLiteral("Pack/02"), QStringLiteral("Pack/03")});
     m_server->takesRenames = false;
-    m_engine->setBaseUrl(m_server->url());
-    AddAgainJob::Input in = input();
-    in.leftovers.clear();
     const AddAgainJob::Outcome outcome = run(in);
     QVERIFY(!outcome.ok);
     QVERIFY(!outcome.error.isEmpty());
     QCOMPARE(outcome.hash, m_server->hash);
     QVERIFY(!m_server->calls.contains(QStringLiteral("torrents/start")));
+}
+
+void TestAddAgainJob::renamedFilesAreReadBeforeItStarts_data()
+{
+    QTest::addColumn<QStringList>("names");
+    QTest::addColumn<QString>("folder");       // where its files are
+    QTest::addColumn<QString>("downloadPath"); // its incomplete folder
+    QTest::addColumn<bool>("whole");           // if not, its last file isn't there
+    const auto pack = [](const char *a, const char *b, const char *c) {
+        return QStringList{QStringLiteral("Pack/") + QLatin1String(a),
+                           QStringLiteral("Pack/") + QLatin1String(b),
+                           QStringLiteral("Pack/") + QLatin1String(c)};
+    };
+    const QStringList chain = pack("02", "03", "04");
+    const QStringList all = pack("a", "b", "c");
+    const QString data = QStringLiteral("/data");
+    const QString apart = QStringLiteral("/incomplete");
+    QTest::newRow("a chain") << chain << data << QString() << true;
+    QTest::newRow("a chain, half done") << chain << data << QString() << false;
+    QTest::newRow("every file") << all << data << QString() << true;
+    QTest::newRow("every file, half done") << all << data << QString() << false;
+    QTest::newRow("one file") << pack("a", "02", "03") << data << QString() << true;
+    // qBittorrent names its incomplete folder for a finished one too, whose files left it.
+    QTest::newRow("a chain, an incomplete folder") << chain << data << apart << true;
+    QTest::newRow("every file, an incomplete folder") << all << data << apart << true;
+    QTest::newRow("a chain in the incomplete folder") << chain << apart << apart << false;
+    QTest::newRow("every file in the incomplete folder") << all << apart << apart << false;
+    // Finished without its last file, which was ticked again: its files stay in the save path.
+    QTest::newRow("every file, one ticked again") << all << data << apart << false;
+}
+
+// #410 (research/410-names-already-there, sent.py): it is found only under its first names as it is
+// added, so it reads 0 % once renamed. Started then, it downloads over its own files.
+void TestAddAgainJob::renamedFilesAreReadBeforeItStarts()
+{
+    QFETCH(QStringList, names);
+    QFETCH(QString, folder);
+    QFETCH(QString, downloadPath);
+    QFETCH(bool, whole);
+    AddAgainJob::Input in = pack(names);
+    m_server->disk = {{folder, whole ? names : names.mid(0, 2)}};
+    m_server->folder = folder;
+    m_server->downloadPath = downloadPath;
+    const double read = m_server->reads();
+    m_server->progress = read;
+    QTemporaryDir local; // nothing there: a name of the other layout isn't taken
+    in.localPathFor = [&](const QString &path) { return local.path() + path; };
+    const AddAgainJob::Outcome outcome = run(in);
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    QTRY_COMPARE(m_server->startedAt.size(), 1);
+    QCOMPARE(m_server->folder, folder);
+    QCOMPARE(m_server->startedAt, QList<double>{read});
+    QCOMPARE(m_server->names, names);
+}
+
+// Not started, it would say 0 % of files that are all there.
+void TestAddAgainJob::aStoppedOneIsReadUnderItsNames()
+{
+    const AddAgainJob::Input in =
+        pack({QStringLiteral("Pack/a"), QStringLiteral("Pack/b"), QStringLiteral("Pack/c")});
+    m_server->state = QStringLiteral("stoppedUP");
+    const AddAgainJob::Outcome outcome = run(in);
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    QTRY_COMPARE(m_server->progress, 1.0);
+    QCOMPARE(m_server->startedAt, QList<double>());
+}
+
+// qBittorrent says OK to a rename and does it after: one that fails on disk is only in its log.
+void TestAddAgainJob::aNameThatFailsOnDiskLeavesItStopped()
+{
+    AddAgainJob::Input in =
+        pack({QStringLiteral("Pack/a"), QStringLiteral("Pack/b"), QStringLiteral("Pack/c")});
+    in.waitMs = 300;
+    m_server->renames = false;
+    const AddAgainJob::Outcome outcome = run(in);
+    QCOMPARE(outcome.error, QStringLiteral("a file's name was refused, so it stays stopped"));
+    QCOMPARE(outcome.hash, m_server->hash);
+    QTest::qWait(300);
+    QCOMPARE(m_server->startedAt, QList<double>());
+}
+
+// C9: Pack/01 is another torrent's, which is why this one's was renamed.
+void TestAddAgainJob::anothersFileUnderAFirstNameRemovesNothing()
+{
+    QTemporaryDir data;
+    QVERIFY(QDir(data.path()).mkpath(QStringLiteral("Pack")));
+    AddAgainJob::Input in =
+        pack({QStringLiteral("Pack/mine"), QStringLiteral("Pack/02"), QStringLiteral("Pack/03")});
+    for (const QString &name : m_server->names + QStringList{QStringLiteral("Pack/01")})
+        QVERIFY(QFile(data.filePath(name)).open(QIODevice::WriteOnly));
+    in.localPathFor = [&](const QString &) { return data.path(); };
+    const AddAgainJob::Outcome outcome = run(in);
+    QVERIFY(!outcome.ok);
+    QCOMPARE(m_server->calls, QStringList());
+    QCOMPARE(RemovedKeep::list().size(), 0);
 }
 
 QTEST_GUILESS_MAIN(TestAddAgainJob)

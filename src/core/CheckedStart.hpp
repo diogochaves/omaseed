@@ -68,6 +68,10 @@ public:
 
     explicit CheckedStart(QObject *parent = nullptr);
 
+    /// It was downloading, so what its files lack is its to fill. An error may read 0 % on
+    /// qBittorrent, whatever it had, so one that was whole once is taken as whole.
+    static bool wasDownloading(const Torrent &torrent);
+
     void setTorrents(TorrentModel *torrents) { m_torrents = torrents; }
     /// The server omaseed is on ("" for none, or one with no id: kept in memory only).
     void setServer(const QString &id);

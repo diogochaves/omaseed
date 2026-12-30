@@ -27,9 +27,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
+#include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QUrlQuery>
 
 #include <chrono>
@@ -310,6 +313,7 @@ private slots:
     void aRefusalNamesTheDownload();
     void addBackAddsItStoppedWhereItWas();
     void addAgainThatFailsIsAddedBack();
+    void addedAgainItStartsOnceItsFilesAreRead();
     void crossSeededPairRemovesOne();
     void aFileOfItsOwnBesideASharerIsRefused();
     void unseenCrossSeedGoesByThePaths();
@@ -803,6 +807,68 @@ void TestAppAgentRemove::addAgainThatFailsIsAddedBack()
         QStringLiteral("Single.bin added back · stopped"),
         8000);
     QVERIFY(m_app->removedKept().isEmpty());
+}
+
+// #410, C88 RU: its file was renamed, so qBittorrent finds nothing as it is added and reads 0 %
+// (research/410-names-already-there, sent.py). It is checked, and runs once that is over.
+void TestAppAgentRemove::addedAgainItStartsOnceItsFilesAreRead()
+{
+    const QString renamed = QStringLiteral("Renamed.bin");
+    m_qbt.items[kSingle].state = QStringLiteral("stalledUP");
+    m_qbt.items[kSingle].files = {{renamed, 50000}};
+    QList<double> startedAt;
+    QSet<QString> told;
+    m_server->setHandler([&](const Recorded &request, int) {
+        const QUrlQuery form(QString::fromUtf8(request.body));
+        QByteArray answer = m_qbt.answer(request);
+        if (request.target.startsWith("/api/v2/sync/maindata")) {
+            const QStringList now = m_qbt.items.keys();
+            QJsonArray gone;
+            for (const QString &hash : std::as_const(told)) {
+                if (!now.contains(hash))
+                    gone.append(hash);
+            }
+            told = QSet<QString>(now.cbegin(), now.cend());
+            if (!request.target.contains("rid=0")) {
+                QJsonObject body =
+                    QJsonDocument::fromJson(answer.mid(answer.indexOf("\r\n\r\n") + 4)).object();
+                body.insert(QStringLiteral("full_update"), false);
+                body.insert(QStringLiteral("torrents_removed"), gone);
+                answer = httpResponse(200, "OK", QJsonDocument(body).toJson());
+            }
+        }
+        if (!m_qbt.items.contains(kSingle))
+            return answer;
+        Item &item = m_qbt.items[kSingle];
+        if (request.target.startsWith("/api/v2/torrents/add")) {
+            item.files = {{QStringLiteral("Single.bin"), 50000}};
+            item.progress = 0;
+        } else if (request.target.startsWith("/api/v2/torrents/renameFile")) {
+            item.files = {{form.queryItemValue(QStringLiteral("newPath")), 50000}};
+        } else if (request.target.startsWith("/api/v2/torrents/recheck")) {
+            item.state = QStringLiteral("checkingDL");
+            QTimer::singleShot(400, m_server.get(), [&] {
+                Item &read = m_qbt.items[kSingle];
+                read.progress = read.files.constFirst().first == renamed ? 1 : 0;
+                read.state = QStringLiteral("stoppedUP");
+            });
+        } else if (request.target.startsWith("/api/v2/torrents/start")) {
+            startedAt << item.progress;
+            item.state = QStringLiteral("stalledUP");
+        }
+        return answer;
+    });
+    start();
+    QSignalSpy again(m_app.get(), &App::torrentAddedAgain);
+    m_app->addTorrentAgain(kSingle, false);
+    QTRY_COMPARE_WITH_TIMEOUT(again.count(), 1, 8000);
+    const QVariantMap outcome = again.constFirst().constFirst().toMap();
+    QVERIFY2(outcome.value(QStringLiteral("ok")).toBool(),
+             qPrintable(outcome.value(QStringLiteral("error")).toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(startedAt.size(), 1, 8000);
+    QCOMPARE(startedAt, QList<double>{1});
+    QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    m_app->engine()->stop();
 }
 
 // C56 RF4 (#345): one of a cross-seeded pair, its files present and seeded by the other: the

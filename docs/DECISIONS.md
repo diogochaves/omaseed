@@ -5174,3 +5174,10 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
   with renamed files that was whole is added without one, by an import and by an add again, and doesn't get
   it back after: it matters only for a file ticked later, which is then downloaded in the save path. Setting it
   again would move the files of one whose check reads short. One not whole keeps it only if its files are there.
+- **CN7** (completes CN5, C88 RU). An add again never starts a torrent itself. Once the server lists its files
+  under their names, `CheckedStart` rechecks it and starts it, renamed or not: whole before, at 100 %, else
+  "Checked 93 % in FOLDER · stays stopped"; downloading before, whatever the check reads. So a Pause Torrents
+  holds it, and a quit or a switch leaves it to be taken up there. The kept way back goes once that is written
+  down. One that was stopped is only rechecked. A name that never shows on the list, its rename failed on
+  disk, counts as refused. Where another file is seen under a name it would start from, and its own under the
+  new one, nothing is removed (C9).

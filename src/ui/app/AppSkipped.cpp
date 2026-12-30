@@ -4,6 +4,7 @@
 // the end of App.hpp.
 #include "ui/app/App.hpp"
 
+#include "core/CheckedStart.hpp"
 #include "core/Format.hpp"
 #include "core/LandingFiles.hpp"
 #include "core/ProblemLog.hpp"
@@ -475,6 +476,13 @@ void App::startAddAgain(QbtEngine *engine,
     input.server.engine = m_server.engine;
     input.leftovers = leftovers;
     input.localPathFor = [this](const QString &path) { return m_freeSpace.localPathFor(path); };
+    // C88 RU: whole before, it isn't to download over files that read short now.
+    const Torrent was = m_engine->torrents()->torrent(hash);
+    const bool fills = was.progress < 1 && CheckedStart::wasDownloading(was);
+    input.startOnceRead = [this, fills](const QString &added) {
+        m_checkedStart->add({added}, QString(), true, fills);
+        m_checkedStart->go({added});
+    };
     // What a program opened since the plan stays (C17 D3).
     input.remove = [](const QString &path) {
         if (!SkippedOnDisk::openFileHolders({path}).isEmpty())

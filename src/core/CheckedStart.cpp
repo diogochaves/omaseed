@@ -54,6 +54,11 @@ CheckedStart::CheckedStart(QObject *parent)
     : QObject(parent)
 {}
 
+bool CheckedStart::wasDownloading(const Torrent &torrent)
+{
+    return !torrent.completionOn.isValid() || (torrent.progress > 0 && torrent.progress < 1);
+}
+
 void CheckedStart::setPauseHold(PauseHold *hold)
 {
     m_hold = hold;
@@ -406,9 +411,13 @@ CheckedStart::Next CheckedStart::begin(const QString &hash, Item &item, const To
 CheckedStart::Next
 CheckedStart::follow(const QString &hash, Item &item, bool fullUpdate, double reading)
 {
+    // Removed: added again, it is another one's to start. Unless it is that add's own ("add it
+    // again"), which the list has a poll or two later.
     if (m_torrents->indexOfHash(hash) < 0)
-        return Next::Drop; // removed: added again, it is another one's to start
-    if (item.left)         // until its error is gone: started, or checked by the person
+        return item.stage == Stage::Sent && !item.restored && ++item.polls <= kLandingPolls
+                   ? Next::Wait
+                   : Next::Drop;
+    if (item.left) // until its error is gone: started, or checked by the person
         return TorrentModel::hidesStop(m_torrents->torrent(hash).status.phase) ? Next::Wait
                                                                                : Next::Drop;
     if (item.stage == Stage::Held || item.stage == Stage::Starting || item.stage == Stage::Cycling)
