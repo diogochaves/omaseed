@@ -840,11 +840,34 @@ MovePlan MovePlan::make(const Input &input)
     });
     plan.m_items = going + others;
 
+    // #426: files that several of the ones that go have are on the disk once. Only their lists
+    // tell which; past kSharedLists torrents none is asked for, and each counts whole.
+    constexpr int kSharedLists = 200;
+    QSet<QString> goingHashes;
+    for (const Item &item : std::as_const(going))
+        goingHashes.insert(item.hash);
+    int asked = 0;
+    for (const QStringList &group : std::as_const(shared.inside)) {
+        QStringList together;
+        for (const QString &hash : group) {
+            if (goingHashes.contains(hash))
+                together << hash;
+        }
+        asked += int(together.size());
+        if (together.size() < 2 || !input.readsContents || asked > kSharedLists)
+            continue;
+        for (const QString &hash : std::as_const(together)) {
+            if (!input.contents.contains(hash))
+                needFiles.insert(hash);
+        }
+    }
+    plan.countSharedOnce(input);
+
     QMap<QPair<QString, QString>, int> paths;
-    for (const Item &item : std::as_const(going)) {
-        plan.m_torrentBytes += item.bytes;
+    for (const Item &item : std::as_const(plan.m_items).first(going.size())) {
+        plan.m_torrentBytes += item.bytes - item.sharedBytes;
         if (const Torrent *torrent = byHash.value(item.hash)) {
-            plan.m_sizeOfTorrents += torrent->size;
+            plan.m_sizeOfTorrents += torrent->size - item.sharedFullBytes;
             plan.m_partial += torrent->completed < torrent->size ? 1 : 0;
         }
         ++paths[{item.from, item.to}];
@@ -931,6 +954,61 @@ MovePlan MovePlan::make(const Input &input)
     return plan;
 }
 
+void MovePlan::countSharedOnce(const Input &input)
+{
+    // A file counts with the first item that has it, at one place going to one place. Never less
+    // than is there: a file one of them has in part counts whole for the other, and a list that
+    // says more than the torrent's own count (read before a check, say) shares nothing.
+    QSet<QString> together;
+    for (const QStringList &group : std::as_const(m_sharedInside))
+        together.unite(QSet<QString>(group.cbegin(), group.cend()));
+    QSet<QString> onDisk;
+    QSet<QString> landing;
+    for (Item &item : m_items) {
+        const auto listed = input.contents.constFind(item.hash);
+        if (!together.contains(item.hash) || listed == input.contents.cend())
+            continue;
+        QHash<QString, qint64> whole;
+        QHash<QString, qint64> wanted;
+        qint64 wholeBytes = 0;
+        qint64 wantedBytes = 0;
+        for (const ContentFile &file : *listed) {
+            if (file.size <= 0 || (file.priority && *file.priority == 0))
+                continue; // a skipped file isn't in the torrent's counts
+            const QString key = FolderTree::join(item.from, norm(file.path)) + QChar(0x1f) +
+                                FolderTree::join(item.to, norm(file.path));
+            wanted.insert(key, file.size);
+            wantedBytes += file.size;
+            if (file.progress >= 1.0) {
+                whole.insert(key, file.size);
+                wholeBytes += file.size;
+            }
+        }
+        const auto count = [](const QHash<QString, qint64> &files, QSet<QString> &counted) {
+            qint64 bytes = 0;
+            for (auto it = files.cbegin(); it != files.cend(); ++it) {
+                if (counted.contains(it.key()))
+                    bytes += it.value();
+                else
+                    counted.insert(it.key());
+            }
+            return bytes;
+        };
+        if (wholeBytes <= item.bytes)
+            item.sharedBytes = count(whole, onDisk);
+        if (wantedBytes <= std::max(item.bytes, item.fullBytes))
+            item.sharedFullBytes = count(wanted, landing);
+    }
+}
+
+qint64 MovePlan::bytesOnDisk() const
+{
+    qint64 bytes = 0;
+    for (const Item &item : m_items)
+        bytes += item.bytes - item.sharedBytes;
+    return bytes;
+}
+
 void MovePlan::landingsFor(const Input &input)
 {
     // #325: what lands on each drive at full size. M5's room counts bytes on disk, what the
@@ -960,8 +1038,8 @@ void MovePlan::landingsFor(const Input &input)
         const QString key = known && !there.where.isEmpty() ? there.where : item.to;
         Landing &landing = by[key];
         landing.drive = key;
-        landing.bytes += item.bytes;
-        landing.fullBytes += std::max(item.bytes, item.fullBytes);
+        landing.bytes += item.bytes - item.sharedBytes;
+        landing.fullBytes += std::max(item.bytes, item.fullBytes) - item.sharedFullBytes;
         landing.growing += item.fullBytes > item.bytes ? 1 : 0;
         landing.hashes << item.hash;
         if (known)
@@ -1029,7 +1107,7 @@ void MovePlan::roomForEach(const Input &input)
             continue;
         }
         Drive &drive = drives[name];
-        drive.bytes += item.bytes;
+        drive.bytes += item.bytes - item.sharedBytes;
         drive.free = drive.free < 0 ? there.bytesFree : std::min(drive.free, there.bytesFree);
         drive.local = drive.local || there.source == FreeSpaceProbe::Source::Local;
         drive.server = there.source == FreeSpaceProbe::Source::Server;

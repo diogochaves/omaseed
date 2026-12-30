@@ -544,6 +544,42 @@ private slots:
         QCOMPARE(paused.count(), 1);
     }
 
+    // #426: what a torrent shares with one that went before it needs no room again.
+    void aSharedFileNeedsItsRoomOnce()
+    {
+        // t1 is a file of t2, a pack: 100 of its 200 MiB.
+        const QString pack = kRoot + QStringLiteral("/t2");
+        m_library.add(1, 100 * kMiB, pack);
+        m_library.add(2, 200 * kMiB);
+        poll();
+        MovePlan::Input in;
+        in.torrents = m_library.torrents();
+        in.root = kRoot;
+        in.newPath = kTo;
+        const auto file = [](const QString &path) {
+            omaseed::core::ContentFile one;
+            one.path = path;
+            one.size = 100 * kMiB;
+            one.progress = 1.0;
+            return one;
+        };
+        in.contents.insert(hashOf(1), {file(QStringLiteral("t1"))});
+        in.contents.insert(hashOf(2),
+                           {file(QStringLiteral("t2/t1")), file(QStringLiteral("t2/other"))});
+        const MovePlan shared = MovePlan::make(in);
+        QCOMPARE(shared.item(hashOf(2))->sharedBytes, 100 * kMiB);
+
+        qint64 free = 10LL * 1024 * kMiB;
+        m_job->setLowDiskThreshold(2LL * 1024 * kMiB);
+        m_job->setRoomProbe([&free](const QString &) { return free; });
+        m_job->start(shared, QStringLiteral("home"));
+        m_library.land(1, kTo + QStringLiteral("/t2"));
+        free = 2LL * 1024 * kMiB + 150 * kMiB; // short of 200, enough for the other 100
+        poll();
+        QCOMPARE(m_sent.size(), 2);
+        QCOMPARE(m_job->pauseReason(), MoveJob::PauseReason::None);
+    }
+
     /// Two drives this machine reads, /drive/a and /drive/b, with this much free on each.
     static FreeSpaceProbe twoDrives(const qint64 *a, const qint64 *b)
     {

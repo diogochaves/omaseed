@@ -126,6 +126,7 @@ public:
         QString from;
         QString to;
         qint64 bytes = 0;
+        qint64 sharedBytes = 0; ///< of `bytes`, files one before it has too (#426)
         /// #388: it moves within its own drive, so it needs no room; and the drive it goes to
         /// (MovePlan::Item::drive, "" unknown).
         bool rename = false;

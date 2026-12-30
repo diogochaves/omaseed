@@ -664,6 +664,7 @@ Sheet {
     // #28: who else uses these files, and whether they move too.
     SharedDataLine {
         mode: "move"
+        moving: sharedChoice.choice === 0
         selectionCount: root.hashes.length
         shared: root._sharedAsked
         visible: root.asking

@@ -107,7 +107,7 @@
 <context>
     <name>App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="+147"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="+148"/>
         <source>%n can&apos;t be added: %1 reads no v2-only torrent, nor a hybrid whose padding repeats a name</source>
         <translation>
             <numerusform>%n can&apos;t be added: %1 reads no v2-only torrent, nor a hybrid whose padding repeats a name</numerusform>
@@ -187,7 +187,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+618"/>
+        <location line="+129"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
             <numerusform>%n wasn&apos;t sent: Transmission can&apos;t add it (v2-only or a hybrid whose padding repeats a name): %1.</numerusform>
@@ -243,7 +243,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="+5646"/>
+        <location filename="../src/ui/app/App.cpp" line="+5633"/>
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>
@@ -319,7 +319,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+382"/>
+        <location line="+24"/>
         <source>%1 · %n torrents in your library ▾</source>
         <translation>
             <numerusform>%1 · %n torrent in your library ▾</numerusform>
@@ -338,7 +338,7 @@
 <context>
     <name>DeleteConfirm</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/DeleteConfirm.qml" line="+203"/>
+        <location filename="../src/ui/qml/Views/DeleteConfirm.qml" line="+218"/>
         <source>%1 and %n more keep their own files</source>
         <translation>
             <numerusform>%1 and %n more keep their own files</numerusform>
@@ -1159,7 +1159,7 @@
 <context>
     <name>MoveSheet</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/MoveSheet.qml" line="+450"/>
+        <location filename="../src/ui/qml/Views/MoveSheet.qml" line="+469"/>
         <source>%n places</source>
         <translation>
             <numerusform>%n place</numerusform>
@@ -1482,7 +1482,15 @@
 <context>
     <name>SharedDataLine</name>
     <message numerus="yes">
-        <location filename="../src/ui/qml/Views/SharedDataLine.qml" line="+35"/>
+        <location filename="../src/ui/qml/Views/SharedDataLine.qml" line="+45"/>
+        <source>Its files are also seeded by %n torrents, which move too.</source>
+        <translation>
+            <numerusform>Its files are also seeded by %n torrent, which moves too.</numerusform>
+            <numerusform>Its files are also seeded by %n torrents, which move too.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
         <source>Its files are also seeded by %n torrents that aren&apos;t moving.</source>
         <translation>
             <numerusform>Its files are also seeded by %n torrent that isn&apos;t moving.</numerusform>
@@ -1528,7 +1536,7 @@
 <context>
     <name>omaseed::app::AgentDo</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/AgentDo.cpp" line="+2293"/>
+        <location filename="../src/ui/app/AgentDo.cpp" line="+2323"/>
         <source>found %1 of %n files</source>
         <translation>
             <numerusform>found %1 of %n file</numerusform>
@@ -1548,9 +1556,9 @@
 <context>
     <name>omaseed::app::App</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/App.cpp" line="-4735"/>
-        <location line="+1505"/>
-        <location line="+35"/>
+        <location filename="../src/ui/app/App.cpp" line="-4718"/>
+        <location line="+1508"/>
+        <location line="+37"/>
         <location line="+33"/>
         <location filename="../src/ui/app/AppServers.cpp" line="+419"/>
         <source>%n torrents</source>
@@ -1568,7 +1576,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1889"/>
+        <location line="+1867"/>
         <source>ratio 1.00 · %n days</source>
         <translation>
             <numerusform>ratio 1.00 · %n day</numerusform>
@@ -1608,7 +1616,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-965"/>
+        <location filename="../src/ui/app/AppTorrentsBackup.cpp" line="-991"/>
         <source>%n torrents with their folders, labels, limits and renames, in one private file.</source>
         <translation>
             <numerusform>%n torrent with its folder, labels, limits and renames, in one private file.</numerusform>
@@ -1632,7 +1640,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+742"/>
+        <location line="+759"/>
         <source>Import %n torrents into %1</source>
         <translation>
             <numerusform>Import %n torrent into %1</numerusform>
@@ -1640,7 +1648,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+68"/>
+        <location line="+77"/>
         <source>%n save paths don&apos;t start with %1 and are kept as they are</source>
         <translation>
             <numerusform>%n save path doesn&apos;t start with %1 and is kept as it is</numerusform>
@@ -1648,7 +1656,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/app/AppChecked.cpp" line="+349"/>
+        <location filename="../src/ui/app/AppChecked.cpp" line="+360"/>
         <source>%n torrents omaseed had stopped stay stopped</source>
         <translation>
             <numerusform>%n torrent omaseed had stopped stays stopped</numerusform>
@@ -1659,7 +1667,7 @@
 <context>
     <name>omaseed::app::MoveController</name>
     <message numerus="yes">
-        <location filename="../src/ui/app/MoveControllerSheet.cpp" line="+369"/>
+        <location filename="../src/ui/app/MoveControllerSheet.cpp" line="+374"/>
         <source>%1 and %n more</source>
         <translation>
             <numerusform>%1 and %n more</numerusform>

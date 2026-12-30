@@ -25,6 +25,8 @@ Rectangle {
     property int selectionCount: 1
     /// "delete" or "move": the verb in the first line.
     property string mode: "delete"
+    /// A move: the sharers are picked to move too ("move both").
+    property bool moving: false
 
     /// `App.sharedElsewhere()`'s answer, for a delete.
     property var elsewhere: ({})
@@ -39,12 +41,17 @@ Rectangle {
     function _headline(): string {
         const count = root._outside.length;
         if (root.selectionCount === 1) {
+            if (root.mode === "move" && root.moving)
+                return qsTr("Its files are also seeded by %n torrents, which move too.", "", count);
             if (root.mode === "move")
                 return qsTr("Its files are also seeded by %n torrents that aren't moving.", "", count);
             return qsTr("Its files are also seeded by %n torrents you're not deleting.", "", count);
         }
         const torrents = qsTr("%n torrents", "", count);
         const who = qsTr("%n of them share", "", root._sharing.length);
+        if (root.mode === "move" && root.moving)
+            return qsTr("%1 files with %2 that %3 too.").arg(who).arg(torrents).arg(count === 1 ? qsTr("moves") : qsTr(
+                                                                                                      "move"));
         if (root.mode === "move")
             return qsTr("%1 files with %2 that %3 moving.").arg(who).arg(torrents).arg(count === 1
                                                                                        ? qsTr("isn't") :

@@ -295,6 +295,8 @@ MoveJob::planJson(const MovePlan &plan, bool carryLoose, qint64 looseBytes, cons
                               ? QStringLiteral("leftOut")
                               : kindKey(item.kind)},
                          {QStringLiteral("why"), item.why}};
+        if (item.sharedBytes > 0)
+            json.insert(QStringLiteral("sharedBytes"), item.sharedBytes);
         if (item.autoTmm)
             json.insert(QStringLiteral("autoTmm"), true);
         if (item.rename)
@@ -376,6 +378,7 @@ void MoveJob::startPlan(const QJsonObject &plan)
         entry.from = item.value(QStringLiteral("from")).toString();
         entry.to = item.value(QStringLiteral("to")).toString();
         entry.bytes = item.value(QStringLiteral("bytes")).toInteger();
+        entry.sharedBytes = item.value(QStringLiteral("sharedBytes")).toInteger();
         entry.why = item.value(QStringLiteral("why")).toString();
         entry.found = item.value(QStringLiteral("found")).toString();
         entry.autoTmm = item.value(QStringLiteral("autoTmm")).toBool();
@@ -814,7 +817,14 @@ qint64 MoveJob::freeAfter(const Entry &entry, bool *known) const
         // What is written already is no longer in `free`.
         pending += other.bytes - std::max<qint64>(0, liveBytes(other.hash));
     }
-    return free - pending - entry.bytes;
+    // #426: what it shares with those before it is there with them, once each of them went.
+    const bool shares =
+        entry.sharedBytes > 0 &&
+        std::all_of(m_entries.cbegin(), m_entries.cend(), [&entry](const Entry &other) {
+            return &other >= &entry || other.step == Step::Moved ||
+                   ::omaseed::core::withServer(other.step);
+        });
+    return free - pending - entry.bytes + (shares ? entry.sharedBytes : 0);
 }
 
 void MoveJob::pump()
@@ -2214,6 +2224,8 @@ QJsonObject MoveJob::toJson() const
                          {QStringLiteral("bytes"), entry.bytes},
                          {QStringLiteral("step"), keyOf(entry.step)},
                          {QStringLiteral("sends"), entry.sends}};
+        if (entry.sharedBytes > 0)
+            json.insert(QStringLiteral("sharedBytes"), entry.sharedBytes);
         if (entry.autoTmm)
             json.insert(QStringLiteral("autoTmm"), true);
         if (entry.wasRunning)
@@ -2333,6 +2345,7 @@ bool MoveJob::fromJson(const QJsonObject &json)
         entry.from = item.value(QStringLiteral("from")).toString();
         entry.to = item.value(QStringLiteral("to")).toString();
         entry.bytes = item.value(QStringLiteral("bytes")).toInteger();
+        entry.sharedBytes = item.value(QStringLiteral("sharedBytes")).toInteger();
         entry.step = valueOf(item.value(QStringLiteral("step")), Step::Waiting);
         entry.sends = item.value(QStringLiteral("sends")).toInt();
         entry.reason = item.value(QStringLiteral("reason")).toString();

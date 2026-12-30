@@ -27,6 +27,9 @@ before it will tag a release.
   back in the window is as before. (#417)
 - After a clean import into qBittorrent, a pack with a renamed file and a skipped one said "A file kept its old name". It no
   longer does. One logged before this version goes with "dismiss" or when qBittorrent restarts. (#425)
+- Moving torrents that share files counted those files once for each torrent, so a move that fits could be refused for
+  no room. They now count once, and the line about the other torrents says they move too when you pick "move
+  both". (#426)
 
 ## v0.31.0 — 2026-12-30
 

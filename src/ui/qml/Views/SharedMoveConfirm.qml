@@ -200,6 +200,7 @@ Connections {
 
 SharedDataLine {
     mode: "move"
+    moving: sharedChoice.choice === 0
     selectionCount: root.hashes.length
     shared: root._shared
 }

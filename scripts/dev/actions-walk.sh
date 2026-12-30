@@ -1287,6 +1287,7 @@ expect "$BIG is back, complete" "$BIGH" "t is not None and t['progress'] == 1" 1
 table_on "twin"
 keys m
 keys ctrl+a -t /tmp/pair
+expect_text "the shared file counts once (#426)" "2 torrents · 2.00 GB on disk"
 shot "Move…: /tmp/pair; the yellow line names $BIG; move both picked; the button reads move 2." sheet
 keys Return
 expect "the twin is in /tmp/pair" "$TWIN" "t['save_path'] == '/tmp/pair' and t['state'] != 'moving'" 120

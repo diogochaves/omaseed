@@ -2083,9 +2083,7 @@ QVariantMap MoveController::selectionWords(const MovePlan &plan, const QJsonObje
     out.insert(QStringLiteral("title"),
                back ? tr("Move %1 back").arg(title) : tr("Move %1").arg(title));
     {
-        qint64 onDisk = 0;
-        for (const MovePlan::Item &item : plan.items())
-            onDisk += item.bytes;
+        const qint64 onDisk = plan.bytesOnDisk();
         QStringList parts;
         if (back) {
             const QDateTime at = QDateTime::fromString(

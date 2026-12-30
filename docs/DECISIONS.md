@@ -5329,3 +5329,10 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   - The names are those qBittorrent took from omaseed in this session. The lines so told apart are kept with the
     dismissed ones, for the next start. A rename made in another app can still be told as failed.
   - Waiting before the priorities was the other way: 1.5 s or more for each such torrent of an import.
+- **SC1** (#426; assumed; completes C15 M5, C56 RF7). Files that torrents moving together share count once in the move sheet's size,
+  its room and what lands on each drive. Only their file lists tell which, so the plan waits for the lists of
+  those that share, up to 200 torrents; past that, or with a list the server didn't give, each counts whole.
+  - Never less than is there: a file one of them has in part counts for both, and a skipped file, or a list that says more
+    than the torrent has, takes nothing off.
+  - The job's own look at the room does the same once those before it went. Its "N of M" still counts each torrent's
+    own size, and so do a folder's figures in the rail.

@@ -489,6 +489,72 @@ private slots:
         QCOMPARE(plan.toMove(), QStringList({rest.hash}));
     }
 
+    // #426: a file that torrents moving together share is on the disk once.
+    void aSharedFileCountsOnce()
+    {
+        const QString films = m_archive + QStringLiteral("/films");
+        const Torrent a = torrent(QStringLiteral("Film.mkv"), films, 60 * kGiB);
+        const Torrent b = torrent(QStringLiteral("Film.mkv"), films, 60 * kGiB);
+        MovePlan::Input in = selection({a, b}, {a.hash, b.hash}, m_fast, MovePlan::Rule::OneFolder);
+        // Until the lists are in, both count whole, and the lists are asked for.
+        MovePlan plan = MovePlan::make(in);
+        QCOMPARE(plan.needFiles().size(), 2);
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::NoRoom);
+        for (const Torrent &one : {a, b})
+            in.contents.insert(one.hash, listOf({{QStringLiteral("Film.mkv"), 60 * kGiB}}));
+        plan = MovePlan::make(in);
+        QVERIFY(plan.needFiles().isEmpty());
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::None);
+        QCOMPARE(plan.bytesOnDisk(), 60 * kGiB);
+        QCOMPARE(plan.torrentBytes(), 60 * kGiB);
+        QCOMPARE(plan.bytesFreeAfter(), 40 * kGiB);
+        QCOMPARE(plan.landings().constFirst().bytes, 60 * kGiB);
+        QCOMPARE(plan.landings().constFirst().fullBytes, 60 * kGiB);
+
+        // A folder's move counts them so too.
+        in = input({a, b}, m_fast + QStringLiteral("/films"));
+        in.root = films;
+        for (const Torrent &one : {a, b})
+            in.contents.insert(one.hash, listOf({{QStringLiteral("Film.mkv"), 60 * kGiB}}));
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.torrentBytes(), 60 * kGiB);
+        QCOMPARE(plan.bytesToMove(), 60 * kGiB);
+        QCOMPARE(plan.blocker(), MovePlan::Blocker::None);
+    }
+
+    // #426: what only one of them has, has in part or skips always counts.
+    void aPartlySharedPackNeverCountsLess()
+    {
+        const QString shows = m_archive + QStringLiteral("/shows");
+        const Torrent a = torrent(QStringLiteral("Pack"), shows, 30 * kGiB);
+        const Torrent b = torrent(QStringLiteral("Pack"), shows, 25 * kGiB, {}, 40 * kGiB);
+        MovePlan::Input in = selection({a, b}, {a.hash, b.hash}, m_fast, MovePlan::Rule::OneFolder);
+        const QString one = QStringLiteral("Pack/1.mkv");
+        const QString two = QStringLiteral("Pack/2.mkv");
+        in.contents.insert(a.hash, listOf({{one, 10 * kGiB}, {two, 20 * kGiB}}));
+        QList<ContentFile> files =
+            listOf({{one, 10 * kGiB}, {two, 20 * kGiB}, {QStringLiteral("Pack/3.mkv"), 10 * kGiB}});
+        files[1].progress = 0.75; // 15 of its 20 GiB
+        files[2].progress = 0.0;
+        in.contents.insert(b.hash, files);
+        MovePlan plan = MovePlan::make(in);
+        // 1.mkv once; 2.mkv whole for one and its 15 GiB for the other.
+        QCOMPARE(plan.torrentBytes(), 45 * kGiB);
+        // Grown: 1 and 2 once, and 3.
+        QCOMPARE(plan.landings().constFirst().fullBytes, 40 * kGiB);
+
+        // A skipped file isn't in its torrent's count, so nothing is taken off for it.
+        files[0].priority = 0;
+        in.contents.insert(b.hash, files);
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.torrentBytes(), 55 * kGiB);
+
+        // A list that says more than the torrent has (read before a recheck) shares nothing.
+        in.contents.insert(b.hash, listOf({{one, 10 * kGiB}, {two, 20 * kGiB}}));
+        plan = MovePlan::make(in);
+        QCOMPARE(plan.torrentBytes(), 55 * kGiB);
+    }
+
     void sharedDataMovesTogether()
     {
         const QString games = m_archive + QStringLiteral("/games");

@@ -152,6 +152,10 @@ public:
         /// #325: what it takes once it lands and finishes there: its size when that is more
         /// than what it has on disk (an incomplete torrent grows where it goes).
         qint64 fullBytes = 0;
+        /// #426: of `bytes` and of `fullBytes`, what an item before this one counts already: files
+        /// both have, which are on the disk once. 0 where the file lists don't show it.
+        qint64 sharedBytes = 0;
+        qint64 sharedFullBytes = 0;
         /// #388: it moves within its own drive, a rename; and the drive it goes to, by its
         /// mount point here ("" where this machine can't read it).
         bool rename = false;
@@ -212,8 +216,9 @@ public:
         /// another path; null while it isn't read: by text alone.
         SharedData::PlaceOf placeOf;
         /// DECISIONS C61 FT1: file lists with sizes and progress, by hash: those of complete
-        /// torrents with something at their target. Those the plan needed and didn't get are
-        /// in needFiles() too (the same fetch fills both).
+        /// torrents with something at their target, and those that share data and move together
+        /// (#426). Those the plan needed and didn't get are in needFiles() too (the same fetch
+        /// fills both).
         QHash<QString, QList<ContentFile>> contents;
         /// False when no list can be read (no client: a demo, a test): a candidate is then
         /// left out in today's words instead of waiting for its list.
@@ -288,6 +293,8 @@ public:
     Check room() const { return m_room; }
     qint64 bytesToMove() const { return m_bytesToMove; } ///< torrents and loose files
     qint64 torrentBytes() const { return m_torrentBytes; }
+    /// What every item() has on disk, moving or not, a file several of them have once (#426).
+    qint64 bytesOnDisk() const;
     /// Their size, for "1.64 TB in the torrents".
     qint64 sizeOfTorrents() const { return m_sizeOfTorrents; }
     /// Torrents with less on disk than their size.
@@ -365,6 +372,7 @@ public:
 
 private:
     QStringList hashesOf(Item::Kind kind) const;
+    void countSharedOnce(const Input &input);
     void roomForEach(const Input &input);
     void landingsFor(const Input &input);
 
