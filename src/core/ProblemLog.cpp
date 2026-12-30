@@ -9,6 +9,7 @@
 #include <QDebug>
 
 #include <algorithm>
+#include <cstdlib>
 #include <optional>
 #include <utility>
 
@@ -71,6 +72,10 @@ QString folderOf(const QString &path)
     const qsizetype slash = p.lastIndexOf(QLatin1Char('/'));
     return slash > 0 ? p.left(slash) : QString();
 }
+
+/// A rename done twice is logged within a refresh of qBittorrent's (1.5 s as it comes) of the one
+/// that worked; the server's clock and this one may be apart by a little too (C96 RT1).
+constexpr qint64 kDoubledSeconds = 10;
 
 /// What dismissed() puts before the key of a rename done twice.
 const QLatin1String kDoubled("renamed ");
@@ -638,22 +643,29 @@ bool ProblemLog::isDoubled(const Line &line, const QStringList &hashes) const
         return false;
     if (m_doubled.contains(line.key))
         return true;
-    return std::any_of(hashes.cbegin(), hashes.cend(), [&](const QString &hash) {
-        const QSet<QString> given = m_given.value(hash.toLower());
-        return std::any_of(given.cbegin(), given.cend(), [&line](const QString &name) {
-            return SharedData::isUnder(line.parsed.torrentFile, name); // a folder's, its files
-        });
-    });
+    // Later, qBittorrent renames the file itself (its .!qB ending off, the folder of unwanted
+    // files), to the name it has: one of those that fails is told.
+    if (!line.parsed.systemMessage.contains(QLatin1String("File exists"), Qt::CaseInsensitive))
+        return false;
+    for (const QString &hash : hashes) {
+        const QHash<QString, QDateTime> given = m_given.value(hash.toLower());
+        for (auto it = given.cbegin(); it != given.cend(); ++it) {
+            if (SharedData::isUnder(line.parsed.torrentFile, it.key()) && // a folder's, its files
+                std::abs(it.value().secsTo(line.at)) <= kDoubledSeconds)
+                return true;
+        }
+    }
+    return false;
 }
 
 void ProblemLog::noteRenameTaken(const QString &hash, const QString &from, const QString &to)
 {
-    QSet<QString> &given = m_given[hash.toLower()];
+    QHash<QString, QDateTime> &given = m_given[hash.toLower()];
     // Asked for another name: a failure that names it by this one is that rename's.
-    given.removeIf([&from](const QString &name) {
-        return SharedData::isUnder(name, from) || SharedData::isUnder(from, name);
+    given.removeIf([&from](const auto &name) {
+        return SharedData::isUnder(name.key(), from) || SharedData::isUnder(from, name.key());
     });
-    given.insert(to);
+    given.insert(to, QDateTime::currentDateTimeUtc());
 }
 
 bool ProblemLog::failureTouched() const

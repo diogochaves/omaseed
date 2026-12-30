@@ -5336,7 +5336,12 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
 - **RT1** (#425; assumed; completes docs/32 F2). For up to one refresh after a rename (1.5 s as it comes) qBittorrent still
   has the file's old place, and a change of file priorities then has it rename the file again. That one fails, "File
   exists", and the log names the file by its new name (`scripts/dev/research/425-renamed-twice`). A failed rename
-  whose file has a name omaseed's own rename gave it isn't told. One that did fail names the file by its old name.
+  isn't told when its reason is "File exists", its file has a name omaseed's own rename gave it, and it was logged within
+  10 seconds of that one.
+  - Those limits matter: later qBittorrent renames files itself to the name it lists (`.!qB` off a whole file, the folder of
+    unwanted files), and one of those that fails is logged the same way. It is told.
+  - A qBittorrent whose clock is further off, or that writes its reasons in another language, still has the second
+    rename told as failed.
   - The names are those qBittorrent took from omaseed in this session. The lines so told apart are kept with the
     dismissed ones, for the next start. A rename made in another app can still be told as failed.
   - Waiting before the priorities was the other way: 1.5 s or more for each such torrent of an import.

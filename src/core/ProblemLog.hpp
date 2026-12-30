@@ -127,7 +127,8 @@ public:
     /// #425: qBittorrent took a rename of a file or folder of `hash`. For a second or so after, a
     /// change of file priorities makes it ask for the same rename again, and its log then says
     /// that one failed, naming the file by its new name (research/425-renamed-twice). A failure
-    /// line that names a file so is no failure. The engine's renameTaken() calls it.
+    /// "File exists" that names a file so, seconds later, is no failure. The engine's
+    /// renameTaken() calls it.
     void noteRenameTaken(const QString &hash, const QString &from, const QString &to);
     /// D2: omaseed asked qBittorrent to delete `hashes` with their files. Call it before the
     /// request: the torrents' names are taken from the model now, while they are still there.
@@ -320,9 +321,10 @@ private:
     QList<ReadNow> m_readNowInFlight; ///< waiting for the read on its way
     QSet<QString> m_settled;          ///< lineKey()s of failures seen fixed, this session
     QSet<QString> m_doubled; ///< lineKey()s of renames done twice (#425), kept as dismissals
-    QHash<QString, QSet<QString>> m_given; ///< by hash, the names omaseed's renames gave (#425)
-    QSet<QString> m_candidates;       ///< hashes some failure line is about: their changes matter
-    QSet<QString> m_renameStanding;   ///< hashes with a rename failure not yet seen fixed
+    /// By hash, the names omaseed's renames gave, and when (#425).
+    QHash<QString, QHash<QString, QDateTime>> m_given;
+    QSet<QString> m_candidates;     ///< hashes some failure line is about: their changes matter
+    QSet<QString> m_renameStanding; ///< hashes with a rename failure not yet seen fixed
     QHash<QString, QStringList> m_files; ///< torrents/files paths, by hash
     QSet<QString> m_filesAsked;          ///< torrents/files on its way, by hash
     /// Hashes omaseed asked to rename this session, and the first read after it asked.
