@@ -1,6 +1,8 @@
 #include "core/SkippedJobs.hpp"
 
+#include "core/CheckedStart.hpp"
 #include "core/Format.hpp"
+#include "core/TorrentModel.hpp"
 
 #include <QDebug>
 #include <QSet>
@@ -52,16 +54,23 @@ void FreeSkippedJob::start(const Input &input)
     Q_EMIT step(QStringLiteral("stopping"));
     log(QStringLiteral("stopping %1").arg(m_input.name));
     m_changed = true;
+    if (!m_input.checks.isNull()) { // written before the stop is sent
+        m_server = m_input.checks->server();
+        m_input.checks->borrow(m_input.hash, !m_input.stoppedUnder);
+    }
     m_client->stop({m_input.hash})->then(this, [this](const Result<Done> &r) {
         if (switched())
             return;
         if (r.isError()) {
             const QString error = tr("couldn't stop it: %1").arg(r.error().toString());
             // With no answer it may have been stopped all the same.
-            if (r.error().httpStatus() == 0)
+            if (r.error().httpStatus() == 0) {
                 giveUp(error);
-            else
-                finish(error);
+                return;
+            }
+            if (!m_input.checks.isNull())
+                m_input.checks->borrowRefused(m_input.hash);
+            finish(error);
             return;
         }
         waitStopped(0);
@@ -74,9 +83,11 @@ bool FreeSkippedJob::switched()
         return false;
     QString why = m_outcome.deleted == 0 ? tr("the server was switched, so nothing was deleted")
                                          : tr("the server was switched before it was done");
-    if (m_changed)
-        why += m_input.running ? tr("; it may have been left stopped there")
-                               : tr("; it may have been left running there");
+    if (m_changed && !m_input.running)
+        why += tr("; it may have been left running there");
+    else if (m_changed && !m_input.checks.isNull() &&
+             m_input.checks->startsBackOn(m_server, m_input.hash))
+        why += tr("; it starts again when omaseed is back on that server");
     finish(why);
     return true;
 }
@@ -188,7 +199,9 @@ void FreeSkippedJob::readAndDelete()
                         return i.verdict == FreeItem::Verdict::Open &&
                                i.openBy.contains(QLatin1String("qbittorrent"), Qt::CaseInsensitive);
                     });
-                if (heldByQbt && !m_cycled) {
+                // Not while a pause holds: they stay, named.
+                const bool paused = !m_input.checks.isNull() && m_input.checks->held();
+                if (heldByQbt && !m_cycled && !paused) {
                     m_cycled = true;
                     m_changed = true;
                     log(QStringLiteral("%1: qBittorrent still holds its skipped files; starting "
@@ -201,6 +214,8 @@ void FreeSkippedJob::readAndDelete()
                     return;
                 }
                 Q_EMIT step(QStringLiteral("deleting"));
+                if (m_plan.recheck && m_input.running && !m_input.checks.isNull())
+                    m_input.checks->borrowedLosesPieces(m_input.hash);
                 bool piecesWent = false;
                 for (const FreeItem &item : std::as_const(m_plan.items)) {
                     if (item.verdict != FreeItem::Verdict::Delete) {
@@ -233,17 +248,13 @@ void FreeSkippedJob::startAgain()
         recheck();
         return;
     }
-    Q_EMIT step(QStringLiteral("starting"));
-    m_client->start({m_input.hash})->then(this, [this](const Result<Done> &r) {
-        if (switched())
-            return;
-        if (r.isError()) {
-            finish(tr("couldn't start it again: %1").arg(r.error().toString()));
+    startTorrent(QString(), [this](bool started) {
+        if (!started && m_plan.recheck && !m_input.checks.isNull() &&
+            m_input.checks->waits(m_input.hash)) { // checked there, before its start
+            m_outcome.rechecked = true;
+            finish();
             return;
         }
-        m_outcome.started = true;
-        m_changed = false;
-        log(QStringLiteral("started %1 again").arg(m_input.name));
         recheck();
     });
 }
@@ -254,17 +265,34 @@ void FreeSkippedJob::giveUp(const QString &error)
         finish(error);
         return;
     }
+    startTorrent(error, [this, error](bool) { finish(error); });
+}
+
+void FreeSkippedJob::startTorrent(const QString &before, const std::function<void(bool)> &then)
+{
+    if (!m_input.checks.isNull() &&
+        m_input.checks->giveBack(m_input.hash) != CheckedStart::Start::Now) {
+        m_changed = false;
+        log(QStringLiteral("%1 isn't started now").arg(m_input.name));
+        then(false);
+        return;
+    }
     Q_EMIT step(QStringLiteral("starting"));
-    m_client->start({m_input.hash})->then(this, [this, error](const Result<Done> &r) {
+    m_client->start({m_input.hash})->then(this, [this, before, then](const Result<Done> &r) {
         if (switched())
             return;
+        if (!m_input.checks.isNull())
+            m_input.checks->onStartResult({m_input.hash}, r.isError() ? r.error() : ApiError());
         if (r.isError()) {
-            finish(tr("%1; couldn't start it again: %2").arg(error, r.error().toString()));
+            const QString why = r.error().toString();
+            finish(before.isEmpty() ? tr("couldn't start it again: %1").arg(why)
+                                    : tr("%1; couldn't start it again: %2").arg(before, why));
             return;
         }
         m_outcome.started = true;
+        m_changed = false;
         log(QStringLiteral("started %1 again").arg(m_input.name));
-        finish(error);
+        then(true);
     });
 }
 

@@ -7,8 +7,10 @@
 // the sheet opened, or opened by a player, stays), delete those SkippedOnDisk::plan() says go,
 // start it again if it was running, and recheck only when a file holding downloaded pieces
 // went on a v1-only torrent. In error it writes nothing and isn't stopped here: its recheck stops
-// it (Input::recheck). Never a recheck on a hybrid (#115) or a v2-only torrent (C29, #182): such
-// files stay there.
+// it (Input::recheck). A Pause Torrents pressed meanwhile keeps it stopped until its resume, a
+// person's stop for good, and one whose server is left starts when that server is back
+// (Input::checks; DECISIONS C96 PT3, PT5). Never a recheck on a hybrid (#115) or a v2-only torrent
+// (C29, #182): such files stay there.
 //
 // It talks to the server through EngineClient. Adding a hybrid or a v2-only torrent again
 // (C29), which frees what this can't, is qBittorrent's: engines/qbt/AddAgainJob.
@@ -30,6 +32,8 @@
 
 namespace omaseed::core {
 
+class CheckedStart;
+
 class FreeSkippedJob : public QObject
 {
     Q_OBJECT
@@ -42,6 +46,10 @@ public:
         QString hash;
         QString name;
         bool running = false; ///< started before: stopped first, started after
+        /// Under a check, and stopped but for that (TorrentModel::stoppedUnder): not started after.
+        bool stoppedUnder = false;
+        /// Keeps that it is to be started, and says whether it may be. Without it, it always is.
+        QPointer<CheckedStart> checks;
         HashVersion version = HashVersion::V1;
         qint64 torrentSize = 0;
         SkippedOnDisk::LocalPathOf localPathOf;
@@ -91,6 +99,9 @@ private:
     void waitStartedThenStop(int waited);
     void readAndDelete();
     void startAgain();
+    /// Starts it, or leaves that to Input::checks; `then` with true once it was started, false when
+    /// it wasn't to be now. Its start refused, the job ends: `before`, and why.
+    void startTorrent(const QString &before, const std::function<void(bool started)> &then);
     /// Ends it with `error`, the torrent started again if it was stopped for this (#389).
     void giveUp(const QString &error);
     void recheck();
@@ -98,6 +109,7 @@ private:
 
     QPointer<EngineClient> m_client;
     Input m_input;
+    QString m_server; ///< Input::checks' then
     Outcome m_outcome;
     FreePlan m_plan;
     FilePlaces m_places;    ///< where the library's folders are, read with m_placed at stake

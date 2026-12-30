@@ -210,7 +210,7 @@ private slots:
     {
         point();
         read(QStringLiteral("checkingDL"), 0.9);
-        m_checks->drop({kHash});
+        m_checks->leave({kHash});
         read(QStringLiteral("stoppedUP"), 1);
         QVERIFY(m_asked.isEmpty());
 
@@ -236,6 +236,113 @@ private slots:
         m_pause->setStore({});
         poll();
         QCOMPARE(m_asked, QStringList{QStringLiteral("start")});
+    }
+
+    // DECISIONS C96 PT1 (#420): held, with no check of its own, and stopped by a person.
+    void aPersonsStopLeavesTheHold()
+    {
+        hold();
+        m_checks->leave({kHash});
+        QVERIFY(!m_pause->held());
+    }
+
+    // DECISIONS C96 PT3 (#420): "Free the space…" gives it back during a pause.
+    void aBorrowedOneWaitsForThePause()
+    {
+        m_rows[kHash] = {QStringLiteral("stoppedUP")};
+        for (const bool pieces : {false, true}) {
+            m_checks->borrow(kHash, true);
+            if (pieces)
+                m_checks->borrowedLosesPieces(kHash);
+            QCOMPARE(m_checks->starting(), QStringList{kHash});
+            hold();
+            QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Later);
+            for (int i = 0; i < 3; ++i)
+                poll();
+            QCOMPARE(m_asked.contains(QStringLiteral("recheck")), pieces);
+            if (pieces) {
+                read(QStringLiteral("checkingUP"), 0.5);
+                read(QStringLiteral("stoppedDL"), 0.9);
+            }
+            QVERIFY(!m_asked.contains(QStringLiteral("start")));
+            m_pause->setStore({});
+            poll();
+            QCOMPARE(m_asked.count(QStringLiteral("start")), 1);
+            m_checks->onStartResult({kHash}, ApiError());
+            QVERIFY(m_checks->store().isEmpty());
+            QVERIFY(m_ended.isEmpty());
+            m_asked.clear();
+            m_rows[kHash] = {QStringLiteral("stoppedUP")};
+        }
+        // No pause: whoever asks starts it. Stopped by a person meanwhile: never.
+        m_checks->borrow(kHash, true);
+        QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Now);
+        m_checks->onStartResult({kHash}, ApiError());
+        m_checks->borrow(kHash, true);
+        m_checks->leave({kHash});
+        QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Never);
+        m_checks->borrow(kHash, false);
+        QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Never);
+        QVERIFY(m_checks->store().isEmpty());
+    }
+
+    // DECISIONS C96 PT5 (#403): its server was left meanwhile.
+    void aBorrowedOneStartsWhenItsServerIsBack()
+    {
+        const QString home = QStringLiteral("home");
+        m_rows[kHash] = {QStringLiteral("stoppedUP")};
+        m_checks->borrow(kHash, true);
+        poll();
+        QVERIFY(m_asked.isEmpty()); // still in use
+        m_checks->leaveServer();
+        m_checks->setServer(QStringLiteral("other"));
+        QVERIFY(m_checks->startsBackOn(home, kHash));
+        QVERIFY(!m_checks->startsBackOn(QStringLiteral("other"), kHash));
+        poll();
+        QVERIFY(m_asked.isEmpty());
+        m_checks->setServer(home);
+        poll();
+        QCOMPARE(m_asked, QStringList{QStringLiteral("start")});
+        m_checks->onStartResult({kHash}, ApiError());
+        QVERIFY(!m_checks->startsBackOn(home, kHash));
+
+        // It lost pieces: checked first, then started whatever it reads. A quit is the same.
+        m_asked.clear();
+        m_checks->borrow(kHash, true);
+        m_checks->borrowedLosesPieces(kHash);
+        make(m_checks->store());
+        poll();
+        QCOMPARE(m_asked, QStringList{QStringLiteral("recheck")});
+        read(QStringLiteral("checkingUP"), 0.5);
+        read(QStringLiteral("stoppedDL"), 0.9);
+        QCOMPARE(m_asked.last(), QStringLiteral("start"));
+
+        // Running by then, it is left alone.
+        m_asked.clear();
+        make({});
+        m_checks->borrow(kHash, true);
+        make(m_checks->store());
+        read(QStringLiteral("stalledUP"), 1);
+        QVERIFY(m_asked.isEmpty());
+        QVERIFY(m_checks->store().isEmpty());
+    }
+
+    // The stop cut a check of omaseed's own: that is asked again, and decides.
+    void aBorrowedOneGoesBackToItsCheck()
+    {
+        point();
+        read(QStringLiteral("checkingUP"), 0.5);
+        m_checks->borrow(kHash, true);
+        read(QStringLiteral("stoppedUP"), 1);
+        poll();
+        QVERIFY(m_asked.isEmpty());
+        QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Later);
+        poll();
+        poll();
+        QCOMPARE(m_asked, QStringList{QStringLiteral("recheck")});
+        read(QStringLiteral("checkingUP"), 0.5);
+        read(QStringLiteral("stoppedUP"), 1);
+        QCOMPARE(m_asked.last(), QStringLiteral("start"));
     }
 
     // What isn't to start leaves the hold, or the resume would start it.
@@ -504,7 +611,7 @@ private slots:
         if (then == QLatin1String("quit")) {
             make(m_checks->store());
         } else if (then == QLatin1String("stop")) {
-            m_checks->drop({kHash});
+            m_checks->leave({kHash});
         } else if (then == QLatin1String("elsewhere")) {
             read(QStringLiteral("stalledUP"), 1);
             read(QStringLiteral("stoppedUP"), 1);

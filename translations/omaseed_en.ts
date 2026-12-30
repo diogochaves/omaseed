@@ -1649,10 +1649,10 @@
     </message>
     <message numerus="yes">
         <location filename="../src/ui/app/AppChecked.cpp" line="+349"/>
-        <source>%n torrents stopped for their check stay stopped</source>
+        <source>%n torrents omaseed had stopped stay stopped</source>
         <translation>
-            <numerusform>%n torrent stopped for its check stays stopped</numerusform>
-            <numerusform>%n torrents stopped for their check stay stopped</numerusform>
+            <numerusform>%n torrent omaseed had stopped stays stopped</numerusform>
+            <numerusform>%n torrents omaseed had stopped stay stopped</numerusform>
         </translation>
     </message>
 </context>

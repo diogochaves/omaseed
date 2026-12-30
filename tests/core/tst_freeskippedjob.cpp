@@ -6,12 +6,17 @@
 // named.
 // tst_skipped_ntfs3_live does the same on a real disk against the playground.
 
+#include "core/CheckedStart.hpp"
+#include "core/PauseHold.hpp"
 #include "core/SkippedJobs.hpp"
+#include "core/TorrentModel.hpp"
 #include "core/engines/EngineClient.hpp"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -212,6 +217,9 @@ private Q_SLOTS:
     void aFailureStartsItAgain();
     void aServerSwitchEndsItAtAnyStep_data();
     void aServerSwitchEndsItAtAnyStep();
+    void aPauseOrAStopInBetweenHolds_data();
+    void aPauseOrAStopInBetweenHolds();
+    void nothingIsStartedToLetGoDuringAPause();
     void anotherRecheckTakesTheClientsPlace();
     void aFileAnotherPathReachesStays_data();
     void aFileAnotherPathReachesStays();
@@ -394,9 +402,9 @@ void TestFreeSkippedJob::aServerSwitchEndsItAtAnyStep_data()
     QTest::newRow("started so it lets go")
         << false << QStringLiteral("start")
         << nothing + QStringLiteral("; it may have been left running there");
-    QTest::newRow("stopping it") << true << QStringLiteral("stop")
-                                 << nothing +
-                                        QStringLiteral("; it may have been left stopped there");
+    QTest::newRow("stopping it")
+        << true << QStringLiteral("stop")
+        << nothing + QStringLiteral("; it starts again when omaseed is back on that server");
 }
 
 // #385, DECISIONS C70: with the server left while an answer is out, the answer goes no further.
@@ -406,16 +414,23 @@ void TestFreeSkippedJob::aServerSwitchEndsItAtAnyStep()
     QFETCH(QString, at);
     QFETCH(QString, error);
     ServerSessions sessions;
+    CheckedStart checks;
+    checks.setServer(QStringLiteral("home"));
     FakeEngine engine;
-    engine.onCall = [&sessions, at](const QString &call) {
-        if (call == at)
-            sessions.next();
+    engine.onCall = [&](const QString &call) {
+        if (call != at)
+            return;
+        QCOMPARE(checks.startsBackOn(QStringLiteral("home"), kHash), running); // before the stop
+        sessions.next();
+        checks.leaveServer();
+        checks.setServer(QStringLiteral("other"));
     };
     FreeSkippedJob job(&engine);
     QSignalSpy finished(&job, &FreeSkippedJob::finished);
     FreeSkippedJob::Input in = input();
     in.running = running;
     in.session = sessions.current();
+    in.checks = &checks;
     job.start(in);
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
     const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
@@ -426,6 +441,85 @@ void TestFreeSkippedJob::aServerSwitchEndsItAtAnyStep()
     QCOMPARE(engine.calls.constLast(), at);
     QVERIFY(m_removed.isEmpty());
     QCOMPARE(finished.count(), 1);
+}
+
+// DECISIONS C96 PT3 (#420): what happened between its stop and its start.
+void TestFreeSkippedJob::aPauseOrAStopInBetweenHolds_data()
+{
+    QTest::addColumn<QString>("what");
+    QTest::addColumn<bool>("pieces");
+    QTest::addColumn<QStringList>("calls");
+    QTest::addColumn<bool>("waits");
+    const QStringList none{QStringLiteral("stop"), QStringLiteral("files")};
+    QTest::newRow("nothing") << QString() << false << none + QStringList{QStringLiteral("start")}
+                             << false;
+    QTest::newRow("a pause") << QStringLiteral("pause") << false << none << true;
+    QTest::newRow("a pause, pieces gone") << QStringLiteral("pause") << true << none << true;
+    QTest::newRow("a person's stop") << QStringLiteral("stop") << false << none << false;
+}
+
+void TestFreeSkippedJob::aPauseOrAStopInBetweenHolds()
+{
+    QFETCH(QString, what);
+    QFETCH(bool, pieces);
+    QFETCH(QStringList, calls);
+    QFETCH(bool, waits);
+    letGo();
+    const QString home = QStringLiteral("home");
+    PauseHold hold;
+    hold.setServer(home);
+    CheckedStart checks;
+    checks.setServer(home);
+    checks.setPauseHold(&hold);
+    FakeEngine engine;
+    if (pieces)
+        engine.pieces = QByteArray(64, char(2));
+    engine.onCall = [&](const QString &call) {
+        if (call != QLatin1String("files"))
+            return;
+        if (what == QLatin1String("pause"))
+            hold.setStore(
+                {{home, QJsonObject{{QStringLiteral("hashes"), QJsonArray{QJsonValue(kHash)}}}}});
+        else if (what == QLatin1String("stop"))
+            checks.leave({kHash});
+    };
+    FreeSkippedJob job(&engine);
+    QSignalSpy finished(&job, &FreeSkippedJob::finished);
+    FreeSkippedJob::Input in = input();
+    in.running = true;
+    in.checks = &checks;
+    job.start(in);
+    QVERIFY(finished.wait(5000));
+    const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
+    QVERIFY2(outcome.ok, qPrintable(outcome.error));
+    QCOMPARE(outcome.deleted, 3);
+    QCOMPARE(outcome.rechecked, pieces);
+    QCOMPARE(engine.calls, calls);
+    QCOMPARE(checks.waits(kHash), waits);
+    QCOMPARE(checks.reads(kHash), waits && pieces);
+}
+
+// A pause isn't broken for files qBittorrent still has open: they stay, named.
+void TestFreeSkippedJob::nothingIsStartedToLetGoDuringAPause()
+{
+    const QString home = QStringLiteral("home");
+    PauseHold hold;
+    hold.setServer(home);
+    hold.setStore({{home, QJsonObject{{QStringLiteral("hashes"), QJsonArray{kHash}}}}});
+    CheckedStart checks;
+    checks.setServer(home);
+    checks.setPauseHold(&hold);
+    FakeEngine engine;
+    FreeSkippedJob job(&engine);
+    QSignalSpy finished(&job, &FreeSkippedJob::finished);
+    FreeSkippedJob::Input in = input();
+    in.checks = &checks;
+    job.start(in);
+    QVERIFY(finished.wait(5000));
+    const auto outcome = finished.first().first().value<FreeSkippedJob::Outcome>();
+    QVERIFY(outcome.ok);
+    QCOMPARE(outcome.openBy.size(), 3);
+    QCOMPARE(engine.calls, QStringList{QStringLiteral("files")});
 }
 
 // #398, DECISIONS C68: another torrent is on b.bin, saved by another path to the same folder. It

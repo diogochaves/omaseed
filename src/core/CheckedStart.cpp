@@ -147,7 +147,7 @@ bool CheckedStart::waits(const QString &hash) const
 bool CheckedStart::reads(const QString &hash) const
 {
     const Item item = m_items.value(hash);
-    return waits(hash) && item.stage != Stage::Whole && item.stage != Stage::Starting &&
+    return waits(hash) && !item.whole && item.stage != Stage::Starting &&
            !(item.startsItself && held()); // its start and its stop wait for the pause too
 }
 
@@ -232,11 +232,72 @@ void CheckedStart::undo(const QStringList &hashes, bool stopped)
     start(again);
 }
 
-void CheckedStart::drop(const QStringList &hashes)
+void CheckedStart::borrow(const QString &hash, bool ran)
 {
-    QStringList here = hashes;
-    here.removeIf([this](const QString &hash) { return !m_items.contains(hash); });
-    leave(here);
+    if (waits(hash)) { // its check, cut by this stop, is asked again after
+        Item &item = m_items[hash];
+        item.stage = Stage::Held;
+        item.borrowed = true;
+        item.cut = !item.whole;
+        item.restored = false;
+        item.polls = item.stops = 0;
+        return;
+    }
+    if (!ran)
+        return;
+    Item item;
+    item.starts = item.running = item.whole = item.borrowed = true;
+    m_items.insert(hash, item);
+    save();
+}
+
+void CheckedStart::borrowedLosesPieces(const QString &hash)
+{
+    const auto it = m_items.find(hash);
+    if (it == m_items.end() || !it->borrowed || !it->whole)
+        return;
+    it->whole = false;
+    it->fills = true;
+    save();
+}
+
+void CheckedStart::borrowRefused(const QString &hash)
+{
+    const auto it = m_items.find(hash);
+    if (it == m_items.end() || !it->borrowed)
+        return;
+    if (it->whole) {
+        remove({hash});
+        return;
+    }
+    it->borrowed = it->cut = false;
+    go({hash}, false);
+}
+
+CheckedStart::Start CheckedStart::giveBack(const QString &hash)
+{
+    const auto it = m_items.find(hash);
+    if (it == m_items.end())
+        return Start::Never;
+    if (!std::exchange(it->borrowed, false))
+        return Start::Later; // pointed elsewhere meanwhile: its check decides
+    const bool cut = std::exchange(it->cut, false);
+    if (!cut && !held()) { // who asks checks it too, if it lost pieces
+        it->stage = Stage::Starting;
+        return Start::Now;
+    }
+    if (it->whole)
+        it->stage = Stage::Whole;
+    else
+        go({hash});
+    return Start::Later;
+}
+
+bool CheckedStart::startsBackOn(const QString &server, const QString &hash) const
+{
+    const QJsonObject kept = m_store.value(server).toObject().value(hash).toObject();
+    return kept.value(QStringLiteral("starts")).toBool() &&
+           !kept.value(QStringLiteral("left")).toBool();
 }
 
 void CheckedStart::staysStopped(const QString &hash, int percent)
@@ -328,7 +389,7 @@ void CheckedStart::onStartResult(const QStringList &hashes, const ApiError &erro
         if (!error.isError()) {
             over << hash;
         } else if (error.leavesUnknown() || ++it->refusals < kMaxStarts) {
-            it->stage = Stage::Whole;
+            it->stage = it->whole ? Stage::Whole : Stage::Sent;
         } else {
             refused << hash;
             const double read = m_torrents.isNull() ? 0 : m_torrents->torrent(hash).progress;

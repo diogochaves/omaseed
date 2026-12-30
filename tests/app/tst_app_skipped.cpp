@@ -519,6 +519,14 @@ void TestAppSkipped::aServerSwitchStopsTheFree()
     QVERIFY(other.listen(QHostAddress::LocalHost));
     App app;
     QVERIFY(openFilesTab(app, server));
+    // Saved: what is kept for a server goes by its id.
+    const QString home = app.addServer(
+        {{QStringLiteral("name"), QStringLiteral("home")},
+         {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())},
+         {QStringLiteral("authMode"), QStringLiteral("none")}});
+    QVERIFY(app.setDefaultServer(home));
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(server.hash) >= 0, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(app.freeSpaceProbe().seesServerDisks(), 5000);
     const QString id = app.addServer(
         {{QStringLiteral("name"), QStringLiteral("other")},
          {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1").arg(other.serverPort())},
@@ -534,8 +542,18 @@ void TestAppSkipped::aServerSwitchStopsTheFree()
     const QVariantMap outcome = freed.constFirst().constFirst().toMap();
     QVERIFY(!outcome.value(QStringLiteral("ok")).toBool());
     QCOMPARE(outcome.value(QStringLiteral("error")).toString(),
-             QStringLiteral("the server was switched, so nothing was deleted; it may have been "
-                            "left stopped there"));
+             QStringLiteral("the server was switched, so nothing was deleted; it starts again when "
+                            "omaseed is back on that server"));
+
+    // DECISIONS C96 PT5 (#403): back there, it is started. Only once.
+    server.stopped = true;
+    server.state = QStringLiteral("stoppedUP");
+    QVERIFY(app.setDefaultServer(home));
+    QTRY_COMPARE_WITH_TIMEOUT(server.startsStops, (QByteArrayList{"stop", "start"}), 8000);
+    server.state = QStringLiteral("uploading");
+    QTest::qWait(400);
+    QCOMPARE(server.startsStops.size(), 2);
+    QCOMPARE(other.startsStops, QByteArrayList());
     app.engine()->stop();
 }
 

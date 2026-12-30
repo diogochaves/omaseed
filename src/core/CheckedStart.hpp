@@ -19,10 +19,15 @@
 // add() is written into the store before the stop is sent, so a quit or a switch in between never
 // loses that omaseed stopped it: back at its server, it is checked again from the start (what
 // happened to the check meanwhile can't be told). go() follows the answers to the stop and the
-// re-point; from there each poll moves it on. A person's stop is drop(); a person's start, which
+// re-point; from there each poll moves it on. A person's stop is leave(); a person's start, which
 // the engine may have lost, is fill(). A stop sent from another client isn't told apart: cut, a
 // check reads short on qBittorrent and Deluge, and there it stays stopped; Transmission says
 // nothing of it, and the check is asked again (DECISIONS C88 RU 3).
+//
+// "Free the space…" stops a running torrent for a few seconds and starts it itself: it borrows it
+// (borrow(), giveBack()) in the same store, so a pause pressed meanwhile holds it, a person's stop
+// stands, and one its server was left with starts when that server is back (DECISIONS C96 PT3,
+// PT5).
 //
 // One that ends in error stays noted (Item::left): what stopped it was omaseed, so a later recheck
 // of it, its drive back, may start it (stoppedRunning).
@@ -65,6 +70,9 @@ public:
     /// never ended, or never could be told to have.
     enum class Why { Short, Errored, NotEnded };
     Q_ENUM(Why)
+    /// What giveBack() says of its start: it isn't to run; it is started here, once it may; or
+    /// it is to be started now, by who asks, with the answer in onStartResult().
+    enum class Start { Never, Later, Now };
 
     explicit CheckedStart(QObject *parent = nullptr);
 
@@ -94,14 +102,24 @@ public:
     void go(const QStringList &hashes, bool stopped = true);
     /// The server refused their stop, or, `stopped`, their re-point: they are as they were.
     void undo(const QStringList &hashes, bool stopped);
-    /// A person stopped them: those that wait here stay stopped.
-    void drop(const QStringList &hashes);
+    /// `hash` is about to be stopped for a moment. `ran`: it isn't stopped under what it reads.
+    void borrow(const QString &hash, bool ran);
+    /// Files with downloaded pieces are about to go from it: cut off now, it is checked, then
+    /// started whatever that reads (what it lacks is its to fill, as it ran).
+    void borrowedLosesPieces(const QString &hash);
+    /// The server refused that stop: it runs on.
+    void borrowRefused(const QString &hash);
+    /// It may run again.
+    Start giveBack(const QString &hash);
+    /// `hash` is kept to be started on `server`, on show or not.
+    bool startsBackOn(const QString &server, const QString &hash) const;
     /// A move's job stopped them and they may run again: they start now, or once the hold is gone.
     void startAgain(const QStringList &hashes);
     /// "Add it again" takes them off the server: what waited here was the torrent there. A Pause
     /// that holds them still does.
     void forget(const QStringList &hashes) { remove(hashes); }
-    /// They aren't to be started, waiting here or not: a resume doesn't start them either.
+    /// They aren't to be started, waiting here or not (a person stopped them): a resume doesn't
+    /// start them either.
     void leave(const QStringList &hashes);
     /// A move's job stopped `hash`, which stays so: ended() says it, its check having read
     /// `percent` (-1: it couldn't be checked), and it is left as leave() does.
@@ -120,6 +138,10 @@ public:
     bool starts(const QString &hash) const { return waits(hash) && m_items.value(hash).starts; }
     /// The server is gone for good: how many waited there to be started.
     int forgetServer(const QString &id);
+    /// The server omaseed is on.
+    QString server() const { return m_server; }
+    /// Pause Torrents holds there, or is on its way: nothing is started.
+    bool held() const;
 
     void onSynced(bool fullUpdate);
     void onRecheckResult(const QStringList &hashes, const ApiError &error);
@@ -156,6 +178,8 @@ private:
         bool left = false;
 
         Stage stage = Stage::Held;
+        bool borrowed = false;    ///< borrow(), not given back yet
+        bool cut = false;         ///< borrowed from its own check, which is to be asked again
         bool restored = false;    ///< from the store: nothing is known of it since
         bool stopFirst = false;   ///< whether it was stopped isn't known
         QDateTime since;          ///< go(), or the last stop
@@ -176,7 +200,6 @@ private:
     void start(const QStringList &hashes);
     /// They are over and stay stopped: leave(), with those in error that ran noted (Item::left).
     void end(const QStringList &hashes);
-    bool held() const;
     Next begin(const QString &hash, Item &item, const Torrent &torrent);
     Next follow(const QString &hash, Item &item, bool fullUpdate, double reading);
 

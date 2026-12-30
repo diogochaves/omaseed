@@ -400,6 +400,7 @@ void App::freeSkippedSpace(const QString &hash)
             [this, job, hash](const FreeSkippedJob::Outcome &outcome) {
                 job->deleteLater();
                 m_skippedStep.clear();
+                m_freeingStopped.clear();
                 if (outcome.rechecked)
                     m_engine->problems()->noteRechecked({hash});
                 Q_EMIT skippedSpaceFreed(
@@ -418,6 +419,10 @@ void App::freeSkippedSpace(const QString &hash)
     m_skippedStep = QStringLiteral("starting");
     Q_EMIT skippedOnDiskChanged();
     FreeSkippedJob::Input input = freeInputFor(torrent);
+    input.checks = m_checkedStart;
+    input.stoppedUnder = m_engine->torrents()->stoppedUnder(hash).value_or(false);
+    if (!input.running)
+        m_freeingStopped = hash.toLower();
     if (torrent.status.phase == TorrentPhase::Errored ||
         torrent.status.phase == TorrentPhase::Missing)
         input.recheck = [this, hash](const auto &answer) { recheckFailed({hash}, answer); };

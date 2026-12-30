@@ -3005,6 +3005,9 @@ private:
     void addAgainFailed(const QString &hash, const QString &name, const QString &error);
     /// The torrent startAddAgain() has in hand, if it ran: a Pause and a resume leave it alone.
     QStringList m_addingAgain;
+    /// The stopped torrent "Free the space…" has in hand, which it may start for a moment: a Pause
+    /// doesn't hold it.
+    QString m_freeingStopped;
     /// #180: the file list just came in; while the Files tab shows, reads the disk again if
     /// m_skippedAfterRefresh asks, or if its priorities are not m_skippedPriorities.
     void readSkippedIfDue();
@@ -3533,7 +3536,7 @@ private:
     void staysStopped(const QStringList &hashes);
     /// A person started `hashes`: a check under way ends in their start.
     void runsAgain(const QStringList &hashes);
-    /// The server `id`, called `name`, was removed with torrents stopped for their check: said.
+    /// The server `id`, called `name`, was removed with torrents omaseed was to start: said.
     void sayLeftStopped(const QString &id, const QString &name);
     /// A check that didn't read `hash` whole, in its story and in the footer.
     void sayStaysStopped(const QString &hash, bool failed, int percent);

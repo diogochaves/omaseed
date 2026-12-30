@@ -49,7 +49,7 @@ void App::setupCheckedStart()
                m_addingAgain;
     });
     m_pauseHold->setStopped([this](const QString &hash) {
-        return m_engine->torrents()->stoppedUnder(hash).value_or(false);
+        return hash == m_freeingStopped || m_engine->torrents()->stoppedUnder(hash).value_or(false);
     });
     m_pauseHold->setAddedOn([this](const QString &hash) -> qint64 {
         const QDateTime at = m_engine->torrents()->torrent(hash).addedOn;
@@ -357,7 +357,7 @@ void App::sayLeftStopped(const QString &id, const QString &name)
         m_stoppedUnder.clear();
     const int links = DelugeTorrentsImport::linksStopped(TorrentsImport::Journal::pathFor(id));
     if (const int left = m_checkedStart->forgetServer(id) + links; left > 0)
-        sayCutOff(tr("%n torrents stopped for their check stay stopped", "", left),
+        sayCutOff(tr("%n torrents omaseed had stopped stay stopped", "", left),
                   tr("%1 was removed").arg(name));
 }
 

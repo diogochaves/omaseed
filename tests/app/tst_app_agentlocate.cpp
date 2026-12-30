@@ -880,7 +880,7 @@ void TestAppAgentLocate::aRemovedServersStoppedOnesAreSaid()
     QVERIFY(kept("checkedStart"));
     QVERIFY(m_app->removeServer(QStringLiteral("home")));
     QTRY_COMPARE(m_app->outcomes()->current().value(QStringLiteral("headline")).toString(),
-                 QStringLiteral("1 torrent stopped for its check stays stopped"));
+                 QStringLiteral("1 torrent omaseed had stopped stays stopped"));
     const QVariantMap said = m_app->outcomes()->current();
     QCOMPARE(said.value(QStringLiteral("line")).toString(), QStringLiteral("home was removed"));
     QVERIFY(!kept("checkedStart"));

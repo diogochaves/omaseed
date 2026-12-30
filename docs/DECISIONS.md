@@ -4464,7 +4464,8 @@ SS2's name (C85 RC5).
   server but a new name alone (C85 RC5), its login alone included: an edit cancels what is in flight
   and reads the list again, and the address may now be another machine. Going back to the first
   server begins a new session, so an action isn't taken up again. What omaseed keeps for a server
-  across restarts goes by the server, not by the session.
+  across restarts goes by the server, not by the session. A torrent "Free the space…" stopped is kept so
+  too, and starts again there (C96 PT5).
 - **SS3.** An agent's ask closes when its server is left, and the call, or a plan that is running,
   answers `not-current` ("The server was switched or edited before this ran on NAME: not done."): an
   allow given then would have nothing to run on.
@@ -5274,7 +5275,7 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     disks unseen for that moment made the check forget what it had found, or left the files of a torrent already
     removed. A torrent whose folder has no name here by then has its files in "omaseed couldn't delete these files".
 
-## C96 — v0.31.1: what v0.31.0 left (#422, #420; the fixes ruled 2026-12-30, their details assumed)
+## C96 — v0.31.1: what v0.31.0 left (#422, #420, #403; the fixes ruled 2026-12-30, their details assumed)
 
 - **TR1** (completes C93 CN4, for Transmission). Names that chase each other (2 to 1, 3 to 2) are sent to a Transmission
   by an import only where this machine sees the files under their first ones. Files that already have the new
@@ -5297,3 +5298,16 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   held: the resume leaves it as it is. Told by when the server says it was added, kept with the hold,
   after a restart too. One missing from a list is still held, since a server that starts lists its
   torrents a few at a time. One omaseed itself adds again keeps its hold (C88 RU 4).
+- **PT3** (#420; completes C17 D3, C88 RU). "Free the space…" keeps the torrent it stops with those `CheckedStart` is to
+  start, written before the stop. A pause pressed meanwhile holds it, and it starts once that is over. When files with
+  downloaded pieces went, it is checked before that start. Stopped by a person meanwhile, it stays stopped.
+  - Assumed: qBittorrent isn't made to let go of the files of a stopped torrent, by a short start and a stop, while a
+    pause holds. Those files stay and are named; freed again after the resume, they go.
+- **PT5** (#403; ruled 2026-12-30; amends C70 SS2). "Free the space…" cut off by a switch starts its torrent again once
+  omaseed is back on that server, if it was running and nobody stopped it in omaseed since. The free itself
+  isn't taken up again. If files with downloaded pieces had gone, it is checked first, then started whatever that
+  reads. After a quit it is the same. The footer says "it starts again when omaseed is back on that server".
+  - With that server removed nothing starts it: the strip says "1 torrent omaseed had stopped stays stopped", now the
+    words for those stopped for a check too (C88 RU).
+  - A stopped torrent that was started for a moment so that qBittorrent let go of its files, cut off then, "may have
+    been left running there", as before.
