@@ -1285,14 +1285,16 @@ QString AgentDo::splitWords(const QString &name, const QString &to, const QJsonA
             .arg(name, to, others.join(QStringLiteral(", "))));
 }
 
-QString AgentDo::splitMessage(const QStringList &words)
+QString AgentDo::splitMessage(const QStringList &words, bool back)
 {
-    return QStringLiteral("Not moved: %1. Torrents that share their files move together, to one "
+    return QStringLiteral("Not moved%1: %2. Torrents that share their files move together, to one "
                           "folder: put them in one move, or neither.")
-        .arg(words.join(QStringLiteral("; ")));
+        .arg(back ? QStringLiteral(" back") : QString(), words.join(QStringLiteral("; ")));
 }
 
-QString AgentDo::splitsShared(const QVariantList &sharing, const QString &to) const
+QString AgentDo::splitsShared(const QVariantList &sharing,
+                              const QString &to,
+                              const core::MoveRecord *back) const
 {
     // #320: each torrent of the move with the ones outside it that use its files, and where
     // each would end up: the move's folder, theirs where they are.
@@ -1311,22 +1313,28 @@ QString AgentDo::splitsShared(const QVariantList &sharing, const QString &to) co
                 {QStringLiteral("tracker"), other.value(QStringLiteral("tracker")).toString()},
                 {QStringLiteral("folder"), model->torrent(hash).savePath}});
         }
+        const QString moved = one.value(QStringLiteral("hash")).toString();
         const QString name = one.value(QStringLiteral("name")).toString();
-        const QString message = splitWords(name, to, with);
-        refused.append(
-            QJsonObject{{QStringLiteral("hash"), one.value(QStringLiteral("hash")).toString()},
-                        {QStringLiteral("name"), name},
-                        {QStringLiteral("code"), QStringLiteral("splits-shared")},
-                        {QStringLiteral("message"), message},
-                        {QStringLiteral("with"), with}});
+        const QString message =
+            splitWords(name, back != nullptr ? back->from.value(moved) : to, with);
+        QJsonObject torrent{{QStringLiteral("hash"), moved},
+                            {QStringLiteral("name"), name},
+                            {QStringLiteral("code"), QStringLiteral("splits-shared")},
+                            {QStringLiteral("message"), message},
+                            {QStringLiteral("with"), with}};
+        if (back != nullptr)
+            torrent.insert(QStringLiteral("to"), back->from.value(moved));
+        refused.append(torrent);
         words << message;
     }
     QJsonObject answer =
-        QJsonDocument::fromJson(
-            AgentService::failure(kCommand, QStringLiteral("splits-shared"), splitMessage(words))
-                .toUtf8())
+        QJsonDocument::fromJson(AgentService::failure(kCommand,
+                                                      QStringLiteral("splits-shared"),
+                                                      splitMessage(words, back != nullptr))
+                                    .toUtf8())
             .object();
-    answer.insert(QStringLiteral("to"), to);
+    if (back == nullptr)
+        answer.insert(QStringLiteral("to"), to);
     answer.insert(QStringLiteral("done"), QJsonArray());
     answer.insert(QStringLiteral("failed"), refused);
     answer.insert(QStringLiteral("refused"), refused);
@@ -1535,21 +1543,53 @@ void AgentDo::proceedMove(const QString &json,
         return;
     }
 
+    // move-back: MOVE is a landed move's id as `omaseed moves --json` gives it, or 8 or more of
+    // its first characters (as a hash is). PLAN Q7: one it doesn't know is refused.
+    QString id;
+    if (back) {
+        QStringList found;
+        for (const core::MoveRecord &record : move->history().records()) {
+            if (record.id == moveQuery) {
+                found = {record.id};
+                break;
+            }
+            if (moveQuery.size() >= 8 && record.id.startsWith(moveQuery, Qt::CaseInsensitive))
+                found << record.id;
+        }
+        if (found.size() > 1) {
+            fail(QStringLiteral("ambiguous"),
+                 QStringLiteral("%1 starts %2 of %3's landed moves: give more of its id.")
+                     .arg(moveQuery)
+                     .arg(found.size())
+                     .arg(serverName));
+            return;
+        }
+        if (found.isEmpty()) {
+            fail(QStringLiteral("refused"),
+                 QStringLiteral("Not moved back: %1 keeps no landed move %2. omaseed moves --json "
+                                "gives the ids of the last moves.")
+                     .arg(serverName, moveQuery));
+            return;
+        }
+        id = found.constFirst();
+    }
+
     // C55 SF1 (#320), board 26: a torrent whose files another torrent outside the move uses would
     // take them from under it (the window asks to move both, SharedMoveConfirm). An agent's move is
     // refused instead, before anything is asked: the sharers go in the same move, so to one folder.
-    // In a plan the check is per line, as a delete's (C53 DF3). A move back sends each to where it
-    // was, so it splits nothing.
+    // In a plan the check is per line, as a delete's (C53 DF3). A move back is refused
+    // for them too (#417, C96 MB1): those of it that still go back are the move's.
     // C56 RF5 (#341): torrents of the move that would land on one file (one torrent's copy would
     // leave the other out at its turn) are refused together, as sharers are; a plan checks
     // across its lines too (AgentDoPlan).
     QVariantList sharing;
-    if (!back) {
-        const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
+    if (const QStringList going = back ? move->goingBack(id) : hashes; !going.isEmpty()) {
+        const QVariantMap shared = m_app->sharedData(going, tries == 0);
         // #376: a list the server didn't give answers nothing: failed, not "shares nothing".
         const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
         bool pending = unread || shared.value(QStringLiteral("pending")).toBool();
-        const QList<core::LandingFiles::Landing> landings = landingsOf(hashes, to, -1);
+        const QList<core::LandingFiles::Landing> landings =
+            back ? QList<core::LandingFiles::Landing>() : landingsOf(hashes, to, -1);
         core::LandingFiles::Result landing;
         if (!pending)
             landing = landingClashes(landings, &pending);
@@ -1559,8 +1599,8 @@ void AgentDo::proceedMove(const QString &json,
                      core::AnnounceMask::maskText(
                          QStringLiteral("omaseed couldn't read the file lists it needs from %1 "
                                         "to know whether another torrent uses these files: not "
-                                        "moved.")
-                             .arg(serverName)));
+                                        "moved%2.")
+                             .arg(serverName, back ? QStringLiteral(" back") : QString())));
                 return;
             }
             awaitSharedLists(
@@ -1592,37 +1632,6 @@ void AgentDo::proceedMove(const QString &json,
             reply(landsOnSameFile(landings, landing.clashes, to));
             return;
         }
-    }
-
-    // move-back: MOVE is a landed move's id as `omaseed moves --json` gives it, or 8 or more of
-    // its first characters (as a hash is). PLAN Q7: one it doesn't know is refused.
-    QString id;
-    if (back) {
-        QStringList found;
-        for (const core::MoveRecord &record : move->history().records()) {
-            if (record.id == moveQuery) {
-                found = {record.id};
-                break;
-            }
-            if (moveQuery.size() >= 8 && record.id.startsWith(moveQuery, Qt::CaseInsensitive))
-                found << record.id;
-        }
-        if (found.size() > 1) {
-            fail(QStringLiteral("ambiguous"),
-                 QStringLiteral("%1 starts %2 of %3's landed moves: give more of its id.")
-                     .arg(moveQuery)
-                     .arg(found.size())
-                     .arg(serverName));
-            return;
-        }
-        if (found.isEmpty()) {
-            fail(QStringLiteral("refused"),
-                 QStringLiteral("Not moved back: %1 keeps no landed move %2. omaseed moves --json "
-                                "gives the ids of the last moves.")
-                     .arg(serverName, moveQuery));
-            return;
-        }
-        id = found.constFirst();
     }
 
     QPointer<AgentDo> self(this);
@@ -1680,17 +1689,20 @@ void AgentDo::proceedMove(const QString &json,
                 if (!copyHashes.contains(one.toMap().value(QStringLiteral("hash")).toString()))
                     splitting << one;
             if (!splitting.isEmpty()) {
+                const core::MoveRecord *record =
+                    back ? self->m_app->move()->history().find(id) : nullptr;
                 if (!dryRun)
                     self->m_app->noteAgentRefusal(
                         action,
                         QStringLiteral("refused: it would split torrents that share their files"),
                         originOf(caller, asked),
-                        hashes.size() == 1
+                        back ? words.value(QStringLiteral("title")).toString()
+                        : hashes.size() == 1
                             ? self->m_app->engine()->torrents()->torrent(hashes.constFirst()).name
                             : countOf(hashes.size(),
                                       QStringLiteral("torrent"),
                                       QStringLiteral("torrents")));
-                reply(self->splitsShared(splitting, to));
+                reply(self->splitsShared(splitting, to, record));
                 return;
             }
             // C15, C16: a check that blocks the sheet's move refuses it here, in the sheet's words.

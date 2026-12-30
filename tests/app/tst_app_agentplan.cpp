@@ -317,6 +317,7 @@ private slots:
     void aMoveBackAndAMoveMeetOnOneFile();
     void aMoveBackPointsAtTheFilesToo_data();
     void aMoveBackPointsAtTheFilesToo();
+    void aMoveBackFromUnderALocateIsRefused();
     void aDeleteKnowsWhereAMoveBackWent_data();
     void aDeleteKnowsWhereAMoveBackWent();
 
@@ -1286,6 +1287,44 @@ void TestAppAgentPlan::aMoveBackPointsAtTheFilesToo()
         QVERIFY2(messageOf(object).contains(
                      QStringLiteral("once line 1 (move-back to %1) has run").arg(there)),
                  qPrintable(messageOf(object)));
+}
+
+// #417 (C96 MB1): a locate that points a torrent at files, and a move back that would take them
+// from under it: the move back is refused at the check, wherever it stands in the plan, naming it.
+void TestAppAgentPlan::aMoveBackFromUnderALocateIsRefused()
+{
+    const QString other = QString(40, QLatin1Char('d'));
+    const QString there = path(QStringLiteral("other"));
+    Item item = m_qbt.items.value(kSingle); // its files are missing
+    item.savePath = path(QStringLiteral("before"));
+    m_qbt.items.insert(other, item);
+    QString id;
+    startWithALandedMove(there, &id);
+    QVERIFY(!id.isEmpty());
+    QVERIFY(QFile::remove(there + QStringLiteral("/Single.bin"))); // free to go back to
+    m_app->setAgentFixes(QStringLiteral("allow"));
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString back = QStringLiteral(R"({"action":"move-back","move":"%1"})").arg(id);
+    const QString locate = QStringLiteral(R"({"action":"locate","torrents":["%1"],"to":"%2"})")
+                               .arg(other.left(8), m_qbt.savePath);
+    for (int at : {0, 1}) {
+        const QJsonObject object =
+            run(*m_service,
+                planJson(QStringLiteral(R"({"lines":[%1,%2]})")
+                             .arg(at == 0 ? back : locate, at == 0 ? locate : back),
+                         true));
+        QVERIFY2(codeOf(object) == QLatin1String("splits-shared"), qPrintable(messageOf(object)));
+        QCOMPARE(lineOf(object, 1 - at).value(QLatin1String("would")).toString(),
+                 QStringLiteral("run"));
+        const QJsonObject torrent =
+            lineOf(object, at).value(QLatin1String("torrents")).toArray().first().toObject();
+        QCOMPARE(torrent.value(QLatin1String("hash")).toString(), kSingle);
+        QCOMPARE(torrent.value(QLatin1String("to")).toString(), there);
+        QCOMPARE(torrent.value(QLatin1String("message")).toString(),
+                 QStringLiteral("Single.bin would go to %1 and its files with it, from under "
+                                "Single.bin (staying in %2)")
+                     .arg(there, m_qbt.savePath));
+    }
 }
 
 void TestAppAgentPlan::aDeleteKnowsWhereAMoveBackWent_data()

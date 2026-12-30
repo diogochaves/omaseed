@@ -63,8 +63,8 @@ Never: rename, categories, tags, adds, other settings, servers, quit.
   staying (keptFor[]), else not-removable. Kept 30 days.
 - delete HASH...: torrents and files, for good; other files there
   stay (kept[] {path, size}), unless foldersUnchecked.
-- Torrents on the same files go in one delete or move line, else
-  shares-files or splits-shared; two landing on one file:
+- Torrents on the same files go in one delete, move or move-back,
+  else shares-files or splits-shared; two on one file:
   lands-on-same-file. refused[] {hash, name, with[]}.
 - stop spares checking or moving ones; start queues. top, bottom
   (given order), up, down need queueing on, else queueing-off.

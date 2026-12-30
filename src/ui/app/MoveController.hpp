@@ -318,6 +318,8 @@ public:
                                        bool carry = true);
     Q_INVOKABLE bool
     startBackOf(const QString &id, const QString &only = QString(), bool carry = true);
+    /// Its torrents still where that move put them: the ones a move back takes.
+    QStringList goingBack(const QString &id) const;
     /// The torrent's last move while the history keeps it, for its details: id, title, when,
     /// from, to, others (the other torrents in it), carried ("loose files too" or ""), canBack
     /// (some of the move can go back), canBackThis (this one can); {} for none.

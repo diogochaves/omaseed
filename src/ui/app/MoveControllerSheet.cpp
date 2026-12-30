@@ -1934,6 +1934,11 @@ QVariantMap MoveController::planBackOf(const QString &id, const QString &only, b
     return words;
 }
 
+QStringList MoveController::goingBack(const QString &id) const
+{
+    return m_history.check(id, savePaths()).goBack;
+}
+
 QVariantMap MoveController::lastMoveOf(const QString &hash) const
 {
     const core::MoveRecord *record = m_history.lastFor(hash);

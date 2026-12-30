@@ -291,6 +291,7 @@ private slots:
     void noRoomAcrossAPlan();
     void noRoomOnlyWherePreallocated();
     void aSharedPairSplitIsRefused();
+    void aMoveBackFromUnderAnotherIsRefused(); // #417
     void aMoveWhoseFilesLeftFails();
     void aSharedPairMovesTogether_data();
     void aSharedPairMovesTogether();
@@ -941,6 +942,78 @@ void TestAppAgentMove::aSharedPairSplitIsRefused()
     QCOMPARE(sent("/api/v2/torrents/setLocation"), 0);
 }
 
+// #417 (C96 MB1): a move back of a torrent whose files one outside that move uses is refused before
+// any ask, naming the other; the window's own stays open. In a plan, two lines that split them name
+// each other. Once the other is elsewhere, it asks.
+void TestAppAgentMove::aMoveBackFromUnderAnotherIsRefused()
+{
+    m_qbt.twins = true;
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const QString music = m_home->path() + QStringLiteral("/music");
+    const QString other = m_home->path() + QStringLiteral("/other");
+    QVERIFY(QDir().mkpath(other));
+    QVERIFY(m_app->move()->startSelection({kLantern}, music, QStringLiteral("oneFolder")));
+    QTRY_VERIFY_WITH_TIMEOUT(!m_app->move()->history().isEmpty(), 8000);
+    const QString id = m_app->move()->history().newest()->id;
+    m_qbt.savePath.insert(kHarbour, music); // located there, say
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kHarbour).savePath, music, 8000);
+    const int sentBefore = sent("/api/v2/torrents/setLocation");
+
+    const QJsonObject back{{QStringLiteral("action"), QStringLiteral("move-back")},
+                           {QStringLiteral("move"), id}};
+    QTest::ignoreMessage(
+        QtInfoMsg, QRegularExpression(QStringLiteral("^agent: move-back.*would split torrents")));
+    for (const QString &options : {dryRunOf(back), compact(back)}) {
+        const QJsonObject object = run(*m_service, options);
+        QCOMPARE(codeOf(object), QStringLiteral("splits-shared"));
+        QVERIFY2(messageOf(object).startsWith(
+                     QStringLiteral("Not moved back: Lantern Festival would go to %1 and its files "
+                                    "with it, from under Lantern Festival (staying in %2).")
+                         .arg(m_qbt.lib, music)),
+                 qPrintable(messageOf(object)));
+        QVERIFY(!object.contains(QLatin1String("to")));
+        const QJsonArray refused = object.value(QLatin1String("refused")).toArray();
+        QCOMPARE(refused.size(), 1);
+        const QJsonObject torrent = refused.first().toObject();
+        QCOMPARE(torrent.value(QLatin1String("hash")).toString(), kLantern);
+        QCOMPARE(torrent.value(QLatin1String("to")).toString(), m_qbt.lib);
+        const QJsonObject with = torrent.value(QLatin1String("with")).toArray().first().toObject();
+        QCOMPARE(with.value(QLatin1String("hash")).toString(), kHarbour);
+        QCOMPARE(with.value(QLatin1String("folder")).toString(), music);
+    }
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QVERIFY(m_app->move()->planBackOf(id).value(QStringLiteral("canMove")).toBool());
+
+    QJsonObject object = run(*m_service, planOf({moveLine({kHarbour}, other), back}));
+    QCOMPARE(codeOf(object), QStringLiteral("splits-shared"));
+    const QJsonArray lines = object.value(QLatin1String("lines")).toArray();
+    QCOMPARE(lines.size(), 2);
+    const QStringList folders{m_qbt.lib, other}; // where the other line takes its torrent
+    for (int i : {0, 1}) {
+        const QJsonObject line = lines.at(i).toObject();
+        QCOMPARE(line.value(QLatin1String("would")).toString(), QStringLiteral("refused"));
+        const QString message = line.value(QLatin1String("torrents"))
+                                    .toArray()
+                                    .first()
+                                    .toObject()
+                                    .value(QLatin1String("message"))
+                                    .toString();
+        QVERIFY2(message.startsWith(QStringLiteral("Lantern Festival would go to %1 and its files")
+                                        .arg(folders.at(1 - i))) &&
+                     message.endsWith(
+                         QStringLiteral("(line %1 moves it to %2)").arg(2 - i).arg(folders.at(i))),
+                 qPrintable(message));
+    }
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), sentBefore);
+
+    m_qbt.savePath.insert(kHarbour, other);
+    QTRY_COMPARE_WITH_TIMEOUT(m_app->engine()->torrents()->torrent(kHarbour).savePath, other, 8000);
+    object = run(*m_service, dryRunOf(back));
+    QVERIFY2(codeOf(object).isEmpty(), qPrintable(messageOf(object)));
+    QCOMPARE(object.value(QLatin1String("would")).toString(), QStringLiteral("ask"));
+}
+
 // #320: a torrent whose files had left its folder before its turn (the one sharing them took
 // them elsewhere) isn't sent: it fails, saying where they are, and no landed move is recorded.
 void TestAppAgentMove::aMoveWhoseFilesLeftFails()
@@ -1022,6 +1095,13 @@ void TestAppAgentMove::aSharedPairMovesTogether()
     for (const QString &hash : {kLantern, kHarbour})
         QCOMPARE(m_app->engine()->torrents()->torrent(hash).savePath, music);
     QVERIFY(QFile::exists(music + QStringLiteral("/Lantern Festival/a.flac")));
+
+    // #417: and back together: neither is outside that move.
+    const QJsonObject back = run(*m_service,
+                                 dryRunOf({{QStringLiteral("action"), QStringLiteral("move-back")},
+                                           {QStringLiteral("move"), record.id}}));
+    QVERIFY2(codeOf(back).isEmpty(), qPrintable(messageOf(back)));
+    QCOMPARE(back.value(QLatin1String("torrents")).toArray().size(), 2);
 }
 
 // #402: the first of a pair landed with the files and the second waits to be pointed at them, its

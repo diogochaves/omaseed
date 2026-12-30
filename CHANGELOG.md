@@ -22,6 +22,9 @@ before it will tag a release.
 - On Transmission, a move could start a torrent for a moment during Pause Torrents. It now waits for the resume. (#420)
 - "Free the space…" cut off by a switch to another server could leave its torrent stopped. omaseed now starts it
   again when you are back on that server, if it was running and you haven't stopped it. (#403)
+- An agent could move torrents back out of a folder where another torrent uses the same files, and leave that one
+  without them. omaseed now refuses, naming that torrent, as it already did for an agent's move. Your own move
+  back in the window is as before. (#417)
 
 ## v0.31.0 — 2026-12-30
 

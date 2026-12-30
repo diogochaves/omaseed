@@ -313,23 +313,32 @@ void refuseOverfilled(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
 /// Sharers go in one line (as a delete's, C53 DF3), so the line stays refused either way.
 void nameSplitLines(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
 {
-    QHash<QString, int> lineOf; // a hash some move line takes → its index
+    const auto moves = [&plan](qsizetype i) {
+        const QString action = plan.lines.at(i).action;
+        return action == QLatin1String("move") || action == QLatin1String("move-back");
+    };
+    QHash<QString, int> lineOf;   // a hash some move line (or move back, #417) takes → its index
+    QHash<QString, QString> toOf; // and the folder it takes it to
     for (qsizetype i = 0; i < plan.lines.size(); ++i) {
-        if (plan.lines.at(i).action != QLatin1String("move"))
+        if (!moves(i))
             continue;
         const QJsonObject check = checks->value(i);
         for (const char *key : {"torrents", "failed"})
             for (const QJsonValue &value : check.value(QLatin1String(key)).toArray()) {
-                const QString hash = value.toObject().value(QStringLiteral("hash")).toString();
-                if (!hash.isEmpty() && !lineOf.contains(hash))
-                    lineOf.insert(hash, int(i));
+                const QJsonObject torrent = value.toObject();
+                const QString hash = torrent.value(QStringLiteral("hash")).toString();
+                if (hash.isEmpty() || lineOf.contains(hash))
+                    continue;
+                lineOf.insert(hash, int(i));
+                toOf.insert(hash,
+                            torrent.value(QStringLiteral("to")).toString(plan.lines.at(i).to));
             }
     }
     for (qsizetype i = 0; i < plan.lines.size(); ++i) {
         QJsonObject check = checks->value(i);
         if (codeOf(check) != QLatin1String("splits-shared"))
             continue;
-        const QString to = plan.lines.at(i).to;
+        const bool back = plan.lines.at(i).action == QLatin1String("move-back");
         QJsonArray failed;
         QStringList words;
         for (const QJsonValue &value : check.value(QStringLiteral("failed")).toArray()) {
@@ -337,16 +346,19 @@ void nameSplitLines(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
             QJsonArray with;
             for (const QJsonValue &each : torrent.value(QStringLiteral("with")).toArray()) {
                 QJsonObject other = each.toObject();
-                const int j = lineOf.value(other.value(QStringLiteral("hash")).toString(), -1);
+                const QString hash = other.value(QStringLiteral("hash")).toString();
+                const int j = lineOf.value(hash, -1);
                 if (j >= 0 && j != i) {
                     other.insert(QStringLiteral("line"), j + 1);
-                    other.insert(QStringLiteral("to"), plan.lines.at(j).to);
+                    other.insert(QStringLiteral("to"), toOf.value(hash));
                 }
                 with.append(other);
             }
             torrent.insert(QStringLiteral("with"), with);
-            const QString message =
-                AgentDo::splitWords(torrent.value(QStringLiteral("name")).toString(), to, with);
+            const QString message = AgentDo::splitWords(
+                torrent.value(QStringLiteral("name")).toString(),
+                torrent.value(QStringLiteral("to")).toString(plan.lines.at(i).to),
+                with);
             torrent.insert(QStringLiteral("message"), message);
             words << message;
             failed.append(torrent);
@@ -355,7 +367,7 @@ void nameSplitLines(const AgentPlan::Plan &plan, QList<QJsonObject> *checks)
         check.insert(QStringLiteral("refused"), failed);
         check.insert(QStringLiteral("error"),
                      QJsonObject{{QStringLiteral("code"), QStringLiteral("splits-shared")},
-                                 {QStringLiteral("message"), AgentDo::splitMessage(words)}});
+                                 {QStringLiteral("message"), AgentDo::splitMessage(words, back)}});
         (*checks)[i] = check;
     }
 }
@@ -432,7 +444,7 @@ bool AgentDo::planLanded(const std::shared_ptr<PlanRun> &run)
     }
     run->landed = true;
     run->waits = 0;
-    // Only beside a move: whether a way back may be refused for another's files isn't ruled.
+    // Only beside a move: two moves back that meet aren't refused (C88 LM1, C96 MB1).
     found.clashes.removeIf([&](const core::LandingFiles::Clash &clash) {
         return goesBack(landings.at(clash.a).line) && goesBack(landings.at(clash.b).line);
     });
@@ -484,8 +496,9 @@ std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &ru
     const core::TorrentModel *model = m_app->engine()->torrents();
     const AgentPlan::Line &line = run->plan.lines.at(i);
     const bool deletes = line.action == QLatin1String("delete");
+    const bool back = line.action == QLatin1String("move-back"); // #417 (C96 MB1)
     const QJsonObject check = run->checks.value(i);
-    if ((!deletes && line.action != QLatin1String("move")) || isFailure(check))
+    if ((!deletes && !back && line.action != QLatin1String("move")) || isFailure(check))
         return QJsonObject();
     QHash<QString, QString> placed; // a torrent another line points → its folder then
     QHash<QString, int> by;         // and that line
@@ -514,8 +527,11 @@ std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &ru
     if (placed.isEmpty())
         return QJsonObject();
     QStringList hashes;
+    QHash<QString, QString> backTo; // a move back's torrents each go to their own
     for (const QJsonValue &value : resolved(check)) {
         const QString hash = value.toObject().value(QStringLiteral("hash")).toString();
+        if (back)
+            backTo.insert(hash, value.toObject().value(QStringLiteral("to")).toString());
         // A move onto the copy there leaves its own files to whoever shares them (C61 FT6).
         if ((deletes || !value.toObject().value(QStringLiteral("copy")).toBool()) &&
             (!only || only->contains(hash)))
@@ -594,15 +610,18 @@ std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &ru
                               .arg(name, names.join(QStringLiteral(", ")))
                               .arg(because + 1)
                               .arg(run->plan.lines.at(because).action, placed.value(pointed)))
-                    : splitWords(name, line.to, with);
+                    : splitWords(name, backTo.value(hash, line.to), with);
         words << said;
-        refused.append(QJsonObject{
+        QJsonObject torrent{
             {QStringLiteral("hash"), hash},
             {QStringLiteral("name"), name},
             {QStringLiteral("code"),
              deletes ? QStringLiteral("shares-files") : QStringLiteral("splits-shared")},
             {QStringLiteral("message"), said},
-            {QStringLiteral("with"), with}});
+            {QStringLiteral("with"), with}};
+        if (back)
+            torrent.insert(QStringLiteral("to"), backTo.value(hash));
+        refused.append(torrent);
     }
     if (refused.isEmpty())
         return QJsonObject();
@@ -617,7 +636,7 @@ std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &ru
                      deletes ? QStringLiteral("Not deleted: %1.\nDeleting the files would take "
                                               "them from under the other torrent.")
                                    .arg(words.join(QStringLiteral("; ")))
-                             : splitMessage(words)}});
+                             : splitMessage(words, back)}});
     return failure;
 }
 
@@ -1259,8 +1278,12 @@ void AgentDo::planRunNext(const std::shared_ptr<PlanRun> &run)
     };
     // The lines that ask who else uses the files, from the library as omaseed last read it.
     if (given.action == QLatin1String("delete") || given.action == QLatin1String("remove") ||
-        given.action == QLatin1String("move")) {
-        const auto free = [self, run, i, hashes = line.torrents, go, onward]() {
+        given.action == QLatin1String("move") || given.action == QLatin1String("move-back")) {
+        QStringList hashes = line.torrents;
+        if (given.action == QLatin1String("move-back")) // it names its move, not its torrents
+            for (const QJsonValue &value : torrents)
+                hashes << value.toObject().value(QStringLiteral("hash")).toString();
+        const auto free = [self, run, i, hashes, go, onward]() {
             if (!self.isNull())
                 self->planWhenFree(run, i, hashes, go, onward);
         };

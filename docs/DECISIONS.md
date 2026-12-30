@@ -5275,7 +5275,7 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     disks unseen for that moment made the check forget what it had found, or left the files of a torrent already
     removed. A torrent whose folder has no name here by then has its files in "omaseed couldn't delete these files".
 
-## C96 — v0.31.1: what v0.31.0 left (#422, #420, #403; the fixes ruled 2026-12-30, their details assumed)
+## C96 — v0.31.1: what v0.31.0 left (#422, #420, #403, #417; the fixes ruled 2026-12-30, their details assumed)
 
 - **TR1** (completes C93 CN4, for Transmission). Names that chase each other (2 to 1, 3 to 2) are sent to a Transmission
   by an import only where this machine sees the files under their first ones. Files that already have the new
@@ -5313,3 +5313,12 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     words for those stopped for a check too (C88 RU).
   - A stopped torrent that was started for a moment so that qBittorrent let go of its files, cut off then, "may have
     been left running there", as before.
+- **MB1** (#417; ruled 2026-12-30; amends C55 SF1, answers C88 LM1). An agent's `move-back` is refused as its `move`
+  is when a torrent outside it uses the files: `splits-shared`, before anything is asked, naming that torrent.
+  "A move back splits nothing" was wrong: another torrent can have been pointed at the files since. The
+  person's own move back in the window isn't checked for it.
+  - Assumed: the torrents of it are those still where that move put them. One moved elsewhere since is outside it.
+  - Assumed: each torrent says where it would go (`to`), as in PB1. A plan's `move-back` is also refused when a `locate`
+    of the plan, before or after it, points a torrent at its files.
+  - Assumed: one whose whole copy is still in its old folder is pointed there, and the copy the other uses stays (C61 FT6).
+  - Still not refused: two moves back of a plan that would land on one file (C88 LM1).

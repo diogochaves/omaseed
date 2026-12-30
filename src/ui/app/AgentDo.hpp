@@ -67,6 +67,7 @@
 #include "core/DeleteKeeps.hpp"
 #include "core/IncomingRoom.hpp"
 #include "core/LandingFiles.hpp"
+#include "core/MoveHistory.hpp"
 #include "core/ProcParent.hpp"
 #include "core/ServerSession.hpp"
 #include "core/engines/DetailsData.hpp"
@@ -122,8 +123,8 @@ public:
     /// torrent and `with[]`, the ones sharing its files ({name, folder}, or {name, line, to}
     /// for one another line of the plan moves).
     static QString splitWords(const QString &name, const QString &to, const QJsonArray &with);
-    /// #320: the refusal's message, from each torrent's splitWords.
-    static QString splitMessage(const QStringList &words);
+    /// #320: the refusal's message, from each torrent's splitWords; `back`: a move back's.
+    static QString splitMessage(const QStringList &words, bool back = false);
     /// #324: "3 left out: their folder is already there", from a move's `skipped`.
     static QString leftOutWords(const QJsonArray &skipped);
     /// C56 RF5 (#341): the torrents a move (or a plan's moves) would land on one file, each
@@ -168,7 +169,8 @@ private:
                   const QVariantMap &request);
     /// A move or a move back (#293): planned, checked, asked, started. #320: a move of a
     /// torrent whose files another torrent outside it uses is refused first (`splits-shared`),
-    /// as the window asks to move both; `tries` counts the waits for the file lists that needs.
+    /// as the window asks to move both, and so is a move back (#417); `tries` counts the waits for
+    /// the file lists that needs.
     void proceedMove(const QString &json,
                      const Caller &caller,
                      const Reply &reply,
@@ -190,8 +192,11 @@ private:
                            const QString &moveQuery);
     /// #320: the failure of a move that would take shared files from under a torrent left
     /// outside it (`splits-shared`, exit 5): `failed[]` and `refused[]` name each torrent with
-    /// `with[]`, the ones sharing its files, and where they are.
-    QString splitsShared(const QVariantList &sharing, const QString &to) const;
+    /// `with[]`, the ones sharing its files, and where they are. #417: a move back gives its
+    /// record (`back`), and each torrent says where it would go (`to`).
+    QString splitsShared(const QVariantList &sharing,
+                         const QString &to,
+                         const core::MoveRecord *back) const;
     /// C56 RF5 (#341): the failure of a move whose torrents would land on one file
     /// (`lands-on-same-file`, exit 5), each named with the others and the path.
     QString landsOnSameFile(const QList<core::LandingFiles::Landing> &landings,
