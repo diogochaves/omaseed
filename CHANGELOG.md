@@ -152,7 +152,8 @@ before it will tag a release.
   as the Hash column shows.
 - The alternative speed limits changed somewhere else (qBittorrent's Web UI, another app) while a burst ran were
   overwritten with the old ones when it ended. omaseed now looks first: a limit someone chose meanwhile stays,
-  and one that is still burst's goes back to what it was.
+  and one that is still burst's goes back to what it was, also when omaseed was closed or the server edited
+  in between.
 - One torrent whose `.torrent` came damaged no longer stops a whole torrents export: it is left out and named
   in the result, and the rest is written. On Transmission and Deluge its magnet link goes in, and the result
   names it too.

@@ -733,13 +733,28 @@ void AltPresets::recover()
     const QJsonObject run = running();
     if (run.isEmpty())
         return;
-    // Someone else wrote the set meanwhile: it is theirs now, and the saved turtle is stale.
-    if (!sameLimit(serverLimit("alt_dl_limit"), run.value(QStringLiteral("dl")).toInteger()) ||
-        !sameLimit(serverLimit("alt_up_limit"), run.value(QStringLiteral("up")).toInteger())) {
+    // C85 RC4: a limit that isn't burst's is someone's choice since. It stays, the turtle's from
+    // here on, and the burst is over the other alone. With none left (the turtle's own set is an
+    // end that landed), there is nothing to put back.
+    const auto is = [&run](qint64 limit, const char *key) {
+        return sameLimit(limit, run.value(QLatin1String(key)).toInteger());
+    };
+    const qint64 dl = serverLimit("alt_dl_limit");
+    const qint64 up = serverLimit("alt_up_limit");
+    const bool burstsDl = is(dl, "dl");
+    const bool burstsUp = is(up, "up");
+    if (!burstsDl || !burstsUp) {
         QJsonObject e = entry();
-        e.remove(kRunning);
+        if ((!burstsDl && !burstsUp) || (is(dl, "turtleDl") && is(up, "turtleUp"))) {
+            e.remove(kRunning);
+            setEntry(e);
+            return;
+        }
+        QJsonObject left = run;
+        left.insert(burstsDl ? QStringLiteral("turtleUp") : QStringLiteral("turtleDl"),
+                    qMax<qint64>(0, burstsDl ? up : dl));
+        e.insert(kRunning, left);
         setEntry(e);
-        return;
     }
     const QDateTime until = burstUntil();
     // One "until I stop it" goes on through an edit of the server; one from an earlier run or

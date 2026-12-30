@@ -31,6 +31,7 @@ private slots:
     void burstKeysStayHereByServer();
     void aRunningBurstKeepsTheTurtleAside();
     void aSetSomeoneElseWroteIsForgotten();
+    void oneLimitSomeoneElseWroteStaysAfterARestart();
     void aSetAnEngineRoundedIsStillBursts();
     void offsLimitsAndWhatABurstHandsBackTo();
     void anEndTheServerRefusedIsSentAgain();
@@ -260,7 +261,7 @@ void TestAltPresets::aRunningBurstKeepsTheTurtleAside()
 void TestAltPresets::aSetSomeoneElseWroteIsForgotten()
 {
     ServerPreferences prefs(nullptr);
-    prefs.setOffline(serverValues(123 * 1024, 2 * 1024 * 1024));
+    prefs.setOffline(serverValues(123 * 1024, 60 * 1024));
     GlobalState state;
     state.setConnected(true);
     AltPresets presets;
@@ -273,6 +274,36 @@ void TestAltPresets::aSetSomeoneElseWroteIsForgotten()
     QVERIFY(!presets.burstOn());
     QCOMPARE(stored.count(), 1);
     QCOMPARE(presets.turtleDl(), 123 * 1024);
+
+    // An end that landed as omaseed quit: the turtle's own set, one limit of it burst's too.
+    prefs.setOffline(serverValues(300 * 1024, 50 * 1024));
+    presets.setStore(runningStore(300 * 1024, 2 * 1024 * 1024));
+    QVERIFY(!presets.burstOn());
+}
+
+// C85 RC4, BU5: each limit by itself at a start and after an edit too, as at a burst's own end. The
+// pair whole, burst's 2 MB/s was left as the person's turtle.
+void TestAltPresets::oneLimitSomeoneElseWroteStaysAfterARestart()
+{
+    // As left by a crash, with a download limit chosen since.
+    Stand back;
+    back.burst(60);
+    back.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+    back.presets.leaveServer();
+    back.prefs.reset();
+    back.state.setConnected(false);
+    back.presets.setStore(back.presets.store());
+    back.state.setConnected(true);
+    back.prefs.reload();
+    QTRY_VERIFY(back.prefs.isLoaded());
+    QVERIFY(back.presets.burstOn()); // its time hasn't come
+    QCOMPARE(back.presets.turtleDl(), 900 * 1024);
+    QVERIFY(back.posts.isEmpty());
+    back.now = back.now.addSecs(61 * 60);
+    QTRY_VERIFY_WITH_TIMEOUT(!back.presets.burstOn(), 3000);
+    QCOMPARE(back.dl(), 900 * 1024);
+    QCOMPARE(back.up(), 50 * 1024);
+    QVERIFY(!back.on);
 }
 
 // C25 K20: Transmission keeps kB/s of 1000 bytes, so burst's 2 MiB/s reads back as 2098 kB/s.

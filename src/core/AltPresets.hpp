@@ -14,8 +14,8 @@
 // from then on (C85 RC4). The alternative limits then stay on for turtle, go off for off, and
 // follow the schedule otherwise. A burst found running when omaseed starts (it crashed, or quit
 // before the write landed) is ended at its time: at once if that has passed or it had none, else
-// when it comes. A set someone else changed meanwhile (the limits are no longer burst's) is left as
-// it is and forgotten. An end the server didn't take is owed: it is sent again until it lands,
+// when it comes; a limit someone else changed meanwhile stays then too, and with both changed the
+// burst is forgotten. An end the server didn't take is owed: it is sent again until it lands,
 // every kTickMs while the server answers and as soon as it does again (#395).
 //
 // Per server: the presets, the burst's length and the last pick live in `store()` under the

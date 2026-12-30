@@ -4670,7 +4670,8 @@ Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** C32 D
   suspend, or a clock that was set, within that of waking. An hour asleep counts as an hour.
 - **BU5** (C70 SS2). An edit of the server during a burst looks at the set again before anything is
   written: still burst's, the burst goes on, "until I stop it" included; anything else is another
-  machine's, or someone's own, and the burst is forgotten.
+  machine's, or someone's own, and the burst is forgotten. Since C85 RC4 that is for both limits: with one
+  still burst's it goes on.
 ## C77 — A file omaseed can't use, and what a restore leaves alone (#394; assumed 2026-12-22, ruled 2026-12-29)
 
 Assumed while the maintainer was away; confirmed 2026-12-29. **Completes** Q9 and C37 U6.
@@ -4904,7 +4905,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
     turtle's, the other stays and is the turtle's from then on. Taken as a pair, a new download limit
     left burst's upload one as the person's turtle.
   - A set that can't be read keeps the end owed, nothing written. A pick of off or turtle then fails and says so.
-  - The start, visit and edit checks (BU5) are as they were: there the mode isn't touched.
+  - The start, visit and edit checks (BU5) go by each limit too (after a review, 2026-12-29): with one still
+    burst's the burst goes on, to its own end, and the other is the turtle's from then on. With neither, or with
+    the turtle's own set there (an end that landed), it is forgotten and the mode isn't touched, as before.
 - **RC5** (#414; amends C70 SS2). A new name alone doesn't end a server's session. An address, login, engine or
   certificate does, as before.
   Built 2026-12-29: a path map and another daemon of a Deluge end it too, and so does a save that changes
