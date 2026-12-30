@@ -243,6 +243,9 @@ private Q_SLOTS:
     void aTorrentTheDaemonRefusesIsNamed();
     void renamesAreSentBeforeAVerify();
     void aRenameThatWouldReplaceAFileIsNotSent();
+    void namesThatChaseEachOtherOnDisk_data(); // #422
+    void namesThatChaseEachOtherOnDisk();
+    void namesThatChaseEachOtherStayWhereTheyCouldMoveAnotherFile();
     void aTorrentWithoutItsTopFolderIsLeftStopped();
     void leaveThemStoppedStillChecks();
     void theQueueIsPutBackInOrder();
@@ -1079,6 +1082,108 @@ void TestTransmissionTorrentsImport::aRenameThatWouldReplaceAFileIsNotSent()
     const Import::Outcome blind = run(contents, Import::plan(contents, {}), o);
     QVERIFY(blind.refused.isEmpty());
     QCOMPARE(blind.started, 2);
+}
+
+// #422, C96 TR1: which renames that chase each other may go, by what the folder holds.
+void TestTransmissionTorrentsImport::namesThatChaseEachOtherOnDisk_data()
+{
+    QTest::addColumn<QStringList>("current");
+    QTest::addColumn<QStringList>("wanted");
+    QTest::addColumn<QStringList>("disk");
+    QTest::addColumn<bool>("stay");
+    const QStringList from{"T/2", "T/3", "T/4"};
+    const QStringList to{"T/1", "T/2", "T/3"};
+    QTest::newRow("first names") << from << to << QStringList{"T/2", "T/3", "T/4"} << false;
+    QTest::newRow("new names") << from << to << to << true;
+    QTest::newRow("new names, the first absent") << from << to << QStringList{"T/2", "T/3"} << true;
+    QTest::newRow("new names, only another's") << from << to << QStringList{"T/3"} << true;
+    QTest::newRow("another's, unfinished") << from << to << QStringList{"T/2.part"} << true;
+    QTest::newRow("unfinished, first names")
+        << from << to << QStringList{"T/2", "T/3", "T/4.part"} << false;
+    QTest::newRow("nothing there") << from << to << QStringList() << false;
+    QTest::newRow("a run cut halfway goes on")
+        << QStringList{"T/1", "T/3", "T/4"} << to << QStringList{"T/1", "T/3", "T/4"} << false;
+    const QStringList folders{"T/b/x", "T/c/x"};
+    const QStringList moved{"T/a/x", "T/b/x"};
+    QTest::newRow("folders, first names") << folders << moved << folders << false;
+    QTest::newRow("folders, the first absent") << folders << moved << QStringList{"T/b/x"} << true;
+    QTest::newRow("under a renamed folder")
+        << from << QStringList{"U/1", "U/2", "U/3"} << QStringList{"U/2", "U/3"} << true;
+    QTest::newRow("no chase") << from << QStringList{"T/5", "T/6", "T/7"} << QStringList{"T/5"}
+                              << false;
+    QTest::newRow("beside a rename not done yet")
+        << QStringList{"T/s/2", "T/s/3", "T/n"} << QStringList{"T/s/1", "T/s/2", "T/m"}
+        << QStringList{"T/s/2", "T/m"} << true;
+}
+
+void TestTransmissionTorrentsImport::namesThatChaseEachOtherOnDisk()
+{
+    QFETCH(const QStringList, current);
+    QFETCH(const QStringList, wanted);
+    QFETCH(const QStringList, disk);
+    QFETCH(const bool, stay);
+    QTemporaryDir seen;
+    for (const QString &name : disk) {
+        QVERIFY(QDir().mkpath(QFileInfo(seen.filePath(name)).absolutePath()));
+        QFile file(seen.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    const auto steps = Import::renameSteps(current, wanted);
+    QVERIFY(steps);
+    QCOMPARE(Import::chaseOnDisk(*steps, seen.path()), stay);
+    // Unseen, any name that chases another stays.
+    QCOMPARE(Import::chaseOnDisk(*steps, QString()),
+             qstrcmp(QTest::currentDataTag(), "no chase") != 0);
+}
+
+// #422: the run. None of them is sent, the torrent stays stopped and is named.
+void TestTransmissionTorrentsImport::namesThatChaseEachOtherStayWhereTheyCouldMoveAnotherFile()
+{
+    const QStringList own = namesOf(kNested);
+    const QString folder = own.at(0).section(QLatin1Char('/'), 0, -2);
+    QCOMPARE(own.at(4).section(QLatin1Char('/'), 0, -2), folder);
+    TorrentRecord r = recordOf(kNested);
+    r.renamed = {{0, own.at(0), folder + QStringLiteral("/0 first")}, {4, own.at(4), own.at(0)}};
+    r.savePath = QStringLiteral("/remote/data");
+    const TorrentsBackup::Contents contents = write({r}, {{r.id, kNested}});
+    const QString local = m_dir.filePath(QStringLiteral("seen"));
+    const auto put = [&local](const QString &name) {
+        QVERIFY(QDir().mkpath(QFileInfo(local + QLatin1Char('/') + name).absolutePath()));
+        QFile file(local + QLatin1Char('/') + name);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    };
+    for (const bool sees : {true, false}) {
+        init();
+        put(own.at(0)); // the second file, under its new name; the first one was skipped
+        Import::Options o = options();
+        if (sees)
+            o.localPathFor = [local](const QString &) { return local; };
+        const Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+        QVERIFY(outcome.complete && outcome.errors.isEmpty());
+        QCOMPARE(outcome.refused, QStringList({r.name}));
+        QCOMPARE(outcome.leftStopped, 1);
+        QCOMPARE(methodsFor(r.infohashV1), QStringList({"torrent_verify"}));
+        QVERIFY(!m_held.value(r.infohashV1).running);
+    }
+    // Under the .torrent's own names they go, the daemon moving each file as it answers.
+    init();
+    m_daemon->answer = [this, local](const QString &method, const QJsonObject &params) {
+        if (method == QLatin1String("torrent_rename_path")) {
+            const QFileInfo from(local + QLatin1Char('/') +
+                                 params.value(QStringLiteral("path")).toString());
+            QFile::rename(from.filePath(),
+                          from.dir().filePath(params.value(QStringLiteral("name")).toString()));
+        }
+        return answer(method, params);
+    };
+    put(own.at(0));
+    put(own.at(4));
+    Import::Options o = options();
+    o.localPathFor = [local](const QString &) { return local; };
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY(outcome.refused.isEmpty());
+    QCOMPARE(outcome.started, 1);
+    QCOMPARE(callsOf(QStringLiteral("torrent_rename_path")).size(), 2);
 }
 
 void TestTransmissionTorrentsImport::aTorrentWithoutItsTopFolderIsLeftStopped()

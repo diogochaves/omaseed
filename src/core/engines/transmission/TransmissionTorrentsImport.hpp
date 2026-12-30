@@ -47,7 +47,8 @@
 // the daemon's folders (`localPathFor`), a rename whose old and new names are both there is
 // not sent (Transmission would answer success and point at the other file), the torrent's
 // later renames are dropped with it, and it is never started; `Outcome::refused` names it.
-// Elsewhere the renames are sent.
+// Elsewhere the renames are sent, but for names that chase each other (2 to 1, 3 to 2), which go
+// only where the files are seen under their first ones (C96 TR1; `chaseOnDisk`): else none is sent.
 //
 // Links (C40 X7). A record with a magnet is added by it (`filename`), paused, with its folder,
 // labels and limits, and counted apart. Its file choices and renames can't be set before its
@@ -165,6 +166,10 @@ public:
     /// folders made one, a name already another's.
     static std::optional<QList<RenameStep>> renameSteps(const QStringList &current,
                                                         const QStringList &wanted);
+    /// `steps` have names that chase each other, and one would, or could, move another file of the
+    /// torrent: the files already have their new names, or `localBase` (the torrent's folder here)
+    /// isn't seen (C96 TR1).
+    static bool chaseOnDisk(const QList<RenameStep> &steps, const QString &localBase);
     /// The names `record` wants its files to have, given the daemon's `current` ones:
     /// TorrentsBackup::namesUnder its layout with its renames laid on. `parsed` is its
     /// .torrent, or null for a link, whose names are then the daemon's with the record's

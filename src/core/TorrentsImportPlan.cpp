@@ -12,6 +12,7 @@
 #include <QTimeZone>
 
 #include <algorithm>
+#include <functional>
 
 namespace omaseed::core {
 
@@ -379,11 +380,12 @@ QSet<QString> namesGiven(const QList<TorrentRecord::Rename> &renamed)
 
 /// A file is there under a name the .torrent gives and no rename does: the files haven't their new
 /// names yet.
-bool underFirstNames(const QList<TorrentRecord::Rename> &renamed, const RenameDisk &disk)
+bool underFirstNames(const QList<TorrentRecord::Rename> &renamed,
+                     const std::function<bool(const QString &)> &taken)
 {
     const QSet<QString> given = namesGiven(renamed);
     return std::any_of(renamed.cbegin(), renamed.cend(), [&](const TorrentRecord::Rename &rename) {
-        return !given.contains(rename.from) && disk.fileTaken(rename.from);
+        return !given.contains(rename.from) && taken(rename.from);
     });
 }
 
@@ -402,7 +404,8 @@ TorrentsImportPlan::NamesToSend
 TorrentsImportPlan::namesToSend(const QList<TorrentRecord::Rename> &renamed,
                                 const QStringList &current,
                                 const QString &localBase,
-                                bool blind)
+                                bool blind,
+                                const QString &unfinished)
 {
     RenameRun::Moves moves;
     for (const TorrentRecord::Rename &rename : renamed) {
@@ -420,9 +423,12 @@ TorrentsImportPlan::namesToSend(const QList<TorrentRecord::Rename> &renamed,
 
     const RenameDisk disk(localBase, {});
     const QSet<QString> given = namesGiven(renamed);
-    const bool first = underFirstNames(renamed, disk);
+    const auto taken = [&](const QString &name) {
+        return disk.fileTaken(name) || (!unfinished.isEmpty() && disk.fileTaken(name + unfinished));
+    };
+    const bool first = underFirstNames(renamed, taken);
     QHash<QString, bool> after; // what the renames before have moved
-    const auto there = [&](const QString &name) { return after.value(name, disk.fileTaken(name)); };
+    const auto there = [&](const QString &name) { return after.value(name, taken(name)); };
     for (const int at : order) {
         const auto &[from, to] = moves.at(at);
         // The file of that name is the other's, unless they are all under their first names.
@@ -463,7 +469,8 @@ bool TorrentsImportPlan::startApart(TorrentRecord &record,
     }
     for (const QString &base : localBases) {
         const RenameDisk disk(base, {});
-        if (underFirstNames(record.renamed, disk) ||
+        const auto taken = [&disk](const QString &name) { return disk.fileTaken(name); };
+        if (underFirstNames(record.renamed, taken) ||
             std::any_of(apart.cbegin(), apart.cend(), [&disk](const QString &name) {
                 // A qBittorrent may add its ending to a file it hasn't whole.
                 return disk.fileTaken(name) || disk.fileTaken(name + QStringLiteral(".!qB"));

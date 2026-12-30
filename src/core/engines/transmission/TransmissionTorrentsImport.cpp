@@ -10,6 +10,7 @@
 
 #include <QDir>
 #include <QJsonArray>
+#include <QSet>
 
 #include <algorithm>
 
@@ -309,6 +310,37 @@ TransmissionTorrentsImport::renameSteps(const QStringList &current, const QStrin
         }
     }
     return steps;
+}
+
+bool TransmissionTorrentsImport::chaseOnDisk(const QList<RenameStep> &steps,
+                                             const QString &localBase)
+{
+    QList<TorrentRecord::Rename> moves;
+    QStringList current;
+    QSet<QString> given;
+    for (const RenameStep &step : steps) {
+        const QString to = step.path.left(step.path.lastIndexOf(QLatin1Char('/')) + 1) + step.name;
+        moves.append({int(moves.size()), step.path, to});
+        current.append(step.path);
+        given.insert(to);
+    }
+    if (!TorrentsImportPlan::chained(moves))
+        return false;
+    // Under a folder that gets a new name first, where the files are now can't be read off the
+    // paths they will have by then.
+    const bool moved = std::any_of(moves.cbegin(), moves.cend(), [&given](const auto &move) {
+        if (!given.contains(move.from))
+            return false;
+        for (qsizetype at = move.from.indexOf(QLatin1Char('/')); at > 0;
+             at = move.from.indexOf(QLatin1Char('/'), at + 1)) {
+            if (given.contains(move.from.left(at)))
+                return true;
+        }
+        return false;
+    });
+    return TorrentsImportPlan::namesToSend(
+               moves, current, localBase, moved, QStringLiteral(".part"))
+        .refused;
 }
 
 std::optional<QStringList> TransmissionTorrentsImport::namesWanted(const TorrentRecord &record,
@@ -1051,9 +1083,21 @@ void TransmissionTorrentsImport::applyNames(const std::shared_ptr<Item> &item,
         }
         const QString local =
             m_options.localPathFor ? m_options.localPathFor(item->savePath) : QString();
+        const auto refuse = [this, item] {
+            item->refused = true;
+            item->keepStopped = true;
+            if (!m_outcome.refused.contains(item->record.name))
+                m_outcome.refused.append(item->record.name);
+        };
+        // DECISIONS C96 TR1: a file of the torrent may be there under the name another starts from,
+        // and Transmission would move it.
+        if (chaseOnDisk(*renames, local)) {
+            refuse();
+            return then();
+        }
         QList<Step> steps;
         for (const RenameStep &step : *renames) {
-            steps.append([this, item, step, local, generation](std::function<void()> go) {
+            steps.append([this, item, step, local, refuse, generation](std::function<void()> go) {
                 if (item->refused)
                     return go(); // its paths would no longer be the daemon's
                 const qsizetype slash = step.path.lastIndexOf(QLatin1Char('/'));
@@ -1061,10 +1105,7 @@ void TransmissionTorrentsImport::applyNames(const std::shared_ptr<Item> &item,
                 // DECISIONS C9: both names on disk. Transmission would answer success and
                 // point at the other file, so it is not sent.
                 if (TorrentsImportPlan::renameWouldReplace(local, step.path, to)) {
-                    item->refused = true;
-                    item->keepStopped = true;
-                    if (!m_outcome.refused.contains(item->record.name))
-                        m_outcome.refused.append(item->record.name);
+                    refuse();
                     return go();
                 }
                 const QJsonObject params{{QStringLiteral("path"), step.path},

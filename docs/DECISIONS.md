@@ -5273,3 +5273,14 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   - A delete takes this machine's paths once, as its check begins, for the check and for its own delete. Taken again,
     disks unseen for that moment made the check forget what it had found, or left the files of a torrent already
     removed. A torrent whose folder has no name here by then has its files in "omaseed couldn't delete these files".
+
+## C96 — v0.31.1: what v0.31.0 left (#422; the fixes ruled 2026-12-30, their details assumed)
+
+- **TR1** (completes C93 CN4, for Transmission). Names that chase each other (2 to 1, 3 to 2) are sent to a Transmission
+  by an import only where this machine sees the files under their first ones. Files that already have the new
+  names, or a folder out of sight: none of that torrent's renames is sent, it stays stopped and is named, in the
+  words for a rename that would replace a file. Measured (`scripts/dev/research/410-names-already-there`,
+  transmission.py): with the first file skipped, "2 to 1" is answered as done and moves the file that is 3's.
+  - Not under a folder that gets a new name in the same import either, as on Deluge.
+  - An unfinished file counts under its `.part` name, which a rename moves with it.
+  - The other direction (1 to 2, 2 to 3) stays as it was: never sent, the torrent stopped and named as misplaced.

@@ -5,6 +5,15 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
+## Unreleased
+
+### Fixed
+
+- Importing into Transmission a torrent whose files were renamed in a chain (02 to 01, 03 to 02) could rename another of
+  its files on disk, when they already had their new names and the first one was missing. Those renames are
+  now sent only where omaseed sees the files under their old names. Otherwise the torrent stays stopped and
+  the result names it. (#422)
+
 ## v0.31.0 — 2026-12-30
 
 Fixes only, most of them for people with more than one saved server, and for moves, checks and imports.

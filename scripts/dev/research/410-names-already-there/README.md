@@ -45,3 +45,15 @@ sends, no more. Seen 2026-12-29 on the same qBittorrent, whole and half-done tor
 `deluge.py` (seconds; Deluge 2.2.0, libtorrent 2.0.14): `core.rename_files` does its renames in the order they
 are listed. A chain on files under their first names comes out right with the last first; with the first
 first, two of the three names are refused on disk, unsaid.
+
+`transmission.py` (seconds; Transmission 4.1.4, "Add .part to unfinished files" on, 2026-12-30, #422): three files whose
+names each moved down by one, given those names in that order. Every `torrent_rename_path` is answered as done.
+
+| on disk before (A, B and C are the first, second and third file) | after | the check |
+|---|---|---|
+| the new names, the first absent: 2 is B, 3 is C | 1.part is B, 2.part is C | 0 % |
+| the new names, all there: 1 is A, 2 is B, 3 is C | 1 is A, 1.part is B, 2.part is C | 33 % |
+| the .torrent's own names: 2 is A, 3 is B, 4 is C | 1 is A, 2 is B, 3 is C | 100 % |
+| folders, the first absent | the same as with files | 0 % |
+| folders, all there | nothing moved | 100 % |
+| folders, the .torrent's own names | right | 100 % |

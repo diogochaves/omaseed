@@ -186,7 +186,9 @@ public:
     /// What of `renamed` to send a qBittorrent that has the files as `current` (by index), in the
     /// order to send it, or why not: `refused` when some would, or could, move another file or put
     /// one over it. Those stay out, and so does what waits for their names. `localBase` as for
-    /// renameWouldReplace(); `blind`: none may go, whatever is seen.
+    /// renameWouldReplace(); `blind`: none may go, whatever is seen. `unfinished`: the ending the
+    /// server may have given a file it hasn't whole, which a rename moves too (Transmission's
+    /// .part).
     struct NamesToSend
     {
         RenameRun::Moves moves;
@@ -195,7 +197,8 @@ public:
     static NamesToSend namesToSend(const QList<TorrentRecord::Rename> &renamed,
                                    const QStringList &current,
                                    const QString &localBase,
-                                   bool blind);
+                                   bool blind,
+                                   const QString &unfinished = QString());
 
     /// #410: a `record` with chained names, its files already under the new ones, is given a layout
     /// (with or without the torrent's own folder) under which no name it starts from is on disk,
