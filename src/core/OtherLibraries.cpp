@@ -16,9 +16,12 @@
 #include <QJsonObject>
 #include <QNetworkInterface>
 #include <QSaveFile>
+#include <QSet>
 
 #include <algorithm>
-#include <iterator>
+#include <functional>
+#include <limits>
+#include <utility>
 
 namespace omaseed::core {
 
@@ -64,6 +67,26 @@ int portOf(const QUrl &url)
     return url.port(url.scheme() == QLatin1String("https") ? 443 : 80);
 }
 
+/// The web's own ports: where a proxy answers for a daemon that listens on another.
+bool isProxyPort(int port)
+{
+    return port == 80 || port == 443;
+}
+
+/// The `most` newest of `torrents` (seconds, hash), by hash.
+QMap<QString, qint64> newestOf(QList<std::pair<qint64, QString>> torrents, int most)
+{
+    if (torrents.size() > most) {
+        std::nth_element(
+            torrents.begin(), torrents.begin() + most, torrents.end(), std::greater<>());
+        torrents.resize(most);
+    }
+    QMap<QString, qint64> out;
+    for (const auto &[added, hash] : std::as_const(torrents))
+        out.insert(hash, added);
+    return out;
+}
+
 QString pathOf(const QUrl &url)
 {
     return SharedData::normalize(url.path().isEmpty() ? QStringLiteral("/") : url.path());
@@ -74,6 +97,23 @@ QJsonObject toJson(const QMap<QString, QStringList> &folders)
     QJsonObject out;
     for (auto it = folders.cbegin(); it != folders.cend(); ++it)
         out.insert(it.key(), QJsonArray::fromStringList(it.value()));
+    return out;
+}
+
+QJsonObject toJson(const QMap<QString, qint64> &times)
+{
+    QJsonObject out;
+    for (auto it = times.cbegin(); it != times.cend(); ++it)
+        out.insert(it.key(), it.value());
+    return out;
+}
+
+QMap<QString, qint64> timesOf(const QJsonValue &value)
+{
+    QMap<QString, qint64> out;
+    const QJsonObject object = value.toObject();
+    for (auto it = object.constBegin(); it != object.constEnd(); ++it)
+        out.insert(it.key(), it.value().toInteger());
     return out;
 }
 
@@ -106,9 +146,6 @@ QByteArray bytesOf(const OtherLibraries::Library &library)
             one.insert(QStringLiteral("files"), QJsonArray::fromStringList(it->files));
         rootless.insert(it.key(), one);
     }
-    QJsonObject added;
-    for (auto it = library.added.cbegin(); it != library.added.cend(); ++it)
-        added.insert(it.key(), it.value());
     return QJsonDocument(QJsonObject{{QStringLiteral("version"), kVersion},
                                      {QStringLiteral("address"), library.address},
                                      {QStringLiteral("at"), library.at.toSecsSinceEpoch()},
@@ -116,7 +153,8 @@ QByteArray bytesOf(const OtherLibraries::Library &library)
                                      {QStringLiteral("here"), toJson(library.here)},
                                      {QStringLiteral("there"), toJson(library.there)},
                                      {QStringLiteral("rootless"), rootless},
-                                     {QStringLiteral("added"), added}})
+                                     {QStringLiteral("added"), toJson(library.added)},
+                                     {QStringLiteral("gone"), toJson(library.gone)}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -145,9 +183,8 @@ std::optional<OtherLibraries::Library> loadFrom(const QString &path)
                              stringsOf(one.value(QStringLiteral("files"))),
                              one.contains(QStringLiteral("files"))});
     }
-    const QJsonObject added = root.value(QStringLiteral("added")).toObject();
-    for (auto it = added.constBegin(); it != added.constEnd(); ++it)
-        out.added.insert(it.key(), it.value().toInteger());
+    out.added = timesOf(root.value(QStringLiteral("added")));
+    out.gone = timesOf(root.value(QStringLiteral("gone")));
     return out;
 }
 
@@ -168,7 +205,8 @@ void write(const QString &path, const QByteArray &bytes)
 bool OtherLibraries::Library::sameFiles(const Library &other) const
 {
     return address == other.address && seesDisks == other.seesDisks && here == other.here &&
-           there == other.there && rootless == other.rootless && added == other.added;
+           there == other.there && rootless == other.rootless && added == other.added &&
+           gone == other.gone;
 }
 
 OtherLibraries::OtherLibraries(QString folder)
@@ -229,39 +267,61 @@ bool OtherLibraries::isOneDaemon(const Library &a, const Library &b)
 {
     const Library &older = a.at <= b.at ? a : b;
     const Library &newer = a.at <= b.at ? b : a;
+    // Added since the older list was read, for the first time or again, a torrent tells nothing.
     const qint64 then = older.at.toSecsSinceEpoch() - kClockSlack;
-    // Past its last one, a full sample says nothing of a hash it lacks.
-    const bool whole = older.added.size() < kSample;
-    qsizetype same = 0;
+    // Nor does one a full sample lacks, from before the oldest it holds.
+    const auto oldestOf = [](const Library &one) {
+        return one.added.size() < kSample ? std::numeric_limits<qint64>::min()
+                                          : *std::min_element(one.added.cbegin(), one.added.cend());
+    };
+    const qint64 olderFrom = oldestOf(older);
+    const qint64 newerFrom = oldestOf(newer);
+    QSet<qint64> same; // seconds: many added in one, to both, are one coincidence
     for (auto it = newer.added.cbegin(); it != newer.added.cend(); ++it) {
         const auto known = older.added.constFind(it.key());
-        if (known != older.added.cend() && *known == *it) {
-            ++same;
-            continue;
-        }
-        // Added since the older list was read, for the first time or again, it tells nothing.
-        // Before that, one daemon's older list would hold it, with that time.
-        const bool looked = known != older.added.cend() || whole ||
-                            (!older.added.isEmpty() && it.key() < older.added.lastKey());
-        if (looked && *it < then)
+        if (known != older.added.cend() && *known == *it)
+            same.insert(*it);
+        else if (*it < then && *it > olderFrom)
+            return false; // one daemon's older list would hold it, with that time
+    }
+    // What the older one has and the newer lacks was removed since, or never was there: only a
+    // server that had it, or has it again since, tells.
+    for (auto it = older.added.cbegin(); it != older.added.cend(); ++it) {
+        const auto told = [&](const QMap<QString, qint64> &times) {
+            const auto time = times.constFind(it.key());
+            return time != times.cend() && (*time == *it || *time >= then);
+        };
+        if (*it > newerFrom && !told(newer.added) && !told(newer.gone))
             return false;
     }
-    // One torrent added to two servers in the same second is no proof.
-    return same > 0 && same * 2 >= std::min(a.added.size(), b.added.size());
+    return same.size() >= kProof;
 }
 
 bool OtherLibraries::isOneServer(const Server &a, const Server &b, bool mapEnabled)
 {
     if (isSameServer(a, b))
         return true;
-    if (a.engine != b.engine)
+    // One host, at another port or path: two daemons there, the second often a copy of the first,
+    // whose lists agree. So are two names with a port of its own each, where no proxy is between.
+    const int portA = portOf(a.url);
+    const int portB = portOf(b.url);
+    if (a.engine != b.engine || isSameHost(a, b) ||
+        (portA != portB && !isProxyPort(portA) && !isProxyPort(portB)))
         return false;
-    const Library *one = find(a, mapEnabled);
-    if (one == nullptr)
+    const Library *found = find(a, mapEnabled);
+    if (found == nullptr)
         return false;
-    const Library first = *one; // the next find() may move it
-    const Library *two = find(b, mapEnabled);
-    return two != nullptr && isOneDaemon(first, *two);
+    Library one = *found; // the next find() may move it
+    found = find(b, mapEnabled);
+    if (found == nullptr)
+        return false;
+    Library two = *found;
+    // Unchanged, a list isn't written again: it still was so at the server's last answer.
+    if (m_lastAnswer) {
+        one.at = std::max(one.at, m_lastAnswer(a.id));
+        two.at = std::max(two.at, m_lastAnswer(b.id));
+    }
+    return isOneDaemon(one, two);
 }
 
 QString OtherLibraries::torrentOn(const QString &server)
@@ -326,6 +386,7 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
                                              const QDateTime &at)
 {
     Library out;
+    QList<std::pair<qint64, QString>> added;
     out.address = address(server, mapEnabled);
     out.at = at;
     if (before != nullptr && before->address != out.address)
@@ -347,12 +408,8 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
     };
     for (int row = 0; row < torrents->count(); ++row) {
         const Torrent &torrent = torrents->torrentAt(row);
-        if (torrent.addedOn.isValid() &&
-            (out.added.size() < kSample || torrent.hash < out.added.lastKey())) {
-            out.added.insert(torrent.hash, torrent.addedOn.toSecsSinceEpoch());
-            if (out.added.size() > kSample)
-                out.added.erase(std::prev(out.added.end()));
-        }
+        if (torrent.addedOn.isValid())
+            added.emplace_back(torrent.addedOn.toSecsSinceEpoch(), torrent.hash);
         const QString save = SharedData::normalize(torrent.savePath);
         if (save.isEmpty())
             continue;
@@ -390,6 +447,17 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
             add(content.left(std::max<qsizetype>(1, content.lastIndexOf(QLatin1Char('/')))), name);
         for (const QString &folder : std::as_const(saves))
             add(folder, name);
+    }
+    out.added = newestOf(std::move(added), kSample);
+    if (before != nullptr) {
+        QMap<QString, qint64> gone = before->gone;
+        gone.insert(before->added);
+        QList<std::pair<qint64, QString>> left;
+        for (auto it = gone.cbegin(); it != gone.cend(); ++it)
+            if (const int row = torrents->indexOfHash(it.key());
+                row < 0 || torrents->torrentAt(row).addedOn.toSecsSinceEpoch() != it.value())
+                left.emplace_back(it.value(), it.key());
+        out.gone = newestOf(std::move(left), kSample);
     }
     for (QMap<QString, QStringList> *folders : {&out.here, &out.there})
         for (QStringList &names : *folders) {

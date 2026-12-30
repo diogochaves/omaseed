@@ -18,6 +18,8 @@ before it will tag a release.
   an old copy start off. An agent's delete of such files is refused, and `omaseed files` lists them. While
   omaseed can't know whether that server uses a torrent's files, the torrent isn't deleted, and the footer
   says why.
+  One server saved at two addresses (at home and through a VPN, or a proxy) counts as one where its list says so; in
+  any doubt, as with a copy of a qBittorrent on another port, they are two, and the files stay.
 - A delete with files said "Checking…" for ever when a folder of the library, or a link in one, was on a network
   drive that no longer answers. omaseed now waits 10 seconds. A torrent whose files could be
   there too stays, and the footer names the folder; the others are deleted.

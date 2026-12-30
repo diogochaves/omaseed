@@ -5234,16 +5234,25 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     loose file is "may be a torrent's", and "Free the space…" keeps it as shared.
   - All the other servers' folders are still read, not only those with a name in common: a link may lead from
     another name to the same files.
-- **DM2** (amends C85 RC1's "two entries of one server"). Two saved entries are one daemon when their lists say it,
-  whatever their addresses (a name and an IP, a VPN, a proxy): it is no other user of its own files. Kept with
-  each list: when 32 torrents, the first by hash, were added. qBittorrent's `added_on`, Transmission's `added_date`
-  and Deluge's `time_added` are each the daemon's own, whole seconds, set once and changed only by adding the
-  torrent again.
-  - One daemon: at least half of the smaller sample is in both with the same time, and nothing says otherwise. A
-    torrent that the newer list has with an older time than the older list's reading, and the older one
-    lacks or has with another time, says that they are two. With nothing to go by they are two, and files stay.
-  - Not covered: a profile copied to a second daemon that runs on the same files reads as one, until one of them
-    has a torrent of its own from before the other's list was read.
+- **DM2** (amends C85 RC1's "two entries of one server"; tightened 2026-12-29 after a sixth review). **In any doubt,
+  two saved entries are two servers**: one wrongly taken for two keeps files that could go, two wrongly taken for one
+  delete somebody's with no word. A copied configuration folder, started on another port over the same files, is the
+  usual second server, and its list agrees with the first's in every line.
+  - No engine names itself: a Deluge host id is the web UI's own and a Transmission session id changes with each start,
+    and whatever a daemon keeps on disk is copied with its profile. So only addresses and lists can tell.
+  - The address first. One host at another port or path is two, whatever the lists say. So are two hosts (two names
+    of one machine) at two ports, unless one of them is a proxy's (80 or 443).
+  - Then the lists, for a name and an IP, a VPN or a proxy. Kept with each: when its 256 newest torrents were
+    added, and the 256 newest it had and has no more. qBittorrent's `added_on`, Transmission's `added_date` and
+    Deluge's `time_added` are each the daemon's own, whole seconds, set once and changed only by adding the
+    torrent again. One daemon: torrents added in at least 8 different seconds are in both with the same time, and
+    none says otherwise. One says otherwise when the newer list has it from before the older was read and the older
+    lacks it, or the older has it and the newer lacks it and never had it.
+  - The newest, since a copy differs from its source by what came after: among 3,000 torrents, the first 32 by hash
+    seldom held one of its 20. 256 so that two lists read some time apart still meet; under 15 KB in a file.
+  - The cost: one server at two addresses with few torrents, or with more than 248 added since the other entry
+    was open, or with one removed that the entry now open never saw, reads as two until each is opened again: files
+    stay. Not covered: a copy at another host on the same port, or behind a proxy, with no torrent of its own yet.
 - **DM3** (completes C85 RC1). A torrent with no folder of its own is asked for its files on the poll that shows it,
   and again once a link has its details, not at the next writing of the list, up to 5 minutes later. One left
   without its list "may use these files too: open it once, and omaseed knows"; a delete there still leaves the

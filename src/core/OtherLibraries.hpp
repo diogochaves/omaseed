@@ -17,7 +17,8 @@
 //   an owner: a folder of another machine says nothing of one here. unsure() says when that
 //   can't be told.
 // - One server saved under two addresses (a name and an IP, a proxy, a VPN) is no other user of its
-//   own files: isOneDaemon() tells by a few torrents' added times, kept beside the paths.
+//   own files: isOneDaemon() tells by its newest torrents' added times, kept beside the paths. In
+//   any doubt they are two (C95 DM2): that keeps files, where one by mistake deletes somebody's.
 // - It is the last known list. A torrent gone since only keeps a file that could have gone; one
 // added
 //   since by another program isn't known. `at` is when it was read.
@@ -37,7 +38,9 @@
 #include <QStringList>
 #include <QThreadPool>
 
+#include <functional>
 #include <optional>
+#include <utility>
 
 namespace omaseed::core {
 
@@ -67,9 +70,11 @@ public:
         QMap<QString, QStringList> here; ///< folder → the contents in it, below it
         QMap<QString, QStringList> there;
         QMap<QString, Rootless> rootless; ///< by hash
-        /// When the first kSample torrents by hash were added (seconds, that server's clock): two
-        /// lists of one daemon name mostly the same ones.
+        /// When the kSample newest torrents were added (seconds, that server's clock), by hash.
         QMap<QString, qint64> added;
+        /// The kSample newest it had in an earlier list and has no more: one daemon's older list at
+        /// another address may still have them.
+        QMap<QString, qint64> gone;
 
         bool sameFiles(const Library &other) const;
     };
@@ -118,12 +123,22 @@ public:
     /// says what in it is its own.
     static bool isRootless(const Torrent &torrent);
 
-    static constexpr int kSample = 32;
-    /// Whether two lists were read from one daemon: they share torrents, and what both hold was
-    /// added there at the same second. qBittorrent's added_on, Transmission's added_date and
-    /// Deluge's time_added are each the daemon's own, set once. False when nothing tells: then its
-    /// files are kept. A profile copied to a second daemon reads as one until their lists part.
+    static constexpr int kSample = 256;
+    /// Torrents added in as many different seconds must agree before two lists are one daemon's.
+    static constexpr int kProof = 8;
+    /// Whether two lists were read from one daemon: kProof torrents of both were added at the same
+    /// second there, and no torrent of either says otherwise. qBittorrent's added_on,
+    /// Transmission's added_date and Deluge's time_added are each the daemon's own, set once. False
+    /// in any doubt. A profile copied to a second daemon reads as one until either has a torrent of
+    /// its own.
     static bool isOneDaemon(const Library &a, const Library &b);
+
+    /// Tells when a server's whole list last came in, by its id (invalid: not known): an unchanged
+    /// one isn't written again, so its file may be dated long before.
+    void setLastAnswer(std::function<QDateTime(const QString &id)> lastAnswer)
+    {
+        m_lastAnswer = std::move(lastAnswer);
+    }
 
     /// `torrents` as they are now. `alsoAt`: MoveJob::filesAlsoAt. `lists`: the file lists of
     /// the rootless ones read so far, by hash; one not there keeps `before`'s. `before`: the
@@ -167,11 +182,13 @@ public:
     void waitForWrites() { m_writer.waitForDone(); }
 
 private:
-    /// Two saved entries of one server: by their addresses, else by their lists.
+    /// Two saved entries of one server: by their addresses, else by their lists where those could
+    /// lead to one (another host, on the same port or through a proxy's).
     bool isOneServer(const Server &a, const Server &b, bool mapEnabled);
 
     /// nullopt once looked for and not there.
     QHash<QString, std::optional<Library>> m_libraries;
+    std::function<QDateTime(const QString &)> m_lastAnswer;
     QString m_folder;
     QThreadPool m_writer; ///< one thread: one server's files are written in order
 };

@@ -8,6 +8,7 @@
 #include "core/TorrentModel.hpp"
 #include "core/engines/TorrentPatch.hpp"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -91,6 +92,46 @@ OtherLibraries::Library readOf(const Server &one,
                                 QDateTime::fromSecsSinceEpoch(1000));
 }
 
+using Added = QMap<QString, qint64>;
+
+QString hashOf(int i)
+{
+    return QString::fromLatin1(
+        QCryptographicHash::hash(QByteArray::number(i), QCryptographicHash::Sha1).toHex());
+}
+
+/// Torrents `from` to `to` of a library that got one every 1000 s, `late` seconds later.
+Added grown(int from, int to, qint64 late = 0)
+{
+    Added out;
+    for (int i = from; i < to; ++i)
+        out.insert(hashOf(i), 1000LL * (i + 1) + late);
+    return out;
+}
+
+/// The list of `one` read at `at`, its torrents added when `added` says, all in one folder.
+OtherLibraries::Library readOf(const Server &one,
+                               const Added &added,
+                               qint64 at,
+                               const OtherLibraries::Library *before = nullptr)
+{
+    TorrentModel model;
+    QList<TorrentPatch> patches;
+    for (auto it = added.cbegin(); it != added.cend(); ++it) {
+        TorrentPatch patch(it.key());
+        patch.set(&Torrent::savePath, TorrentField::SavePath, QStringLiteral("/data"));
+        patch.set(&Torrent::contentPath, TorrentField::ContentPath, QStringLiteral("/data/Film"));
+        patch.set(
+            &Torrent::addedOn, TorrentField::AddedOn, QDateTime::fromSecsSinceEpoch(it.value()));
+        patches << patch;
+    }
+    model.applyFullUpdate(patches);
+    OtherLibraries::Library out = OtherLibraries::read(
+        &model, {}, probeOf(one, true), one, true, {}, before, QDateTime::fromSecsSinceEpoch(at));
+    out.here = {{QStringLiteral("/data"), {QStringLiteral("Film")}}}; // one with no torrent too
+    return out;
+}
+
 const QString a = QStringLiteral("a");
 const QString b = QStringLiteral("b");
 
@@ -128,6 +169,7 @@ private slots:
     void oneServerSavedTwiceIsNoOther();
     void oneDaemonAtTwoAddressesIsNoOther_data();
     void oneDaemonAtTwoAddressesIsNoOther();
+    void anUnchangedListIsAsNewAsItsLastAnswer();
     void aTorrentWithNoListYetMayUseThem();
     void whatCantBeRuledOut_data();
     void whatCantBeRuledOut();
@@ -374,51 +416,103 @@ void TestOtherLibraries::oneServerSavedTwiceIsNoOther()
 
 void TestOtherLibraries::oneDaemonAtTwoAddressesIsNoOther_data()
 {
-    using Added = QMap<QString, qint64>;
-    QTest::addColumn<Added>("first"); // read at 10000; the second's at 20000
+    QTest::addColumn<QString>("url");      // the first's
+    QTest::addColumn<QString>("otherUrl"); // the second's
+    QTest::addColumn<Added>("first");      // read at 1e7; the second's at 2e7
+    QTest::addColumn<Added>("before");     // the second's, as read before that
     QTest::addColumn<Added>("second");
     QTest::addColumn<bool>("other");
-    const Added three{{a, 100}, {b, 200}, {"c", 300}};
-    QTest::newRow("the same torrents") << three << three << false;
-    QTest::newRow("one more since")
-        << three << Added{{a, 100}, {b, 200}, {"c", 300}, {"d", 15000}} << false;
-    QTest::newRow("one gone since") << three << Added{{a, 100}, {b, 200}} << false;
+    const QString nas = QStringLiteral("http://nas.test:18081");
+    const QString proxy = QStringLiteral("https://qbt.test/nas");
+    const Added few = grown(0, 40);
+    const Added many = grown(0, 3000);
+    const auto with = [](Added torrents, const Added &more) {
+        torrents.insert(more);
+        return torrents;
+    };
+    const auto without = [](Added torrents, int one) {
+        torrents.remove(hashOf(one));
+        return torrents;
+    };
+    const Added since = with({{"x1", 15000000}}, {{"x2", 15000300}, {"x3", 16000000}});
+    const Added own{{"y1", 5000000}, {"y2", 5000300}, {"y3", 6000000}};
+    QTest::newRow("the same torrents") << nas << proxy << few << few << few << false;
+    QTest::newRow("by another name, the same port")
+        << nas << "http://192.0.2.5:18081" << few << few << few << false;
+    QTest::newRow("some more since") << nas << proxy << many << many << with(many, since) << false;
+    QTest::newRow("one gone since") << nas << proxy << few << few << without(few, 39) << false;
+    QTest::newRow("one gone since, which it never listed")
+        << nas << proxy << few << without(few, 39) << without(few, 39) << true;
     QTest::newRow("one added again since")
-        << three << Added{{a, 100}, {b, 15000}, {"c", 300}} << false;
-    QTest::newRow("two that share a torrent") << three << Added{{a, 101}, {"d", 200}} << true;
-    QTest::newRow("one added to both in a second")
-        << three << Added{{a, 100}, {"d", 15000}, {"e", 15000}, {"f", 15001}} << true;
-    // A profile copied to a second daemon, which has had its own torrents since.
-    QTest::newRow("a copy with one of its own")
-        << three << Added{{a, 100}, {b, 200}, {"c", 300}, {"d", 5000}} << true;
-    QTest::newRow("nothing told") << Added() << three << true;
-    QTest::newRow("no torrent in common") << Added{{a, 100}} << Added{{b, 15000}} << true;
+        << nas << proxy << few << few << with(few, {{hashOf(7), 15000000}}) << false;
+    // A profile copied to a second daemon that runs on the same files.
+    QTest::newRow("a copy with a few of its own, read last")
+        << nas << proxy << many << many << with(many, own) << true;
+    QTest::newRow("a copy with a few of its own, read first")
+        << nas << proxy << with(many, own) << many << many << true;
+    QTest::newRow("a copy with none, on another port here")
+        << "http://127.0.0.1:18081" << "http://localhost:18082" << many << many << many << true;
+    QTest::newRow("a copy with none, on another port of one machine by two names")
+        << nas << "http://192.0.2.5:18082" << many << many << many << true;
+    QTest::newRow("a copy with none, on another path")
+        << nas << nas + "/two" << many << many << many << true;
+    QTest::newRow("two tiny libraries")
+        << nas << proxy << grown(0, 3) << grown(0, 3) << grown(0, 3) << true;
+    Added burst;
+    for (int i = 0; i < 40; ++i)
+        burst.insert(hashOf(i), 1000);
+    QTest::newRow("all added to both in one second")
+        << nas << proxy << burst << burst << burst << true;
+    QTest::newRow("some torrents of both, added to each on its own")
+        << nas << proxy << few << grown(20, 60, 1) << grown(20, 60, 1) << true;
+    QTest::newRow("nothing told") << nas << proxy << Added() << few << few << true;
+    QTest::newRow("no torrent in common")
+        << nas << proxy << few << Added() << grown(100, 140, 14900000) << true;
 }
 
 // C95 DM2: a name and an IP, a VPN or a proxy: nothing in the two addresses says they are one, and
-// every file was kept for good for "a torrent on second", which was the very one deleted.
+// every file was kept for good for "a torrent on second", which was the very one deleted. Taken for
+// one by mistake, though, a delete takes the other one's files with no word: in doubt they are two.
 void TestOtherLibraries::oneDaemonAtTwoAddressesIsNoOther()
 {
-    using Added = QMap<QString, qint64>;
+    QFETCH(const QString, url);
+    QFETCH(const QString, otherUrl);
     QFETCH(const Added, first);
+    QFETCH(const Added, before);
     QFETCH(const Added, second);
     QFETCH(const bool, other);
-    m_second.url = QUrl(QStringLiteral("http://nas.test:9000/qbt"));
+    m_first.url = QUrl(url);
+    m_second.url = QUrl(otherUrl);
     OtherLibraries others(m_dir->path());
-    const auto keep = [&](const Server &one, const Added &added, qint64 at) {
-        OtherLibraries::Library library = readOf(one, {{a, "/data", "/data/Film"}});
-        library.added = added;
-        library.at = QDateTime::fromSecsSinceEpoch(at);
-        others.keep(one.id, library);
-    };
-    keep(m_first, first, 10000);
-    keep(m_second, second, 20000);
+    others.keep("first", readOf(m_first, first, 10000000));
+    const OtherLibraries::Library known = readOf(m_second, before, 9000000);
+    others.keep("second", readOf(m_second, second, 20000000, &known));
     others.waitForWrites();
     const QList<Server> both{m_first, m_second};
     QCOMPARE(others.users(m_first, both, true).size(), other ? 1 : 0);
     OtherLibraries again(m_dir->path()); // as its file has it, and from the other side
     QCOMPARE(again.users(m_second, both, true).size(), other ? 1 : 0);
-    QCOMPARE(again.unsure(m_first, false, both, true, {"/data/Film"}).size(), other ? 1 : 0);
+}
+
+// An unchanged list isn't written again (C63). A copied qBittorrent that had torrents of its own
+// while the first one's list stood still then read, after a restart, as one that got them since.
+void TestOtherLibraries::anUnchangedListIsAsNewAsItsLastAnswer()
+{
+    m_first.url = QUrl(QStringLiteral("http://nas.test:18081"));
+    m_second.url = QUrl(QStringLiteral("https://qbt.test/nas"));
+    OtherLibraries others(m_dir->path());
+    others.keep("first", readOf(m_first, grown(0, 40), 50000));
+    Added copy = grown(0, 40);
+    copy.insert(QStringLiteral("y1"), 3000000);
+    others.keep("second", readOf(m_second, copy, 20000000));
+    const auto count = [&] { return others.users(m_second, {m_first, m_second}, true).size(); };
+    QCOMPARE(count(), 0);
+    QDateTime answered;
+    others.setLastAnswer(
+        [&](const QString &id) { return id == u"first" ? answered : QDateTime(); });
+    QCOMPARE(count(), 0); // not known when
+    answered = QDateTime::fromSecsSinceEpoch(10000000);
+    QCOMPARE(count(), 1);
 }
 
 // C95 DM3: "open it once, and omaseed knows", not "uses its files", which nothing says.

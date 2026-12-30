@@ -36,6 +36,13 @@ constexpr int kListsInFlight = 4;
 void App::setUpOtherServers()
 {
     m_otherLibraries = std::make_unique<OtherLibraries>();
+    m_otherLibraries->setLastAnswer([this](const QString &id) {
+        const QVariantMap server = m_serverList->serverMap(id);
+        // A failure since is no answer, and only the last of the two is kept.
+        return server.value(QStringLiteral("lastFailed")).toBool()
+                   ? QDateTime()
+                   : server.value(QStringLiteral("lastSeenAt")).toDateTime();
+    });
     auto *timer = new QTimer(this);
     timer->setInterval(kKeepEvery);
     connect(timer, &QTimer::timeout, this, &App::keepLibrary);
