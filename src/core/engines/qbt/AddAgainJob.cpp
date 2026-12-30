@@ -33,8 +33,8 @@ QbtClient::AddOptions AddAgainJob::addOptions(const TorrentRecord &record)
 {
     QbtClient::AddOptions o;
     o.savepath = record.savePath;
-    o.useDownloadPath = !record.downloadPath.isEmpty();
-    if (!record.downloadPath.isEmpty())
+    o.useDownloadPath = record.addedIncomplete();
+    if (record.addedIncomplete())
         o.downloadPath = record.downloadPath;
     if (!record.category.isEmpty())
         o.category = record.category;

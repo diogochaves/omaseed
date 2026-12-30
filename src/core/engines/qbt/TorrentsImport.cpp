@@ -540,7 +540,8 @@ void TorrentsImport::next()
             Item item;
             item.index = i;
             item.savePath = mapPath(r.savePath, m_options.rows);
-            item.downloadPath = TorrentsImportPlan::incompleteFolder(r, m_options.rows);
+            if (r.addedIncomplete())
+                item.downloadPath = TorrentsImportPlan::incompleteFolder(r, m_options.rows);
             item.keepStopped = stage == QLatin1String("hold");
             if (!r.isMagnet())
                 fitRecord(item, TorrentsBackup::torrentBytes(m_file.get(), m_contents, r.id));
@@ -595,7 +596,8 @@ void TorrentsImport::addBatch()
         Item item;
         item.index = i;
         item.savePath = mapPath(r.savePath, m_options.rows);
-        item.downloadPath = TorrentsImportPlan::incompleteFolder(r, m_options.rows);
+        if (r.addedIncomplete())
+            item.downloadPath = TorrentsImportPlan::incompleteFolder(r, m_options.rows);
         QByteArray bytes;
         if (!r.isMagnet()) {
             QString error;

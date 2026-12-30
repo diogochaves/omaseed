@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <QUrlQuery>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -758,6 +759,22 @@ private Q_SLOTS:
         QCOMPARE(r.priorities.size(), names.size());
         QCOMPARE(r.priorities.constFirst(), 0);
         QVERIFY(!r.isMagnet());
+
+        // Its incomplete folder: one not whole whose files aren't there (ticked again once it was
+        // finished) has none to be added with. One that was whole keeps it in the record (#410).
+        const auto incompleteOf = [&](double progress, const QString &content) {
+            QJsonObject o = info;
+            o.insert(QStringLiteral("progress"), progress);
+            o.insert(QStringLiteral("download_path"), QStringLiteral("/data/incomplete"));
+            o.insert(QStringLiteral("content_path"), content);
+            const TorrentRecord x = TorrentsBackup::recordFrom(o, files, trackers, bytes);
+            return x.downloadPath + (x.addedIncomplete() ? u" added" : u"");
+        };
+        const QString apart = QStringLiteral("/data/incomplete");
+        QCOMPARE(incompleteOf(0.5, apart + u"/Pack"), apart + u" added");
+        QCOMPARE(incompleteOf(0.5, apart), apart + u" added");
+        QCOMPARE(incompleteOf(0.5, QStringLiteral("/data/torrents/Pack")), QString());
+        QCOMPARE(incompleteOf(1, QStringLiteral("/data/torrents/Pack")), apart);
 
         // A torrent without metadata: its link, nothing else to rename.
         QJsonObject magnet = info;
@@ -2050,6 +2067,12 @@ private Q_SLOTS:
                                                     << true << false << 1; // 03's, not there yet
         QTest::newRow("a disk nobody sees")
             << chain << QStringList{"1 Pack/02", "2 Pack/03", "3 Pack/04"} << false << false << 0;
+        // With an incomplete folder, which qBittorrent names for a finished one too (sent.py).
+        QTest::newRow("a chain, an incomplete folder")
+            << chain << QStringList{"1 Pack/02", "2 Pack/03", "3 Pack/04"} << true << true << 0;
+        QTest::newRow("every file, an incomplete folder")
+            << pack({"a", "b", "c"}) << QStringList{"1 Pack/a", "2 Pack/b", "3 Pack/c"} << true
+            << true << 0;
     }
 
     void chainedNamesGoBack()
@@ -2072,6 +2095,9 @@ private Q_SLOTS:
         const QByteArray bytes = packOfThree();
         const TorrentFile parsed = TorrentFile::parse(bytes);
         TorrentRecord r = record(parsed.torrentId(), QStringLiteral("/d"));
+        r.progress = 1;
+        if (QByteArray(QTest::currentDataTag()).endsWith("an incomplete folder"))
+            r.downloadPath = QStringLiteral("/incomplete");
         const QStringList first = TorrentsBackup::namesUnder(parsed, QStringLiteral("Original"));
         for (int i = 0; i < first.size(); ++i) {
             if (first.at(i) != to.at(i))
@@ -2083,9 +2109,17 @@ private Q_SLOTS:
         QVERIFY(contents.has_value());
 
         FakeQbt server;
+        // It looks for its files once, as it is added, under the names it has then: with none
+        // there it is taken for one in its incomplete folder.
+        bool found = true;
         server.onAdd = [&] {
+            const auto fields = server.addFields.constLast();
             server.files = TorrentsBackup::namesUnder(
-                parsed, QString::fromUtf8(server.addFields.constLast().value("contentLayout")));
+                parsed, QString::fromUtf8(fields.value("contentLayout")));
+            found = fields.value("useDownloadPath") != "true" ||
+                    std::any_of(server.files.cbegin(),
+                                server.files.cend(),
+                                [&](const QString &name) { return there.exists(name); });
         };
         int renames = 0;
         int cutAt = sent ? some : 0; // the run ends as this one is answered
@@ -2104,10 +2138,14 @@ private Q_SLOTS:
             });
             return {};
         };
-        server.checked = [](const QString &, int) {
+        server.checked = [&](const QString &, int) {
+            const auto read =
+                std::count_if(server.files.cbegin(), server.files.cend(), [&](const QString &name) {
+                    return found && there.exists(name);
+                });
             return QJsonObject{{QStringLiteral("state"), QStringLiteral("stoppedUP")},
-                               {QStringLiteral("progress"), 1.0},
-                               {QStringLiteral("amount_left"), 0}};
+                               {QStringLiteral("progress"), double(read) / 3},
+                               {QStringLiteral("amount_left"), 3 - read}};
         };
         QbtEngine client;
         client.setBaseUrl(server.url());
@@ -2115,7 +2153,7 @@ private Q_SLOTS:
         options.pollMs = 20;
         options.journalPath = dir.filePath(QStringLiteral("imports/fake.json"));
         options.localPathFor = [&](const QString &folder) {
-            return seen && folder == QLatin1String("/d") ? there.path() : QString();
+            return seen ? dir.filePath(folder.mid(1)) : QString();
         };
         TorrentsImport::Plan plan = TorrentsImport::plan(*contents, {});
         if (cutAt > 0) {
@@ -2140,7 +2178,7 @@ private Q_SLOTS:
         QVERIFY2(outcome.complete && outcome.errors.isEmpty(),
                  qPrintable(outcome.errors.join(u"; ")));
         QCOMPARE(outcome.refused, sent ? QStringList() : QStringList{r.name});
-        QCOMPARE(server.started, sent ? QStringList{r.id} : QStringList());
+        QCOMPARE(server.started, sent && onDisk.size() == 3 ? QStringList{r.id} : QStringList());
         if (sent)
             QTRY_COMPARE(server.files, to);
         else
@@ -2151,15 +2189,14 @@ private Q_SLOTS:
             after = {{to.at(0), QStringLiteral("1")},
                      {to.at(1), QStringLiteral("2")},
                      {to.at(2), QStringLiteral("3")}};
-        QHash<QString, QString> found;
+        QHash<QString, QString> now;
         QDirIterator walk(there.path(), QDir::Files, QDirIterator::Subdirectories);
         while (walk.hasNext()) {
             QFile file(walk.next());
             QVERIFY(file.open(QIODevice::ReadOnly));
-            found.insert(there.relativeFilePath(file.fileName()),
-                         QString::fromUtf8(file.readAll()));
+            now.insert(there.relativeFilePath(file.fileName()), QString::fromUtf8(file.readAll()));
         }
-        QCOMPARE(found, after);
+        QCOMPARE(now, after);
     }
 
     // A name never freed (its rename failed on disk) is waited for once: what waits on it in

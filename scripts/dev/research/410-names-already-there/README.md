@@ -21,3 +21,27 @@ a file; one before 2.0.12 does, and there the first row loses a file for each re
 No name of the other layout is on disk, so nothing is moved from it and any order will do. The folder
 that isn't there needs no name to be free, but it needs a move, its answer, and a way back from a cut
 between them.
+
+## What omaseed's own calls do with it
+
+`there.py` asks for its own recheck, and omaseed's "add it again" asked for none. `sent.py` (about 7 minutes
+for `--only now`, 12 for `--only fixed`) has the server rename the files first, then sends what the product
+sends, no more. Seen 2026-12-29 on the same qBittorrent, whole and half-done torrents alike:
+
+- **A new torrent's files are looked for once, as it is added, under the names it has then.** With none
+  there it isn't checked: it reads 0 %, and still does once its files have their new names. Started then, it
+  downloads all of them again. So "add it again" did for a chain, for a pack whose every file was renamed and
+  for a renamed torrent of one file. With one file of three renamed it read 100 %, but 67 % with "Append .!qB
+  extension to incomplete files" on.
+- **With none of its files in the save path it goes to its incomplete folder**, when it is given one, and
+  `download_path` names that folder for a finished torrent too, whose files left it. An import then reads
+  0 % there, and stays stopped without a word; an add again downloads into it. The same for a torrent that
+  was finished without a file which was then ticked again: its files stay in the save path
+  (`content_path` says so) and `progress` is under 1.
+- **`fixed`: 88 of 88 as they were**, chains, swaps and every kind above, both settings on and off: the
+  incomplete folder is named only for a torrent whose files are in it, and nothing starts before a
+  recheck that is asked after the names.
+
+`deluge.py` (seconds; Deluge 2.2.0, libtorrent 2.0.14): `core.rename_files` does its renames in the order they
+are listed. A chain on files under their first names comes out right with the last first; with the first
+first, two of the three names are refused on disk, unsaid.

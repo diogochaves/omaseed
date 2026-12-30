@@ -5169,3 +5169,8 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
   chase each other it adds as CN2 does; where it can't, it stops before the torrent is removed and says so. A
   name refused after the add leaves the torrent stopped, and is said: started, it would download that file
   again under its first name.
+- **CN6** (completes CN2; keeps C74 IM8). A qBittorrent looks for a new torrent's files once, as it is added,
+  under the .torrent's names, and one it finds none of goes to its incomplete folder. So a torrent
+  with renamed files that was whole is added without one, by an import and by an add again, and doesn't get
+  it back after: it matters only for a file ticked later, which is then downloaded in the save path. Setting it
+  again would move the files of one whose check reads short. One not whole keeps it only if its files are there.

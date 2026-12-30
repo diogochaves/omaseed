@@ -99,7 +99,9 @@ struct TorrentRecord
     qint64 size = 0;     ///< the wanted bytes (torrents/info `size`)
     double progress = 0; ///< 0..1 at export
     QString savePath;
-    QString downloadPath; ///< empty when it has no incomplete folder of its own
+    /// Its incomplete folder: empty when it has none, and for one not whole whose files aren't in
+    /// it (a file ticked again once it was finished; #410).
+    QString downloadPath;
     QString category;
     QStringList tags;
     bool autoTmm = false;
@@ -125,6 +127,13 @@ struct TorrentRecord
 
     bool isMagnet() const { return !magnet.isEmpty(); }
     bool started() const { return state != QLatin1String("stopped"); }
+    /// Its files are in its incomplete folder, so its add names that. Not one that was whole: a
+    /// qBittorrent looks for a new torrent's files under the .torrent's names, and one it finds
+    /// none of goes to that folder, away from its renamed files (#410).
+    bool addedIncomplete() const
+    {
+        return !downloadPath.isEmpty() && (progress < 1 || renamed.isEmpty());
+    }
     /// Every id the torrent can be known by on another server: its id, v1 and v2 hashes.
     QStringList ids() const;
 

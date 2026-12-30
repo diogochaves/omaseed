@@ -3,6 +3,7 @@
 #include "core/TorrentFile.hpp"
 #include "core/engines/qbt/QbtTranslate.hpp"
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -383,6 +384,11 @@ TorrentRecord TorrentsBackup::recordFrom(const QJsonObject &info,
     r.progress = info.value(QStringLiteral("progress")).toDouble();
     r.savePath = info.value(QStringLiteral("save_path")).toString();
     r.downloadPath = info.value(QStringLiteral("download_path")).toString();
+    const QString content = info.value(QStringLiteral("content_path")).toString();
+    if (r.progress < 1 && !content.isEmpty() &&
+        !(content + QLatin1Char('/'))
+             .startsWith(QDir::cleanPath(r.downloadPath) + QLatin1Char('/')))
+        r.downloadPath.clear();
     r.category = info.value(QStringLiteral("category")).toString();
     for (const QString &tag :
          info.value(QStringLiteral("tags")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts))

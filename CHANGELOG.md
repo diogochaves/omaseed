@@ -160,6 +160,9 @@ before it will tag a release.
   another's name when its files had been renamed in a chain, and then downloaded what was missing. The names
   now go back with no file moved, or the torrent isn't removed at all. If qBittorrent refuses a name, the
   torrent stays stopped and omaseed says so.
+- With "keep incomplete torrents in" on, a finished torrent whose files had all been renamed came into
+  qBittorrent from an import at 0 %, looked for in the incomplete folder, and stayed stopped. It is now found where
+  its files are.
 
 ## v0.30.2 — 2026-12-23
 
