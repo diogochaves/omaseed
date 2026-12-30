@@ -8,6 +8,9 @@
 #include "core/OmaseedBackup.hpp"
 #include "core/ServerStore.hpp"
 #include "core/StateFile.hpp"
+#include "core/Torrent.hpp"
+#include "core/TorrentModel.hpp"
+#include "core/engines/TorrentPatch.hpp"
 #include "ui/app/App.hpp"
 
 #include <QDateTime>
@@ -189,6 +192,14 @@ void TestAppTableState::jumpMatchesFindsByNameHashAndTracker()
     QCOMPARE(app.jumpMatchCount(hash), 1);
     QCOMPARE(app.jumpMatches(hash, 50).first().toMap().value(QStringLiteral("key")).toString(),
              hash);
+    QCOMPARE(app.jumpMatchCount(hash.left(12)), 1);
+    // A Deluge's list says neither of a torrent's hashes, only the id it goes by.
+    using omaseed::core::Torrent;
+    using omaseed::core::TorrentField;
+    omaseed::core::TorrentPatch bare(hash);
+    bare.set(&Torrent::infohashV1, TorrentField::InfohashV1, QString());
+    bare.set(&Torrent::infohashV2, TorrentField::InfohashV2, QString());
+    app.torrents()->applyPartial({bare});
     QCOMPARE(app.jumpMatchCount(hash.left(12)), 1);
     // The same 12 characters taken from the middle of the hash are no longer a hash hit.
     const QVariantList middle = app.jumpMatches(hash.mid(14, 12), 50);

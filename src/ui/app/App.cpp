@@ -2100,8 +2100,8 @@ struct JumpQuery
     /// The jump palette's whole per-torrent test: name and tracker fuzzy, hash by prefix.
     bool matches(const Torrent &torrent) const
     {
-        if (matches(torrent.name) || hashStartsWith(torrent.infohashV1) ||
-            hashStartsWith(torrent.infohashV2))
+        if (matches(torrent.name) || hashStartsWith(torrent.hash) ||
+            hashStartsWith(torrent.infohashV1) || hashStartsWith(torrent.infohashV2))
             return true;
         auto host = hosts.constFind(torrent.tracker);
         if (host == hosts.cend())
