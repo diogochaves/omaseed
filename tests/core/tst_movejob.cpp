@@ -1938,6 +1938,26 @@ private slots:
         QVERIFY(m_started.isEmpty()); // in error, it wasn't running (C20)
     }
 
+    void aCopyIsSettledOnceThePauseIsOver()
+    {
+        // DECISIONS C96 PT4 (#420): that start and stop are a start all the same.
+        bool paused = true;
+        m_job->setPausedProbe([&paused]() { return paused; });
+        m_library.add(1, kMiB);
+        pollLost(1);
+        QVERIFY(m_job->startJson(copyPlan({1}), QStringLiteral("home")));
+        m_library.rows[hashOf(1)].savePath = kTo;
+        for (int i = 0; i < 8; ++i)
+            pollLost(1);
+        QCOMPARE(m_job->entry(hashOf(1))->step, MoveJob::Step::Checking);
+        QVERIFY(m_cycled.isEmpty());
+        QVERIFY(m_rechecked.isEmpty());
+        paused = false;
+        pollLost(1);
+        QCOMPARE(m_cycled, QStringList({hashOf(1)}));
+        m_job->setPausedProbe({});
+    }
+
     void aCopyItCannotSettleIsNeverChecked()
     {
         m_library.add(1, kMiB);

@@ -262,6 +262,9 @@ public:
     {
         m_heldProbe = std::move(probe);
     }
+    /// Whether Pause Torrents holds (CheckedStart::held): no start goes out, not even one that a
+    /// stop follows (DECISIONS C96 PT4).
+    void setPausedProbe(std::function<bool()> probe) { m_pausedProbe = std::move(probe); }
     /// #320: why `hash` has none of its files left at `from`, its folder before the move
     /// ("" when they are there, or when this machine can't tell). Read before its first send:
     /// one whose files had left (a torrent sharing them took them elsewhere) fails, rather
@@ -555,6 +558,7 @@ private:
     void saveBeforeStop(const Entry &entry);
     /// Entry::startsItself, for a torrent at its target; false until its check may be asked.
     void startThenStop(Entry &entry);
+    bool paused() const { return m_pausedProbe && m_pausedProbe(); }
     bool followStartThenStop(Entry &entry, const Torrent &torrent, const QDateTime &at);
     /// One poll's reading of a copy; true when it changed.
     bool followCopy(Entry &entry, const Torrent &torrent, bool fullUpdate, const QDateTime &at);
@@ -597,6 +601,7 @@ private:
     std::function<qint64(const QString &, const QString &)> m_growthProbe;
     std::function<bool(const QString &)> m_movingHint;
     std::function<bool(const QString &)> m_heldProbe;
+    std::function<bool()> m_pausedProbe;
     std::function<QString(const QString &, const QString &)> m_sourceProbe;
     std::function<QStringList(const QString &, const QString &)> m_sharersProbe;
     Replan m_replan;

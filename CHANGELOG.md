@@ -19,6 +19,7 @@ before it will tag a release.
   added again stopped. Both now stay stopped. (#420)
 - "Free the space…" started its torrent again even when you pressed Pause Torrents or stopped it meanwhile. It now
   waits for the resume, or stays stopped. (#420)
+- On Transmission, a move could start a torrent for a moment during Pause Torrents. It now waits for the resume. (#420)
 - "Free the space…" cut off by a switch to another server could leave its torrent stopped. omaseed now starts it
   again when you are back on that server, if it was running and you haven't stopped it. (#403)
 

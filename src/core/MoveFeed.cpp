@@ -157,10 +157,12 @@ MoveFeed::MoveFeed(SyncEngine *engine, MoveJob *job, QObject *parent)
 void MoveFeed::setChecks(CheckedStart *checks)
 {
     m_checks = checks;
-    if (!m_job.isNull())
-        m_job->setHeldProbe([this](const QString &hash) {
-            return !m_checks.isNull() && m_checks->stoppedRunning(hash);
-        });
+    if (m_job.isNull())
+        return;
+    m_job->setHeldProbe([this](const QString &hash) {
+        return !m_checks.isNull() && m_checks->stoppedRunning(hash);
+    });
+    m_job->setPausedProbe([this]() { return !m_checks.isNull() && m_checks->held(); });
 }
 
 void MoveFeed::setFreeSpace(const FreeSpaceProbe *probe)

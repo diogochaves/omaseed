@@ -5303,6 +5303,8 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   downloaded pieces went, it is checked before that start. Stopped by a person meanwhile, it stays stopped.
   - Assumed: qBittorrent isn't made to let go of the files of a stopped torrent, by a short start and a stop, while a
     pause holds. Those files stay and are named; freed again after the resume, they go.
+- **PT4** (#420; amends C88 PE2 as C88 PE1 has it). On Transmission the short start and stop of a move's copy with "No
+  data found" waits for the pause to end, and its check, and the copies after it, with it.
 - **PT5** (#403; ruled 2026-12-30; amends C70 SS2). "Free the space…" cut off by a switch starts its torrent again once
   omaseed is back on that server, if it was running and nobody stopped it in omaseed since. The free itself
   isn't taken up again. If files with downloaded pieces had gone, it is checked first, then started whatever that

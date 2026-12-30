@@ -1130,8 +1130,13 @@ void MoveJob::startThenStop(Entry &entry)
 {
     entry.startsItself = true;
     entry.checkNext = false;
-    entry.cycleAskedAt = now();
+    entry.cycleAskedAt = QDateTime();
     entry.cycledAt = QDateTime();
+    if (paused()) { // followStartThenStop() asks once it is over
+        touch();
+        return;
+    }
+    entry.cycleAskedAt = now();
     ++entry.cycles;
     touch();
     saveBeforeStop(entry);
@@ -1158,7 +1163,8 @@ bool MoveJob::followStartThenStop(Entry &entry, const Torrent &torrent, const QD
     if (m_restored) // restoreCopies() has just asked it again
         return false;
     if (entry.startsItself) {
-        if (entry.cycleAskedAt.isValid() && entry.cycleAskedAt.secsTo(at) < kLostAfterSeconds)
+        if (paused() ||
+            (entry.cycleAskedAt.isValid() && entry.cycleAskedAt.secsTo(at) < kLostAfterSeconds))
             return false;
     } else {
         if (++entry.cyclePolls < kCyclePolls)
