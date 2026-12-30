@@ -588,6 +588,9 @@ void TestAppTransferSwitch::aMoveWaitingForItsListEndsWithItsServer()
 {
     m_first->present = m_second->present = true;
     m_first->checking = m_second->checking = false;
+    // #355: the second's version is known only after the switch, and saved with its server then:
+    // that ends nothing the strip says (C85 RC5).
+    m_second->server.hold = true;
     App app;
     QVERIFY(startOnFirst(app));
     QTRY_COMPARE_WITH_TIMEOUT(app.torrents()->count(), 1, 5000);
@@ -597,7 +600,14 @@ void TestAppTransferSwitch::aMoveWaitingForItsListEndsWithItsServer()
     QVERIFY(app.move()->startSelection(
         {m_first->hash}, QStringLiteral("/data/elsewhere"), QStringLiteral("oneFolder")));
     QVERIFY(!app.move()->active());
-    QVERIFY(switchTo(app, m_secondId));
+    QVERIFY(app.setDefaultServer(m_secondId));
+    const auto version = [&app, this]() {
+        return app.serverList()->serverMap(m_secondId).value(QStringLiteral("engineVersion"));
+    };
+    QVERIFY2(version().toString().isEmpty(), qPrintable(version().toString()));
+    m_second->server.release();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.engine()->globalState()->connected() && !version().toString().isEmpty(), 5000);
     const QVariantMap said = app.outcomes()->current();
     m_first->server.release();
     QVERIFY(switchTo(app, m_firstId));
