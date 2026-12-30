@@ -6,6 +6,7 @@
 #include "core/ActionOutcome.hpp"
 #include "core/CategoryModel.hpp"
 #include "core/CheckedStart.hpp"
+#include "core/FilePlaces.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/MoveJob.hpp"
 #include "core/PauseHold.hpp"
@@ -21,6 +22,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QSet>
 #include <QSignalSpy>
@@ -2553,6 +2555,65 @@ private slots:
         const omaseed::core::MoveRecord &record = m_move->history().records().constLast();
         QTRY_COMPARE(record.usedCopy.value(QStringLiteral("c1")).filesDeleted, 1);
         QTRY_COMPARE(record.usedCopy.value(QStringLiteral("k1")).filesDeleted, 1);
+        m_engine->setClient(nullptr);
+    }
+
+    // C95 DM1: another server's folder that doesn't answer, on a disk that wakes slowly: the source
+    // copy it may share was kept for good. It is asked again, a few times.
+    void aSourceCopyKeptForAFolderIsTriedAgain_data()
+    {
+        QTest::addColumn<bool>("wakes");
+        QTest::newRow("it answers later") << true;
+        QTest::newRow("it never does") << false;
+    }
+    void aSourceCopyKeptForAFolderIsTriedAgain()
+    {
+        QFETCH(const bool, wakes);
+        using omaseed::core::FilePlaces;
+        Copies at;
+        const QString nas = at.disks.filePath(QStringLiteral("nas"));
+        QVERIFY(QDir().mkpath(nas));
+        m_others = {onOther(nas + u"/Single")};
+        m_at = QDateTime::currentDateTime();
+        auto back = std::make_shared<QSemaphore>();
+        const auto answers = qScopeGuard([back] {
+            back->release(100);
+            FilePlaces::setBeforeFolder({});
+        });
+        FilePlaces::setBeforeFolder(
+            [back, nas](const QString &folder) {
+                if (folder == nas)
+                    back->acquire();
+            },
+            std::chrono::milliseconds(100));
+        lay(at);
+        const bool albumFirst =
+            m_move->job()->entry(QStringLiteral("c1"))->step == MoveJob::Step::Pointing;
+        const QStringList order = albumFirst
+                                      ? QStringList{QStringLiteral("c1"), QStringLiteral("k1")}
+                                      : QStringList{QStringLiteral("k1"), QStringLiteral("c1")};
+        for (const QString &hash : order)
+            passCopy(at, hash, hash == u"c1" ? QStringLiteral("Album") : QStringLiteral("Single"));
+        QTRY_VERIFY(!QFile::exists(at.src + u"/Album/f.bin"));
+        QTest::qWait(300); // Single's own look at it
+        QVERIFY(QFile::exists(at.src + u"/Single/f.bin"));
+        const auto line = [&] { return m_move->band().value(QStringLiteral("line")).toString(); };
+        QVERIFY2(!line().contains(QStringLiteral("doesn't answer")), qPrintable(line()));
+        if (wakes)
+            back->release(100);
+        Q_EMIT m_engine->synced(false); // too soon
+        QTest::qWait(200);
+        QVERIFY(QFile::exists(at.src + u"/Single/f.bin"));
+        for (int i = 0; i < 2; ++i) {
+            m_at = m_at.addSecs(31);
+            Q_EMIT m_engine->synced(false);
+            QTest::qWait(300);
+        }
+        QCOMPARE(QFile::exists(at.src + u"/Single/f.bin"), !wakes);
+        QCOMPARE(
+            line().contains(
+                QStringLiteral("1 copy stays in %1: a folder here doesn't answer").arg(at.src)),
+            !wakes);
         m_engine->setClient(nullptr);
     }
 

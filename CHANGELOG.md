@@ -22,8 +22,9 @@ before it will tag a release.
   any doubt, as with a copy of a qBittorrent on another port, they are two, and the files stay.
   A server moved into a container at the same address is named as one that may use the files too.
 - A delete with files said "Checking…" for ever when a folder of the library, or a link in one, was on a network
-  drive that no longer answers. omaseed now waits 10 seconds. A torrent whose files could be
-  there too stays, and the footer names the folder; the others are deleted.
+  drive that no longer answers. omaseed now waits 30 seconds. A torrent whose files could be
+  there too stays, and the footer names the folder; the others are deleted. A move that deletes the old copy looks
+  twice more, half a minute apart, before it keeps it for such a folder.
 - A library imported into a Deluge whose disks omaseed can't see could put a half-downloaded file in the
   place of a whole one: a link's files were renamed while it was downloading. omaseed now stops the
   torrent as soon as its details arrive, renames its files only if nothing was downloaded yet, and

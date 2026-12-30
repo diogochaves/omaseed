@@ -59,8 +59,9 @@ private:
 class FilePlaces
 {
 public:
-    /// How long a folder may say nothing before it is left: a disk that sleeps wakes sooner.
-    static constexpr std::chrono::milliseconds kPatience{10000};
+    /// How long a folder may say nothing before it is left: longer than a sleeping disk, or one
+    /// behind a network, takes to wake.
+    static constexpr std::chrono::milliseconds kPatience{30000};
     /// Tests: called on the reading thread before each folder is read, where it may block as a
     /// dead mount does; and the patience then. An empty one is the disk alone.
     static void setBeforeFolder(std::function<void(const QString &folder)> hook,

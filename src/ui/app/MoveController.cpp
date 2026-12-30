@@ -415,7 +415,7 @@ void MoveController::detachJob()
     m_job.reset();
     m_held.reset();
     m_deletingSource.clear();
-    m_sourceDeleted.clear();
+    forgetSourceDeletes();
     m_closeDue = false;
     // #385: what this job carried is not the next server's.
     m_carryResult = {};
@@ -707,7 +707,7 @@ bool MoveController::start(const QString &rootIn, const QString &newPathIn, bool
         // when its turn comes (onCarryWanted).
         QFile::remove(carryFilePath());
         m_carryResult = {};
-        m_sourceDeleted.clear(); // C61: the last job's source deletes
+        forgetSourceDeletes(); // C61: the last job's source deletes
         m_carryDone = false;
         m_carryPaused = false;
         const auto walk = m_loose.constFind(root);
@@ -864,7 +864,7 @@ bool MoveController::startSpec(const QJsonObject &specIn)
         // Not queued: the last job's carry is over and done with.
         QFile::remove(carryFilePath());
         m_carryResult = {};
-        m_sourceDeleted.clear(); // C61: the last job's source deletes
+        forgetSourceDeletes(); // C61: the last job's source deletes
         m_carryDone = false;
         m_carryPaused = false;
     }
@@ -1377,7 +1377,7 @@ void MoveController::forgetSummary()
         QFile::remove(carryFilePath());
         m_carryResult = {};
         m_carryDone = false;
-        m_sourceDeleted.clear(); // the next job may be about the same torrents
+        forgetSourceDeletes(); // the next job may be about the same torrents
     }
     if (m_job != nullptr)
         m_job->closeSummary();
@@ -2795,6 +2795,11 @@ QSet<QString> sourcePaths(const MoveJob::Entry &entry)
     return out;
 }
 
+/// How many times a source copy kept for a folder that doesn't answer is looked at, and how far
+/// apart: a move waiting behind it waits a minute more, never for good (C95 DM1).
+constexpr int kSourceLooks = 3;
+constexpr int kSourceLookSeconds = 30;
+
 bool rechecking(const core::Torrent &torrent)
 {
     return torrent.status.phase == core::TorrentPhase::Checking ||
@@ -2802,6 +2807,12 @@ bool rechecking(const core::Torrent &torrent)
 }
 
 } // namespace
+
+void MoveController::forgetSourceDeletes()
+{
+    m_sourceDeleted.clear();
+    m_sourceRetries.clear();
+}
 
 bool MoveController::sourceOwed(const MoveJob::Entry &entry) const
 {
@@ -2869,6 +2880,9 @@ void MoveController::deleteCopiedSources()
     for (const QString &hash : std::as_const(due)) {
         if (!m_deletingSource.isEmpty() || disksUnknown())
             return;
+        if (const auto retry = m_sourceRetries.constFind(hash);
+            retry != m_sourceRetries.cend() && now() < retry->next)
+            continue;
         if (!rechecking(m_hooks.engine->torrents()->torrent(hash))) // someone's: after it
             deleteSourceOf(hash);
     }
@@ -2951,6 +2965,16 @@ void MoveController::deleteSourceOf(const QString &hash)
                 if (self.isNull() || self->m_serverId != server)
                     return;
                 self->m_deletingSource.remove(hash);
+                // Its disk may only be slow to wake: looked at again with a later answer of the
+                // server (onSynced), and kept for good after the last look.
+                if (result.unanswered) {
+                    SourceRetry &retry = self->m_sourceRetries[hash];
+                    if (++retry.looks < kSourceLooks) {
+                        retry.next = self->now().addSecs(kSourceLookSeconds);
+                        self->deleteCopiedSources(); // the next one due
+                        return;
+                    }
+                }
                 self->m_sourceDeleted.insert(hash, result);
                 self->noteCopyDeleted(hash, result); // C61 FT8: its record, if made already
                 journalCopyUsed(used, &result);

@@ -588,6 +588,14 @@ private:
     QSet<QString> m_deletingSource; ///< deleteSourceOf()'s, running
     /// What each source delete did (or why it didn't), by hash, for the summary (FT3, FT6).
     QHash<QString, core::DeleteKeeps::SourceDeleted> m_sourceDeleted;
+    /// C95 DM1: a source delete refused for a folder that didn't answer isn't over yet.
+    struct SourceRetry
+    {
+        int looks = 0;
+        QDateTime next; ///< not before this
+    };
+    QHash<QString, SourceRetry> m_sourceRetries;
+    void forgetSourceDeletes();
 
     // A shown job's summary, as it read at its end, kept while the move after it runs unseen
     // (L6, L12): the band and its actions read it until it is closed or the job under it

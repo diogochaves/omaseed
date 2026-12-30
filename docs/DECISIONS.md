@@ -5223,7 +5223,7 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
 
 The rule: what can't be known is said and never deleted, and nothing waits without an end.
 
-- **DM1** (completes C68, C85 RC1). A folder that doesn't answer, as on a dead network mount, is left after 10 s
+- **DM1** (completes C68, C85 RC1). A folder that doesn't answer, as on a dead network mount, is left after 30 s
   without a sign of life, and the others on that mount with it. The call can't be ended, so a thread of its own
   waits in it, no pool thread, and nobody asks that folder again until it comes back. A link to a folder, or a
   mount, inside a save folder is asked by itself, so it holds up only what is in it.
@@ -5232,6 +5232,9 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     share anything). A delete leaves it: "FOLDER doesn't answer, so omaseed can't tell whether a torrent on attic
     uses its files: nothing done". The rest of the delete goes. A move keeps its source copy and says so, a
     loose file is "may be a torrent's", and "Free the space…" keeps it as shared.
+  - 30 s, not 10 (sixth review), since a sleeping disk may take longer than 10 to wake. A move's source copy kept for
+    this is looked at up to three times, 30 s apart, before "1 copy stays in FROM: a folder here doesn't answer" is
+    final. Meanwhile the move's line says "deleting their copies", and the next move waits.
   - All the other servers' folders are still read, not only those with a name in common: a link may lead from
     another name to the same files.
 - **DM2** (amends C85 RC1's "two entries of one server"; tightened 2026-12-29 after a sixth review). **In any doubt,
