@@ -5190,3 +5190,6 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
   down. One that was stopped is only rechecked. A name that never shows on the list, its rename failed on
   disk, counts as refused. Where another file is seen under a name it would start from, and its own under the
   new one, nothing is removed (C9).
+  - The recheck is safe on a hybrid and a v2-only torrent whose skipped files were freed by the add again: both read
+    100 % after it (libtorrent 2.1, research/182-v2-free, `then recheck`). The error and the short count that C17
+    D3 and C29 avoid come from a recheck of the torrent as it was downloaded.
