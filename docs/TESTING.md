@@ -129,6 +129,11 @@ step, so it is checked every time after.
   `TMPDIR` at `/dev/shm` when that is a tmpfs with 1 GiB free, so `QDir::tempPath()` and each
   `QTemporaryDir` are there whatever `TMPDIR` the caller had (a container's small `/dev/shm`
   is left alone; `OMASEED_TEST_TMPDIR` names another folder on purpose).
+  So is the data home, where an App that starts keeps its seed ledger and backups (#366): each test
+  process gets its own `/dev/shm/omaseed-tests-XXXXXX`, whatever `XDG_DATA_HOME` it was given, and
+  deletes it as it ends; what a killed run leaves goes with a later one. Without room there it is
+  `build/tests/data-home` (a QML file's, its own under `qml-env/`), never the real one. A test whose
+  App saves servers, settings or their `libraries/` gives it a config home too, in a `QTemporaryDir`.
 - **Stalls are measured, not guessed.** `OMASEED_STALL_LOG=FILE` starts a probe on omaseed's
   main thread: a 20 ms timer whose every late tick past `OMASEED_STALL_MS` (default 200) appends
   `stall N ms at T ms · WHAT` to FILE (the gap, the ms since start, and what ran during it:

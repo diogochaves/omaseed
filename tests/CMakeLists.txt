@@ -8,6 +8,8 @@
 # omaseed_test_env, every test's environment:
 # XDG_DATA_HOME: an App that start()s opens its seed ledger and makes automatic backups
 # (#31) under the data home; a test must never write into the real one.
+# tests/OffscreenDefault.cpp gives each test binary a folder of its own in RAM instead (#366);
+# this one is for a machine without room there, and for what isn't a test binary.
 # OMASEED_DISPLAY: every App starts on the table (DECISIONS C24 H4 would give a new
 # install's state.json the rows), so a test sees the table's one sorted list unless it
 # picks another display; tst_app unsets it to test the default itself.

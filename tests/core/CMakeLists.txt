@@ -1032,7 +1032,8 @@ omaseed_add_test(tst_layoutmigration
     LIBRARIES omaseed::core
 )
 
-# #365: every test binary's scratch files in RAM (tests/OffscreenDefault.cpp, DECISIONS C63).
+# #365, #366: every test binary's scratch files and data home in RAM (tests/OffscreenDefault.cpp,
+# DECISIONS C63).
 omaseed_add_test(tst_testenv
     SOURCES tst_testenv.cpp
     LIBRARIES omaseed::core

@@ -62,7 +62,8 @@ foreach(skin omarchy console)
         # under HOME: the tests' own home, never the person's (tst_qml.cpp checks it too), with
         # the source tree's skill to link.
         # XDG_DATA_HOME, after the base's shared one, so it wins: the seed ledger and backups
-        # an App makes (#31) are the file's own too.
+        # an App makes (#31) are the file's own too, where they can't be in RAM (#366,
+        # tests/OffscreenDefault.cpp).
         set_tests_properties(${qml_test} PROPERTIES ENVIRONMENT "${omaseed_test_env}")
         set_property(TEST ${qml_test} APPEND PROPERTY ENVIRONMENT
             "XDG_STATE_HOME=${qml_env}"
