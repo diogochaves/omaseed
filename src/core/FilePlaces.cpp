@@ -67,6 +67,14 @@ bool showsOthers(const MountInfo::Entry &mount)
     return mount.majMin.startsWith(QLatin1String("0:")) && !own.contains(mount.fsType);
 }
 
+/// One that stops answering as a whole: a network or FUSE share. An autofs map isn't: each name
+/// in it is a share of its own.
+bool isShare(const MountInfo::Entry &mount)
+{
+    return showsOthers(mount) && mount.mountPoint != QLatin1String("/") &&
+           mount.fsType != QLatin1String("autofs");
+}
+
 /// The top of what `mount` shows, as keys write it: "8:1:", "8:1:/films" for a bind of a folder.
 QString topOf(const MountInfo::Entry &mount)
 {
@@ -151,16 +159,15 @@ const MountInfo::Entry *mountByText(const QString &path, const QList<MountInfo::
     return found;
 }
 
-/// Follows `path` a name at a time, its links too, and has `enter` say yes to each mount before
-/// anything on it is asked. False: it said no.
+/// Follows `path` a name at a time, its links too, and has `enter` say yes to each place on the
+/// way, and the mount it is on, before anything is asked there. False: it said no.
 bool follow(const QString &path,
             const QList<MountInfo::Entry> &mounts,
-            const std::function<bool(const MountInfo::Entry *)> &enter)
+            const std::function<bool(const QString &, const MountInfo::Entry *)> &enter)
 {
     constexpr int kMostLinks = 40; // the kernel's own limit
     QStringList left = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
     QString at = QStringLiteral("/");
-    const MountInfo::Entry *on = nullptr;
     for (int links = 0; !left.isEmpty();) {
         const QString name = left.takeFirst();
         if (name == QLatin1String("."))
@@ -170,10 +177,8 @@ bool follow(const QString &path,
             continue;
         }
         const QString next = with(at, QLatin1Char('/') + name);
-        const MountInfo::Entry *mount = mountByText(next, mounts);
-        if (mount != on && !enter(mount))
+        if (!enter(next, mountByText(next, mounts)))
             return false;
-        on = mount;
         std::array<char, PATH_MAX> target{};
         const ssize_t size =
             ::readlink(QFile::encodeName(next).constData(), target.data(), target.size());
@@ -201,6 +206,7 @@ struct Waiting
         QString folder;     ///< the one asked
         int mount = -1;     ///< the mount it waits in, where a link leads; -1 unknown
         QString mountPoint; ///< and where that was
+        bool share = false; ///< isShare()
     };
 
     std::mutex lock;
@@ -215,22 +221,26 @@ struct Waiting
         return *waiting;
     }
 
-    /// Whether a thread waits in `folder`, or on `mount` when that is a network one. One in a
-    /// mount another has since taken the place of says nothing of the new one. The kernel gives
-    /// no other mount its id while the thread is in it.
+    /// Whether a thread waits in `folder`, or in the share `at`, a place on the way there, is on
+    /// (`mount`), or was on: with nothing mounted there now, what is in it is still not known. One
+    /// in a mount another has since taken the place of says nothing of the new one. The kernel
+    /// gives no other mount its id while the thread is in it.
     bool holds(const QString &folder,
+               const QString &at,
                const MountInfo::Entry *mount,
                const QList<MountInfo::Entry> &mounts)
     {
         const std::lock_guard<std::mutex> held(lock);
-        const bool whole =
-            mount != nullptr && showsOthers(*mount) && mount->mountPoint != QLatin1String("/");
         return std::any_of(stuck.cbegin(), stuck.cend(), [&](const Stuck &one) {
-            if (one.folder != folder && !(whole && one.mount == mount->id))
-                return false;
             const MountInfo::Entry *now =
                 one.mount < 0 ? nullptr : mountByText(one.mountPoint, mounts);
-            return now == nullptr || now->mountPoint != one.mountPoint || now->id == one.mount;
+            const bool gone = now == nullptr || now->mountPoint != one.mountPoint;
+            if (one.folder == folder)
+                return gone || now->id == one.mount;
+            if (!one.share)
+                return false;
+            return gone ? SharedData::isUnder(at, one.mountPoint)
+                        : now->id == one.mount && mount != nullptr && mount->id == one.mount;
         });
     }
 };
@@ -274,10 +284,11 @@ public:
         bool goTo(const QString &folder) const
         {
             const QList<MountInfo::Entry> &mounts = *m_shared->mounts;
-            const bool free = follow(folder, mounts, [&](const MountInfo::Entry *mount) {
+            const auto enter = [&](const QString &at, const MountInfo::Entry *mount) {
                 on(mount);
-                return !Waiting::instance().holds(folder, mount, mounts);
-            });
+                return !Waiting::instance().holds(folder, at, mount, mounts);
+            };
+            const bool free = follow(folder, mounts, enter);
             if (free && m_shared->before)
                 m_shared->before(folder);
             return free;
@@ -333,7 +344,8 @@ public:
                 waiting.stuck.insert(shared.get(),
                                      {folder,
                                       on == nullptr ? -1 : on->id,
-                                      on == nullptr ? QString() : on->mountPoint});
+                                      on == nullptr ? QString() : on->mountPoint,
+                                      on != nullptr && isShare(*on)});
             }
             held.unlock();
             leave();
@@ -533,7 +545,7 @@ FilePlaces FilePlaces::read(const QStringList &folders, const QStringList &atSta
                         continue;
                     // The other side is the one that may say nothing now.
                     look.on(theirs.mount);
-                    if (Waiting::instance().holds(theirs.path, theirs.mount, *mounts))
+                    if (Waiting::instance().holds(theirs.path, theirs.path, theirs.mount, *mounts))
                         return false;
                     for (qsizetype from = 0; from <= parts.size(); ++from) {
                         look.beat();

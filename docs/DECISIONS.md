@@ -5353,8 +5353,10 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   "to find" it left no room for `esc close` once kept inside its margin.
 - **DM5** (#423; assumed; completes C95 DM1). A folder that doesn't answer is remembered with the mount its thread waits
   in, told by the mount's id. Another mount at the same place is asked again. With nothing mounted there the folder
-  stays unanswered, since where its files are is still not known.
+  stays unanswered, since where its files are is still not known. So does every other folder and link that leads into
+  where that share was.
   - Where a path leads is followed a link at a time before the disk there is asked, so every link into a network or FUSE
     mount already waited in is unanswered at once: 30 s and one thread for each such mount, not for each link.
+  - An autofs map isn't such a mount: each name in it is a share of its own, so only the folder asked is unanswered.
   - No limit on the whole read: several dead mounts still cost 30 s each. A drive of this machine that says nothing is
     still waited for folder by folder, as in DM1.

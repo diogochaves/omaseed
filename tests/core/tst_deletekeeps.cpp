@@ -115,13 +115,13 @@ public:
         mount(1000000);
     }
     ~Share() { FilePlaces::setMounts({}); }
-    void mount(int id)
+    void mount(int id, const QString &type = QStringLiteral("nfs4"))
     {
         set({{id,
               QStringLiteral("/"),
               QStringLiteral("0:9999"),
               m_point,
-              QStringLiteral("nfs4"),
+              type,
               QStringLiteral("nas:/films")}});
     }
     void unmount() { set({}); }
@@ -190,6 +190,8 @@ private slots:
     void aFolderThatCantBeToldIsSaid();
     void linksIntoADeadShareCostOneWait();
     void aShareMountedAgainIsAsked();
+    void allOfAnUnmountedShareIsUnknown();
+    void anAutomountHoldsOnlyWhatWasAsked();
     void nothingUnansweredIsLooseOrFree();
 };
 
@@ -1244,6 +1246,50 @@ void TestDeleteKeeps::aShareMountedAgainIsAsked()
     share.mount(1000001);
     QCOMPARE(FilePlaces::read({link, nas}).unanswered(), QSet<QString>());
     QCOMPARE(folders.asked(), 1);
+}
+
+// C96 DM5: unmounted while a thread waits in it, every folder in it is still not known.
+void TestDeleteKeeps::allOfAnUnmountedShareIsUnknown()
+{
+    QTemporaryDir dir;
+    const QString root = QFileInfo(dir.path()).canonicalFilePath();
+    const QString nas = root + QStringLiteral("/nas");
+    const QString one = root + QStringLiteral("/one");
+    const QString two = root + QStringLiteral("/two");
+    const QString beside = root + QStringLiteral("/nas2");
+    write(nas + QStringLiteral("/1/readme"), 1);
+    write(nas + QStringLiteral("/2/readme"), 1);
+    write(beside + QStringLiteral("/readme"), 1);
+    QVERIFY(QFile::link(nas + QStringLiteral("/1"), one));
+    QVERIFY(QFile::link(nas + QStringLiteral("/2"), two));
+    Share share(nas);
+    DeadFolders folders({one});
+    QCOMPARE(FilePlaces::read({one}).unanswered(), QSet<QString>{one});
+    folders.answerTheNext();
+    share.unmount();
+    const QString inside = nas + QStringLiteral("/2");
+    const FilePlaces places = FilePlaces::read({one, two, nas, inside, beside});
+    QCOMPARE(places.unanswered(), (QSet<QString>{one, two, nas, inside}));
+    share.mount(1000001);
+    QCOMPARE(FilePlaces::read({one, two, nas, inside}).unanswered(), QSet<QString>());
+}
+
+// Each name in an autofs map is a share of its own: one that isn't there says nothing of the rest.
+void TestDeleteKeeps::anAutomountHoldsOnlyWhatWasAsked()
+{
+    QTemporaryDir dir;
+    const QString root = QFileInfo(dir.path()).canonicalFilePath();
+    const QString map = root + QStringLiteral("/net");
+    const QString off = map + QStringLiteral("/a");
+    const QString on = map + QStringLiteral("/b");
+    write(off + QStringLiteral("/readme"), 1);
+    write(on + QStringLiteral("/readme"), 1);
+    Share share(map);
+    share.mount(1000000, QStringLiteral("autofs"));
+    DeadFolders folders({off});
+    QCOMPARE(FilePlaces::read({off, on}).unanswered(), QSet<QString>{off});
+    folders.answerTheNext();
+    QCOMPARE(FilePlaces::read({off, on}).unanswered(), QSet<QString>{off});
 }
 
 // The other two that take files: a folder move's loose files, and "Free the space…".
