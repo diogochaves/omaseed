@@ -503,8 +503,8 @@ keys ctrl+s -s 800ms Return -s 4000ms
 check "omaseed kept private's list as it left it" test -s "$home/.config/omaseed/libraries/$private_id.json"
 check "public has tiny-notes too, over the same file" stopped public "$TINY"
 keys ctrl+k -s 400ms -t tiny -s 300ms Return -s 600ms shift+d -s 2000ms
-step "Delete what private uses" "The confirm, also delete files from disk on: a yellow line, A torrent on private uses its files: 4.0 KB stays. No question, the button says delete; no line about a server omaseed doesn't know."
-keys Return -s 3000ms
+step "Delete what private uses" "The confirm, also delete files from disk on: a yellow line, A torrent on private uses its files: 4 KB stays. No question, the button says delete; no line about a server omaseed doesn't know."
+keys l Return -s 3000ms # the confirm opens on cancel
 step "Deleted, its file kept" "The strip: ✓ tiny-notes.txt deleted · files a torrent on private uses were kept. One row left, the sampler."
 check "public has only the sampler" test "$(count public)" = 1
 check "tiny-notes' file is still on the disk" test -s "$home/Downloads/private/$TINY"
