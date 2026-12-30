@@ -34,6 +34,10 @@ before it will tag a release.
 - Four small ones: "(1 torrents)" in the create sheet, "hybrids" for torrents that aren't in the import into
   Transmission, the commands palette's footer over its right margin, and a long path hiding when a torrent was
   removed in "Add back". (#427)
+- A network share that stopped answering and was then mounted again stayed "doesn't answer" until omaseed was
+  restarted. omaseed now asks the new mount. (#423)
+- Many links into a share that doesn't answer made a delete wait 30 seconds for each of them. It now waits once for
+  the share. (#423)
 
 ## v0.31.0 — 2026-12-30
 

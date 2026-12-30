@@ -20,13 +20,15 @@
 // - Two hard links in two folders are two keys: one can go and the other stays.
 // - Not seen: a link in place of a single file, or deeper in a torrent's folder.
 // - A folder whose disk doesn't answer (a dead network mount) is left after kPatience, the others
-// on
-//   that mount with it (unansweredFolder()). The call into it can't be ended: a thread of its own
-//   waits there, and no later read() asks again meanwhile. Where such a path is can't be known:
+//   on that mount, and the links into it, with it (unansweredFolder()). The call into it can't be
+//   ended: a thread of its own waits there, and no later read() asks that mount again meanwhile;
+//   one mounted in its place is asked (DECISIONS C96 DM5). Where such a path is can't be known:
 //   PathNames tells whether it could be another's file, and whoever takes files must keep that one
 //   (DECISIONS C95 DM1).
 //
 // Callers compare the text too, and take either as an answer: a key only ever adds a match.
+
+#include "core/MountInfo.hpp"
 
 #include <QHash>
 #include <QList>
@@ -66,6 +68,9 @@ public:
     /// dead mount does; and the patience then. An empty one is the disk alone.
     static void setBeforeFolder(std::function<void(const QString &folder)> hook,
                                 std::chrono::milliseconds patience = kPatience);
+
+    /// Tests: this machine's mounts, in the place of /proc/self/mountinfo. An empty one is that.
+    static void setMounts(std::function<QList<MountInfo::Entry>()> mounts);
 
     /// Where `folders` are (this machine's paths: the library's save folders, and any other a
     /// compared path is under). `atStake`: files whose other paths are to be found when a pool

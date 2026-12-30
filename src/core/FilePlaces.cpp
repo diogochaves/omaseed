@@ -7,7 +7,9 @@
 #include <QFile>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cerrno>
 #include <climits>
 #include <condition_variable>
 #include <cstdlib>
@@ -18,6 +20,7 @@
 #include <optional>
 #include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 
 namespace omaseed::core {
@@ -137,18 +140,98 @@ QStringList linksIn(const QString &folder)
     return out;
 }
 
+/// The mount `path` is on by its text alone, without a look at it.
+const MountInfo::Entry *mountByText(const QString &path, const QList<MountInfo::Entry> &mounts)
+{
+    const MountInfo::Entry *found = nullptr;
+    for (const MountInfo::Entry &mount : mounts)
+        if (SharedData::isUnder(path, mount.mountPoint) &&
+            (found == nullptr || mount.mountPoint.size() >= found->mountPoint.size()))
+            found = &mount;
+    return found;
+}
+
+/// Follows `path` a name at a time, its links too, and has `enter` say yes to each mount before
+/// anything on it is asked. False: it said no.
+bool follow(const QString &path,
+            const QList<MountInfo::Entry> &mounts,
+            const std::function<bool(const MountInfo::Entry *)> &enter)
+{
+    constexpr int kMostLinks = 40; // the kernel's own limit
+    QStringList left = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    QString at = QStringLiteral("/");
+    const MountInfo::Entry *on = nullptr;
+    for (int links = 0; !left.isEmpty();) {
+        const QString name = left.takeFirst();
+        if (name == QLatin1String("."))
+            continue;
+        if (name == QLatin1String("..")) {
+            at = at.size() == 1 ? at : parentOf(at);
+            continue;
+        }
+        const QString next = with(at, QLatin1Char('/') + name);
+        const MountInfo::Entry *mount = mountByText(next, mounts);
+        if (mount != on && !enter(mount))
+            return false;
+        on = mount;
+        std::array<char, PATH_MAX> target{};
+        const ssize_t size =
+            ::readlink(QFile::encodeName(next).constData(), target.data(), target.size());
+        if (size < 0) {
+            if (errno != EINVAL) // not there, or not to be read: no further
+                return true;
+            at = next; // no link
+            continue;
+        }
+        if (++links > kMostLinks)
+            return true;
+        const QString leads = QFile::decodeName(QByteArray(target.data(), size));
+        if (leads.startsWith(QLatin1Char('/')))
+            at = QStringLiteral("/");
+        left = leads.split(QLatin1Char('/'), Qt::SkipEmptyParts) + left;
+    }
+    return true;
+}
+
 /// The folders a thread left behind still waits in, across every read().
 struct Waiting
 {
+    struct Stuck
+    {
+        QString folder;     ///< the one asked
+        int mount = -1;     ///< the mount it waits in, where a link leads; -1 unknown
+        QString mountPoint; ///< and where that was
+    };
+
     std::mutex lock;
-    QSet<QString> folders;
-    std::function<void(const QString &)> before; ///< setBeforeFolder
+    QHash<const void *, Stuck> stuck;                ///< by what the thread and its reader share
+    std::function<void(const QString &)> before;     ///< setBeforeFolder
+    std::function<QList<MountInfo::Entry>()> mounts; ///< setMounts
     std::chrono::milliseconds patience = FilePlaces::kPatience;
 
     static Waiting &instance()
     {
         static auto *waiting = new Waiting; // a thread still in one may outlive the statics
         return *waiting;
+    }
+
+    /// Whether a thread waits in `folder`, or on `mount` when that is a network one. One in a
+    /// mount another has since taken the place of says nothing of the new one. The kernel gives
+    /// no other mount its id while the thread is in it.
+    bool holds(const QString &folder,
+               const MountInfo::Entry *mount,
+               const QList<MountInfo::Entry> &mounts)
+    {
+        const std::lock_guard<std::mutex> held(lock);
+        const bool whole =
+            mount != nullptr && showsOthers(*mount) && mount->mountPoint != QLatin1String("/");
+        return std::any_of(stuck.cbegin(), stuck.cend(), [&](const Stuck &one) {
+            if (one.folder != folder && !(whole && one.mount == mount->id))
+                return false;
+            const MountInfo::Entry *now =
+                one.mount < 0 ? nullptr : mountByText(one.mountPoint, mounts);
+            return now == nullptr || now->mountPoint != one.mountPoint || now->id == one.mount;
+        });
     }
 };
 
@@ -164,12 +247,48 @@ class PatientReader
         std::function<void()> work;
         bool done = false;
         bool over = false;
-        QString left; ///< the folder it was left behind in
+        bool left = false; ///< behind, in Waiting::stuck
         std::atomic<quint64> beats{0};
+        std::shared_ptr<const QList<MountInfo::Entry>> mounts;
+        std::atomic<const MountInfo::Entry *> on{nullptr}; ///< the one of `mounts` it asks
+        std::function<void(const QString &)> before;       ///< setBeforeFolder
     };
 
 public:
-    PatientReader()
+    /// What a read says as it goes.
+    class Look
+    {
+    public:
+        explicit Look(Shared *shared)
+            : m_shared(shared)
+        {}
+        /// Between two looks at the disk.
+        void beat() const { ++m_shared->beats; }
+        /// Before a look at what is on `mount`.
+        void on(const MountInfo::Entry *mount) const
+        {
+            beat();
+            m_shared->on = mount;
+        }
+        /// Goes where `folder` leads. False: a thread waits on the way there already.
+        bool goTo(const QString &folder) const
+        {
+            const QList<MountInfo::Entry> &mounts = *m_shared->mounts;
+            const bool free = follow(folder, mounts, [&](const MountInfo::Entry *mount) {
+                on(mount);
+                return !Waiting::instance().holds(folder, mount, mounts);
+            });
+            if (free && m_shared->before)
+                m_shared->before(folder);
+            return free;
+        }
+
+    private:
+        Shared *m_shared;
+    };
+
+    explicit PatientReader(std::shared_ptr<const QList<MountInfo::Entry>> mounts)
+        : m_mounts(std::move(mounts))
     {
         const std::lock_guard<std::mutex> held(Waiting::instance().lock);
         m_patience = Waiting::instance().patience;
@@ -179,36 +298,42 @@ public:
     PatientReader(const PatientReader &) = delete;
     PatientReader &operator=(const PatientReader &) = delete;
 
-    /// `work` for `folder`; it calls `beat` between two looks at the disk. False: no answer, and
-    /// `work` may still run, so it must hold all it touches.
-    bool read(const QString &folder,
-              const std::function<void(const std::function<void()> &beat)> &work)
+    /// `work` for `folder`, once where it leads is known to have no thread waiting. False: no
+    /// answer, and `work` may still run, so it must hold all it touches.
+    bool read(const QString &folder, const std::function<bool(const Look &)> &work)
     {
         if (!m_shared) {
             m_shared = std::make_shared<Shared>();
+            m_shared->mounts = m_mounts;
+            m_shared->before = m_before;
             std::thread(run, m_shared).detach();
         }
         const std::shared_ptr<Shared> shared = m_shared;
+        const auto answered = std::make_shared<bool>(false);
         std::unique_lock<std::mutex> held(shared->lock);
         shared->done = false;
-        shared->work = [shared, folder, work, before = m_before]() {
-            if (before)
-                before(folder);
-            work([&shared]() { ++shared->beats; });
+        shared->on = nullptr;
+        shared->work = [shared, folder, work, answered]() {
+            const Look look(shared.get());
+            *answered = look.goTo(folder) && work(look);
         };
         shared->wake.notify_all();
         for (quint64 beats = shared->beats;;) {
             if (shared->wake.wait_for(held, m_patience, [&shared]() { return shared->done; }))
-                return true;
+                return *answered;
             if (const quint64 now = shared->beats; now != beats) {
                 beats = now;
                 continue;
             }
-            shared->left = folder;
+            shared->left = true;
             {
+                const MountInfo::Entry *on = shared->on;
                 Waiting &waiting = Waiting::instance();
                 const std::lock_guard<std::mutex> lock(waiting.lock);
-                waiting.folders.insert(folder);
+                waiting.stuck.insert(shared.get(),
+                                     {folder,
+                                      on == nullptr ? -1 : on->id,
+                                      on == nullptr ? QString() : on->mountPoint});
             }
             held.unlock();
             leave();
@@ -232,10 +357,10 @@ private:
             held.lock();
             shared->done = true;
             shared->wake.notify_all();
-            if (!shared->left.isEmpty()) { // it answers after all: the next read asks it again
+            if (shared->left) { // it answers after all: the next read asks it again
                 Waiting &waiting = Waiting::instance();
                 const std::lock_guard<std::mutex> lock(waiting.lock);
-                waiting.folders.remove(shared->left);
+                waiting.stuck.remove(shared.get());
             }
         }
     }
@@ -251,20 +376,10 @@ private:
     }
 
     std::shared_ptr<Shared> m_shared;
+    std::shared_ptr<const QList<MountInfo::Entry>> m_mounts;
     std::chrono::milliseconds m_patience{};
     std::function<void(const QString &)> m_before;
 };
-
-/// The mount `path` is on by its text alone, without a look at it.
-const MountInfo::Entry *mountByText(const QString &path, const QList<MountInfo::Entry> &mounts)
-{
-    const MountInfo::Entry *found = nullptr;
-    for (const MountInfo::Entry &mount : mounts)
-        if (SharedData::isUnder(path, mount.mountPoint) &&
-            (found == nullptr || mount.mountPoint.size() >= found->mountPoint.size()))
-            found = &mount;
-    return found;
-}
 
 } // namespace
 
@@ -302,32 +417,29 @@ void FilePlaces::setBeforeFolder(std::function<void(const QString &)> hook,
     waiting.patience = patience;
 }
 
+void FilePlaces::setMounts(std::function<QList<MountInfo::Entry>()> mounts)
+{
+    Waiting &waiting = Waiting::instance();
+    const std::lock_guard<std::mutex> held(waiting.lock);
+    waiting.mounts = std::move(mounts);
+}
+
 FilePlaces FilePlaces::read(const QStringList &folders, const QStringList &atStake)
 {
     FilePlaces out;
     // Shared with the reads: one left behind goes on reading them.
-    const auto mounts = std::make_shared<const QList<MountInfo::Entry>>(MountInfo::read());
+    const auto mounts = std::make_shared<const QList<MountInfo::Entry>>([]() {
+        Waiting &waiting = Waiting::instance();
+        const std::lock_guard<std::mutex> held(waiting.lock);
+        return waiting.mounts ? waiting.mounts() : MountInfo::read();
+    }());
     const auto place = [](const Real &real) {
         return Place{real.key(),
                      real.mount == nullptr ? QString() : real.mount->majMin,
                      real.mount != nullptr && showsOthers(*real.mount)};
     };
-    PatientReader reader;
-
-    // A folder a thread of this read or an earlier one waits in, or on the same network mount.
-    const auto isWaiting = [&mounts](const QString &path) {
-        Waiting &waiting = Waiting::instance();
-        const std::lock_guard<std::mutex> held(waiting.lock);
-        if (waiting.folders.isEmpty())
-            return false;
-        if (waiting.folders.contains(path))
-            return true;
-        const MountInfo::Entry *mount = mountByText(path, *mounts);
-        return mount != nullptr && showsOthers(*mount) && mount->mountPoint != QLatin1String("/") &&
-               std::any_of(waiting.folders.cbegin(), waiting.folders.cend(), [&](const auto &one) {
-                   return mountByText(one, *mounts) == mount;
-               });
-    };
+    PatientReader reader(mounts);
+    using Look = PatientReader::Look;
 
     struct Found
     {
@@ -339,15 +451,15 @@ FilePlaces FilePlaces::read(const QStringList &folders, const QStringList &atSta
     // What is at `at`; nullptr without an answer.
     const auto answerOf = [&](const QString &at, bool withLinks) -> std::shared_ptr<const Found> {
         const auto found = std::make_shared<Found>();
-        if (isWaiting(at) ||
-            !reader.read(at, [at, withLinks, found, mounts](const std::function<void()> &beat) {
+        if (!reader.read(at, [at, withLinks, found, mounts](const Look &look) {
                 found->real = realOf(at, *mounts);
                 struct stat info{};
                 found->folder = isFolder(at, &info);
                 found->inode = {quint64(info.st_dev), quint64(info.st_ino)};
-                beat();
+                look.beat();
                 if (withLinks)
                     found->links = linksIn(at);
+                return true;
             }))
             return nullptr;
         return found;
@@ -406,62 +518,62 @@ FilePlaces FilePlaces::read(const QStringList &folders, const QStringList &atSta
         if (!out.unansweredFolder(it.key()).isEmpty())
             continue;
         const auto joins = std::make_shared<QList<QPair<QString, QString>>>();
-        const bool answered =
-            !isWaiting(it.key()) &&
-            reader.read(
-                it.key(),
-                [mounts, joins, realFolders, known = out, folder = it.key(), names = *it](
-                    const std::function<void()> &beat) mutable {
-                    const Real mine = realOf(folder, *mounts);
-                    if (mine.mount == nullptr)
-                        return;
-                    const bool mineShows = showsOthers(*mine.mount);
-                    const QStringList parts = mine.path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-                    for (const Real &theirs : std::as_const(realFolders)) {
-                        if (theirs.mount == nullptr || theirs.mount->majMin == mine.mount->majMin ||
-                            (!mineShows && !showsOthers(*theirs.mount)))
+        const bool answered = reader.read(
+            it.key(),
+            [mounts, joins, realFolders, known = out, folder = it.key(), names = *it](
+                const Look &look) mutable {
+                const Real mine = realOf(folder, *mounts);
+                if (mine.mount == nullptr)
+                    return true;
+                const bool mineShows = showsOthers(*mine.mount);
+                const QStringList parts = mine.path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+                for (const Real &theirs : std::as_const(realFolders)) {
+                    if (theirs.mount == nullptr || theirs.mount->majMin == mine.mount->majMin ||
+                        (!mineShows && !showsOthers(*theirs.mount)))
+                        continue;
+                    // The other side is the one that may say nothing now.
+                    look.on(theirs.mount);
+                    if (Waiting::instance().holds(theirs.path, theirs.mount, *mounts))
+                        return false;
+                    for (qsizetype from = 0; from <= parts.size(); ++from) {
+                        look.beat();
+                        const QStringList tail = parts.mid(from);
+                        const QString there =
+                            tail.isEmpty()
+                                ? theirs.path
+                                : with(theirs.path, QLatin1Char('/') + tail.join(QLatin1Char('/')));
+                        struct stat info{};
+                        if (!isFolder(there, &info))
                             continue;
-                        for (qsizetype from = 0; from <= parts.size(); ++from) {
-                            beat();
-                            const QStringList tail = parts.mid(from);
-                            const QString there =
-                                tail.isEmpty()
-                                    ? theirs.path
-                                    : with(theirs.path,
-                                           QLatin1Char('/') + tail.join(QLatin1Char('/')));
-                            struct stat info{};
-                            if (!isFolder(there, &info))
-                                continue;
-                            const Real found = realOf(there, *mounts);
-                            if (found.mount == nullptr ||
-                                found.mount->majMin == mine.mount->majMin ||
-                                known.resolved(found.key()) == known.resolved(mine.key()))
-                                continue;
-                            const auto isSame = [&](const QString &name) {
-                                beat();
-                                return SecondCopy::sameEntry(
-                                    with(mine.path, QLatin1Char('/') + name),
-                                    with(there, QLatin1Char('/') + name));
-                            };
-                            if (std::none_of(names.cbegin(), names.cend(), isSame))
-                                continue;
-                            // The same as far up as their names agree: the pool's root and the
-                            // drive's.
-                            QString one = mine.key();
-                            QString two = found.key();
-                            const QString oneTop = topOf(*mine.mount);
-                            const QString twoTop = topOf(*found.mount);
-                            while (one != oneTop && two != twoTop &&
-                                   one.section(QLatin1Char('/'), -1) ==
-                                       two.section(QLatin1Char('/'), -1)) {
-                                one.truncate(one.lastIndexOf(QLatin1Char('/')));
-                                two.truncate(two.lastIndexOf(QLatin1Char('/')));
-                            }
-                            known.join(one, two);
-                            joins->append({one, two});
+                        const Real found = realOf(there, *mounts);
+                        if (found.mount == nullptr || found.mount->majMin == mine.mount->majMin ||
+                            known.resolved(found.key()) == known.resolved(mine.key()))
+                            continue;
+                        const auto isSame = [&](const QString &name) {
+                            look.beat();
+                            return SecondCopy::sameEntry(with(mine.path, QLatin1Char('/') + name),
+                                                         with(there, QLatin1Char('/') + name));
+                        };
+                        if (std::none_of(names.cbegin(), names.cend(), isSame))
+                            continue;
+                        // The same as far up as their names agree: the pool's root and the
+                        // drive's.
+                        QString one = mine.key();
+                        QString two = found.key();
+                        const QString oneTop = topOf(*mine.mount);
+                        const QString twoTop = topOf(*found.mount);
+                        while (one != oneTop && two != twoTop &&
+                               one.section(QLatin1Char('/'), -1) ==
+                                   two.section(QLatin1Char('/'), -1)) {
+                            one.truncate(one.lastIndexOf(QLatin1Char('/')));
+                            two.truncate(two.lastIndexOf(QLatin1Char('/')));
                         }
+                        known.join(one, two);
+                        joins->append({one, two});
                     }
-                });
+                }
+                return true;
+            });
         if (!answered) {
             out.m_unanswered.insert(it.key());
             continue;

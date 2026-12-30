@@ -5275,7 +5275,7 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     disks unseen for that moment made the check forget what it had found, or left the files of a torrent already
     removed. A torrent whose folder has no name here by then has its files in "omaseed couldn't delete these files".
 
-## C96 — v0.31.1: what v0.31.0 left (#422, #420, #403, #417, #425, #426, #427; the fixes ruled 2026-12-30, their details assumed)
+## C96 — v0.31.1: what v0.31.0 left (#422, #420, #403, #417, #423, #425, #426, #427; the fixes ruled 2026-12-30, their details assumed)
 
 - **TR1** (completes C93 CN4, for Transmission). Names that chase each other (2 to 1, 3 to 2) are sent to a Transmission
   by an import only where this machine sees the files under their first ones. Files that already have the new
@@ -5342,3 +5342,10 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   files", since a v1 torrent can have it too.
 - **WD2** (#427; assumed; amends C42 Z6's words). The commands palette's footer says "type for settings, servers, torrents": with
   "to find" it left no room for `esc close` once kept inside its margin.
+- **DM5** (#423; assumed; completes C95 DM1). A folder that doesn't answer is remembered with the mount its thread waits
+  in, told by the mount's id. Another mount at the same place is asked again. With nothing mounted there the folder
+  stays unanswered, since where its files are is still not known.
+  - Where a path leads is followed a link at a time before the disk there is asked, so every link into a network or FUSE
+    mount already waited in is unanswered at once: 30 s and one thread for each such mount, not for each link.
+  - No limit on the whole read: several dead mounts still cost 30 s each. A drive of this machine that says nothing is
+    still waited for folder by folder, as in DM1.

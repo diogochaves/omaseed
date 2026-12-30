@@ -70,7 +70,7 @@ public:
     {
         FilePlaces::setBeforeFolder(
             [state = m_state, folders](const QString &folder) {
-                if (!folders.contains(folder))
+                if (state->passed || !folders.contains(folder))
                     return;
                 ++state->asked;
                 std::unique_lock<std::mutex> held(state->lock);
@@ -89,6 +89,8 @@ public:
         m_state->back = true;
         m_state->wake.notify_all();
     }
+    /// Whoever is in one stays there; the next ones get an answer.
+    void answerTheNext() { m_state->passed = true; }
     int asked() const { return m_state->asked; }
 
 private:
@@ -98,8 +100,38 @@ private:
         std::condition_variable wake;
         bool back = false;
         std::atomic<int> asked{0};
+        std::atomic<bool> passed{false};
     };
     std::shared_ptr<State> m_state = std::make_shared<State>();
+};
+
+/// A network share at `point`, among this machine's own mounts, until it goes.
+class Share
+{
+public:
+    explicit Share(const QString &point)
+        : m_point(point)
+    {
+        mount(1000000);
+    }
+    ~Share() { FilePlaces::setMounts({}); }
+    void mount(int id)
+    {
+        set({{id,
+              QStringLiteral("/"),
+              QStringLiteral("0:9999"),
+              m_point,
+              QStringLiteral("nfs4"),
+              QStringLiteral("nas:/films")}});
+    }
+    void unmount() { set({}); }
+
+private:
+    static void set(const QList<omaseed::core::MountInfo::Entry> &shares)
+    {
+        FilePlaces::setMounts([shares]() { return omaseed::core::MountInfo::read() + shares; });
+    }
+    QString m_point;
 };
 
 /// `one`, as omaseed keeps another saved server's.
@@ -156,6 +188,8 @@ private slots:
     void ownFolderThatDoesntAnswerIsLeftAlone();
     void aLinkToADeadDiskLeavesTheRest();
     void aFolderThatCantBeToldIsSaid();
+    void linksIntoADeadShareCostOneWait();
+    void aShareMountedAgainIsAsked();
     void nothingUnansweredIsLooseOrFree();
 };
 
@@ -1154,6 +1188,62 @@ void TestDeleteKeeps::aLinkToADeadDiskLeavesTheRest()
     QCOMPARE(places.unanswered(), QSet<QString>{link});
     QCOMPARE(places.unansweredFolder(save + QStringLiteral("/Film/film.mkv")), QString());
     QCOMPARE(places.unansweredFolder(link + QStringLiteral("/Film")), link);
+}
+
+// #423: each cost the whole wait and a thread of its own.
+void TestDeleteKeeps::linksIntoADeadShareCostOneWait()
+{
+    QTemporaryDir dir;
+    const QString root = QFileInfo(dir.path()).canonicalFilePath();
+    const QString save = root + QStringLiteral("/films");
+    const QString nas = root + QStringLiteral("/nas");
+    write(save + QStringLiteral("/Film/film.mkv"), 100);
+    write(root + QStringLiteral("/disk/readme"), 1);
+    QVERIFY(QDir().mkpath(nas));
+    // Some straight into it, some through another link, by a relative path.
+    QVERIFY(QFile::link(QStringLiteral("disk/../nas"), root + QStringLiteral("/alias")));
+    QSet<QString> links;
+    for (int i = 0; i < 20; ++i) {
+        write(nas + QStringLiteral("/%1/readme").arg(i), 1);
+        const QString link = save + QStringLiteral("/link-%1").arg(i);
+        QVERIFY(QFile::link(i % 2 == 0 ? nas + QStringLiteral("/%1").arg(i)
+                                       : QStringLiteral("../alias/%1").arg(i),
+                            link));
+        links << link;
+    }
+    const QString healthy = save + QStringLiteral("/disk");
+    QVERIFY(QFile::link(root + QStringLiteral("/disk"), healthy));
+    const Share share(nas);
+    const DeadFolders folders(links.values());
+    const FilePlaces places = FilePlaces::read({save});
+    QCOMPARE(places.unanswered(), links);
+    QCOMPARE(folders.asked(), 1);
+    QCOMPARE(places.unansweredFolder(healthy + QStringLiteral("/readme")), QString());
+    // The share itself is known not to answer by then.
+    QCOMPARE(FilePlaces::read({nas}).unanswered(), QSet<QString>{nas});
+}
+
+// #423: it stayed unanswered until omaseed started again.
+void TestDeleteKeeps::aShareMountedAgainIsAsked()
+{
+    QTemporaryDir dir;
+    const QString root = QFileInfo(dir.path()).canonicalFilePath();
+    const QString nas = root + QStringLiteral("/nas");
+    const QString link = root + QStringLiteral("/link");
+    write(nas + QStringLiteral("/Film/film.mkv"), 100);
+    QVERIFY(QFile::link(nas, link));
+    Share share(nas);
+    DeadFolders folders({link});
+    const QSet<QString> both{nas, link};
+    QCOMPARE(FilePlaces::read({link, nas}).unanswered(), both);
+    folders.answerTheNext();
+    QCOMPARE(FilePlaces::read({link, nas}).unanswered(), both);
+    // Gone, with nothing in its place: where its files are is still not known.
+    share.unmount();
+    QCOMPARE(FilePlaces::read({link}).unanswered(), QSet<QString>{link});
+    share.mount(1000001);
+    QCOMPARE(FilePlaces::read({link, nas}).unanswered(), QSet<QString>());
+    QCOMPARE(folders.asked(), 1);
 }
 
 // The other two that take files: a folder move's loose files, and "Free the space…".
