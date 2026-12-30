@@ -232,15 +232,18 @@ void TestAltPresetsLive::aStartLeavesABurstUntilItsTime()
     QCOMPARE(serverSet().value(QStringLiteral("dl")).toInteger(), 0);
     QVERIFY(next.burstOn());
 
-    // A set someone else wrote meanwhile is theirs: forgotten, nothing written.
-    QVERIFY(
-        wait(m_client.appSetPreferences({{QStringLiteral("alt_dl_limit"), 123 * 1024}})).isValid());
+    // A set someone else wrote meanwhile, both limits (one alone leaves the burst on the other:
+    // C85 RC4), is theirs: forgotten, nothing written.
+    QVERIFY(wait(m_client.appSetPreferences({{QStringLiteral("alt_dl_limit"), 123 * 1024},
+                                             {QStringLiteral("alt_up_limit"), 45 * 1024}}))
+                .isValid());
     m_prefs->reload();
     QTRY_VERIFY_WITH_TIMEOUT(!m_prefs->isLoading(), 10000);
     AltPresets third;
     makePresets(third, next.store());
     QTRY_VERIFY_WITH_TIMEOUT(!third.burstOn(), 10000);
     QCOMPARE(serverSet().value(QStringLiteral("dl")).toInteger(), 123 * 1024);
+    QCOMPARE(serverSet().value(QStringLiteral("up")).toInteger(), 45 * 1024);
 
     QVERIFY(wait(m_client.appSetPreferences({{QStringLiteral("alt_dl_limit"), kTurtleDl},
                                              {QStringLiteral("alt_up_limit"), kTurtleUp}}))
