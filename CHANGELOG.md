@@ -5,7 +5,11 @@ All notable changes to omaseed are logged here, newest first. Loosely follows
 versioning stability (pre-1.0). `scripts/release.sh` requires a `## v<version>` section here
 before it will tag a release.
 
-## Unreleased
+## v0.31.0 — 2026-12-30
+
+Fixes only, most of them for people with more than one saved server, and for moves, checks and imports.
+After installing it, open each saved server once: until then omaseed can only warn that the server may use the
+same files.
 
 ### Fixed
 
