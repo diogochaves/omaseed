@@ -12,7 +12,8 @@
 # switch; ctrl+s, the status line's server lane and `:` switch; `z` folds the block; the add sheet
 # names its server and switches from inside (the sampler goes to public that way); private
 # stops answering: the notice band, folded and with its details, and the palette that still
-# switches.
+# switches. Last, one folder on two servers (#400): a delete with files on public keeps the file
+# private's torrent uses, and says so.
 #
 #   scripts/dev/servers-walk.sh [OUT_DIR]        # agents: a headless box, a screenshot per step,
 #                                                # OUT_DIR/index.md says what to look for in each
@@ -51,6 +52,7 @@ esac
 
 SAMPLER="Public Domain Sampler"
 TINY="tiny-notes.txt"
+BOX_HOME=/home/sbx # HOME as the box sees it
 
 # keys ARGS…: `omabox keys` into the app, quietly.
 keys() { omabox keys -b "$BOX" "$@" >/dev/null; }
@@ -73,6 +75,20 @@ for t in json.load(sys.stdin):
 # stopped SERVER NAME / running SERVER NAME: the torrent's state on that server.
 stopped() { [[ "$(state_of "$1" "$2")" == stopped* ]]; }
 running() { local s; s="$(state_of "$1" "$2")"; [ -n "$s" ] && [[ "$s" != stopped* ]]; }
+
+# hash_of SERVER NAME: the hash of SERVER's torrent whose name starts with NAME.
+hash_of() {
+    api "$1" torrents/info | python3 -c '
+import json, sys
+print(next(t["hash"] for t in json.load(sys.stdin) if t["name"].startswith(sys.argv[1])))' "$2"
+}
+
+# whole SERVER NAME: that torrent has every byte.
+whole() {
+    api "$1" torrents/info | python3 -c '
+import json, sys
+sys.exit(0 if any(t["name"].startswith(sys.argv[1]) and t["progress"] == 1 for t in json.load(sys.stdin)) else 1)' "$2"
+}
 
 # count SERVER: how many torrents SERVER has.
 count() { api "$1" torrents/info | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'; }
@@ -476,6 +492,27 @@ keys Escape -s 600ms
 omabox run -b "$BOX" -- pkill -CONT -f qbittorrent-private >/dev/null
 sleep 15
 step "Private back" "The band slid away; the table is private's, live again."
+
+# ---- one folder, two servers: DECISIONS C85 RC1 (#400) -------------------------------------
+# tiny-notes on public too, over private's own file: a delete with its files there keeps the file
+# private uses, says so before and after, and private's torrent stays whole. omaseed knows it from
+# private's list, kept as it leaves private.
+api public torrents/add -F "torrents=@$BOX_HOME/Downloads/$TINY.torrent" \
+    -F "savepath=$BOX_HOME/Downloads/private" -F skip_checking=true -F stopped=true >/dev/null
+keys ctrl+s -s 800ms Return -s 4000ms
+check "omaseed kept private's list as it left it" test -s "$home/.config/omaseed/libraries/$private_id.json"
+check "public has tiny-notes too, over the same file" stopped public "$TINY"
+keys ctrl+k -s 400ms -t tiny -s 300ms Return -s 600ms shift+d -s 2000ms
+step "Delete what private uses" "The confirm, also delete files from disk on: a yellow line, A torrent on private uses its files: 4.0 KB stays. No question, the button says delete; no line about a server omaseed doesn't know."
+keys Return -s 3000ms
+step "Deleted, its file kept" "The strip: ✓ tiny-notes.txt deleted · files a torrent on private uses were kept. One row left, the sampler."
+check "public has only the sampler" test "$(count public)" = 1
+check "tiny-notes' file is still on the disk" test -s "$home/Downloads/private/$TINY"
+check "private still has all five" test "$(count private)" = 5
+api private torrents/recheck -d "hashes=$(hash_of private "$TINY")" >/dev/null
+sleep 3
+check "private's tiny-notes checks whole" whole private "$TINY"
+keys ctrl+s -s 800ms Return -s 2500ms
 
 # ---- remove the live server ----------------------------------------------------------------
 # Settings opens where it was left, on Speed in the qBittorrent group, where the digits pick
