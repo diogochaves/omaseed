@@ -76,8 +76,7 @@ struct Qbt
     /// #320: Harbour Bells is the same release as Lantern Festival (another tracker's), so
     /// both name the same folder.
     bool twins = false;
-    /// #402: both seed, and one whose folder isn't where it points is in error; only the first
-    /// poll is a full one, so a recheck isn't taken as cut.
+    /// #402: both seed, and one whose folder isn't where it points is in error.
     bool seeding = false;
     /// A torrent whose files aren't where it points is never pointed elsewhere: no answer.
     bool holdsRePoint = false;
@@ -139,11 +138,10 @@ struct Qbt
             if (freeOnDisk != -2)
                 state.insert(QStringLiteral("free_space_on_disk"),
                              freeOnDisk >= 0 ? freeOnDisk : QStorageInfo(lib).bytesAvailable());
-            const QJsonObject body{
-                {QStringLiteral("rid"), 1},
-                {QStringLiteral("full_update"), !seeding || target.contains("rid=0")},
-                {QStringLiteral("server_state"), state},
-                {QStringLiteral("torrents"), torrents}};
+            const QJsonObject body{{QStringLiteral("rid"), 1},
+                                   {QStringLiteral("full_update"), target.contains("rid=0")},
+                                   {QStringLiteral("server_state"), state},
+                                   {QStringLiteral("torrents"), torrents}};
             return httpResponse(200, "OK", QJsonDocument(body).toJson(QJsonDocument::Compact));
         }
         if (target.startsWith("/api/v2/torrents/files")) {
@@ -282,6 +280,7 @@ private slots:
 
     void movesOffIsNotAllowed();
     void askedAllowedStartsAJobByAnAgent();
+    void anAnswerFromBeforeTheMoveSendsNothingAgain(); // #355
     void aPlanThatCantMoveIsRefused();
     void aMoveWaitsUntilTheDisksAreKnown();
     void moveBack();
@@ -539,6 +538,27 @@ void TestAppAgentMove::askedAllowedStartsAJobByAnAgent()
         m_app->outcomes()->current().value(QStringLiteral("agent")).toString(),
         QStringLiteral("by an agent"),
         5000);
+}
+
+// #355: a poll's answer made before the move was sent, and read after it, still has the torrent at
+// its old folder. On a busy machine the stand-in's did, and each said it was a full update, which a
+// job takes for a restart that lost the move.
+void TestAppAgentMove::anAnswerFromBeforeTheMoveSendsNothingAgain()
+{
+    start();
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    const auto pending = begin(*m_service, moveJson(m_home->path() + QStringLiteral("/music")));
+    QTRY_VERIFY_WITH_TIMEOUT(m_app->agentAsk()->isOpen(), 5000);
+    m_server->hold = true;
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->heldCount() > 0, 5000);
+    QTest::ignoreMessage(QtInfoMsg,
+                         QRegularExpression(QStringLiteral("^agent: move on Lantern Festival")));
+    m_app->agentAsk()->allow();
+    QTRY_COMPARE_WITH_TIMEOUT(sent("/api/v2/torrents/setLocation"), 1, 5000);
+    m_server->release();
+    QCOMPARE(finish(pending).value(QLatin1String("answer")).toString(), QStringLiteral("allowed"));
+    QTRY_VERIFY_WITH_TIMEOUT(!m_app->move()->history().isEmpty(), 8000);
+    QCOMPARE(sent("/api/v2/torrents/setLocation"), 1);
 }
 
 // C15: a check that blocks the sheet's move refuses it, in the sheet's words, before any ask.
