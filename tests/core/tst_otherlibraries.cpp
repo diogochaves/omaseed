@@ -126,6 +126,8 @@ private slots:
     void theSameTorrentOnTwoServersIsTwoOwners();
     void oneServerSavedTwiceIsNoOther_data();
     void oneServerSavedTwiceIsNoOther();
+    void oneDaemonAtTwoAddressesIsNoOther_data();
+    void oneDaemonAtTwoAddressesIsNoOther();
     void aTorrentWithNoListYetMayUseThem();
     void whatCantBeRuledOut_data();
     void whatCantBeRuledOut();
@@ -370,6 +372,55 @@ void TestOtherLibraries::oneServerSavedTwiceIsNoOther()
     QCOMPARE(others.users(m_first, {m_first, m_second}, true).size(), other ? 1 : 0);
 }
 
+void TestOtherLibraries::oneDaemonAtTwoAddressesIsNoOther_data()
+{
+    using Added = QMap<QString, qint64>;
+    QTest::addColumn<Added>("first"); // read at 10000; the second's at 20000
+    QTest::addColumn<Added>("second");
+    QTest::addColumn<bool>("other");
+    const Added three{{a, 100}, {b, 200}, {"c", 300}};
+    QTest::newRow("the same torrents") << three << three << false;
+    QTest::newRow("one more since")
+        << three << Added{{a, 100}, {b, 200}, {"c", 300}, {"d", 15000}} << false;
+    QTest::newRow("one gone since") << three << Added{{a, 100}, {b, 200}} << false;
+    QTest::newRow("one added again since")
+        << three << Added{{a, 100}, {b, 15000}, {"c", 300}} << false;
+    QTest::newRow("two that share a torrent") << three << Added{{a, 101}, {"d", 200}} << true;
+    QTest::newRow("one added to both in a second")
+        << three << Added{{a, 100}, {"d", 15000}, {"e", 15000}, {"f", 15001}} << true;
+    // A profile copied to a second daemon, which has had its own torrents since.
+    QTest::newRow("a copy with one of its own")
+        << three << Added{{a, 100}, {b, 200}, {"c", 300}, {"d", 5000}} << true;
+    QTest::newRow("nothing told") << Added() << three << true;
+    QTest::newRow("no torrent in common") << Added{{a, 100}} << Added{{b, 15000}} << true;
+}
+
+// C95 DM2: a name and an IP, a VPN or a proxy: nothing in the two addresses says they are one, and
+// every file was kept for good for "a torrent on second", which was the very one deleted.
+void TestOtherLibraries::oneDaemonAtTwoAddressesIsNoOther()
+{
+    using Added = QMap<QString, qint64>;
+    QFETCH(const Added, first);
+    QFETCH(const Added, second);
+    QFETCH(const bool, other);
+    m_second.url = QUrl(QStringLiteral("http://nas.test:9000/qbt"));
+    OtherLibraries others(m_dir->path());
+    const auto keep = [&](const Server &one, const Added &added, qint64 at) {
+        OtherLibraries::Library library = readOf(one, {{a, "/data", "/data/Film"}});
+        library.added = added;
+        library.at = QDateTime::fromSecsSinceEpoch(at);
+        others.keep(one.id, library);
+    };
+    keep(m_first, first, 10000);
+    keep(m_second, second, 20000);
+    others.waitForWrites();
+    const QList<Server> both{m_first, m_second};
+    QCOMPARE(others.users(m_first, both, true).size(), other ? 1 : 0);
+    OtherLibraries again(m_dir->path()); // as its file has it, and from the other side
+    QCOMPARE(again.users(m_second, both, true).size(), other ? 1 : 0);
+    QCOMPARE(again.unsure(m_first, false, both, true, {"/data/Film"}).size(), other ? 1 : 0);
+}
+
 // C95 DM3: "open it once, and omaseed knows", not "uses its files", which nothing says.
 void TestOtherLibraries::aTorrentWithNoListYetMayUseThem()
 {
@@ -378,6 +429,7 @@ void TestOtherLibraries::aTorrentWithNoListYetMayUseThem()
     patch.set(&Torrent::savePath, TorrentField::SavePath, QStringLiteral("/data"));
     patch.set(&Torrent::contentPath, TorrentField::ContentPath, QStringLiteral("/data"));
     patch.set(&Torrent::totalSize, TorrentField::TotalSize, 100);
+    patch.set(&Torrent::addedOn, TorrentField::AddedOn, QDateTime::fromSecsSinceEpoch(77));
     model.applyFullUpdate({patch});
     const auto read = [&](const QHash<QString, QStringList> &lists) {
         return OtherLibraries::read(&model,
@@ -389,6 +441,7 @@ void TestOtherLibraries::aTorrentWithNoListYetMayUseThem()
                                     nullptr,
                                     QDateTime::fromSecsSinceEpoch(1000));
     };
+    QCOMPARE(read({}).added, (QMap<QString, qint64>{{b, 77}}));
     // A link's list, empty until its details came, is no list of what it has now.
     QVERIFY(!read({{b, {}}}).rootless.value(b).listed);
     QVERIFY(read({{b, {"x.mkv"}}}).rootless.value(b).listed);

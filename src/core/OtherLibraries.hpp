@@ -16,6 +16,8 @@
 //   (FreeSpaceProbe). `there`: as the server writes them, where they weren't. Only `here` is ever
 //   an owner: a folder of another machine says nothing of one here. unsure() says when that
 //   can't be told.
+// - One server saved under two addresses (a name and an IP, a proxy, a VPN) is no other user of its
+//   own files: isOneDaemon() tells by a few torrents' added times, kept beside the paths.
 // - It is the last known list. A torrent gone since only keeps a file that could have gone; one
 // added
 //   since by another program isn't known. `at` is when it was read.
@@ -65,6 +67,10 @@ public:
         QMap<QString, QStringList> here; ///< folder → the contents in it, below it
         QMap<QString, QStringList> there;
         QMap<QString, Rootless> rootless; ///< by hash
+        /// When the first kSample torrents by hash were added (seconds, that server's clock): two
+        /// lists of one daemon name mostly the same ones.
+        QMap<QString, qint64> added;
+
         bool sameFiles(const Library &other) const;
     };
 
@@ -112,6 +118,13 @@ public:
     /// says what in it is its own.
     static bool isRootless(const Torrent &torrent);
 
+    static constexpr int kSample = 32;
+    /// Whether two lists were read from one daemon: they share torrents, and what both hold was
+    /// added there at the same second. qBittorrent's added_on, Transmission's added_date and
+    /// Deluge's time_added are each the daemon's own, set once. False when nothing tells: then its
+    /// files are kept. A profile copied to a second daemon reads as one until their lists part.
+    static bool isOneDaemon(const Library &a, const Library &b);
+
     /// `torrents` as they are now. `alsoAt`: MoveJob::filesAlsoAt. `lists`: the file lists of
     /// the rootless ones read so far, by hash; one not there keeps `before`'s. `before`: the
     /// list there was (find()): disks it saw stay seen, whatever `probe` reads now.
@@ -154,6 +167,9 @@ public:
     void waitForWrites() { m_writer.waitForDone(); }
 
 private:
+    /// Two saved entries of one server: by their addresses, else by their lists.
+    bool isOneServer(const Server &a, const Server &b, bool mapEnabled);
+
     /// nullopt once looked for and not there.
     QHash<QString, std::optional<Library>> m_libraries;
     QString m_folder;

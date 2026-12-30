@@ -5234,6 +5234,16 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     loose file is "may be a torrent's", and "Free the space…" keeps it as shared.
   - All the other servers' folders are still read, not only those with a name in common: a link may lead from
     another name to the same files.
+- **DM2** (amends C85 RC1's "two entries of one server"). Two saved entries are one daemon when their lists say it,
+  whatever their addresses (a name and an IP, a VPN, a proxy): it is no other user of its own files. Kept with
+  each list: when 32 torrents, the first by hash, were added. qBittorrent's `added_on`, Transmission's `added_date`
+  and Deluge's `time_added` are each the daemon's own, whole seconds, set once and changed only by adding the
+  torrent again.
+  - One daemon: at least half of the smaller sample is in both with the same time, and nothing says otherwise. A
+    torrent that the newer list has with an older time than the older list's reading, and the older one
+    lacks or has with another time, says that they are two. With nothing to go by they are two, and files stay.
+  - Not covered: a profile copied to a second daemon that runs on the same files reads as one, until one of them
+    has a torrent of its own from before the other's list was read.
 - **DM3** (completes C85 RC1). A torrent with no folder of its own is asked for its files on the poll that shows it,
   and again once a link has its details, not at the next writing of the list, up to 5 minutes later. One left
   without its list "may use these files too: open it once, and omaseed knows"; a delete there still leaves the

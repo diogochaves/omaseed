@@ -18,12 +18,15 @@
 #include <QSaveFile>
 
 #include <algorithm>
+#include <iterator>
 
 namespace omaseed::core {
 
 namespace {
 
 constexpr int kVersion = 1;
+/// A daemon's clock and this machine's may differ by this much, seconds.
+constexpr qint64 kClockSlack = 600;
 constexpr QFileDevice::Permissions kPrivate = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 
 QString joined(const QString &folder, const QString &name)
@@ -103,13 +106,17 @@ QByteArray bytesOf(const OtherLibraries::Library &library)
             one.insert(QStringLiteral("files"), QJsonArray::fromStringList(it->files));
         rootless.insert(it.key(), one);
     }
+    QJsonObject added;
+    for (auto it = library.added.cbegin(); it != library.added.cend(); ++it)
+        added.insert(it.key(), it.value());
     return QJsonDocument(QJsonObject{{QStringLiteral("version"), kVersion},
                                      {QStringLiteral("address"), library.address},
                                      {QStringLiteral("at"), library.at.toSecsSinceEpoch()},
                                      {QStringLiteral("seesDisks"), library.seesDisks},
                                      {QStringLiteral("here"), toJson(library.here)},
                                      {QStringLiteral("there"), toJson(library.there)},
-                                     {QStringLiteral("rootless"), rootless}})
+                                     {QStringLiteral("rootless"), rootless},
+                                     {QStringLiteral("added"), added}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -138,6 +145,9 @@ std::optional<OtherLibraries::Library> loadFrom(const QString &path)
                              stringsOf(one.value(QStringLiteral("files"))),
                              one.contains(QStringLiteral("files"))});
     }
+    const QJsonObject added = root.value(QStringLiteral("added")).toObject();
+    for (auto it = added.constBegin(); it != added.constEnd(); ++it)
+        out.added.insert(it.key(), it.value().toInteger());
     return out;
 }
 
@@ -158,7 +168,7 @@ void write(const QString &path, const QByteArray &bytes)
 bool OtherLibraries::Library::sameFiles(const Library &other) const
 {
     return address == other.address && seesDisks == other.seesDisks && here == other.here &&
-           there == other.there && rootless == other.rootless;
+           there == other.there && rootless == other.rootless && added == other.added;
 }
 
 OtherLibraries::OtherLibraries(QString folder)
@@ -213,6 +223,45 @@ bool OtherLibraries::isRootless(const Torrent &torrent)
     return content == SharedData::normalize(torrent.savePath) ||
            (!torrent.downloadPath.isEmpty() &&
             content == SharedData::normalize(torrent.downloadPath));
+}
+
+bool OtherLibraries::isOneDaemon(const Library &a, const Library &b)
+{
+    const Library &older = a.at <= b.at ? a : b;
+    const Library &newer = a.at <= b.at ? b : a;
+    const qint64 then = older.at.toSecsSinceEpoch() - kClockSlack;
+    // Past its last one, a full sample says nothing of a hash it lacks.
+    const bool whole = older.added.size() < kSample;
+    qsizetype same = 0;
+    for (auto it = newer.added.cbegin(); it != newer.added.cend(); ++it) {
+        const auto known = older.added.constFind(it.key());
+        if (known != older.added.cend() && *known == *it) {
+            ++same;
+            continue;
+        }
+        // Added since the older list was read, for the first time or again, it tells nothing.
+        // Before that, one daemon's older list would hold it, with that time.
+        const bool looked = known != older.added.cend() || whole ||
+                            (!older.added.isEmpty() && it.key() < older.added.lastKey());
+        if (looked && *it < then)
+            return false;
+    }
+    // One torrent added to two servers in the same second is no proof.
+    return same > 0 && same * 2 >= std::min(a.added.size(), b.added.size());
+}
+
+bool OtherLibraries::isOneServer(const Server &a, const Server &b, bool mapEnabled)
+{
+    if (isSameServer(a, b))
+        return true;
+    if (a.engine != b.engine)
+        return false;
+    const Library *one = find(a, mapEnabled);
+    if (one == nullptr)
+        return false;
+    const Library first = *one; // the next find() may move it
+    const Library *two = find(b, mapEnabled);
+    return two != nullptr && isOneDaemon(first, *two);
 }
 
 QString OtherLibraries::torrentOn(const QString &server)
@@ -298,6 +347,12 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
     };
     for (int row = 0; row < torrents->count(); ++row) {
         const Torrent &torrent = torrents->torrentAt(row);
+        if (torrent.addedOn.isValid() &&
+            (out.added.size() < kSample || torrent.hash < out.added.lastKey())) {
+            out.added.insert(torrent.hash, torrent.addedOn.toSecsSinceEpoch());
+            if (out.added.size() > kSample)
+                out.added.erase(std::prev(out.added.end()));
+        }
         const QString save = SharedData::normalize(torrent.savePath);
         if (save.isEmpty())
             continue;
@@ -382,7 +437,7 @@ OtherLibraries::users(const Server &current, const QList<Server> &saved, bool ma
 {
     QList<OwnershipTorrent> out;
     for (const Server &server : saved) {
-        if (isSameServer(server, current))
+        if (isOneServer(server, current, mapEnabled))
             continue;
         const Library *library = find(server, mapEnabled);
         if (library == nullptr)
@@ -438,7 +493,7 @@ QList<OtherLibraries::Unsure> OtherLibraries::unsure(const Server &current,
 
     QList<Unsure> out;
     for (const Server &server : saved) {
-        if (isSameServer(server, current))
+        if (isOneServer(server, current, mapEnabled))
             continue;
         const Library *library = find(server, mapEnabled);
         if (!isSameHost(server, current) &&
