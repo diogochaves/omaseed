@@ -69,8 +69,11 @@ void App::keepLibrary()
     if (m_demoMode || !m_hasServer || !m_servers->byId(m_server.id))
         return;
     // Lost, the last list is still on show; before the first there is none.
-    if (!m_libraryKept && !m_engine->globalState()->connected())
+    const QDateTime answered = m_engine->globalState()->lastSyncTime();
+    if (!answered.isValid() || (!m_libraryKept && !m_engine->globalState()->connected()))
         return;
+    // Dated by the last answer: left while lost, it would be a list of now that lacks what was
+    // added since, and tell the server's other address apart from it (C95 DM2).
     const OtherLibraries::Library library =
         OtherLibraries::read(m_engine->torrents(),
                              filesAlsoAt(),
@@ -79,7 +82,7 @@ void App::keepLibrary()
                              pathMapEnabled(),
                              m_rootlessLists,
                              m_otherLibraries->find(m_server, pathMapEnabled()),
-                             QDateTime::currentDateTimeUtc());
+                             answered.toUTC());
     m_otherLibraries->keep(m_server.id, library);
     m_libraryKept = true;
     m_librarySeen = library.seesDisks;

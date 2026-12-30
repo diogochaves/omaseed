@@ -5250,6 +5250,8 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     lacks it, or the older has it and the newer lacks it and never had it.
   - The newest, since a copy differs from its source by what came after: among 3,000 torrents, the first 32 by hash
     seldom held one of its 20. 256 so that two lists read some time apart still meet; under 15 KB in a file.
+  - A list is as old as the server's last answer, not as the moment it was left or last changed: one left while lost
+    would lack what was added since at the other address, and one unchanged would excuse a copy's own torrents.
   - The cost, files that stay: one server at two addresses with few torrents reads as two. So does one with more than
     248 added since the other entry was open, or one removed that the entry now open never saw, until each is
     opened again. Not covered: a copy at another host on the same port, or behind a proxy, with no torrent of its own yet.

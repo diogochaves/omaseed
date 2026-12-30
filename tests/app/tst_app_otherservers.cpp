@@ -14,6 +14,7 @@
 #include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
 
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -143,6 +144,7 @@ private slots:
     void aDeadMountOfTheOtherServersHoldsUpNothingElse();
     void oneAddedJustBeforeLeavingHasItsList();
     void aServerMovedOutOfSightMayUseThem();
+    void aListIsAsOldAsItsLastAnswer();
     void aLargeDeleteLooksOnce();
 
 private:
@@ -526,6 +528,37 @@ void TestAppOtherServers::aServerMovedOutOfSightMayUseThem()
     QCOMPARE(app->unsureText({m_disk->filePath(QStringLiteral("Film"))}),
              QStringLiteral("first may use these files too: omaseed can't tell from here."));
     app->engine()->stop();
+}
+
+// C95 DM2: lost for a while, then left: its list is from its last answer. Dated when it was left,
+// it lacked every torrent added at its other address meanwhile, which made them two for good.
+void TestAppOtherServers::aListIsAsOldAsItsLastAnswer()
+{
+    using namespace std::chrono_literals;
+    App app;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    const QString second = add(app, "second", *m_second);
+    const QString first = add(app, "first", *m_first);
+    QVERIFY(switchTo(app, second));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(second)), 5000);
+    m_second->items.insert(kFilm, {QStringLiteral("Film"), {}});
+    QTRY_VERIFY_WITH_TIMEOUT(app.torrents()->indexOfHash(kFilm) >= 0, 5000);
+    m_second->server.setHandler([](const Recorded &, int) { return QByteArray(); });
+    QTRY_VERIFY_WITH_TIMEOUT(!app.engine()->globalState()->connected(), 5000);
+    const qint64 lost = QDateTime::currentSecsSinceEpoch();
+    QTest::qWait(2100);
+    QVERIFY(switchTo(app, first)); // written now: it has one more
+    const auto at = [&]() {
+        QFile file(listPath(second));
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object()
+                                              : QJsonObject();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !at().value(QStringLiteral("here")).toObject().value(m_disk->path()).isUndefined(), 5000);
+    const qint64 read = at().value(QStringLiteral("at")).toInteger();
+    QVERIFY2(read <= lost, qPrintable(QString::number(read - lost)));
+    app.engine()->stop();
 }
 
 // The delete's confirm looks again at each sharedFilesLoaded, as DeleteConfirm.qml does. With the
