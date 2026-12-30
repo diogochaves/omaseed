@@ -20,6 +20,7 @@ before it will tag a release.
   says why.
   One server saved at two addresses (at home and through a VPN, or a proxy) counts as one where its list says so; in
   any doubt, as with a copy of a qBittorrent on another port, they are two, and the files stay.
+  A server moved into a container at the same address is named as one that may use the files too.
 - A delete with files said "Checking…" for ever when a folder of the library, or a link in one, was on a network
   drive that no longer answers. omaseed now waits 10 seconds. A torrent whose files could be
   there too stays, and the footer names the folder; the others are deleted.

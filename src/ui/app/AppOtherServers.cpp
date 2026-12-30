@@ -183,8 +183,11 @@ QList<OtherLibraries::Unsure> App::unsureServers(const QStringList &paths) const
         for (const QString &path : paths)
             here << SharedData::normalize(m_freeSpace.nameHere(path));
     here.removeAll(QString());
+    const auto disks = m_freeSpace.seesServerDisks() ? OtherLibraries::Disks::Seen
+                       : seen                        ? OtherLibraries::Disks::SeenBefore
+                                                     : OtherLibraries::Disks::Unseen;
     QList<OtherLibraries::Unsure> out = m_otherLibraries->unsure(
-        m_server, seen, m_servers->servers(), pathMapEnabled(), paths, here);
+        m_server, disks, m_servers->servers(), pathMapEnabled(), paths, here);
     for (OtherLibraries::Unsure &one : out)
         if (one.why != OtherLibraries::Unsure::Why::NoList)
             one.at = otherListAt(one.id);

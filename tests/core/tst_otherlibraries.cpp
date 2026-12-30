@@ -132,6 +132,8 @@ OtherLibraries::Library readOf(const Server &one,
     return out;
 }
 
+using Disks = OtherLibraries::Disks;
+
 const QString a = QStringLiteral("a");
 const QString b = QStringLiteral("b");
 
@@ -272,10 +274,20 @@ void TestOtherLibraries::disksSeenOnceStaySeen()
     const OtherLibraries::Library after = readOf(m_second, items, false, {}, {}, &before);
     QVERIFY(after.seesDisks);
     QVERIFY(after.sameFiles(before));
+    // A folder it never had here is as likely another machine's (C95 DM4).
+    const QList<Item> moved{
+        {a, "/data", "/data/Film"}, {b, "/dl", "/dl/Song"}, {"c", "/flat", "/flat"}};
+    const OtherLibraries::Library both = readOf(m_second, moved, false, {}, {}, &before);
+    QCOMPARE(both.here.keys(), (QStringList{"/data", "/dl"}));
+    QCOMPARE(both.there.keys(), QStringList{"/dl"});
+    QCOMPARE(both.rootless.value("c").here, QStringList{"/flat"});
+    QCOMPARE(both.rootless.value("c").there, QStringList{"/flat"});
+    QVERIFY(readOf(m_second, moved, false, {}, {}, &both).sameFiles(both));
+    QVERIFY(readOf(m_second, moved, true, {}, {}, &both).there.isEmpty()); // seen again
     // At another address nothing was seen.
-    Server moved = m_second;
-    moved.url = QUrl(QStringLiteral("http://127.0.0.1:18099"));
-    QVERIFY(!readOf(moved, items, false, {}, {}, &before).seesDisks);
+    Server elsewhere = m_second;
+    elsewhere.url = QUrl(QStringLiteral("http://127.0.0.1:18099"));
+    QVERIFY(!readOf(elsewhere, items, false, {}, {}, &before).seesDisks);
 }
 
 void TestOtherLibraries::theFileIsPrivateAndWrittenOnlyWhenItChanges()
@@ -492,6 +504,8 @@ void TestOtherLibraries::oneDaemonAtTwoAddressesIsNoOther()
     QCOMPARE(others.users(m_first, both, true).size(), other ? 1 : 0);
     OtherLibraries again(m_dir->path()); // as its file has it, and from the other side
     QCOMPARE(again.users(m_second, both, true).size(), other ? 1 : 0);
+    QCOMPARE(again.unsure(m_first, Disks::SeenBefore, both, true, {"/data/Film"}).size(),
+             other ? 1 : 0);
 }
 
 // An unchanged list isn't written again (C63). A copied qBittorrent that had torrents of its own
@@ -544,7 +558,8 @@ void TestOtherLibraries::aTorrentWithNoListYetMayUseThem()
     others.keep("second", read({}));
     const QList<Server> both{m_first, m_second};
     const auto unsure = [&](const QString &path) {
-        return OtherLibraries::unsureText(others.unsure(m_first, true, both, true, {path}, {path}));
+        return OtherLibraries::unsureText(
+            others.unsure(m_first, Disks::Seen, both, true, {path}, {path}));
     };
     QCOMPARE(unsure("/data/Film"),
              QStringLiteral("second may use these files too: open it once, and omaseed knows."));
@@ -581,7 +596,7 @@ void TestOtherLibraries::aTorrentWithNoListYetMayUseThem()
 void TestOtherLibraries::whatCantBeRuledOut_data()
 {
     QTest::addColumn<QString>("current");
-    QTest::addColumn<bool>("currentSeen");
+    QTest::addColumn<Disks>("disks");
     QTest::addColumn<QString>("other");
     QTest::addColumn<QList<PathMapping>>("map");
     QTest::addColumn<int>("list"); // 0: none, 1: its disks not seen, 2: seen
@@ -593,29 +608,34 @@ void TestOtherLibraries::whatCantBeRuledOut_data()
     const QString hereToo = QStringLiteral("http://127.0.0.1:18082");
     const QString far = QStringLiteral("http://seedbox.test:18082");
     const QString film = QStringLiteral("/data/Film");
-    QTest::newRow("no list, this machine") << here << true << hereToo << M() << 0 << "" << "none";
-    QTest::newRow("no list, another machine") << here << true << far << M() << 0 << "" << "";
+    QTest::newRow("no list, this machine")
+        << here << Disks::Seen << hereToo << M() << 0 << "" << "none";
+    QTest::newRow("no list, another machine") << here << Disks::Seen << far << M() << 0 << "" << "";
     QTest::newRow("no list, its folders mapped here")
-        << here << true << far << map << 0 << "" << "none";
+        << here << Disks::Seen << far << map << 0 << "" << "none";
     QTest::newRow("no list, both on one far machine")
-        << "http://seedbox.test:18081" << false << far << M() << 0 << "" << "none";
+        << "http://seedbox.test:18081" << Disks::Unseen << far << M() << 0 << "" << "none";
     QTest::newRow("a container, the same content")
-        << here << true << hereToo << M() << 1 << film << "unseen";
+        << here << Disks::Seen << hereToo << M() << 1 << film << "unseen";
     QTest::newRow("a container, other content")
-        << here << true << hereToo << M() << 1 << "/data/Other" << "";
+        << here << Disks::Seen << hereToo << M() << 1 << "/data/Other" << "";
     QTest::newRow("a container, a film in the pack")
-        << here << true << hereToo << M() << 1 << "/data/Film/film.mkv" << "unseen";
+        << here << Disks::Seen << hereToo << M() << 1 << "/data/Film/film.mkv" << "unseen";
     QTest::newRow("another machine, the same content")
-        << here << true << far << M() << 1 << film << "";
-    QTest::newRow("seen on both sides") << here << true << hereToo << M() << 2 << film << "";
+        << here << Disks::Seen << far << M() << 1 << film << "";
+    QTest::newRow("seen on both sides") << here << Disks::Seen << hereToo << M() << 2 << film << "";
     QTest::newRow("this server's disks not seen")
-        << here << false << hereToo << M() << 2 << film << "unseen";
+        << here << Disks::Unseen << hereToo << M() << 2 << film << "unseen";
+    QTest::newRow("this server's disks seen before, not now")
+        << here << Disks::SeenBefore << hereToo << M() << 2 << film << "unseen";
+    QTest::newRow("seen before, other content")
+        << here << Disks::SeenBefore << hereToo << M() << 2 << "/data/Other" << "";
 }
 
 void TestOtherLibraries::whatCantBeRuledOut()
 {
     QFETCH(const QString, current);
-    QFETCH(const bool, currentSeen);
+    QFETCH(const Disks, disks);
     QFETCH(const QString, other);
     QFETCH(const QList<PathMapping>, map);
     QFETCH(const int, list);
@@ -628,7 +648,7 @@ void TestOtherLibraries::whatCantBeRuledOut()
     if (list > 0)
         others.keep("second", readOf(m_second, {{a, "/data", content}}, list == 2));
     const QList<OtherLibraries::Unsure> unsure =
-        others.unsure(m_first, currentSeen, {m_first, m_second}, true, {"/srv/dl/Film"});
+        others.unsure(m_first, disks, {m_first, m_second}, true, {"/srv/dl/Film"});
     QString said;
     for (const OtherLibraries::Unsure &one : unsure) {
         QCOMPARE(one.name, QStringLiteral("second"));

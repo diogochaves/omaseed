@@ -5250,9 +5250,9 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     lacks it, or the older has it and the newer lacks it and never had it.
   - The newest, since a copy differs from its source by what came after: among 3,000 torrents, the first 32 by hash
     seldom held one of its 20. 256 so that two lists read some time apart still meet; under 15 KB in a file.
-  - The cost: one server at two addresses with few torrents, or with more than 248 added since the other entry
-    was open, or with one removed that the entry now open never saw, reads as two until each is opened again: files
-    stay. Not covered: a copy at another host on the same port, or behind a proxy, with no torrent of its own yet.
+  - The cost, files that stay: one server at two addresses with few torrents reads as two. So does one with more than
+    248 added since the other entry was open, or one removed that the entry now open never saw, until each is
+    opened again. Not covered: a copy at another host on the same port, or behind a proxy, with no torrent of its own yet.
 - **DM3** (completes C85 RC1). A torrent with no folder of its own is asked for its files on the poll that shows it,
   and again once a link has its details, not at the next writing of the list, up to 5 minutes later. One left
   without its list "may use these files too: open it once, and omaseed knows"; a delete there still leaves the
@@ -5261,3 +5261,7 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   free space says now: qBittorrent measures it every 30 s, so after a large delete, and at a start, the
   two figures part for a while. The others' files are then compared by the folders' names here, and a torrent
   that shares one, or has one in its folder, is left alone: "a torrent on attic uses its files: nothing done".
+  - Seen once isn't seen now (sixth review): a server moved into a container at the same address writes another
+    machine's paths. While its disks aren't seen, a name in common with another server's content is also said, "attic
+    may use these files too: omaseed can't tell from here". A folder it first names while unseen counts both as
+    one here (files stay) and as one that can't be placed (said).

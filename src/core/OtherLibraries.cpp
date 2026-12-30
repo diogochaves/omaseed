@@ -402,9 +402,32 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
         locals.insert(folder, local);
         return local;
     };
+    // Not seen now, a folder it had here before still is; a new one may be another machine's (it
+    // moved into a container), and is kept as both.
+    QStringList knownHere;
+    if (before != nullptr && !probe.seesServerDisks()) {
+        knownHere = before->here.keys();
+        QStringList doubted = before->there.keys();
+        for (const Rootless &one : before->rootless) {
+            knownHere += one.here;
+            doubted += one.there;
+        }
+        knownHere.removeDuplicates();
+        for (const QString &folder : std::as_const(doubted)) // both, from an earlier reading
+            knownHere.removeAll(localOf(folder));
+    }
+    const auto isSure = [&](const QString &local) {
+        return probe.seesServerDisks() ||
+               std::any_of(knownHere.cbegin(), knownHere.cend(), [&local](const QString &one) {
+                   return SharedData::isUnder(local, one);
+               });
+    };
     const auto add = [&](const QString &folder, const QString &name) {
         const QString local = localOf(folder);
-        (local.isEmpty() ? out.there[folder] : out.here[local]) << name;
+        if (!local.isEmpty())
+            out.here[local] << name;
+        if (local.isEmpty() || !isSure(local))
+            out.there[folder] << name;
     };
     for (int row = 0; row < torrents->count(); ++row) {
         const Torrent &torrent = torrents->torrentAt(row);
@@ -426,7 +449,10 @@ OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
             Rootless one;
             for (const QString &folder : std::as_const(saves)) {
                 const QString local = localOf(folder);
-                (local.isEmpty() ? one.there : one.here) << (local.isEmpty() ? folder : local);
+                if (!local.isEmpty())
+                    one.here << local;
+                if (local.isEmpty() || !isSure(local))
+                    one.there << folder;
             }
             if (const auto list = lists.constFind(torrent.hash); list != lists.constEnd()) {
                 one.files = *list;
@@ -537,7 +563,7 @@ OtherLibraries::users(const Server &current, const QList<Server> &saved, bool ma
 }
 
 QList<OtherLibraries::Unsure> OtherLibraries::unsure(const Server &current,
-                                                     bool currentSeen,
+                                                     Disks disks,
                                                      const QList<Server> &saved,
                                                      bool mapEnabled,
                                                      const QStringList &paths,
@@ -559,13 +585,14 @@ QList<OtherLibraries::Unsure> OtherLibraries::unsure(const Server &current,
         return seen || (mapEnabled && !server.pathMap.isEmpty()) || isHere(server);
     };
 
+    const bool seenNow = disks == Disks::Seen;
     QList<Unsure> out;
     for (const Server &server : saved) {
         if (isOneServer(server, current, mapEnabled))
             continue;
         const Library *library = find(server, mapEnabled);
         if (!isSameHost(server, current) &&
-            !(isOnThisMachine(current, currentSeen) &&
+            !(isOnThisMachine(current, disks != Disks::Unseen) &&
               isOnThisMachine(server, library != nullptr && library->seesDisks)))
             continue; // other disks
         const QString name = server.name.isEmpty() ? server.url.host() : server.name;
@@ -588,7 +615,7 @@ QList<OtherLibraries::Unsure> OtherLibraries::unsure(const Server &current,
         }
         const bool rootless = std::any_of(
             library->rootless.cbegin(), library->rootless.cend(), [&](const Rootless &one) {
-                const QStringList folders = currentSeen ? one.there : one.here + one.there;
+                const QStringList folders = seenNow ? one.there : one.here + one.there;
                 return std::any_of(folders.cbegin(), folders.cend(), [&](const QString &folder) {
                     return !one.listed ||
                            std::any_of(one.files.cbegin(), one.files.cend(), [&](const auto &file) {
@@ -596,7 +623,7 @@ QList<OtherLibraries::Unsure> OtherLibraries::unsure(const Server &current,
                            });
                 });
             });
-        if (rootless || anyMeets(library->there) || (!currentSeen && anyMeets(library->here)))
+        if (rootless || anyMeets(library->there) || (!seenNow && anyMeets(library->here)))
             out << Unsure{server.id, name, Unsure::Why::Unseen, library->at};
     }
     return out;

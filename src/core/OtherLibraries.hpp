@@ -13,9 +13,10 @@
 //   of a move under way, and both places of a download in an incomplete folder. No tracker, no
 //   torrent's name.
 // - `here`: this machine's paths, through that server's own path map, once its disks were seen here
-//   (FreeSpaceProbe). `there`: as the server writes them, where they weren't. Only `here` is ever
-//   an owner: a folder of another machine says nothing of one here. unsure() says when that
-//   can't be told.
+//   (FreeSpaceProbe). `there`: as the server writes them, where they weren't. A folder first named
+//   while disks seen before aren't seen is in both: the server may have moved out of sight. Only
+//   `here` is ever an owner: a folder of another machine says nothing of one here. unsure() says
+//   when that can't be told.
 // - One server saved under two addresses (a name and an IP, a proxy, a VPN) is no other user of its
 //   own files: isOneDaemon() tells by its newest torrents' added times, kept beside the paths. In
 //   any doubt they are two (C95 DM2): that keeps files, where one by mistake deletes somebody's.
@@ -66,9 +67,9 @@ public:
     {
         QString address; ///< address() of the server it was read from
         QDateTime at;
-        bool seesDisks = false;          ///< that server's disks were seen here once
-        QMap<QString, QStringList> here; ///< folder → the contents in it, below it
-        QMap<QString, QStringList> there;
+        bool seesDisks = false;           ///< that server's disks were seen here once
+        QMap<QString, QStringList> here;  ///< folder → the contents in it, below it
+        QMap<QString, QStringList> there; ///< as the server names it, where that isn't sure
         QMap<QString, Rootless> rootless; ///< by hash
         /// When the kSample newest torrents were added (seconds, that server's clock), by hash.
         QMap<QString, qint64> added;
@@ -165,14 +166,18 @@ public:
     QList<OwnershipTorrent>
     users(const Server &current, const QList<Server> &saved, bool mapEnabled);
 
+    /// Whether this machine sees a server's disks: `SeenBefore`, once at this address but not now.
+    enum class Disks { Unseen, SeenBefore, Seen };
+
     /// The servers of `saved` that may use `paths` (the current server's, as it writes them: the
     /// content of what is deleted, the folder moved and the loose files in it) though users()
-    /// can't say so. `currentSeen`: this machine sees the current server's disks. A server on
-    /// another machine, with nothing of it here, is never one. `here`: `paths` as this machine
+    /// can't say so. `disks`: the current server's; unless they are seen now, its paths may be
+    /// another machine's, and names alone are compared. A server on another machine, with nothing
+    /// of it here, is never one. `here`: `paths` as this machine
     /// names them, where it sees those disks; a torrent there with no folder of its own nor a list
     /// yet may use any of them.
     QList<Unsure> unsure(const Server &current,
-                         bool currentSeen,
+                         Disks disks,
                          const QList<Server> &saved,
                          bool mapEnabled,
                          const QStringList &paths,

@@ -142,6 +142,7 @@ private slots:
     void aMomentUnseenDeletesNothingShared();
     void aDeadMountOfTheOtherServersHoldsUpNothingElse();
     void oneAddedJustBeforeLeavingHasItsList();
+    void aServerMovedOutOfSightMayUseThem();
     void aLargeDeleteLooksOnce();
 
 private:
@@ -490,6 +491,41 @@ void TestAppOtherServers::oneAddedJustBeforeLeavingHasItsList()
     QTRY_COMPARE_WITH_TIMEOUT(m_first->deletes.size(), 1, 5000);
     QVERIFY(m_first->deletes.first().contains("deleteFiles=true"));
     app.engine()->stop();
+}
+
+// C95 DM4: a server whose disks were seen here once, moved into a container at the same address:
+// its paths are another machine's now, and compared as this one's they met nothing, with no word.
+void TestAppOtherServers::aServerMovedOutOfSightMayUseThem()
+{
+    m_second->items.insert(kFilm, {QStringLiteral("Film"), {}});
+    using namespace std::chrono_literals;
+    auto app = std::make_unique<App>();
+    app->engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app->start();
+    const QString second = add(*app, "second", *m_second);
+    const QString first = add(*app, "first", *m_first);
+    for (const QString &id : {second, first}) {
+        QVERIFY(switchTo(*app, id));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(id)), 5000);
+    }
+    app->engine()->stop();
+    app.reset();
+    m_first->folder = QStringLiteral("/downloads");
+    app = std::make_unique<App>();
+    app->engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app->start();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app->freeSpaceProbe().isCalibrated() && app->torrents()->indexOfHash(kFilm) >= 0, 5000);
+    QVERIFY(!app->freeSpaceProbe().seesServerDisks());
+    QCOMPARE(app->unsureText({QStringLiteral("/downloads/Film")}),
+             QStringLiteral("second may use these files too: omaseed can't tell from here."));
+    QCOMPARE(app->unsureText({QStringLiteral("/downloads/Another")}), QString());
+    // And from the other side.
+    QVERIFY(switchTo(*app, second));
+    QTRY_VERIFY_WITH_TIMEOUT(app->freeSpaceProbe().seesServerDisks(), 5000);
+    QCOMPARE(app->unsureText({m_disk->filePath(QStringLiteral("Film"))}),
+             QStringLiteral("first may use these files too: omaseed can't tell from here."));
+    app->engine()->stop();
 }
 
 // The delete's confirm looks again at each sharedFilesLoaded, as DeleteConfirm.qml does. With the
