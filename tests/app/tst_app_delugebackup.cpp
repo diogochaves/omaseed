@@ -766,7 +766,8 @@ void TestAppDelugeBackup::linksAreFinishedLater()
              QStringLiteral("1 imported link got its details and was checked."));
     QCOMPARE(strip.value(QStringLiteral("kind")).toString(), QStringLiteral("done"));
     QVERIFY(daemon.methodsFor(kLinkHash).contains(QStringLiteral("core.force_recheck")));
-    QVERIFY(!daemon.held.value(kLinkHash).paused);
+    // CheckedStart sends its start, and nothing waits for the answer to say the rest.
+    QTRY_VERIFY_WITH_TIMEOUT(!daemon.held.value(kLinkHash).paused, 5000);
     // Nothing waits: the polls ask no more.
     QTest::qWait(200);
     const int after = daemon.looks();
