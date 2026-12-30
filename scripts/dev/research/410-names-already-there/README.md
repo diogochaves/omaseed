@@ -57,3 +57,5 @@ names each moved down by one, given those names in that order. Every `torrent_re
 | folders, the first absent | the same as with files | 0 % |
 | folders, all there | nothing moved | 100 % |
 | folders, the .torrent's own names | right | 100 % |
+| the incomplete folder on and the files in it, the new names, the first absent | the same as in the save path | 0 % |
+| the same, the .torrent's own names | right, and moved to the save path once checked | 100 % |

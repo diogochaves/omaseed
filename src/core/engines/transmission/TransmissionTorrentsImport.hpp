@@ -49,6 +49,7 @@
 // later renames are dropped with it, and it is never started; `Outcome::refused` names it.
 // Elsewhere the renames are sent, but for names that chase each other (2 to 1, 3 to 2), which go
 // only where the files are seen under their first ones (C96 TR1; `chaseOnDisk`): else none is sent.
+// Both hold for the save path and, while the daemon has one, its incomplete folder.
 //
 // Links (C40 X7). A record with a magnet is added by it (`filename`), paused, with its folder,
 // labels and limits, and counted apart. Its file choices and renames can't be set before its
@@ -300,8 +301,10 @@ private:
     QHash<QString, Tracked> m_byHash;
     QStringList m_checking; ///< hashes the check waits for
     QSet<QString> m_seenChecking;
-    QStringList m_runHashes;   ///< every torrent this run added or finished (not links)
-    QStringList m_settling;    ///< C64: unchecked ones whose own check is waited for
+    QStringList m_runHashes; ///< every torrent this run added or finished (not links)
+    QStringList m_settling;  ///< C64: unchecked ones whose own check is waited for
+    /// The daemon's incomplete folder, "" while it is off; read before the first rename.
+    std::optional<QString> m_incompleteDir;
     bool m_checksLost = false; ///< the daemon has another session id: a restart, maybe
     QTimer m_pollTimer;
     qint64 m_speedBytes = 1000;

@@ -246,6 +246,8 @@ private Q_SLOTS:
     void namesThatChaseEachOtherOnDisk_data(); // #422
     void namesThatChaseEachOtherOnDisk();
     void namesThatChaseEachOtherStayWhereTheyCouldMoveAnotherFile();
+    void namesThatChaseEachOtherInTheIncompleteFolder_data();
+    void namesThatChaseEachOtherInTheIncompleteFolder();
     void aTorrentWithoutItsTopFolderIsLeftStopped();
     void leaveThemStoppedStillChecks();
     void theQueueIsPutBackInOrder();
@@ -327,6 +329,7 @@ private:
     QHash<QString, QByteArray> m_raw; ///< built .torrents by record id, beside the fixtures
     QString m_padsWatch;              ///< a top folder whose .pad/ each torrent_add notes
     QStringList m_padsAtAdd;          ///< what was in it at the last torrent_add
+    bool m_incomplete = false;        ///< the daemon's incomplete_dir_enabled
     bool m_partial = false;           ///< the daemon's rename_partial_files
     bool m_refusePartial = false;     ///< a session_set of it answers an error
     int m_checksOnAdd = 1;            ///< Held::checks of each torrent_add
@@ -353,6 +356,7 @@ void TestTransmissionTorrentsImport::init()
     m_raw.clear();
     m_padsWatch.clear();
     m_padsAtAdd.clear();
+    m_incomplete = false;
     m_partial = false;
     m_refusePartial = false;
     m_checksOnAdd = 1;
@@ -393,6 +397,8 @@ QJsonObject TestTransmissionTorrentsImport::answer(const QString &method, const 
     const QStringList ids = strings(params.value(QStringLiteral("ids")));
     if (method == QLatin1String("session_get"))
         return {{QStringLiteral("units"), QJsonObject{{QStringLiteral("speed_bytes"), 1000}}},
+                {QStringLiteral("incomplete_dir"), QStringLiteral("/remote/unfinished")},
+                {QStringLiteral("incomplete_dir_enabled"), m_incomplete},
                 {QStringLiteral("rename_partial_files"), m_partial}};
     if (method == QLatin1String("session_set") &&
         params.contains(QStringLiteral("rename_partial_files"))) {
@@ -1184,6 +1190,61 @@ void TestTransmissionTorrentsImport::namesThatChaseEachOtherStayWhereTheyCouldMo
     QVERIFY(outcome.refused.isEmpty());
     QCOMPARE(outcome.started, 1);
     QCOMPARE(callsOf(QStringLiteral("torrent_rename_path")).size(), 2);
+}
+
+// C96 TR1: with an incomplete folder on, that is where the unfinished files are.
+void TestTransmissionTorrentsImport::namesThatChaseEachOtherInTheIncompleteFolder_data()
+{
+    QTest::addColumn<int>("holds"); ///< the file there under the first one's old name: 0, 4 or none
+    QTest::addColumn<bool>("sees");
+    QTest::addColumn<bool>("sent");
+    QTest::newRow("another file there") << 4 << true << false;
+    QTest::newRow("under their first names") << 0 << true << true;
+    QTest::newRow("nothing there") << -1 << true << true;
+    QTest::newRow("out of sight") << -1 << false << false;
+}
+
+void TestTransmissionTorrentsImport::namesThatChaseEachOtherInTheIncompleteFolder()
+{
+    QFETCH(const int, holds);
+    QFETCH(const bool, sees);
+    QFETCH(const bool, sent);
+    const QStringList own = namesOf(kNested);
+    const QString folder = own.at(0).section(QLatin1Char('/'), 0, -2);
+    TorrentRecord r = recordOf(kNested);
+    r.renamed = {{0, own.at(0), folder + QStringLiteral("/0 first")}, {4, own.at(4), own.at(0)}};
+    r.savePath = QStringLiteral("/remote/data");
+    const TorrentsBackup::Contents contents = write({r}, {{r.id, kNested}});
+    const QString seen = m_dir.filePath(QStringLiteral("seen"));
+    const QString there = m_dir.filePath(QStringLiteral("elsewhere"));
+    QVERIFY(QDir().mkpath(seen) && QDir().mkpath(there));
+    // Renamed there already, 4 has 0's name and 0 is absent.
+    const QStringList names = holds < 0    ? QStringList()
+                              : holds == 0 ? QStringList{own.at(0), own.at(4)}
+                                           : QStringList{own.at(0)};
+    for (const QString &name : names) {
+        QVERIFY(QDir().mkpath(QFileInfo(there + QLatin1Char('/') + name).absolutePath()));
+        QFile file(there + QLatin1Char('/') + name);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    m_daemon->answer = [this, there](const QString &method, const QJsonObject &params) {
+        if (method == QLatin1String("torrent_rename_path")) {
+            const QFileInfo from(there + QLatin1Char('/') +
+                                 params.value(QStringLiteral("path")).toString());
+            QFile::rename(from.filePath(),
+                          from.dir().filePath(params.value(QStringLiteral("name")).toString()));
+        }
+        return answer(method, params);
+    };
+    m_incomplete = true;
+    Import::Options o = options();
+    o.localPathFor = [=](const QString &path) {
+        return path == QLatin1String("/remote/data") ? seen : sees ? there : QString();
+    };
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.refused, sent ? QStringList() : QStringList{r.name});
+    QCOMPARE(callsOf(QStringLiteral("torrent_rename_path")).size(), sent ? 2 : 0);
 }
 
 void TestTransmissionTorrentsImport::aTorrentWithoutItsTopFolderIsLeftStopped()

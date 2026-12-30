@@ -7,7 +7,8 @@
 A torrent of three 32 KiB files whose names were each moved down by one ("2" to "1", "3" to "2", "4" to
 "3") on the server it came from, added paused and given those names in that order, as an import does. First
 with the folder as that server left it, the first file skipped and so absent; then all three there; then under
-the .torrent's own names. The same for the folders the files are in. Printed: each answer, whose bytes each
+the .torrent's own names. The same for the folders the files are in. Then the files again with the daemon's
+incomplete folder on and the files in it, the save path empty (the setting is put back). Printed: each answer, whose bytes each
 name holds after, and what a check reads. In /dev/shm, removed with the torrent.
 """
 
@@ -29,9 +30,9 @@ DATA = [b"A" * there.SIZE, b"B" * there.SIZE, b"C" * there.SIZE]
 FROM, TO = ["2", "3", "4"], ["1", "2", "3"]
 
 
-def run(client, label, on_disk, folders):
+def run(client, label, on_disk, folders, incomplete=None):
     folder = tempfile.mkdtemp(prefix="omaseed-422-", dir="/dev/shm")
-    base = os.path.join(folder, there.NAME)
+    base = os.path.join(incomplete or folder, there.NAME)
     os.mkdir(base)
 
     def path(name):
@@ -71,6 +72,7 @@ def run(client, label, on_disk, folders):
         client.call("torrent_remove", {"ids": [ident], "delete_local_data": True})
         time.sleep(0.5)
         shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(base, ignore_errors=True)
 
 
 client = Transmission()
@@ -79,3 +81,14 @@ for folders in (False, True):
     run(client, what + ", new names, the first absent", dict(zip(TO[1:], DATA[1:])), folders)
     run(client, what + ", new names, all there", dict(zip(TO, DATA)), folders)
     run(client, what + ", first names", dict(zip(FROM, DATA)), folders)
+
+SETTINGS = ["incomplete_dir", "incomplete_dir_enabled"]
+before = client.call("session_get", {"fields": SETTINGS})
+unfinished = tempfile.mkdtemp(prefix="omaseed-422-", dir="/dev/shm")
+client.call("session_set", {"incomplete_dir": unfinished, "incomplete_dir_enabled": True})
+try:
+    run(client, "incomplete folder, new names, the first absent", dict(zip(TO[1:], DATA[1:])), False, unfinished)
+    run(client, "incomplete folder, first names", dict(zip(FROM, DATA)), False, unfinished)
+finally:
+    client.call("session_set", {name: before[name] for name in SETTINGS})
+    shutil.rmtree(unfinished, ignore_errors=True)

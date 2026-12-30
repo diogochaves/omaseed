@@ -394,6 +394,7 @@ void TransmissionTorrentsImport::begin(const Options &options)
     m_runHashes.clear();
     m_settling.clear();
     m_checksLost = false;
+    m_incompleteDir.reset();
     m_file.reset();
     m_quietPolls = 0;
     m_checkTotal = 0;
@@ -1057,6 +1058,24 @@ void TransmissionTorrentsImport::applyNames(const std::shared_ptr<Item> &item,
     if (!item->namesAsked)
         return then();
     const int generation = m_generation;
+    if (!m_incompleteDir) {
+        // Unfinished files are there while it is on, and a rename moves them there (C96 TR1).
+        const QJsonArray fields{QStringLiteral("incomplete_dir"),
+                                QStringLiteral("incomplete_dir_enabled")};
+        m_rpc
+            ->call(QStringLiteral("session_get"),
+                   {{QStringLiteral("fields"), fields}},
+                   Retry::OnTransient)
+            ->then(this, [this, item, then, generation](const Result<QJsonObject> &x) {
+                if (!live(generation))
+                    return;
+                if (x.isError())
+                    return fail(x.error().toString());
+                m_incompleteDir = TT::session(x.value()).incompleteDir;
+                applyNames(item, then);
+            });
+        return;
+    }
     const auto rename = [this, item, then, generation](const QStringList &current) {
         if (current.isEmpty())
             return then(); // removed meanwhile
@@ -1081,8 +1100,12 @@ void TransmissionTorrentsImport::applyNames(const std::shared_ptr<Item> &item,
                 m_outcome.misplaced.append(r.name);
             return then();
         }
-        const QString local =
-            m_options.localPathFor ? m_options.localPathFor(item->savePath) : QString();
+        // Where its files may be, as this machine has it; "" for one it doesn't see.
+        QStringList locals;
+        for (const QString &folder : {item->savePath, *m_incompleteDir}) {
+            if (locals.isEmpty() || !folder.isEmpty())
+                locals.append(m_options.localPathFor ? m_options.localPathFor(folder) : QString());
+        }
         const auto refuse = [this, item] {
             item->refused = true;
             item->keepStopped = true;
@@ -1091,20 +1114,24 @@ void TransmissionTorrentsImport::applyNames(const std::shared_ptr<Item> &item,
         };
         // DECISIONS C96 TR1: a file of the torrent may be there under the name another starts from,
         // and Transmission would move it.
-        if (chaseOnDisk(*renames, local)) {
+        if (std::any_of(locals.cbegin(), locals.cend(), [&renames](const QString &local) {
+                return chaseOnDisk(*renames, local);
+            })) {
             refuse();
             return then();
         }
         QList<Step> steps;
         for (const RenameStep &step : *renames) {
-            steps.append([this, item, step, local, refuse, generation](std::function<void()> go) {
+            steps.append([this, item, step, locals, refuse, generation](std::function<void()> go) {
                 if (item->refused)
                     return go(); // its paths would no longer be the daemon's
                 const qsizetype slash = step.path.lastIndexOf(QLatin1Char('/'));
                 const QString to = step.path.left(slash + 1) + step.name;
                 // DECISIONS C9: both names on disk. Transmission would answer success and
                 // point at the other file, so it is not sent.
-                if (TorrentsImportPlan::renameWouldReplace(local, step.path, to)) {
+                if (std::any_of(locals.cbegin(), locals.cend(), [&](const QString &local) {
+                        return TorrentsImportPlan::renameWouldReplace(local, step.path, to);
+                    })) {
                     refuse();
                     return go();
                 }

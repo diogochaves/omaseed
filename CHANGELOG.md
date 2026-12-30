@@ -11,7 +11,8 @@ before it will tag a release.
 
 - Importing into Transmission a torrent whose files were renamed in a chain (02 to 01, 03 to 02) could rename another of
   its files on disk, when they already had their new names and the first one was missing. Those renames are
-  now sent only where omaseed sees the files under their old names. Otherwise the torrent stays stopped and
+  now sent only where omaseed sees the files under their old names, in Transmission's incomplete folder too when
+  it has one. Otherwise the torrent stays stopped and
   the result names it. (#422)
 - Picking burst again after the alternative limits were changed somewhere else (qBittorrent's Web UI, another app)
   lost those limits. omaseed now reads them first, and puts them back when the burst ends. (#422)

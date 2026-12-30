@@ -5284,6 +5284,9 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   transmission.py): with the first file skipped, "2 to 1" is answered as done and moves the file that is 3's.
   - Not under a folder that gets a new name in the same import either, as on Deluge.
   - An unfinished file counts under its `.part` name, which a rename moves with it.
+  - Assumed: with Transmission's incomplete folder on, both that folder and the save path must pass, and out of sight it
+    counts as any other. Measured there too: the rename moves the other file, and the check reads 0 %. The rule
+    that no rename replaces a file (C9) looks in both as well.
   - The other direction (1 to 2, 2 to 3) stays as it was: never sent, the torrent stopped and named as misplaced.
 - **BP1** (completes C76 BU2, C85 RC4). Burst picked again on a burst omaseed still keeps, as after its mode was turned off
   elsewhere or its end only half landed, reads the server's limits first. Burst's go in force, as picked, and a
