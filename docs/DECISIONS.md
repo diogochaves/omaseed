@@ -4844,6 +4844,17 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   - Out of date, a list only keeps a file too many until that server is visited again. A torrent added
     there since by another program isn't known.
   - Not covered: moving the torrents themselves, which takes their files from the other server.
+  What people and agents are told built 2026-12-29 (`App::sharedElsewhere`). Assumed:
+  - The delete's confirm asks nothing about them, as they stay whatever is picked: a yellow line names the
+    server and how much stays, out of what the delete says it takes. The strip says they were kept.
+  - The line about a server that can't be ruled out is one sentence everywhere: with no list, "open it
+    once, and omaseed knows"; else "omaseed can't tell from here". A delete's toggle stays as it was.
+  - An agent has no tick to turn: its move keeps the source copies then, as `--keep-source` does, and says
+    why. A delete is asked with the line; files known to be used there refuse it (`shares-files`,
+    `with[]` of {name, server}), also where a plan's earlier line puts the torrent on them.
+  - Moving torrents another server uses is only said, a line on the sheet and in an agent's ask: that
+    server no longer finds them. Nothing is blocked or unticked.
+  - A move back's tick for the loose files it carried stays on: they go back where that server had them.
 - **RC2** (#409; completes C74 IM6). A Deluge import's link is paused once its details arrive, and its
   renames are sent only if nothing was downloaded yet. Where that can't be known, C74 IM6's rule holds:
   the renames aren't sent, and the strip says so.

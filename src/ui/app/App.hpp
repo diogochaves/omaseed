@@ -2602,9 +2602,11 @@ Q_SIGNALS:
     void sharedFilesLoaded();
 
 private:
+    /// fileUsers() with the torrents of `placed` (hash → save path) there already.
+    QList<core::OwnershipTorrent> placedUsers(const QHash<QString, QString> &placed) const;
     /// Reads where the library's folders are (#397) when they aren't known, or when the files of
     /// `hashes` must be looked for across a pool; true while that is awaited. Their own lists
-    /// that couldn't be read go in `unread`. `library`: fileUsers(), as sharedDataPlaced places it.
+    /// that couldn't be read go in `unread`. `library`: placedUsers(), then otherUsers().
     bool readSharedPlaces(const QStringList &hashes,
                           const QList<core::OwnershipTorrent> &library,
                           QStringList *unread);
@@ -2765,12 +2767,14 @@ private:
     /// in the list (a delete).
     /// `agent` (#292: an agent's `do`): the strip says "by an agent" (C45 V18), the act is
     /// noted (noteAgentAct), and its `answered` is called with the outcome after the strip.
+    /// `keptFor`: ActionOutcome::keptFor.
     std::function<void(const omaseed::core::Result<omaseed::core::Done> &)>
     tableAnswer(const QString &action,
                 const QStringList &hashes,
                 const QString &target = QString(),
                 int calls = 1,
-                std::optional<AgentAct> agent = std::nullopt);
+                std::optional<AgentAct> agent = std::nullopt,
+                const QString &keptFor = QString());
     /// queueMove's top or bottom: `order.at(at)` alone, then the next once it answered.
     void queueEach(
         const QStringList &order,
@@ -3580,6 +3584,18 @@ public:
     /// The saved servers that may use `paths` (the current server's: the content of what is
     /// deleted, the folder moved and what is loose in it) though nothing says whether.
     QList<core::OtherLibraries::Unsure> unsureServers(const QStringList &paths) const;
+    /// unsureServers in one line (OtherLibraries::unsureText).
+    QString unsureText(const QStringList &paths) const;
+    /// What a delete of `hashes` with their files keeps for other saved servers, as the window and
+    /// an agent's answer say it: `{torrents: [{hash, name, servers: [name]}], servers, size,
+    /// pending, unread, unsure}`. `servers` in words ("attic and loft"); `size` the bytes of
+    /// their files a torrent there uses, each once; `unsure` the line about the servers that can't
+    /// be ruled out. Ask sharedData first: it reads where the folders are. `pending` and `unread`
+    /// as there. One still in the incomplete folder is the engine's to delete, so isn't in it.
+    Q_INVOKABLE QVariantMap sharedElsewhere(const QStringList &hashes);
+    /// The same with torrents already at their `placed` folders, as sharedDataPlaced.
+    QVariantMap sharedElsewherePlaced(const QStringList &hashes,
+                                      const QHash<QString, QString> &placed);
     /// When a saved server's list was last known to be so; invalid without one.
     QDateTime otherListAt(const QString &serverId) const;
 

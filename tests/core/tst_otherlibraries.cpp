@@ -128,6 +128,8 @@ private slots:
     void oneServerSavedTwiceIsNoOther();
     void whatCantBeRuledOut_data();
     void whatCantBeRuledOut();
+    void theFilesTheyUseAreCountedOnce();
+    void theLineNamesThem();
     void aLargeLibraryIsSmallAndQuick();
 
 private:
@@ -425,6 +427,61 @@ void TestOtherLibraries::whatCantBeRuledOut()
                                                                : QStringLiteral("unseen");
     }
     QCOMPARE(said, why);
+}
+
+// What a delete says stays: the torrent's own files another server's use, each once however many
+// servers and torrents do; a file of theirs beside them isn't its own.
+void TestOtherLibraries::theFilesTheyUseAreCountedOnce()
+{
+    const auto torrent = [](const QString &hash, const QString &content, const QString &on) {
+        OwnershipTorrent one;
+        one.hash = hash;
+        one.savePath = QStringLiteral("/data");
+        one.contentPath = content;
+        one.otherServer = on;
+        return one;
+    };
+    OwnershipTorrent film = torrent(a, QStringLiteral("/data/Film"), QString());
+    film.filesKnown = true;
+    film.files = {{QStringLiteral("Film/a.mkv"), 5, 5}, {QStringLiteral("Film/b.mkv"), 7, 7}};
+    OwnershipTorrent twin = film; // the same files, in the same delete
+    twin.hash = b;
+    const auto used = [&](const QList<OwnershipTorrent> &others) {
+        return FileOwnership(QList<OwnershipTorrent>{film, twin} + others,
+                             [](const QString &path) { return path; })
+            .usedElsewhere({a, b});
+    };
+    const QString one = QStringLiteral("one");
+    const QString two = QStringLiteral("two");
+    QVERIFY(used({}).servers.isEmpty());
+    QVERIFY(used({torrent(QStringLiteral("1/0"), QStringLiteral("/data/Film/c.srt"), one)})
+                .servers.isEmpty());
+    const FileOwnership::Elsewhere part =
+        used({torrent(QStringLiteral("1/0"), QStringLiteral("/data/Film/b.mkv"), one),
+              torrent(QStringLiteral("2/0"), QStringLiteral("/data/Film/b.mkv"), two)});
+    QCOMPARE(part.servers.value(a), QStringList({one, two}));
+    QCOMPARE(part.servers.value(b), QStringList({one, two}));
+    QCOMPARE(part.bytes, 7);
+    QCOMPARE(used({torrent(QStringLiteral("1/0"), QStringLiteral("/data/Film"), one)}).bytes, 12);
+}
+
+void TestOtherLibraries::theLineNamesThem()
+{
+    using Unsure = OtherLibraries::Unsure;
+    const Unsure attic{a, QStringLiteral("attic"), Unsure::Why::NoList, {}};
+    const Unsure loft{b, QStringLiteral("loft"), Unsure::Why::NoList, {}};
+    const Unsure cellar{b, QStringLiteral("cellar"), Unsure::Why::Unseen, {}};
+    QCOMPARE(OtherLibraries::unsureText({}), QString());
+    QCOMPARE(OtherLibraries::unsureText({attic}),
+             QStringLiteral("attic may use these files too: open it once, and omaseed knows."));
+    QCOMPARE(OtherLibraries::unsureText({attic, loft}),
+             QStringLiteral("attic and loft may use these files too: open each once, and omaseed "
+                            "knows."));
+    QCOMPARE(
+        OtherLibraries::unsureText({attic, cellar}),
+        QStringLiteral("attic may use these files too: open it once, and omaseed knows. cellar "
+                       "may use these files too: omaseed can't tell from here."));
+    QCOMPARE(OtherLibraries::namesText({a, b, QStringLiteral("c")}), QStringLiteral("a, b and c"));
 }
 
 // 3,500 torrents on each server: the file stays small, and a delete's check quick (#314, #323).

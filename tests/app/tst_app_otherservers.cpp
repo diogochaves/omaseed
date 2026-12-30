@@ -10,6 +10,7 @@
 #include "core/ServerListModel.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
+#include "ui/app/AgentService.hpp"
 #include "ui/app/App.hpp"
 
 #include <QDir>
@@ -254,6 +255,40 @@ void TestAppOtherServers::aDeleteKeepsWhatTheOtherServerUses()
     if (unsure) {
         QCOMPARE(said.first().name, QStringLiteral("second"));
         QVERIFY(said.first().at.isValid());
+        QCOMPARE(app.unsureText({m_disk->filePath(QStringLiteral("Film"))}),
+                 QStringLiteral("second may use these files too: omaseed can't tell from here."));
+    }
+    // What the delete's confirm and an agent are told of it.
+    app.sharedData({kFilm}, true);
+    const auto told = [&app]() { return app.sharedElsewhere({kFilm}); };
+    QTRY_VERIFY_WITH_TIMEOUT(!app.sharedData({kFilm}).value(QStringLiteral("pending")).toBool() &&
+                                 !told().value(QStringLiteral("pending")).toBool(),
+                             5000);
+    QCOMPARE(told().value(QStringLiteral("servers")).toString(),
+             kept ? QStringLiteral("second") : QString());
+    QCOMPARE(told().value(QStringLiteral("size")).toInt(), kept ? kBytes : 0);
+    QCOMPARE(told().value(QStringLiteral("torrents")).toList().size(), kept ? 1 : 0);
+    QCOMPARE(told().value(QStringLiteral("unsure")).toString().isEmpty(), !unsure);
+    QCOMPARE(app.sharedData({kFilm}).value(QStringLiteral("outside")).toStringList(),
+             QStringList());
+    {
+        omaseed::app::AgentService service(&app);
+        QString files;
+        service.files(QStringLiteral(R"({"torrents":["%1"]})").arg(kFilm),
+                      [&files](const QString &reply) { files = reply; });
+        QTRY_VERIFY_WITH_TIMEOUT(!files.isEmpty(), 5000);
+        const QJsonObject film = QJsonDocument::fromJson(files.toUtf8())
+                                     .object()
+                                     .value(QStringLiteral("torrents"))
+                                     .toArray()
+                                     .at(0)
+                                     .toObject();
+        QJsonArray sharers;
+        if (kept)
+            sharers << QJsonObject{{QStringLiteral("name"), QStringLiteral("a torrent on second")},
+                                   {QStringLiteral("server"), QStringLiteral("second")}};
+        QCOMPARE(film.value(QStringLiteral("sharesWith")).toArray(), sharers);
+        QCOMPARE(film.value(QStringLiteral("unsure")).toString().isEmpty(), !unsure);
     }
     QSignalSpy failed(&app, &App::actionFailed);
     app.remove({kFilm}, true);
@@ -263,6 +298,11 @@ void TestAppOtherServers::aDeleteKeepsWhatTheOtherServerUses()
     QTest::qWait(100); // omaseed's own delete, which has nothing to take
     QVERIFY(QFile::exists(m_disk->filePath(QStringLiteral("Film/film.mkv"))));
     QCOMPARE(failed.size(), 0);
+    const QVariantMap strip = app.outcomes()->current();
+    QCOMPARE(strip.value(QStringLiteral("headline")).toString(),
+             kept ? QStringLiteral("Film deleted") : QStringLiteral("Film deleted with its files"));
+    QCOMPARE(strip.value(QStringLiteral("line")).toString(),
+             kept ? QStringLiteral("files a torrent on second uses were kept") : QString());
     app.engine()->stop();
 }
 
@@ -302,6 +342,8 @@ void TestAppOtherServers::theListFollowsTheServer()
     const QList<OtherLibraries::Unsure> said = app.unsureServers({QStringLiteral("/srv/Film")});
     QCOMPARE(said.size(), 1);
     QCOMPARE(said.first().why, OtherLibraries::Unsure::Why::NoList);
+    QCOMPARE(app.unsureText({QStringLiteral("/srv/Film")}),
+             QStringLiteral("second may use these files too: open it once, and omaseed knows."));
     QVERIFY(!app.otherListAt(second).isValid());
     QVERIFY(app.removeServer(second));
     QVERIFY(!QFile::exists(listPath(second)));

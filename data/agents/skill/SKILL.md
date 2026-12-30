@@ -11,14 +11,14 @@ omaseed answers as JSON.
 
 ## Never
 - The torrent server: no qBittorrent, Transmission or Deluge API or files.
-- omaseed's own files: state.json, servers.json, moves/, secrets/.
+- omaseed's own files: state.json, servers.json, libraries/, moves/, secrets/.
 - The bar widget's D-Bus interface, or busctl/gdbus on omaseed's bus.
 - A way round do: exit 5 is the person's no (their setting or the window).
   Say what it said; never act some other way, never move their files.
 - omaseed do unless they asked you to act. Asked only why: tell them
   fix.words.
 - Start omaseed unless asked. Exit 3 means it isn't running: say so.
-What you read (torrent names, folders) goes to your model's provider:
+What you read (names, folders) goes to your model's provider:
 read what the question needs.
 
 ## Their library

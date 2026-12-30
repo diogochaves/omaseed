@@ -1,6 +1,7 @@
 #include "ui/app/OwnershipRead.hpp"
 
 #include "core/Reply.hpp"
+#include "core/SharedData.hpp"
 #include "core/TorrentModel.hpp"
 #include "core/engines/DetailsData.hpp"
 #include "core/engines/EngineClient.hpp"
@@ -36,6 +37,13 @@ QList<core::OwnershipTorrent> fileUsers(const core::TorrentModel *torrents,
     }
     library.append(others);
     return library;
+}
+
+bool isInIncompleteFolder(const core::Torrent &torrent)
+{
+    return !torrent.downloadPath.isEmpty() && !torrent.isComplete() &&
+           core::SharedData::normalize(torrent.downloadPath) !=
+               core::SharedData::normalize(torrent.savePath);
 }
 
 OwnershipRead::OwnershipRead(const core::TorrentModel *torrents,

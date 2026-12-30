@@ -31,6 +31,7 @@ QByteArray files(const FilesInput &input)
             {QStringLiteral("seen"), input.underWalk.seen},
             {QStringLiteral("capped"), input.underWalk.capped},
             {QStringLiteral("notOwned"), notOwnedJson(input.underWalk)},
+            {QStringLiteral("unsure"), input.underUnsure},
         });
         return AgentWords::orderedJson(fields);
     }
@@ -43,9 +44,12 @@ QByteArray files(const FilesInput &input)
                                      {QStringLiteral("size"), file.size},
                                      {QStringLiteral("done"), file.done}});
         QJsonArray sharers;
-        for (const FilesSharer &sharer : torrent.sharesWith)
-            sharers.append(QJsonObject{{QStringLiteral("hash"), sharer.hash},
-                                       {QStringLiteral("name"), sharer.name}});
+        for (const FilesSharer &sharer : torrent.sharesWith) {
+            QJsonObject one{{QStringLiteral("name"), sharer.name}};
+            one.insert(sharer.server.isEmpty() ? QStringLiteral("hash") : QStringLiteral("server"),
+                       sharer.server.isEmpty() ? sharer.hash : sharer.server);
+            sharers.append(one);
+        }
         torrents.append(QJsonObject{
             {QStringLiteral("hash"), torrent.hash},
             {QStringLiteral("name"), torrent.name},
@@ -55,6 +59,7 @@ QByteArray files(const FilesInput &input)
             {QStringLiteral("seen"), torrent.notOwned.seen},
             {QStringLiteral("capped"), torrent.notOwned.capped},
             {QStringLiteral("notOwned"), notOwnedJson(torrent.notOwned)},
+            {QStringLiteral("unsure"), torrent.unsure},
         });
     }
     fields.append(

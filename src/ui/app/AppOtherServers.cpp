@@ -11,6 +11,7 @@
 #include "core/SyncEngine.hpp"
 #include "core/engines/DetailsData.hpp"
 #include "core/engines/EngineClient.hpp"
+#include "ui/app/OwnershipRead.hpp"
 
 #include <QCoreApplication>
 #include <QTimer>
@@ -138,6 +139,75 @@ QList<OtherLibraries::Unsure> App::unsureServers(const QStringList &paths) const
         if (one.why != OtherLibraries::Unsure::Why::NoList)
             one.at = otherListAt(one.id);
     return out;
+}
+
+QString App::unsureText(const QStringList &paths) const
+{
+    return OtherLibraries::unsureText(unsureServers(paths));
+}
+
+QVariantMap App::sharedElsewhere(const QStringList &hashes)
+{
+    return sharedElsewherePlaced(hashes, {});
+}
+
+QVariantMap App::sharedElsewherePlaced(const QStringList &hashes,
+                                       const QHash<QString, QString> &placed)
+{
+    const TorrentModel *model = m_engine->torrents();
+    const QSet<QString> asked(hashes.cbegin(), hashes.cend());
+    QList<OwnershipTorrent> library;
+    QStringList looked;
+    QStringList contents;
+    for (const OwnershipTorrent &user : placedUsers(placed)) {
+        if (!asked.contains(user.hash) || isInIncompleteFolder(model->torrent(user.hash)))
+            continue;
+        OwnershipTorrent own = user;
+        const auto files = m_sharedFiles.constFind(user.hash);
+        own.filesKnown = files != m_sharedFiles.constEnd();
+        if (own.filesKnown) {
+            const QList<qint64> sizes = m_sharedFileSizes.value(user.hash);
+            for (qsizetype i = 0; i < files->size(); ++i)
+                own.files.append({files->at(i), sizes.value(i), sizes.value(i)});
+        }
+        library << own;
+        looked << user.hash;
+        if (!user.contentPath.isEmpty())
+            contents << user.contentPath;
+    }
+
+    FileOwnership::Elsewhere used;
+    bool pending = false;
+    QStringList unread;
+    if (const QList<OwnershipTorrent> others = otherUsers(); !others.isEmpty()) {
+        used = FileOwnership(library + others, ownershipLocalFor(), m_sharedPlaces)
+                   .usedElsewhere(looked);
+        // Their own lists tell how much of them that is, and settle one with no folder of its own.
+        const QStringList need = used.servers.keys();
+        pending = fetchSharedFiles(need);
+        for (const QString &hash : need)
+            if (m_sharedUnread.contains(hash))
+                unread << hash;
+    }
+    QVariantList torrents;
+    QStringList servers;
+    for (const QString &hash : hashes) {
+        const QStringList names = used.servers.value(hash);
+        if (names.isEmpty())
+            continue;
+        torrents.append(QVariantMap{{QStringLiteral("hash"), hash},
+                                    {QStringLiteral("name"), model->torrent(hash).name},
+                                    {QStringLiteral("servers"), names}});
+        servers += names;
+    }
+    servers.sort();
+    servers.removeDuplicates();
+    return {{QStringLiteral("torrents"), torrents},
+            {QStringLiteral("servers"), OtherLibraries::namesText(servers)},
+            {QStringLiteral("size"), used.bytes},
+            {QStringLiteral("pending"), pending},
+            {QStringLiteral("unread"), unread},
+            {QStringLiteral("unsure"), contents.isEmpty() ? QString() : unsureText(contents)}};
 }
 
 QDateTime App::otherListAt(const QString &serverId) const

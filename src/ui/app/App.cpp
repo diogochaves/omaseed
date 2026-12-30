@@ -2425,7 +2425,8 @@ std::function<void(const Result<Done> &)> App::tableAnswer(const QString &action
                                                            const QStringList &hashes,
                                                            const QString &target,
                                                            int calls,
-                                                           std::optional<AgentAct> agent)
+                                                           std::optional<AgentAct> agent,
+                                                           const QString &keptFor)
 {
     struct Answers
     {
@@ -2437,12 +2438,13 @@ std::function<void(const Result<Done> &)> App::tableAnswer(const QString &action
     const QString name =
         hashes.size() == 1 ? m_engine->torrents()->torrent(hashes.constFirst()).name : QString();
     return
-        [this, answers, action, hashes, target, name, agent](const Result<Done> &result) {
+        [this, answers, action, hashes, target, name, agent, keptFor](const Result<Done> &result) {
             if (result.isError() && !answers->error)
                 answers->error = result.error();
             if (--answers->left > 0)
                 return;
             ActionOutcome outcome;
+            outcome.keptFor = keptFor;
             outcome.action = action;
             outcome.hashes = hashes;
             outcome.name = name;

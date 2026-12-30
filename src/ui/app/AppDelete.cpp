@@ -46,9 +46,7 @@ void App::checkDelete(const QStringList &hashes, QObject *context, DeleteChecked
     for (const QString &hash : hashes) {
         if (model->indexOfHash(hash) < 0)
             continue;
-        const Torrent &torrent = model->torrent(hash);
-        if (!torrent.downloadPath.isEmpty() && !torrent.isComplete() &&
-            SharedData::normalize(torrent.downloadPath) != SharedData::normalize(torrent.savePath))
+        if (isInIncompleteFolder(model->torrent(hash)))
             elsewhere.insert(hash);
     }
     auto read = std::make_shared<OwnershipRead>(model, filesAlsoAt(), otherUsers());
@@ -169,6 +167,7 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
         QStringList engine;
         QStringList left;
         QStringList leftWhy; // each reason once
+        QStringList keptFor; // C85 RC1: the other servers whose torrents' files stay
         // A torrent the list doesn't hold yet (added a moment ago, before the next sync) can't
         // have its folder checked: the engine deletes it as it always did.
         for (const QString &hash : hashes) {
@@ -190,6 +189,8 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
                 continue;
             }
             present << torrent.hash;
+            if (torrent.keeping())
+                keptFor += torrent.otherServers;
             (torrent.keeping() ? keeping : engine) << torrent.hash;
         }
         const auto failAll = [this, &hashes, &act](const QString &cause, bool toWindow) {
@@ -266,12 +267,15 @@ void App::deleteWithFiles(const QStringList &hashes, std::optional<AgentAct> act
             failAll(tr("the torrents went away before the delete"), false);
             return;
         }
+        keptFor.sort();
+        keptFor.removeDuplicates();
         // docs/32 D2: tableAnswer reads the names now, while the torrents are still listed.
         const auto answer = tableAnswer(QStringLiteral("deleteWithFiles"),
                                         present,
                                         QString(),
                                         int(!keeping.isEmpty()) + int(!engine.isEmpty()),
-                                        act);
+                                        act,
+                                        OtherLibraries::namesText(keptFor));
         if (!engine.isEmpty()) {
             // Nothing in their folders but their own files: the engine deletes them, as before.
             // The files' removal may fail after the answer, in the log only.

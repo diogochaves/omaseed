@@ -5,6 +5,7 @@
 #include "core/AgentWords.hpp"
 #include "core/FileOwnership.hpp"
 #include "core/FreeSpace.hpp"
+#include "core/OtherLibraries.hpp"
 #include "core/Reply.hpp"
 #include "core/SharedData.hpp"
 #include "core/SyncEngine.hpp"
@@ -79,7 +80,8 @@ void AgentService::files(const QString &options, Reply reply)
         }
     }
 
-    auto read = std::make_shared<OwnershipRead>(m_app->engine()->torrents(), m_app->filesAlsoAt());
+    auto read = std::make_shared<OwnershipRead>(
+        m_app->engine()->torrents(), m_app->filesAlsoAt(), m_app->otherUsers());
 
     const QString under = core::SharedData::normalize(parsed.options.under);
     // Where the library's folders really are (DECISIONS C68, #398), once read.
@@ -100,9 +102,16 @@ void AgentService::files(const QString &options, Reply reply)
         // worker gets plain copies: the library as read, the probe's snapshot in localFor.
         const QList<core::OwnershipTorrent> library = read->library;
         const QHash<QString, qsizetype> rowOf = read->rowOf;
+        // C85 RC1: the other saved servers nothing rules out.
+        QHash<QString, QString> unsure;
+        for (const QString &hash : asked)
+            unsure.insert(hash,
+                          self->m_app->unsureText({library.at(rowOf.value(hash)).contentPath}));
+        const QString underUnsure = under.isEmpty() ? QString() : self->m_app->unsureText({under});
         core::FileOwnership::run<QByteArray>(
             core::FileOwnership(library, self->localFor(), *places),
-            [library, rowOf, asked, under, current](const core::FileOwnership &ownership) {
+            [library, rowOf, asked, under, current, unsure, underUnsure](
+                const core::FileOwnership &ownership) {
                 Answers::FilesInput input;
                 input.at = QDateTime::currentDateTimeUtc();
                 input.omaseed = core::version();
@@ -110,16 +119,23 @@ void AgentService::files(const QString &options, Reply reply)
                 input.under = under;
                 if (!under.isEmpty()) {
                     input.underWalk = ownership.notOwnedUnder({under});
+                    input.underUnsure = underUnsure;
                 } else {
+                    const QHash<QString, QStringList> elsewhere =
+                        ownership.usedElsewhere(asked).servers;
                     for (const QString &hash : asked) {
                         const core::OwnershipTorrent &torrent = library.at(rowOf.value(hash));
                         Answers::FilesTorrent out;
+                        out.unsure = unsure.value(hash);
                         out.hash = hash;
                         out.name = torrent.name;
                         out.contentPath = ownership.contentPath(hash);
                         out.files = ownership.filesOf(hash);
                         for (const QString &other : ownership.sharesWith(hash))
                             out.sharesWith.append({other, library.at(rowOf.value(other)).name});
+                        for (const QString &server : elsewhere.value(hash))
+                            out.sharesWith.append(
+                                {QString(), core::OtherLibraries::torrentOn(server), server});
                         out.notOwned = ownership.notOwnedInRoots({hash});
                         input.torrents.append(out);
                     }

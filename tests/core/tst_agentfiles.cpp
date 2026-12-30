@@ -41,7 +41,8 @@ Answers::FilesInput twoTorrents()
     film.name = QStringLiteral("Film.2020.mkv");
     film.contentPath = QStringLiteral("/mnt/big/Film (2020)/film.mkv");
     film.files = {{QStringLiteral("/mnt/big/Film (2020)/film.mkv"), 300, 300}};
-    film.sharesWith = {{QStringLiteral("bbbb2222bbbb2222"), QStringLiteral("Film 2020 other")}};
+    film.sharesWith = {{QStringLiteral("bbbb2222bbbb2222"), QStringLiteral("Film 2020 other")},
+                       {QString(), QStringLiteral("a torrent on attic"), QStringLiteral("attic")}};
     film.notOwned.notOwned = {{QStringLiteral("/mnt/big/Film (2020)/film.en.srt"), 3, 0}};
     Answers::FilesTorrent far;
     far.hash = QStringLiteral("cccc3333cccc3333");
@@ -49,6 +50,7 @@ Answers::FilesInput twoTorrents()
     far.contentPath = QStringLiteral("/downloads/Far");
     far.files = {{QStringLiteral("/downloads/Far/a"), 10, 4}};
     far.notOwned.seen = false;
+    far.unsure = QStringLiteral("attic may use these files too.");
     input.torrents = {film, far};
     return input;
 }
@@ -147,6 +149,10 @@ void TestAgentFiles::jsonForTorrents()
     const QJsonObject sharer = film.value(QStringLiteral("sharesWith")).toArray().at(0).toObject();
     QCOMPARE(sharer.value(QStringLiteral("hash")).toString(), QStringLiteral("bbbb2222bbbb2222"));
     QCOMPARE(sharer.value(QStringLiteral("name")).toString(), QStringLiteral("Film 2020 other"));
+    // C85 RC1: one on another saved server has its server, no hash.
+    QCOMPARE(film.value(QStringLiteral("sharesWith")).toArray().at(1).toObject(),
+             (QJsonObject{{QStringLiteral("name"), QStringLiteral("a torrent on attic")},
+                          {QStringLiteral("server"), QStringLiteral("attic")}}));
     QVERIFY(film.value(QStringLiteral("seen")).toBool());
     QVERIFY(!film.value(QStringLiteral("capped")).toBool());
     const QJsonObject foreign = film.value(QStringLiteral("notOwned")).toArray().at(0).toObject();
@@ -182,8 +188,11 @@ void TestAgentFiles::linesForTorrents()
                                            "  /mnt/big/Film (2020)/film.mkv\n"
                                            "  1 file, 300 B\n")),
              qPrintable(text));
-    QVERIFY2(text.contains(QLatin1String("shares its files with Film 2020 other (bbbb2222)")),
+    const QString flat = text.simplified();
+    QVERIFY2(flat.contains(QLatin1String("shares its files with Film 2020 other (bbbb2222), a "
+                                         "torrent on attic no torrent owns")),
              qPrintable(text));
+    QVERIFY2(text.contains(QLatin1String("  attic may use these files too.\n")), qPrintable(text));
     QVERIFY2(text.contains(QLatin1String("no torrent owns 1 file in its folders, 3 B:\n")),
              qPrintable(text));
     QVERIFY(text.contains(QLatin1String("/mnt/big/Film (2020)/film.en.srt")));

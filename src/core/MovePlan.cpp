@@ -2,6 +2,7 @@
 
 #include "core/FileNumbers.hpp"
 #include "core/FolderTree.hpp"
+#include "core/OtherLibraries.hpp"
 #include "core/SharedData.hpp"
 
 #include <QCollator>
@@ -792,6 +793,7 @@ MovePlan MovePlan::make(const Input &input)
     for (const Item &item : std::as_const(moving))
         kindOf.insert(item.hash, item.kind);
     for (Item &item : moving) {
+        item.otherServers = input.usedElsewhere.value(item.hash);
         if (item.kind != Item::Kind::UseCopy)
             continue;
         QStringList users = shared.outsideOf.value(item.hash);
@@ -808,6 +810,8 @@ MovePlan MovePlan::make(const Input &input)
             if (torrent != nullptr && !item.sharedWith.contains(torrent->name))
                 item.sharedWith << torrent->name;
         }
+        for (const QString &server : std::as_const(item.otherServers))
+            item.sharedWith << OtherLibraries::torrentOn(server);
         item.keepSource = !item.sharedWith.isEmpty();
     }
 

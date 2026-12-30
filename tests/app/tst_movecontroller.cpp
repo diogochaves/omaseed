@@ -286,6 +286,10 @@ private:
         };
         hooks.probe = m_probe;
         hooks.otherUsers = [this]() { return m_others; };
+        hooks.unsureText = [this](const QStringList &paths) {
+            m_unsureOf = paths;
+            return m_unsure;
+        };
         makeChecks();
         hooks.checks = m_checks;
         if (m_at.isValid())
@@ -293,6 +297,8 @@ private:
         m_move->setHooks(std::move(hooks));
     }
     QList<omaseed::core::OwnershipTorrent> m_others; ///< the other saved servers' (C85 RC1)
+    QString m_unsure;       ///< the line about those that can't be ruled out
+    QStringList m_unsureOf; ///< the paths it was last asked for
     /// Another server's torrent, its content at `content` on this machine.
     static omaseed::core::OwnershipTorrent onOther(const QString &content)
     {
@@ -630,6 +636,7 @@ private slots:
         m_history.clear();
         m_probe = nullptr;
         m_others.clear();
+        m_unsure.clear();
         m_at = QDateTime();
         delete m_engine;
         m_engine = new SyncEngine(this);
@@ -1425,6 +1432,29 @@ private slots:
         QTRY_COMPARE(m_move->stateName(), QStringLiteral("done"));
         QCOMPARE(QFile::exists(at.games + u"/manual.pdf"), stays);
         QCOMPARE(QFile::exists(at.fast + u"/manual.pdf"), !stays);
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    // C85 RC1: a saved server nothing rules out starts the carry's tick off, with a line.
+    void aServerNotRuledOutStartsTheCarryOff()
+    {
+        FlatGames at;
+        lay(at);
+        QTRY_COMPARE(looseOf(at).value(QStringLiteral("count")).toInt(), 1);
+        QVERIFY(
+            m_move->plan(at.games, at.fast, true).value(QStringLiteral("carryDefault")).toBool());
+        m_unsure = QStringLiteral("second may use these files too.");
+        const QVariantMap plan = m_move->plan(at.games, at.fast, false);
+        QVERIFY(plan.value(QStringLiteral("carryOffered")).toBool());
+        QVERIFY(!plan.value(QStringLiteral("carryDefault")).toBool());
+        QVERIFY(m_unsureOf.contains(at.games));
+        QVERIFY(m_unsureOf.contains(at.games + u"/manual.pdf"));
+        QStringList said;
+        for (const QVariant &row :
+             plan.value(QStringLiteral("loose")).toMap().value(QStringLiteral("rows")).toList())
+            said << row.toMap().value(QStringLiteral("text")).toString();
+        QCOMPARE(said.value(1), m_unsure);
         m_probe = nullptr;
         m_engine->setClient(nullptr);
     }
@@ -2577,6 +2607,41 @@ private slots:
         QCOMPARE(codes,
                  QStringList({QStringLiteral("differs-at-destination"),
                               QStringLiteral("partly-at-destination")}));
+
+        // C85 RC1: another saved server's torrents on the source copy keep it as a sharer here
+        // does; on what is moved, a line says that server is left without the files.
+        const auto textsOf = [](const QVariantMap &of) {
+            QStringList out;
+            for (const QVariant &value : of.value(QStringLiteral("checks")).toList())
+                out << value.toMap().value(QStringLiteral("text")).toString();
+            return out;
+        };
+        QVERIFY(plan.value(QStringLiteral("copiesDefault")).toBool());
+        m_others = {onOther(src + u"/Album"), onOther(src + u"/Plain")};
+        m_others.last().hash = QStringLiteral("second/1");
+        const QVariantMap others = words();
+        QVERIFY(!others.value(QStringLiteral("copies"))
+                     .toList()
+                     .first()
+                     .toMap()
+                     .value(QStringLiteral("deletes"))
+                     .toBool());
+        QVERIFY(textsOf(others).contains(
+            QStringLiteral("Album shares its files with a torrent that stays (a torrent on "
+                           "second): it uses the copy there; its copy in %1 stays for the other.")
+                .arg(src)));
+        QVERIFY(textsOf(others).contains(
+            QStringLiteral("A torrent on second uses Plain's files too: once they move, it no "
+                           "longer finds them.")));
+        QCOMPARE(others.value(QStringLiteral("canMove")).toBool(), true);
+        m_others.clear();
+        // One nothing rules out starts FT4's tick off, with a line, for the copy that would go.
+        m_unsure = QStringLiteral("second may use these files too.");
+        const QVariantMap unsure = words();
+        QVERIFY(!unsure.value(QStringLiteral("copiesDefault")).toBool());
+        QCOMPARE(m_unsureOf, QStringList{src + u"/Album"});
+        QVERIFY(textsOf(unsure).contains(m_unsure));
+        m_unsure.clear();
 
         // Not told to use them (an agent's move before it says them, #330's C1): a plan of
         // copies only moves nothing.

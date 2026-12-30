@@ -188,6 +188,8 @@ public:
         /// it but not using the copy there); no `splits-shared` for this torrent.
         bool keepSource = false;
         QStringList sharedWith; ///< by name
+        /// C85 RC1: the other saved servers, by name, whose torrents use its files.
+        QStringList otherServers;
     };
 
     /// One row of the sheet's "goes to" list: a save path and where it goes.
@@ -245,6 +247,9 @@ public:
         /// EachOwn: where each torrent should be now (where a move put it); one that isn't was
         /// moved since and is left out (L11).
         QHash<QString, QString> expectedAt;
+        /// C85 RC1: by hash, the other saved servers with a torrent that uses its files where they
+        /// are now (FileOwnership::usedElsewhere).
+        QHash<QString, QStringList> usedElsewhere;
     };
 
     /// The deepest folder every one of `paths` lies in (itself included): "/" at worst, ""

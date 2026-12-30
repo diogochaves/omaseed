@@ -12,7 +12,10 @@ before it will tag a release.
 - With two saved servers that use the same folders, a delete with files, "Free the space…", the loose files
   a folder's move carries and the old copy a move deletes could take files the other server still
   seeds. omaseed now remembers where each saved server's torrents have their files, as it last saw them,
-  and keeps those files.
+  and keeps those files. The delete's question names that server and leaves those files out of what goes,
+  and the line after it says they were kept; the move's sheet names it too. A server you haven't opened
+  since this version is named as one that may use them, and the ticks that carry loose files or delete
+  an old copy start off. An agent's delete of such files is refused, and `omaseed files` lists them.
 - A library imported into a Deluge whose disks omaseed can't see could put a half-downloaded file in the
   place of a whole one: a link's files were renamed while it was downloading. omaseed now stops the
   torrent as soon as its details arrive, renames its files only if nothing was downloaded yet, and

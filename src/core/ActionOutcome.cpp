@@ -35,7 +35,7 @@ struct Phrases
     QString row;
 };
 
-Phrases phrases(const QString &action, const QString &target)
+Phrases phrases(const QString &action, const QString &target, const QString &keptFor = {})
 {
     const bool on = target != QLatin1String("off");
     if (action == QLatin1String("move"))
@@ -109,7 +109,9 @@ Phrases phrases(const QString &action, const QString &target)
     if (action == QLatin1String("remove"))
         return {tr("removed · kept 30 days"), tr("didn't remove"), QString()};
     if (action == QLatin1String("deleteWithFiles"))
-        return {tr("deleted with its files"), tr("didn't delete"), QString()};
+        return {keptFor.isEmpty() ? tr("deleted with its files") : tr("deleted"),
+                tr("didn't delete"),
+                QString()};
     if (action == QLatin1String("sequential"))
         return {on ? tr("set to download in order") : tr("set to download in any order"),
                 tr("didn't change order"),
@@ -164,7 +166,7 @@ ActionOutcome::Kind ActionOutcome::kind() const
 
 QVariantMap ActionOutcome::words() const
 {
-    const Phrases words = phrases(action, target);
+    const Phrases words = phrases(action, target, keptFor);
     const Kind k = kind();
     QStringList done;
     for (const QString &hash : hashes) {
@@ -200,6 +202,11 @@ QVariantMap ActionOutcome::words() const
             line = tr("%1: %2").arg(failedName, cause);
         break;
     }
+    if (!keptFor.isEmpty() && k != Kind::Failed) {
+        if (!line.isEmpty())
+            line += QStringLiteral(" · ");
+        line += tr("files a torrent on %1 uses were kept").arg(keptFor);
+    }
     return {
         {QStringLiteral("kind"), kindName(k)},
         {QStringLiteral("mark"),
@@ -234,6 +241,7 @@ ActionOutcome ActionOutcome::fromMap(const QVariantMap &map)
     outcome.target = map.value(QStringLiteral("target")).toString();
     outcome.cause = map.value(QStringLiteral("cause")).toString();
     outcome.details = map.value(QStringLiteral("details")).toString();
+    outcome.keptFor = map.value(QStringLiteral("keptFor")).toString();
     outcome.startHere = map.value(QStringLiteral("startHere")).toBool();
     outcome.recheckFirst = map.value(QStringLiteral("recheckFirst")).toBool();
     outcome.byAgent = map.value(QStringLiteral("byAgent")).toBool();

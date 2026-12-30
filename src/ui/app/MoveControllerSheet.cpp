@@ -8,9 +8,11 @@
 
 #include "core/CategoryModel.hpp"
 #include "core/ErrorWords.hpp"
+#include "core/FileOwnership.hpp"
 #include "core/Format.hpp"
 #include "core/FreeSpace.hpp"
 #include "core/LandingFiles.hpp"
+#include "core/OtherLibraries.hpp"
 #include "core/SharedData.hpp"
 #include "core/SyncEngine.hpp"
 #include "core/TorrentModel.hpp"
@@ -104,7 +106,8 @@ QString differenceCode(const MovePlan::Item &item)
 /// (some source copy can go), `tickOn` and `tickOff` (its words either way), `tickNote`. Then
 /// FT6: a torrent whose source copy a torrent that stays still uses (yellow), and a copy there
 /// another torrent already owns (a fact). None without copies.
-QVariantList copyLines(const MovePlan &plan, const QString &newPath)
+/// `unsure`: MoveController::copiesUnsure().
+QVariantList copyLines(const MovePlan &plan, const QString &newPath, const QString &unsure)
 {
     QVariantList out;
     const QStringList hashes = plan.useCopy();
@@ -173,6 +176,8 @@ QVariantList copyLines(const MovePlan &plan, const QString &newPath)
                                        "kept."));
     }
     out << line;
+    if (!unsure.isEmpty())
+        out << always(check(QStringLiteral("warn"), unsure));
     for (const QString &hash : std::as_const(sharing)) {
         const MovePlan::Item *item = plan.item(hash);
         out << always(check(
@@ -745,7 +750,14 @@ MovePlan MoveController::makePlan(const QString &root, const QString &newPath, b
         input.lowDiskThreshold = m_hooks.lowDiskBytes();
     checkTargets(&input);
     const auto walk = m_loose.constFind(SharedData::normalize(root));
-    if (walk != m_loose.cend() && !walk->running) {
+    const bool walked = walk != m_loose.cend() && !walk->running;
+    QStringList inFolder;
+    for (const core::Torrent &torrent : std::as_const(input.torrents))
+        if (SharedData::isUnder(SharedData::normalize(torrent.savePath), root) ||
+            SharedData::isUnder(SharedData::normalize(torrent.contentPath), root))
+            inFolder << torrent.hash;
+    input.usedElsewhere = usedElsewhere(inFolder, walked ? walk->places : core::FilePlaces());
+    if (walked) {
         if (carry)
             input.looseBytes = walk->result.looseBytes;
         // #397: a torrent outside the folder by its text may use the files in it.
@@ -758,8 +770,10 @@ MovePlan MoveController::makePlan(const QString &root, const QString &newPath, b
     return MovePlan::make(input);
 }
 
-QVariantList
-MoveController::checkLines(const MovePlan &plan, const QString &newPath, const QString &name)
+QVariantList MoveController::checkLines(const MovePlan &plan,
+                                        const QString &newPath,
+                                        const QString &name,
+                                        const QString &unsure)
 {
     // S1's lines (board 42), for a folder and for a selection (board 43 Q2: word for word).
     const QString server = serverName();
@@ -974,6 +988,32 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
                     .arg(name),
                 QString(),
                 plan.spans());
+        // C85 RC1: what goes is another saved server's too. Assumed: said, nothing held back.
+        QStringList elsewhere;
+        QStringList servers;
+        for (const QString &hash : plan.toMove()) {
+            const MovePlan::Item *item = plan.item(hash);
+            if (item == nullptr || item->otherServers.isEmpty())
+                continue;
+            elsewhere << hash;
+            servers += item->otherServers;
+        }
+        servers.sort();
+        servers.removeDuplicates();
+        if (!elsewhere.isEmpty())
+            checks << check(
+                QStringLiteral("warn"),
+                elsewhere.size() == 1
+                    ? tr("A torrent on %1 uses %2's files too: once they move, it no longer finds "
+                         "them.")
+                          .arg(core::OtherLibraries::namesText(servers),
+                               plan.item(elsewhere.constFirst())->name)
+                    : tr("Torrents on %1 use the files of %2 of these too: once they move, those "
+                         "no longer find them.")
+                          .arg(core::OtherLibraries::namesText(servers))
+                          .arg(elsewhere.size()),
+                QString(),
+                elsewhere);
         // M7: automatic management.
         if (!plan.autoManaged().isEmpty()) {
             const QStringList categories = plan.autoManagedCategories();
@@ -1011,7 +1051,7 @@ MoveController::checkLines(const MovePlan &plan, const QString &newPath, const Q
                 plan.movingWhenDone());
         // DECISIONS C61 FT7 (board 72 §6): the copies already there, one accent line with FT4's
         // tick; FT6's sharers that stay, in yellow.
-        checks << copyLines(plan, newPath);
+        checks << copyLines(plan, newPath, unsure);
         // M8: left out. DECISIONS C61 FT1: a copy there that isn't the whole torrent at its
         // sizes is named, each with its difference, in a line of its own.
         QStringList leftOut;
@@ -1300,12 +1340,16 @@ QVariantMap MoveController::plan(const QString &rootIn, const QString &newPathIn
     }
     out.insert(QStringLiteral("blocker"), blocker);
 
-    out.insert(QStringLiteral("checks"), checkLines(plan, newPath, name));
+    const QString unsure = copiesUnsure(plan);
+    out.insert(QStringLiteral("checks"), checkLines(plan, newPath, name, unsure));
+    out.insert(QStringLiteral("unsure"), unsure);
+    out.insert(QStringLiteral("copiesDefault"), unsure.isEmpty());
 
     // The files no torrent owns: a dry run (M9).
     QVariantMap loose;
     QVariantList looseLines;
     bool carryOffered = false;
+    QString carryUnsure; // C85 RC1: why its tick starts off
     if (!seesDisks && serverLists && filesIn && onServer.needListings.isEmpty() &&
         onServer.complete) {
         // C16 L13: their names, as the server lists them; nothing is carried.
@@ -1387,6 +1431,13 @@ QVariantMap MoveController::plan(const QString &rootIn, const QString &newPathIn
                                       "copied, checked, then removed here. Never deleted.")
                                        .arg(newPath.isEmpty() ? tr("the new path") : newPath)
                                  : tr("Left where they are, and listed in the summary.")));
+                    QStringList atStake{root};
+                    for (const core::LooseFile &file : result.files)
+                        if (file.verdict == core::LooseFile::Verdict::Loose)
+                            atStake << file.path;
+                    carryUnsure = m_hooks.unsureText ? m_hooks.unsureText(atStake) : QString();
+                    if (!carryUnsure.isEmpty() && carryUnsure != unsure)
+                        looseLines << check(QStringLiteral("fact"), carryUnsure);
                 }
                 if (result.recent > 0)
                     looseLines << check(
@@ -1424,7 +1475,7 @@ QVariantMap MoveController::plan(const QString &rootIn, const QString &newPathIn
     loose.insert(QStringLiteral("rows"), looseLines);
     out.insert(QStringLiteral("loose"), loose);
     out.insert(QStringLiteral("carryOffered"), carryOffered);
-    out.insert(QStringLiteral("carryDefault"), carryOffered);
+    out.insert(QStringLiteral("carryDefault"), carryOffered && carryUnsure.isEmpty());
 
     // DECISIONS C61 FT7: the move button's count includes the copies already there.
     const int moveCount = int(plan.toMove().size() + plan.useCopy().size());
@@ -1586,7 +1637,55 @@ MovePlan MoveController::planFor(const QJsonObject &spec) const
     if (m_hooks.lowDiskBytes)
         input.lowDiskThreshold = m_hooks.lowDiskBytes();
     checkTargets(&input);
+    input.usedElsewhere = usedElsewhere(
+        input.hashes, m_hooks.sharedPlaces ? m_hooks.sharedPlaces() : core::FilePlaces());
     return MovePlan::make(input);
+}
+
+QHash<QString, QStringList> MoveController::usedElsewhere(const QStringList &hashes,
+                                                          const core::FilePlaces &places) const
+{
+    const QList<core::OwnershipTorrent> others =
+        m_hooks.otherUsers ? m_hooks.otherUsers() : QList<core::OwnershipTorrent>();
+    if (others.isEmpty() || m_hooks.probe == nullptr)
+        return {};
+    const QSet<QString> asked(hashes.cbegin(), hashes.cend());
+    QList<core::OwnershipTorrent> library;
+    for (const core::Torrent &torrent : this->library()) {
+        if (!asked.contains(torrent.hash))
+            continue;
+        core::OwnershipTorrent own;
+        own.hash = torrent.hash;
+        own.name = torrent.name;
+        own.savePath = torrent.savePath;
+        own.contentPath = torrent.contentPath;
+        // A torrent with a folder of its own has no list here: its folder answers for it.
+        if (const auto files = m_files.constFind(torrent.hash);
+            files != m_files.cend() && !m_filesUnread.contains(torrent.hash)) {
+            own.filesKnown = true;
+            for (const QString &file : *files)
+                own.files.append({file, 0, 0});
+        }
+        library << own;
+    }
+    const core::FreeSpaceProbe *probe = m_hooks.probe;
+    return core::FileOwnership(
+               library + others,
+               [probe](const QString &path) { return probe->localPathFor(path); },
+               places)
+        .usedElsewhere(hashes)
+        .servers;
+}
+
+QString MoveController::copiesUnsure(const MovePlan &plan) const
+{
+    if (!m_hooks.unsureText || m_hooks.engine == nullptr)
+        return {};
+    QStringList contents;
+    for (const QString &hash : plan.useCopy())
+        if (const MovePlan::Item *item = plan.item(hash); item != nullptr && !item->keepSource)
+            contents << m_hooks.engine->torrents()->torrent(hash).contentPath;
+    return contents.isEmpty() ? QString() : m_hooks.unsureText(contents);
 }
 
 bool MoveController::fetchFor(const MovePlan &plan)
@@ -2063,7 +2162,10 @@ QVariantMap MoveController::selectionWords(const MovePlan &plan, const QJsonObje
 
     // L3: a line shows only when it says something; when every check passed, one green line
     // stands for them.
-    QVariantList all = checkLines(plan, newPath, title);
+    const QString unsure = copiesUnsure(plan);
+    QVariantList all = checkLines(plan, newPath, title, unsure);
+    out.insert(QStringLiteral("copiesDefault"), unsure.isEmpty());
+    out.insert(QStringLiteral("unsure"), unsure);
     // C18 D7: a finished move's way back says who moved the others since.
     const QString historyId = back ? spec.value(QStringLiteral("historyId")).toString() : QString();
     const core::MoveHistory::BackCheck since =

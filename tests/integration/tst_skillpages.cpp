@@ -254,7 +254,7 @@ void TestSkillPages::mapAnswersTheTrial()
              // the never list
              QStringLiteral("## Never"),
              QStringLiteral("no qBittorrent, Transmission or Deluge API or files"),
-             QStringLiteral("state.json, servers.json, moves/, secrets/"),
+             QStringLiteral("state.json, servers.json, libraries/, moves/, secrets/"),
              QStringLiteral("The bar widget's D-Bus interface"),
              QStringLiteral("fix.words"),
              // do (#297, C50): never round the gate, only when asked to act

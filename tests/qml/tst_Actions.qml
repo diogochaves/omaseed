@@ -530,6 +530,74 @@ TestCase {
         confirm.close();
     }
 
+    // DECISIONS C85 RC1: files another saved server uses are named, stay, and are out of what
+    // goes; one nothing rules out has a line of its own. Nothing is asked about either.
+    function test_delete_names_another_server() {
+        const sintel = hashByName("Sintel 1080p (CC-BY)");
+        const tears = hashByName("Tears of Steel 4K (CC-BY)");
+        const confirm = view.deleteConfirmPanel;
+        const line = confirm.body.children[1];
+        const elsewhere = (hashes, size) => ({
+                                                 "torrents": hashes.map(hash => ({
+                                                                                     "hash": hash
+                                                                                 })),
+                                                 "servers": "attic",
+                                                 "size": size
+                                             });
+        const words = () => line.text.replace(/<[^>]*>/g, "");
+        confirm.openFor([sintel], true);
+        verify(!line.visible);
+        verify(!findChild(confirm, "deleteUnsure").visible);
+        confirm._elsewhere = elsewhere([sintel], 1000);
+        verify(line.visible);
+        verify(!confirm.asking);
+        compare(confirm.confirmText, "delete");
+        compare(words(), "A torrent on attic uses its files: " + App.sizeText(1000) + " stays.");
+        confirm._elsewhere = {
+            "unsure": "attic may use these files too."
+        };
+        verify(!line.visible);
+        verify(findChild(confirm, "deleteUnsure").visible);
+        confirm.body.children[0].checked = false;
+        verify(!findChild(confirm, "deleteUnsure").visible);
+        confirm.close();
+
+        shareData(sintel, tears);
+        confirm.openFor([sintel, tears], true);
+        const once = Math.max(App.torrentRow(sintel).size, App.torrentRow(tears).size);
+        confirm._elsewhere = elsewhere([sintel, tears], 1000);
+        compare(words(), "Torrents on attic use the files of 2 of them: " + App.sizeText(1000) + " stays.");
+        verify(confirm.body.children[3].text.indexOf(App.sizeText(once - 1000) + " is deleted once") > 0,
+               confirm.body.children[3].text);
+        confirm._elsewhere = elsewhere([sintel, tears], once);
+        verify(!confirm.body.children[3].visible);
+        confirm.close();
+
+        confirm.openFor([sintel], true);
+        confirm._elsewhere = elsewhere([sintel], 0);
+        verify(/^Its files are also seeded by .+A torrent on attic uses its files: they stay\.$/.test(words()), words());
+        confirm._elsewhereWith = elsewhere([sintel, tears], once);
+        compare(findChild(confirm, "sharedChoice_1").modelData.detail, "2 torrents, " + App.sizeText(0));
+        confirm.close();
+    }
+
+    // DECISIONS C85 RC1: the copies' tick starts as the plan says, and stays where it is put.
+    function test_move_sheet_starts_the_copies_tick_as_the_plan_says() {
+        const sheet = view.moveSheet;
+        sheet.openSelection([hashByName("Sintel 1080p (CC-BY)")]);
+        compare(sheet.deleteCopies, true);
+        sheet.plan = {
+            "copiesDefault": false
+        };
+        sheet._takeDefaults();
+        compare(sheet.deleteCopies, false);
+        sheet._copiesTouched = true;
+        sheet.deleteCopies = true;
+        sheet._takeDefaults();
+        compare(sheet.deleteCopies, true);
+        sheet.close();
+    }
+
     function test_location_sheet_moves_the_sharers_too() {
         const sintel = hashByName("Sintel 1080p (CC-BY)");
         const tears = hashByName("Tears of Steel 4K (CC-BY)");

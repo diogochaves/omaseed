@@ -67,11 +67,12 @@ as ever (ref: library.md); never act unasked.
 Paths as the server writes them. torrents[]: {hash, name, contentPath,
 files[] {path, size, done}, sharesWith[] {hash, name}, seen, capped,
 notOwned[] {path, size}}. contentPath is where its files are: a renamed
-file, or one file in a folder of its own, isn't folder/name. sharesWith:
+file, or one in a folder of its own, isn't folder/name. sharesWith:
 torrents whose files overlap (one release, two trackers). notOwned: what
-no torrent lists in its folders (subtitles, screenshots, a stray video).
---under FOLDER: {under, seen, capped, notOwned[]}. seen false: this
-machine can't see the server's disks, so nothing was read. capped: the
+no torrent lists in its folders (subtitles, a video).
+unsure, server: ref: files.md.
+--under FOLDER: {under, seen, capped, notOwned[]}. seen false: the
+server's disks aren't seen here, nothing was read. capped: the
 walk stopped at 100,000 files.
 Copying or emptying a drive: notOwned is what no torrent brings back.
 

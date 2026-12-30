@@ -1305,6 +1305,8 @@ QString notOwnedLines(const QJsonObject &walk, const QString &where, const QStri
     }
     if (walk.value(QLatin1String("capped")).toBool())
         out += indent + QStringLiteral("stopped after so many files: there may be more\n");
+    if (const QString unsure = walk.value(QLatin1String("unsure")).toString(); !unsure.isEmpty())
+        out += indent + unsure + QLatin1Char('\n');
     return out;
 }
 
@@ -1336,10 +1338,12 @@ QString files(const QJsonObject &answer, const TextStyle &style)
                                      : QStringLiteral(", %1 done").arg(Format::size(done)));
         out += pathLines(list, kFilesShown, QStringLiteral("    "));
         QStringList sharers;
-        for (const QJsonValue &sharer : torrent.value(QLatin1String("sharesWith")).toArray())
-            sharers << QStringLiteral("%1 (%2)").arg(
-                sharer.toObject().value(QLatin1String("name")).toString(),
-                sharer.toObject().value(QLatin1String("hash")).toString().left(8));
+        for (const QJsonValue &sharer : torrent.value(QLatin1String("sharesWith")).toArray()) {
+            const QString name = sharer.toObject().value(QLatin1String("name")).toString();
+            const QString hash = sharer.toObject().value(QLatin1String("hash")).toString();
+            // One on another saved server has no hash here (C85 RC1).
+            sharers << (hash.isEmpty() ? name : QStringLiteral("%1 (%2)").arg(name, hash.left(8)));
+        }
         if (!sharers.isEmpty())
             out += wrap(paint(QStringLiteral("shares its files with"), Colour::Yellow, style) +
                             QLatin1Char(' ') + sharers.join(QStringLiteral(", ")),

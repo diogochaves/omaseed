@@ -19,8 +19,11 @@ namespace omaseed::core::AgentAnswers {
 /// A torrent another one shares files with.
 struct FilesSharer
 {
-    QString hash;
+    QString hash; ///< "" for another saved server's
     QString name;
+    /// Not "": another saved server's torrent, by that server's name, as omaseed last saw it
+    /// (DECISIONS C85 RC1). Its own name isn't kept: `name` is "a torrent on SERVER".
+    QString server = {};
 };
 
 /// One named torrent, as files says it.
@@ -32,6 +35,9 @@ struct FilesTorrent
     QList<FileOwnership::File> files;
     QList<FilesSharer> sharesWith;
     FileOwnership::Walk notOwned; ///< under its roots
+    /// The line about the other saved servers that may use its files, though nothing says whether
+    /// (OtherLibraries::unsureText); "" for none.
+    QString unsure = {};
 };
 
 /// Everything files says.
@@ -42,6 +48,7 @@ struct FilesInput
     Server server;
     QString under;                 ///< --under's folder; "" when torrents were named
     FileOwnership::Walk underWalk; ///< with --under
+    QString underUnsure;           ///< FilesTorrent::unsure for the folder, with --under
     QList<FilesTorrent> torrents;  ///< without --under, in the order asked
 };
 

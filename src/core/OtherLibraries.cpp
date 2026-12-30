@@ -206,6 +206,42 @@ bool OtherLibraries::isSameServer(const Server &a, const Server &b)
             pathOf(a.url) == pathOf(b.url) && isSameHost(a, b));
 }
 
+QString OtherLibraries::torrentOn(const QString &server)
+{
+    return QCoreApplication::translate("OtherLibraries", "a torrent on %1").arg(server);
+}
+
+QString OtherLibraries::namesText(const QStringList &names)
+{
+    if (names.size() < 2)
+        return names.value(0);
+    return QCoreApplication::translate("OtherLibraries", "%1 and %2")
+        .arg(names.mid(0, names.size() - 1).join(QStringLiteral(", ")), names.constLast());
+}
+
+QString OtherLibraries::unsureText(const QList<Unsure> &servers)
+{
+    QStringList noList;
+    QStringList unseen;
+    for (const Unsure &one : servers)
+        (one.why == Unsure::Why::NoList ? noList : unseen) << one.name;
+    QStringList said;
+    if (!noList.isEmpty())
+        said << (noList.size() == 1
+                     ? QCoreApplication::translate("OtherLibraries",
+                                                   "%1 may use these files too: open it once, and "
+                                                   "omaseed knows.")
+                     : QCoreApplication::translate("OtherLibraries",
+                                                   "%1 may use these files too: open each once, "
+                                                   "and omaseed knows."))
+                    .arg(namesText(noList));
+    if (!unseen.isEmpty())
+        said << QCoreApplication::translate(
+                    "OtherLibraries", "%1 may use these files too: omaseed can't tell from here.")
+                    .arg(namesText(unseen));
+    return said.join(QLatin1Char(' '));
+}
+
 OtherLibraries::Library OtherLibraries::read(const TorrentModel *torrents,
                                              const QHash<QString, QStringList> &alsoAt,
                                              const FreeSpaceProbe &probe,
@@ -329,8 +365,7 @@ OtherLibraries::users(const Server &current, const QList<Server> &saved, bool ma
         int count = 0;
         OwnershipTorrent one;
         one.otherServer = name;
-        // Where a sentence names a torrent ("NAME seeds it"): its own name isn't kept.
-        one.name = QCoreApplication::translate("OtherLibraries", "a torrent on %1").arg(name);
+        one.name = torrentOn(name); // where a sentence names a torrent ("NAME seeds it")
         const auto add = [&](const QString &folder, const QString &content) {
             one.hash = server.id + QLatin1Char('/') + QString::number(count++);
             one.savePath = folder;

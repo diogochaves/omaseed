@@ -50,6 +50,21 @@ QVariantMap App::sharedData(const QStringList &hashes, bool fresh)
     return sharedDataPlaced(hashes, {}, fresh);
 }
 
+QList<OwnershipTorrent> App::placedUsers(const QHash<QString, QString> &placed) const
+{
+    QList<OwnershipTorrent> users = fileUsers(m_engine->torrents(), filesAlsoAt());
+    if (placed.isEmpty())
+        return users;
+    for (OwnershipTorrent &user : users) {
+        const auto to = placed.constFind(user.hash);
+        if (to == placed.cend() || user.contentPath.isEmpty())
+            continue;
+        user.contentPath = LandingFiles::contentAt(user.savePath, user.contentPath, *to);
+        user.savePath = *to;
+    }
+    return users;
+}
+
 QVariantMap
 App::sharedDataPlaced(const QStringList &hashes, const QHash<QString, QString> &placed, bool fresh)
 {
@@ -64,24 +79,18 @@ App::sharedDataPlaced(const QStringList &hashes, const QHash<QString, QString> &
     }
 
     TorrentModel *model = m_engine->torrents();
-    QList<OwnershipTorrent> users = fileUsers(model, filesAlsoAt());
+    const QList<OwnershipTorrent> users = placedUsers(placed);
     QList<SharedDataRow> library;
     library.reserve(users.size());
-    for (OwnershipTorrent &user : users) {
+    for (const OwnershipTorrent &user : users) {
         SharedDataRow one{user.hash, user.savePath, user.contentPath, user.size};
         one.alsoAt = user.alsoAt;
-        if (const auto to = placed.constFind(user.hash);
-            to != placed.cend() && !user.contentPath.isEmpty()) {
-            one.contentPath = LandingFiles::contentAt(user.savePath, user.contentPath, *to);
-            one.savePath = *to;
-            user.contentPath = one.contentPath;
-            user.savePath = one.savePath;
-        }
         library.append(one);
     }
 
     QStringList unread;
-    const bool placing = readSharedPlaces(hashes, users, &unread);
+    // The other servers' folders too, for sharedElsewhere (C85 RC1).
+    const bool placing = readSharedPlaces(hashes, users + otherUsers(), &unread);
     // C14 E11: by text alone where this machine can't see the server's disks.
     const SharedData::PlaceOf placeOf = [this](const QString &serverPath) {
         const QString local = m_freeSpace.localPathFor(serverPath);
@@ -165,7 +174,9 @@ bool App::readSharedPlaces(const QStringList &hashes,
             if (saves.contains(save))
                 continue;
             saves.insert(save);
-            if (const QString local = m_freeSpace.localPathFor(save); !local.isEmpty())
+            if (!one.otherServer.isEmpty())
+                folders << save; // this machine's already
+            else if (const QString local = m_freeSpace.localPathFor(save); !local.isEmpty())
                 folders << local;
         }
     }

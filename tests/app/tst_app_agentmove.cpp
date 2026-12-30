@@ -301,6 +301,7 @@ private slots:
     void aCopyAlreadyThereIsUsed();
     void aPlanUsesTheCopiesInOneAsk();
     void keepSourceKeepsTheCopyAtTheSource();
+    void aServerNotOpenedYetKeepsTheCopyAtTheSource();
     void aCopyThatDiffersIsLeftOutWithItsCode();
 
 private:
@@ -1458,6 +1459,51 @@ void TestAppAgentMove::aPlanUsesTheCopiesInOneAsk()
 }
 
 // FT4: --keep-source: nothing would be deleted, the ask says the copy stays, the job keeps it.
+void TestAppAgentMove::aServerNotOpenedYetKeepsTheCopyAtTheSource()
+{
+    // C85 RC1: a saved server never opened may use the source copy, so it isn't deleted; the
+    // answer and the ask say why, a plan's window in the copies' own group.
+    const QString music = m_home->path() + QStringLiteral("/music");
+    copyAt(music);
+    startOnTwoDrives(10LL * 1024 * 1024 * 1024);
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    m_app->addServer({{QStringLiteral("name"), QStringLiteral("attic")},
+                      {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:1")},
+                      {QStringLiteral("authMode"), QStringLiteral("none")}});
+    const QString why =
+        QStringLiteral("attic may use these files too: open it once, and omaseed knows.");
+    const QJsonObject dry = run(*m_service, dryRunOf(moveLine({kLantern}, music)));
+    QCOMPARE(dry.value(QLatin1String("keepSource")).toBool(), true);
+    const QJsonObject copy = dry.value(QLatin1String("copies")).toArray().first().toObject();
+    QCOMPARE(copy.value(QLatin1String("deletes")).toObject().value(QLatin1String("files")).toInt(),
+             0);
+    const QString outcome = dry.value(QLatin1String("outcome")).toString();
+    QVERIFY2(outcome.endsWith(QStringLiteral(", its source copy kept · ") + why.chopped(1)),
+             qPrintable(outcome));
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    auto pending = begin(*m_service, compact(moveLine({kLantern}, music)));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    const QStringList checks = ask->request().value(QStringLiteral("checks")).toStringList();
+    QVERIFY(checks.value(0).contains(QStringLiteral(" Its copy in %1 stays. ").arg(m_qbt.lib)));
+    QVERIFY(checks.contains(why));
+    ask->refuse();
+    finish(pending);
+
+    const QJsonObject plan{{QStringLiteral("v"), 1},
+                           {QStringLiteral("lines"), QJsonArray{moveLine({kLantern}, music)}}};
+    pending = begin(*m_service, compact(QJsonObject{{QStringLiteral("plan"), compact(plan)}}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    const QVariantList groups = ask->request().value(QStringLiteral("groups")).toList();
+    QCOMPARE(groups.size(), 1);
+    QCOMPARE(groups.first().toMap().value(QStringLiteral("action")).toString(),
+             QStringLiteral("use-copy"));
+    QCOMPARE(groups.first().toMap().value(QStringLiteral("checks")).toStringList(),
+             QStringList{why});
+    ask->refuse();
+    finish(pending);
+}
+
 void TestAppAgentMove::keepSourceKeepsTheCopyAtTheSource()
 {
     const QString music = m_home->path() + QStringLiteral("/music");

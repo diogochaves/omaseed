@@ -23,6 +23,10 @@ import Omaseed.Kit
 // #24 T6's last-seed line. A third torrent on the files of one that joins the delete keeps its own:
 // the second row says so and leaves them out of its size (C85 RC7).
 //
+// C85 RC1: files a torrent on another saved server uses stay whatever is picked: the yellow line
+// names the server, and they are out of what the delete says it takes. A server nothing rules out
+// has a dim line of its own.
+//
 // #376: with the files toggle on, a confirm waits (`held`) until it is known who else uses the
 // files, as a category change does (CategoryPalette): then the delete goes, or the question
 // shows. A list the server didn't give keeps it held, and the dialog says so.
@@ -44,6 +48,9 @@ ConfirmDialog {
     /// C85 RC7: the same for the selection with its sharers, when it has any: who else uses what
     /// "delete those too" would take, so keeps its own files.
     property var _withSharers: ({})
+    /// C85 RC1: `App.sharedElsewhere()` for the selection, and for it with its sharers.
+    property var _elsewhere: ({})
+    property var _elsewhereWith: ({})
     /// C56 RF2 (#346): `App.deleteFoldersChecked`'s line for `hashes`: what else is in their
     /// folders, kept, or that one can't be checked; "" for nothing to say.
     property string _foldersLine: ""
@@ -51,7 +58,8 @@ ConfirmDialog {
     /// The files question is asked: files on, and torrents outside the selection share them.
     readonly property bool asking: alsoDelete.checked && (root._shared.outside ?? []).length > 0
     /// #376: the server didn't give a file list the question needs, so it has no answer.
-    readonly property bool unread: alsoDelete.checked && (root._shared.unread ?? []).length > 0
+    readonly property bool unread: alsoDelete.checked && ((root._shared.unread ?? []).length > 0
+                                                          || (root._elsewhere.unread ?? []).length > 0)
     /// The pick: 0 keeps the shared files, 1 deletes them with the torrents that share them.
     readonly property alias choice: sharedChoice.choice
     /// What "delete those too" adds to the delete.
@@ -72,7 +80,7 @@ ConfirmDialog {
         return root.hashes.length === 1 ? qsTr("delete, keep files") : qsTr("delete %1").arg(root.hashes.length);
     }
     destructive: true
-    held: alsoDelete.checked && root._shared.pending === true || root.unread
+    held: alsoDelete.checked && (root._shared.pending === true || root._elsewhere.pending === true) || root.unread
     keyHandler: event => {
         if (!root.asking || sharedChoice.activeFocus)
             return false;
@@ -96,6 +104,9 @@ ConfirmDialog {
         const last = more > 0 ? qsTr("and %1 more · %2").arg(more).arg(size) : size;
         return shown.concat([last]).join("\n");
     }
+
+    /// What the selection's delete takes from the disk: not what another saved server uses.
+    readonly property real _takes: Math.max(0, (root._shared.diskSize ?? 0) - (root._elsewhere.size ?? 0))
 
     /// How many names the line under the title spells out before "and N more".
     readonly property int _listed: 3
@@ -133,6 +144,8 @@ ConfirmDialog {
         const shared = App.sharedData(root.hashes, fresh);
         const outside = shared.outside ?? [];
         root._withSharers = outside.length > 0 ? App.sharedData(root.hashes.concat(outside)) : ({});
+        root._elsewhereWith = outside.length > 0 ? App.sharedElsewhere(root.hashes.concat(outside)) : ({});
+        root._elsewhere = App.sharedElsewhere(root.hashes);
         root._shared = shared;
     }
 
@@ -181,8 +194,9 @@ ConfirmDialog {
         id: sharedLine
 
         selectionCount: root.hashes.length
+        elsewhere: root._elsewhere
         shared: root._shared
-        visible: root.asking
+        visible: root.asking || alsoDelete.checked && (root._elsewhere.torrents ?? []).length > 0
     }
 
     SharedChoice {
@@ -192,7 +206,8 @@ ConfirmDialog {
             const many = root.hashes.length > 1;
             const sharingCount = (root._shared.sharing ?? []).length;
             const others = root._outside.length;
-            const total = App.sizeText((root._shared.diskSizeWithOutside ?? 0) - (root._withSharers.keptSize ?? 0));
+            const total = App.sizeText(Math.max(0, (root._shared.diskSizeWithOutside ?? 0) - (root._withSharers.keptSize ?? 0)
+                                                - (root._elsewhereWith.size ?? 0)));
             // C85 RC7: a third torrent, on the files of one that would go, keeps its own.
             const keepers = root._withSharers.outside ?? [];
             const keeper = keepers.length > 0 ? App.torrentRow(keepers[0]).name ?? "" : "";
@@ -224,8 +239,8 @@ ConfirmDialog {
         dim: true
         size: "small"
         text: qsTr("These %1 share one copy of their files: %2 is deleted once.").arg(root._shared.insideCount ?? 0).arg(
-                  App.sizeText(root._shared.diskSize ?? 0))
-        visible: alsoDelete.checked && !root.asking && (root._shared.insideCount ?? 0) > 1
+                  App.sizeText(root._takes))
+        visible: alsoDelete.checked && !root.asking && (root._shared.insideCount ?? 0) > 1 && root._takes > 0
         wrapMode: Text.WordWrap
     }
 
@@ -237,6 +252,17 @@ ConfirmDialog {
         text: root.unread ? qsTr("omaseed couldn't read the file lists it needs from %1 to know whether another torrent uses these files.").arg(
                                 App.serverName) : qsTr("Checking whether another torrent uses these files…")
         visible: root.unread || root.waiting
+        wrapMode: Text.WordWrap
+    }
+
+    // C85 RC1: a saved server that may use them, though nothing says so.
+    Label {
+        Layout.fillWidth: true
+        dim: true
+        objectName: "deleteUnsure"
+        size: "small"
+        text: root._elsewhere.unsure ?? ""
+        visible: alsoDelete.checked && text !== ""
         wrapMode: Text.WordWrap
     }
 

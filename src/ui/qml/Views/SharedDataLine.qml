@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Omaseed
 import Omaseed.Kit
 
 // docs/26 S1/S3/L1: the yellow line that says which torrents outside the selection use the
@@ -10,6 +11,9 @@ import Omaseed.Kit
 // One selected torrent lists its sharers, each with tracker, state and ratio. A selection
 // lists the selected torrents that share (up to three, then "and N more"), each with how many
 // sharers it has and where they seed (D5 a).
+//
+// C85 RC1: `elsewhere` (`App.sharedElsewhere(hashes)`) adds a line for the files another saved
+// server's torrents use, which a delete always keeps; it shows with or without the rest.
 //
 //     SharedDataLine { shared: App.sharedData(hashes); selectionCount: hashes.length; mode: "delete" }
 Rectangle {
@@ -22,11 +26,15 @@ Rectangle {
     /// "delete" or "move": the verb in the first line.
     property string mode: "delete"
 
+    /// `App.sharedElsewhere()`'s answer, for a delete.
+    property var elsewhere: ({})
+
     /// How many names are spelled out before "and N more".
     readonly property int listed: 3
 
     readonly property var _sharing: root.shared.sharing ?? []
     readonly property var _outside: root.shared.outside ?? []
+    readonly property int _elsewhere: (root.elsewhere.torrents ?? []).length
 
     function _headline(): string {
         const count = root._outside.length;
@@ -42,6 +50,16 @@ Rectangle {
                                                                                        ? qsTr("isn't") :
                                                                                          qsTr("aren't"));
         return qsTr("%1 files with %2 you're not deleting.").arg(who).arg(torrents);
+    }
+
+    /// "A torrent on attic uses its files: 1.4 GB stays.", without the size when it isn't known.
+    function _elsewhereLine(): string {
+        const servers = root.elsewhere.servers ?? "";
+        const uses = root.selectionCount === 1 ? qsTr("A torrent on %1 uses its files").arg(servers) : qsTr(
+                                                     "Torrents on %1 use the files of %2 of them").arg(servers).arg(
+                                                     root._elsewhere);
+        const size = root.elsewhere.size ?? 0;
+        return size > 0 ? qsTr("%1: %2 stays.").arg(uses).arg(App.sizeText(size)) : qsTr("%1: they stay.").arg(uses);
     }
 
     /// The lines under the headline: one per sharer (one torrent selected) or one per
@@ -100,7 +118,7 @@ Rectangle {
                         // The warning tint; its words lifted against it (docs/DECISIONS.md C30 F5).
                         color: Theme.on.warning.fill
                         implicitHeight: lineText.implicitHeight + Theme.space(12)
-                        visible: root._outside.length > 0
+                        visible: root._outside.length > 0 || root._elsewhere > 0
 
                         Rectangle {
                             color: Theme.yellow
@@ -122,8 +140,16 @@ Rectangle {
                             lineHeight: 1.3
                             text: {
                                 void root.shared;
-                                return ["<font color='%1'>%2</font>".arg(Theme.on.warning.yellow).arg(
-                                            root._headline())].concat(root._lines()).join("<br>");
+                                void root.elsewhere;
+                                const yellow = "<font color='%1'>%2</font>";
+                                const out = [];
+                                if (root._outside.length > 0)
+                                    out.push(yellow.arg(Theme.on.warning.yellow).arg(root._headline()),
+                                             ...root._lines());
+                                if (root._elsewhere > 0)
+                                    out.push(yellow.arg(Theme.on.warning.yellow).arg(root._escape(
+                                                                                         root._elsewhereLine())));
+                                return out.join("<br>");
                             }
                             textFormat: Text.StyledText
                             wrapMode: Text.Wrap

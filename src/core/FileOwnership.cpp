@@ -413,29 +413,40 @@ FileOwnership::Use FileOwnership::usedOutside(const QString &hash, const Outside
         });
         return use;
     }
-    QList<File> files;
-    for (const Spot &at : spots)
-        files += filesAt(*own, at.save);
-    for (const File &file : std::as_const(files)) {
-        const QString place = placeOf(file.path);
-        use.used = use.used || outside.files.contains(file.path) || outside.files.contains(place) ||
-                   isUnderOne(file.path, outside.whole) || isUnderOne(place, outside.whole);
-        // With a folder of its own, what is in it is its; without one it may be any file.
-        use.doubt =
-            use.doubt || isUnderOne(file.path, outside.loose) || isUnderOne(place, outside.loose);
-        if (use.used && use.doubt)
-            break;
+    for (const Spot &at : spots) {
+        for (const File &file : filesAt(*own, at.save)) {
+            const Use one = fileUsedOutside(file.path, outside);
+            use.used = use.used || one.used;
+            use.doubt = use.doubt || one.doubt;
+            if (use.used && use.doubt)
+                return use;
+        }
     }
     return use;
+}
+
+FileOwnership::Use FileOwnership::fileUsedOutside(const QString &path, const Outside &outside) const
+{
+    const QString place = placeOf(path);
+    // With a folder of its own, what is in it is its; without one it may be any file.
+    return {outside.files.contains(path) || outside.files.contains(place) ||
+                isUnderOne(path, outside.whole) || isUnderOne(place, outside.whole),
+            isUnderOne(path, outside.loose) || isUnderOne(place, outside.loose)};
+}
+
+QMap<QString, FileOwnership::Outside> FileOwnership::otherServers() const
+{
+    QMap<QString, Outside> servers;
+    for (const OwnershipTorrent &torrent : m_library)
+        if (!torrent.otherServer.isEmpty())
+            addOutside(torrent.hash, &servers[torrent.otherServer]);
+    return servers;
 }
 
 QHash<QString, QStringList> FileOwnership::otherServersUsing(const QStringList &hashes) const
 {
     QHash<QString, QStringList> out;
-    QMap<QString, Outside> servers;
-    for (const OwnershipTorrent &torrent : m_library)
-        if (!torrent.otherServer.isEmpty())
-            addOutside(torrent.hash, &servers[torrent.otherServer]);
+    const QMap<QString, Outside> servers = otherServers();
     if (servers.isEmpty())
         return out;
     for (const QString &hash : hashes) {
@@ -447,6 +458,35 @@ QHash<QString, QStringList> FileOwnership::otherServersUsing(const QStringList &
                     return isOutsideAt(root, *it);
                 }))
                 out[hash] << it.key();
+        }
+    }
+    return out;
+}
+
+FileOwnership::Elsewhere FileOwnership::usedElsewhere(const QStringList &hashes) const
+{
+    Elsewhere out;
+    const QMap<QString, Outside> servers = otherServers();
+    if (servers.isEmpty())
+        return out;
+    QSet<QString> counted;
+    for (const QString &hash : hashes) {
+        for (auto it = servers.cbegin(); it != servers.cend(); ++it)
+            if (const Use use = usedOutside(hash, *it); use.used || use.doubt)
+                out.servers[hash] << it.key();
+        if (!out.servers.contains(hash))
+            continue;
+        for (const File &file : filesOf(hash)) {
+            const QString place = placeOf(file.path);
+            const QString &key = place.isEmpty() ? file.path : place;
+            if (counted.contains(key) ||
+                std::none_of(servers.cbegin(), servers.cend(), [&](const Outside &outside) {
+                    const Use use = fileUsedOutside(file.path, outside);
+                    return use.used || use.doubt;
+                }))
+                continue;
+            counted.insert(key);
+            out.bytes += file.size;
         }
     }
     return out;

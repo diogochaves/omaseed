@@ -34,6 +34,8 @@ void App::setUpMove()
             m_notifier->notifyMove(m_move->serverId(), summary, body);
     };
     hooks.otherUsers = [this]() { return otherUsers(); };
+    hooks.unsureText = [this](const QStringList &paths) { return unsureText(paths); };
+    hooks.sharedPlaces = [this]() { return m_sharedPlaces; };
     // C16 L4: the last destinations, per server, in state.json's "moves".
     hooks.loadRecents = [this](const QString &serverId) {
         return stateSection(QStringLiteral("moves"))

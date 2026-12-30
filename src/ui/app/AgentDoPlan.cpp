@@ -522,8 +522,13 @@ std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &ru
             hashes << hash;
     }
     const QVariantMap shared = m_app->sharedDataPlaced(hashes, placed, run->waits == 0);
-    const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
-    if (unread || shared.value(QStringLiteral("pending")).toBool()) {
+    // C85 RC1: a delete's, where another saved server has a torrent on the folder it is then in.
+    const QVariantMap elsewhere =
+        deletes ? m_app->sharedElsewherePlaced(hashes, placed) : QVariantMap();
+    const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty() ||
+                        !elsewhere.value(QStringLiteral("unread")).toStringList().isEmpty();
+    if (unread || shared.value(QStringLiteral("pending")).toBool() ||
+        elsewhere.value(QStringLiteral("pending")).toBool()) {
         if (unread)
             run->waits = kPlanWaits; // #376: the server didn't give one: waiting won't
         planWait(run,
@@ -534,9 +539,22 @@ std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &ru
                  fail);
         return std::nullopt;
     }
+    QVariantList sharing = shared.value(QStringLiteral("sharing")).toList();
+    QHash<QString, QStringList> servers; // hash → those servers
+    for (const QVariant &entry : elsewhere.value(QStringLiteral("torrents")).toList()) {
+        const QVariantMap one = entry.toMap();
+        const QString hash = one.value(QStringLiteral("hash")).toString();
+        if (!placed.contains(hash))
+            continue; // the line's own check has answered for it
+        servers.insert(hash, one.value(QStringLiteral("servers")).toStringList());
+        if (std::none_of(sharing.cbegin(), sharing.cend(), [&hash](const QVariant &known) {
+                return known.toMap().value(QStringLiteral("hash")).toString() == hash;
+            }))
+            sharing << one;
+    }
     QJsonArray refused;
     QStringList words;
-    for (const QVariant &entry : shared.value(QStringLiteral("sharing")).toList()) {
+    for (const QVariant &entry : std::as_const(sharing)) {
         const QVariantMap one = entry.toMap();
         const QString hash = one.value(QStringLiteral("hash")).toString();
         const QString name = one.value(QStringLiteral("name")).toString();
@@ -559,6 +577,12 @@ std::optional<QJsonObject> AgentDo::planTakes(const std::shared_ptr<PlanRun> &ru
                 {QStringLiteral("folder"),
                  placed.value(otherHash, model->torrent(otherHash).savePath)}});
             names << otherName;
+        }
+        for (const QString &server : servers.value(hash)) {
+            names << core::OtherLibraries::torrentOn(server);
+            with.append(QJsonObject{{QStringLiteral("name"), names.constLast()},
+                                    {QStringLiteral("server"), server},
+                                    {QStringLiteral("folder"), placed.value(hash)}});
         }
         if (with.isEmpty())
             continue;
@@ -892,6 +916,7 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
         int unchecked = 0; // C56 RF2: a delete's folders this machine can't check
         // DECISIONS C61 FT7: a move's copies already there, a group of their own after it.
         QVariantList copyRows;
+        QStringList copyChecks; // C85 RC1: why their source copies stay
         QJsonArray copies;
         for (int i : group.lines) {
             const AgentPlan::Line &line = run->plan.lines.at(i);
@@ -917,9 +942,13 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
             const QString where = request.value(QStringLiteral("where")).toString();
             if (!where.isEmpty() && !wheres.contains(where))
                 wheres << where;
-            for (const QVariant &check : request.value(QStringLiteral("checks")).toList())
-                if (!checks.contains(check.toString()))
-                    checks << check.toString();
+            const QString unsure = request.value(QStringLiteral("unsure")).toString();
+            for (const QVariant &check : request.value(QStringLiteral("checks")).toList()) {
+                const QString said = check.toString();
+                QStringList &to = said == unsure ? copyChecks : checks;
+                if (!to.contains(said))
+                    to << said;
+            }
             unchecked += request.value(QStringLiteral("unchecked")).toInt();
             const QVariantMap kept = request.value(QStringLiteral("kept")).toMap();
             if (torrents.isEmpty() || line.action == QLatin1String("move-back")) {
@@ -1044,7 +1073,7 @@ QVariantMap AgentDo::planRequest(const std::shared_ptr<PlanRun> &run) const
                 {QStringLiteral("units"), QStringLiteral("copies")},
                 {QStringLiteral("rows"), copyRows},
                 {QStringLiteral("more"), AgentPlan::copiesLine(copies)},
-                {QStringLiteral("checks"), QStringList()}});
+                {QStringLiteral("checks"), copyChecks}});
         }
     }
     QVariantMap request{{QStringLiteral("action"), QStringLiteral("plan")},

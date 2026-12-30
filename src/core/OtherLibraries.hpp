@@ -81,6 +81,14 @@ public:
         QDateTime at; ///< its list's; invalid without one
     };
 
+    /// What a sentence calls one of its torrents, whose own name isn't kept: "a torrent on attic".
+    static QString torrentOn(const QString &server);
+    /// "attic", "attic and loft", "a, b and c".
+    static QString namesText(const QStringList &names);
+    /// The one line that says `servers` can't be ruled out, and how to know where opening them once
+    /// would tell; "" for none.
+    static QString unsureText(const QList<Unsure> &servers);
+
     explicit OtherLibraries(QString folder = defaultFolder());
     ~OtherLibraries();
     OtherLibraries(const OtherLibraries &) = delete;

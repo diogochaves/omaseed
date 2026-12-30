@@ -261,6 +261,8 @@ private slots:
     void anUnseenFolderIsSaid();
     void aPlansAskSaysAFolderIsUnseen();
     void aPlansAskNamesTheFilesThatStay();
+    void anotherServersFilesAreRefused();
+    void aServerNotOpenedYetIsSaid();
     void aListThatCantBeReadIsFailed();
     void aSharerByAnotherPathIsFound();
     void aThirdTorrentsFilesAreKeptBytes();
@@ -405,6 +407,100 @@ void TestAppAgentDelete::sharedFilesAreRefused()
     QCOMPARE(with.first().toObject().value(QLatin1String("hash")).toString(), kTwin);
     QVERIFY(!m_app->agentAsk()->isOpen());
     QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// DECISIONS C85 RC1 (#400): a file another saved server's torrent uses, as omaseed last saw it,
+// refuses the delete as a sharer here does, by that server's name; so does one a plan's earlier
+// line moves the torrent onto.
+void TestAppAgentDelete::anotherServersFilesAreRefused()
+{
+    m_qbt.items.remove(kTwin);
+    const QString lib2 = path(QStringLiteral("lib2"));
+    QVERIFY(QDir().mkpath(lib2));
+    start(nullptr, 2);
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    m_app->setAgentMoves(QStringLiteral("ask"));
+    Qbt others;
+    FakeServer other;
+    const QString id = addOther(other, others);
+    others.items.remove(kPack);
+    Item pack = m_qbt.items.value(kPack);
+    pack.savePath = lib2;
+    others.items.insert(kTwin, pack);
+    const QString own = m_app->addServer({{QStringLiteral("name"), QStringLiteral("own")},
+                                          {QStringLiteral("url"), m_server->url().toString()},
+                                          {QStringLiteral("authMode"), QStringLiteral("none")}});
+    for (const QString &server : {id, own}) {
+        QVERIFY(m_app->switchServer(server));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->engine()->globalState()->connected() &&
+                                     m_app->engine()->torrents()->count() == 2 &&
+                                     m_app->freeSpaceProbe().seesServerDisks(),
+                                 5000);
+        QTest::qWait(250); // a poll or two: its list is kept
+    }
+
+    const QJsonArray with{
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("a torrent on other")},
+                    {QStringLiteral("server"), QStringLiteral("other")}}};
+    for (const bool dryRun : {true, false}) {
+        const QJsonObject object = run(*m_service, deleteJson({kSingle}, dryRun));
+        QCOMPARE(codeOf(object), QStringLiteral("shares-files"));
+        QCOMPARE(messageOf(object),
+                 QStringLiteral("Not deleted: Single.bin shares its files with a torrent on "
+                                "other.\nDeleting the files would take them from under the torrent "
+                                "there, which can't go in the same delete."));
+        const QJsonObject refused =
+            object.value(QLatin1String("refused")).toArray().first().toObject();
+        QCOMPARE(refused.value(QLatin1String("hash")).toString(), kSingle);
+        QCOMPARE(refused.value(QLatin1String("with")).toArray(), with);
+    }
+    // The one nothing there uses goes, as before.
+    QCOMPARE(codeOf(run(*m_service, deleteJson({kPack}, true))), QString());
+    // Unless an earlier line puts it on the other server's files.
+    const QString plan =
+        QStringLiteral(R"({"v":1,"lines":[{"action":"move","torrents":["%1"],"to":"%2"},)"
+                       R"({"action":"delete","torrents":["%1"]}]})")
+            .arg(kPack, lib2);
+    const QJsonObject object =
+        run(*m_service,
+            QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("plan"), plan},
+                                                        {QStringLiteral("dryRun"), true}})
+                                  .toJson(QJsonDocument::Compact)));
+    const QString said = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    QVERIFY2(said.contains(QStringLiteral("Unicode Pack would share its files with a torrent on "
+                                          "other once line 1 (move to %1) has run")
+                               .arg(lib2)),
+             qPrintable(said));
+    QVERIFY(!m_app->agentAsk()->isOpen());
+    QCOMPARE(sent("/api/v2/torrents/delete"), 0);
+}
+
+// C85 RC1: a saved server never opened has no list: the ask, a plan's window and the dry run name
+// it, and nothing is refused for it.
+void TestAppAgentDelete::aServerNotOpenedYetIsSaid()
+{
+    start();
+    m_app->setAgentDelete(QStringLiteral("ask"));
+    Qbt others;
+    FakeServer other;
+    addOther(other, others);
+    const QString line =
+        QStringLiteral("other may use these files too: open it once, and omaseed knows.");
+    const QJsonObject dry = run(*m_service, deleteJson({kSingle}, true));
+    QCOMPARE(codeOf(dry), QString());
+    QCOMPARE(dry.value(QLatin1String("unsure")).toString(), line);
+    QVERIFY(dry.value(QLatin1String("outcome")).toString().endsWith(u" · " + line.chopped(1)));
+
+    omaseed::app::AgentAsk *ask = m_app->agentAsk();
+    const auto pending = begin(*m_service, deleteJson({kSingle}));
+    QTRY_VERIFY_WITH_TIMEOUT(ask->isOpen(), 5000);
+    QCOMPARE(ask->request().value(QStringLiteral("checks")).toStringList(), QStringList{line});
+    const QString where = ask->request().value(QStringLiteral("where")).toString();
+    QVERIFY2(where.contains(QStringLiteral(" · no other torrent on ")), qPrintable(where));
+    ask->refuse();
+    finish(pending);
+    QCOMPARE(planGroup({{kSingle}}).value(QStringLiteral("checks")).toStringList(),
+             QStringList{line});
 }
 
 // #376 (agents#3): kTwin has no folder of its own beside kSingle and may use its file; its list

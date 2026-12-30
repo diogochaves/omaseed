@@ -73,8 +73,10 @@ Sheet {
     property bool _filling: false
 
     /// DECISIONS C61 FT4: the copies line's tick, "then delete their copies in FROM", on by
-    /// default; off, the move keeps every source copy (useCopiesNext(true)).
+    /// default; off, the move keeps every source copy (useCopiesNext(true)). C85 RC1: it starts off
+    /// where another saved server may use them (`copiesDefault`), a line saying so.
     property bool deleteCopies: true
+    property bool _copiesTouched: false
     /// C61: the selection's torrents whose whole copy is already where they go (planSelection
     /// of the selection alone): nothing on disk splits for them, so #28 doesn't ask (FT6).
     property var _copies: []
@@ -155,6 +157,22 @@ Sheet {
     }
 
     function _readPlan(): void {
+        root._makePlan();
+        root._takeDefaults();
+    }
+
+    /// The ticks nobody touched, as the plan has them start.
+    function _takeDefaults(): void {
+        if (!root._copiesTouched)
+            root.deleteCopies = root.plan.copiesDefault !== false;
+        if (root.mode !== "folder" || root._carryTouched || root.carry === (root.plan.carryDefault === true))
+            return;
+        root.carry = root.plan.carryDefault === true;
+        if (root.plan.carryOffered === true)
+            root._makePlan(); // its words follow the tick
+    }
+
+    function _makePlan(): void {
         root._plannedPath = pathField.text.trim();
         if (root.mode === "back") {
             root.plan = root.backId.length > 0 ? App.move.planBackOf(root.backId, root.backOnly, root.carryBack)
@@ -176,8 +194,6 @@ Sheet {
         if (root.folder.length === 0)
             return;
         root.plan = App.move.plan(root.folder, pathField.text.trim(), root.carry);
-        if (!root._carryTouched)
-            root.carry = root.plan.carryDefault === true;
     }
 
     function _kindColor(kind: string): color {
@@ -213,6 +229,7 @@ Sheet {
         root._pick = ({});
         root.placesOpen = false;
         root.deleteCopies = true;
+        root._copiesTouched = false;
         root._carryTouched = false;
         root.carry = true;
         root._setField(typeof newPath === "string" && newPath.length > 0 ? newPath : folder);
@@ -232,6 +249,7 @@ Sheet {
         root._pick = ({});
         root.placesOpen = false;
         root.deleteCopies = true;
+        root._copiesTouched = false;
         let prefill = "";
         if (hashes.length > 0)
             prefill = App.torrentRow(hashes[0]).savePath ?? "";
@@ -258,6 +276,7 @@ Sheet {
         root._pick = ({});
         root.placesOpen = false;
         root.deleteCopies = true;
+        root._copiesTouched = false;
         root._readPlan();
         root.open();
     }
@@ -747,7 +766,10 @@ Sheet {
                     checked: root.deleteCopies
                     objectName: "moveDeleteCopies"
 
-                    onToggled: root.deleteCopies = checked
+                    onToggled: {
+                        root._copiesTouched = true;
+                        root.deleteCopies = checked;
+                    }
                 }
 
                 Label {
@@ -760,7 +782,10 @@ Sheet {
                     wrapMode: Text.Wrap
 
                     TapHandler {
-                        onTapped: root.deleteCopies = !root.deleteCopies
+                        onTapped: {
+                            root._copiesTouched = true;
+                            root.deleteCopies = !root.deleteCopies;
+                        }
                     }
                 }
             }

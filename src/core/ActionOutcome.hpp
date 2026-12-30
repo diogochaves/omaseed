@@ -56,6 +56,9 @@ struct ActionOutcome
     /// DECISIONS C25 K24 (board 47's outcome strip): the engine stopped the ones that failed
     /// (a move on Transmission), so the strip offers "start it here" in place of "details".
     bool startHere = false;
+    /// C85 RC1: the other saved servers ("attic", "attic and loft") whose torrents' files a delete
+    /// with files kept; the strip's line says so.
+    QString keptFor;
     /// Board 47's strip on Deluge (C25 K24): it paused the ones that failed and only a
     /// recheck clears their error, so the strip offers "recheck" in place of "details".
     bool recheckFirst = false;

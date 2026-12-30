@@ -17,6 +17,7 @@
 namespace omaseed::core {
 class EngineClient;
 class TorrentModel;
+struct Torrent;
 } // namespace omaseed::core
 
 namespace omaseed::app {
@@ -28,6 +29,10 @@ namespace omaseed::app {
 QList<core::OwnershipTorrent> fileUsers(const core::TorrentModel *torrents,
                                         const QHash<QString, QStringList> &alsoAt,
                                         const QList<core::OwnershipTorrent> &others = {});
+
+/// An incomplete torrent whose files are in the incomplete folder: a look at its save path says
+/// nothing of them, and the engine deletes them as it always did.
+bool isInIncompleteFolder(const core::Torrent &torrent);
 
 class OwnershipRead
 {

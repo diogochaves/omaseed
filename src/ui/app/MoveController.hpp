@@ -135,6 +135,11 @@ public:
         std::function<QStringList()> sweepBounds;
         /// The other saved servers' torrents, as last seen (App::otherUsers, C85 RC1).
         std::function<QList<core::OwnershipTorrent>()> otherUsers;
+        /// The line about the saved servers that may use `paths` too, though nothing says whether
+        /// (App::unsureText); "" for none.
+        std::function<QString(const QStringList &paths)> unsureText;
+        /// Where the library's folders are as last read for a selection's shared data.
+        std::function<core::FilePlaces()> sharedPlaces;
     };
 
     explicit MoveController(QObject *parent = nullptr);
@@ -239,7 +244,8 @@ public:
 
     /// The sheet for moving `root` to `newPath`, with the loose files carried when `carry`.
     /// Keys: title, header, explain, pathRows [{from, to, count}], checks [{kind, glyph, text,
-    /// note, hashes}], loose {state, rows, count, bytes}, carryOffered, carryDefault, blocker,
+    /// note, hashes}], loose {state, rows, count, bytes}, carryOffered, carryDefault, copiesDefault
+    /// (C85 RC1: whether FT4's tick starts on) and `unsure` (the line why it doesn't), blocker,
     /// canMove, moveCount, moveHashes, moveText, queuedBehind.
     Q_INVOKABLE QVariantMap plan(const QString &root, const QString &newPath, bool carry);
     /// S2: every file no torrent owns under `root`, [{path, size, what, kind}], from the last
@@ -459,8 +465,17 @@ private:
     /// Fetches what planFor(spec) still needs; true while something is on its way.
     bool fetchFor(const core::MovePlan &plan);
     QVariantMap selectionWords(const core::MovePlan &plan, const QJsonObject &spec);
-    QVariantList
-    checkLines(const core::MovePlan &plan, const QString &newPath, const QString &name);
+    /// `unsure`: copiesUnsure().
+    QVariantList checkLines(const core::MovePlan &plan,
+                            const QString &newPath,
+                            const QString &name,
+                            const QString &unsure);
+    /// C85 RC1: MovePlan::Input::usedElsewhere for `hashes`, by `places` where they are read.
+    QHash<QString, QStringList> usedElsewhere(const QStringList &hashes,
+                                              const core::FilePlaces &places) const;
+    /// C85 RC1: the line that has FT4's tick start off, about the source copies `plan` would
+    /// delete; "" while it starts on.
+    QString copiesUnsure(const core::MovePlan &plan) const;
     QJsonObject
     selectionSpec(const QStringList &hashes, const QString &newPath, const QString &rule) const;
     QJsonObject backSpec() const;

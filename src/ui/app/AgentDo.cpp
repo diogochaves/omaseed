@@ -11,6 +11,7 @@
 #include "core/LocateCheck.hpp"
 #include "core/MoveHistory.hpp"
 #include "core/MoveJob.hpp"
+#include "core/OtherLibraries.hpp"
 #include "core/PauseHold.hpp"
 #include "core/ProblemLog.hpp"
 #include "core/RemovedKeep.hpp"
@@ -1018,10 +1019,12 @@ QString filesOf(qint64 files, qint64 bytes)
 /// FT7: the ask's sentence for the copies, with the bytes the move deletes: "Its files are
 /// already in TO, the same names and sizes. omaseed points it there and rechecks; nothing is
 /// copied. Once it checks, its 12 files (3.4 GB) in FROM are deleted. 2 files no torrent owns
-/// stay. If it doesn't check, it goes back, both copies kept." `alone`: the move is that copy.
+/// stay. If it doesn't check, it goes back, both copies kept." `alone`: the move is that copy;
+/// `flagged`: the sources stay because the agent said --keep-source.
 QString copiesSentence(const QVariantList &copies,
                        const QString &to,
                        bool keepSource,
+                       bool flagged,
                        bool alone,
                        const KeptAtSource &kept)
 {
@@ -1059,7 +1062,9 @@ QString copiesSentence(const QVariantList &copies,
             said << QStringLiteral("Once it checks, its %1 in %2 are deleted.")
                         .arg(filesOf(files, bytes), from);
         else if (keepSource)
-            said << QStringLiteral("Its copy in %1 stays (--keep-source).").arg(from);
+            said << (flagged ? QStringLiteral("Its copy in %1 stays (--keep-source).")
+                             : QStringLiteral("Its copy in %1 stays."))
+                        .arg(from);
         else
             said << QStringLiteral("Its copy in %1 stays: %2 seeds it.")
                         .arg(from, seeders.join(QStringLiteral(", ")));
@@ -1069,7 +1074,8 @@ QString copiesSentence(const QVariantList &copies,
                     .arg(copies.size())
                     .arg(to);
         if (keepSource)
-            said << QStringLiteral("Their copies where they were stay (--keep-source).");
+            said << (flagged ? QStringLiteral("Their copies where they were stay (--keep-source).")
+                             : QStringLiteral("Their copies where they were stay."));
         else if (files > 0)
             said << QStringLiteral("Once each checks, its files where it was are deleted: %1 in "
                                    "all.")
@@ -1819,7 +1825,10 @@ void AgentDo::proceedMove(const QString &json,
                 done.append(entryOf(hash, name));
             }
             // C61 FT7: the copies are the move's too, each marked.
-            const bool keepSource = parseOptions(json).keepSource;
+            // C85 RC1: a saved server that may use the source copies starts FT4's tick off, and an
+            // agent has no tick to turn: they stay.
+            const QString unsure = words.value(QStringLiteral("unsure")).toString();
+            const bool keepSource = parseOptions(json).keepSource || !unsure.isEmpty();
             for (const QVariant &value : copies) {
                 const QVariantMap copy = value.toMap();
                 names << copy.value(QStringLiteral("name")).toString();
@@ -1836,11 +1845,14 @@ void AgentDo::proceedMove(const QString &json,
             const QString subject =
                 total == 1 ? names.constFirst()
                            : countOf(total, QStringLiteral("torrent"), QStringLiteral("torrents"));
-            const auto withLeftOut = [&leftOut, &copies, keepSource](const QString &said,
-                                                                     bool would) {
+            const auto withLeftOut = [&leftOut, &copies, keepSource, &unsure](const QString &said,
+                                                                              bool would) {
                 QString out = said;
                 if (const QString tail = copiesTail(copies, keepSource, would); !tail.isEmpty())
                     out += QStringLiteral(" · ") + tail;
+                if (!unsure.isEmpty())
+                    out += QStringLiteral(" · ") +
+                           (unsure.endsWith(QLatin1Char('.')) ? unsure.chopped(1) : unsure);
                 return leftOut.isEmpty() ? out : out + QStringLiteral(" · ") + leftOut;
             };
             const QString where = back ? QStringLiteral("back, each to where it was")
@@ -1903,8 +1915,12 @@ void AgentDo::proceedMove(const QString &json,
                         // summed with the other lines' (FT7, AgentDoPlan.cpp).
                         asking.insert(QStringLiteral("copies"),
                                       copiesJson(copies, keepSource, kept).toVariantList());
-                    } else if (const QString said =
-                                   copiesSentence(copies, to, keepSource, alone, kept);
+                    } else if (const QString said = copiesSentence(copies,
+                                                                   to,
+                                                                   keepSource,
+                                                                   parseOptions(json).keepSource,
+                                                                   alone,
+                                                                   kept);
                                !said.isEmpty())
                         asking.insert(QStringLiteral("checks"),
                                       QStringList{said} +
@@ -2065,6 +2081,8 @@ QVariantMap AgentDo::moveRequest(const QString &action,
             << line.value(QStringLiteral("asked"), line.value(QStringLiteral("text"))).toString();
     }
     request.insert(QStringLiteral("checks"), checks);
+    // C85 RC1: which of those lines is about the copies, for a plan's group of them.
+    request.insert(QStringLiteral("unsure"), words.value(QStringLiteral("unsure")));
     request.insert(QStringLiteral("note"),
                    QStringLiteral("The move's own checks still run: room on the drive, names "
                                   "already there. Moves always ask, whatever Settings says."));
@@ -3421,9 +3439,13 @@ void AgentDo::proceedDelete(const QString &json,
     // C53 DF3: board 26's guard, the window's own (App::sharedData): another torrent on the
     // same files refuses, unless it is in the same delete.
     const QVariantMap shared = m_app->sharedData(hashes, tries == 0);
+    // C85 RC1: and one on another saved server, as omaseed last saw it.
+    const QVariantMap elsewhere = m_app->sharedElsewhere(hashes);
     // #376: a list the server didn't give answers nothing: failed, not "shares nothing".
-    const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty();
-    if (unread || shared.value(QStringLiteral("pending")).toBool()) {
+    const bool unread = !shared.value(QStringLiteral("unread")).toStringList().isEmpty() ||
+                        !elsewhere.value(QStringLiteral("unread")).toStringList().isEmpty();
+    if (unread || shared.value(QStringLiteral("pending")).toBool() ||
+        elsewhere.value(QStringLiteral("pending")).toBool()) {
         if (unread || tries >= kSharedTries) {
             reply(AgentService::failure(
                 kCommand,
@@ -3440,11 +3462,22 @@ void AgentDo::proceedDelete(const QString &json,
         return;
     }
 
-    const QVariantList sharing = shared.value(QStringLiteral("sharing")).toList();
+    QVariantList sharing = shared.value(QStringLiteral("sharing")).toList();
+    const bool here = !sharing.isEmpty();
+    QHash<QString, QStringList> servers; // hash → the other servers with a torrent on its files
+    for (const QVariant &entry : elsewhere.value(QStringLiteral("torrents")).toList()) {
+        const QVariantMap one = entry.toMap();
+        const QString hash = one.value(QStringLiteral("hash")).toString();
+        servers.insert(hash, one.value(QStringLiteral("servers")).toStringList());
+        if (std::none_of(sharing.cbegin(), sharing.cend(), [&hash](const QVariant &known) {
+                return known.toMap().value(QStringLiteral("hash")).toString() == hash;
+            }))
+            sharing << one;
+    }
     if (!sharing.isEmpty()) {
         QJsonArray refused;
         QStringList lines;
-        for (const QVariant &entry : sharing) {
+        for (const QVariant &entry : std::as_const(sharing)) {
             const QVariantMap one = entry.toMap();
             QJsonArray with;
             QStringList names;
@@ -3456,6 +3489,12 @@ void AgentDo::proceedDelete(const QString &json,
                     {QStringLiteral("tracker"),
                      other.value(QStringLiteral("tracker")).toString()}});
                 names << other.value(QStringLiteral("name")).toString();
+            }
+            for (const QString &server :
+                 servers.value(one.value(QStringLiteral("hash")).toString())) {
+                names << core::OtherLibraries::torrentOn(server);
+                with.append(QJsonObject{{QStringLiteral("name"), names.constLast()},
+                                        {QStringLiteral("server"), server}});
             }
             const QString name = one.value(QStringLiteral("name")).toString();
             refused.append(
@@ -3473,9 +3512,18 @@ void AgentDo::proceedDelete(const QString &json,
                     kCommand,
                     QStringLiteral("shares-files"),
                     core::AnnounceMask::maskText(
-                        QStringLiteral("Not deleted: %1.\nDeleting the files would take them from "
-                                       "under the other torrent: delete both in one go, or "
-                                       "neither.")
+                        (servers.isEmpty()
+                             ? QStringLiteral("Not deleted: %1.\nDeleting the files would take "
+                                              "them from under the other torrent: delete both in "
+                                              "one go, or neither.")
+                         : here
+                             ? QStringLiteral("Not deleted: %1.\nDeleting the files would take "
+                                              "them from under the other torrents, and the one on "
+                                              "another server can't go in the same delete.")
+                             : QStringLiteral(
+                                   "Not deleted: %1.\nDeleting the files would take "
+                                   "them from under the torrent there, which can't go in "
+                                   "the same delete."))
                             .arg(lines.join(QStringLiteral("; ")))))
                     .toUtf8())
                 .object();
@@ -3694,6 +3742,13 @@ void AgentDo::deleteMeasured(const QString &json,
                             : QStringLiteral("%1 of their folders aren't checked for other "
                                              "files: anything else in them goes too")
                                   .arg(unchecked));
+    // C85 RC1: a saved server nothing rules out; the ask says it in a line of its own.
+    QStringList contents;
+    for (const QString &hash : hashes)
+        contents << model->torrent(hash).contentPath;
+    const QString unsure = m_app->unsureText(contents);
+    if (!unsure.isEmpty())
+        foldersSaid << (unsure.endsWith(QLatin1Char('.')) ? unsure.chopped(1) : unsure);
     const QString foldersText =
         foldersSaid.isEmpty() ? QString()
                               : QStringLiteral(" · ") + foldersSaid.join(QStringLiteral(" · "));
@@ -3722,6 +3777,8 @@ void AgentDo::deleteMeasured(const QString &json,
             fields.append({QStringLiteral("freed"), *freed});
         if (unchecked > 0)
             fields.append({QStringLiteral("foldersUnchecked"), true});
+        if (!unsure.isEmpty())
+            fields.append({QStringLiteral("unsure"), unsure});
         fields.append({QStringLiteral("torrents"), torrents});
         fields.append({QStringLiteral("outcome"),
                        core::AnnounceMask::maskText(
@@ -3764,7 +3821,12 @@ void AgentDo::deleteMeasured(const QString &json,
                            : QString());
         request.insert(
             QStringLiteral("where"),
-            QStringLiteral("%1 · no torrent outside this delete uses them").arg(goneText));
+            unsure.isEmpty()
+                ? QStringLiteral("%1 · no torrent outside this delete uses them").arg(goneText)
+                : QStringLiteral("%1 · no other torrent on %2 uses them")
+                      .arg(goneText, current.name));
+        if (!unsure.isEmpty())
+            request.insert(QStringLiteral("checks"), QStringList{unsure});
         QString note = QStringLiteral("omaseed takes the torrents off %1's list and deletes their "
                                       "files. Nothing is kept to add back.")
                            .arg(current.name);

@@ -41,6 +41,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
@@ -172,6 +173,13 @@ public:
     /// The other servers, by name, with a torrent that uses a file of each of `hashes`, or may, or
     /// has files under its roots. A hash none uses is left out.
     QHash<QString, QStringList> otherServersUsing(const QStringList &hashes) const;
+    /// The files of `hashes` themselves that other servers' torrents use, or may.
+    struct Elsewhere
+    {
+        QHash<QString, QStringList> servers; ///< by hash, the servers' names; none left out
+        qint64 bytes = 0; ///< those files' sizes, each once, as far as their lists are known
+    };
+    Elsewhere usedElsewhere(const QStringList &hashes) const;
     /// Whether one of them has files at or under the server path `path`, or may: its list is
     /// unknown and its content path holds `path`.
     bool isOutsideAt(const QString &path, const Outside &outside) const;
@@ -244,6 +252,10 @@ private:
         QString save;
         QString content;
     };
+    /// usedOutside for the one file at the server path `path`.
+    Use fileUsedOutside(const QString &path, const Outside &outside) const;
+    /// What each other server's torrents use, by its name.
+    QMap<QString, Outside> otherServers() const;
     static QList<Spot> spotsOf(const OwnershipTorrent &torrent);
     static QList<File> filesAt(const OwnershipTorrent &torrent, const QString &save);
     /// SharedData::find for `hash` alone, with every known file list.
