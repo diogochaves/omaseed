@@ -183,6 +183,8 @@ private Q_SLOTS:
     void renamesAreWaitedForBeforeTheRecheck();
     void aTorrentWithoutItsTopFolderIsRenamedFileByFile();
     void aRenameThatWouldReplaceAFileIsNotSent();
+    void namesThatChaseEachOtherMoveNoOthersFile_data();
+    void namesThatChaseEachOtherMoveNoOthersFile();
     void aRenameThatNeverShowsLeavesItStopped();
     void leaveThemStoppedChecksNothing();
     void theQueueIsPutBackInOrder();
@@ -999,6 +1001,76 @@ void TestDelugeTorrentsImport::aRenameThatWouldReplaceAFileIsNotSent()
     const Import::Outcome blind = run(contents, Import::plan(contents, {}), o);
     QVERIFY(blind.refused.isEmpty());
     QCOMPARE(blind.started, 2);
+}
+
+void TestDelugeTorrentsImport::namesThatChaseEachOtherMoveNoOthersFile_data()
+{
+    QTest::addColumn<QStringList>("onDisk");
+    QTest::addColumn<bool>("seen");
+    QTest::addColumn<QList<int>>(
+        "sent"); // the files renamed, in that order; none: it stays stopped
+    const QStringList now{"Pack/02", "Pack/03", "Pack/04"};
+    QTest::newRow("a disk nobody sees") << now << false << QList<int>();
+    QTest::newRow("their new names") << now << true << QList<int>();
+    // 03 isn't there: 02 to 03 replaces nothing, but 02 is 01's file.
+    QTest::newRow("their new names, one missing")
+        << QStringList{"Pack/02", "Pack/04"} << true << QList<int>();
+    QTest::newRow("their first names")
+        << QStringList{"Pack/01", "Pack/02", "Pack/03"} << true << QList<int>{2, 1, 0};
+    QTest::newRow("their first names, one missing")
+        << QStringList{"Pack/01", "Pack/03"} << true << QList<int>{2, 1, 0};
+}
+
+// #410, C93 CN4: 01 to 02, 02 to 03 and 03 to 04, on files that have those names already.
+// libtorrent moves the file of the old name, another's here, and before 2.0.12 over the one of the
+// new name.
+void TestDelugeTorrentsImport::namesThatChaseEachOtherMoveNoOthersFile()
+{
+    QFETCH(QStringList, onDisk);
+    QFETCH(bool, seen);
+    QFETCH(QList<int>, sent);
+    bencode::List files;
+    for (const char *name : {"01", "02", "03"})
+        files.append(bencode::Value(bencode::Dict{
+            {"length", bencode::Value(qint64(1))},
+            {"path", bencode::Value(bencode::List{bencode::Value(QByteArray(name))})}}));
+    const QByteArray bytes = bencode::encode(bencode::Value(bencode::Dict{
+        {"info",
+         bencode::Value(bencode::Dict{{"files", bencode::Value(files)},
+                                      {"name", bencode::Value(QByteArray("Pack"))},
+                                      {"piece length", bencode::Value(qint64(16384))},
+                                      {"pieces", bencode::Value(QByteArray(20, 'p'))}})}}));
+    const TorrentFile parsed = TorrentFile::parse(bytes);
+    TorrentRecord r;
+    r.id = r.infohashV1 = parsed.torrentId();
+    r.name = parsed.name;
+    r.size = parsed.totalSize;
+    r.progress = 1;
+    r.savePath = QStringLiteral("/remote/data");
+    r.state = QStringLiteral("started");
+    r.renamed = {{0, QStringLiteral("Pack/01"), QStringLiteral("Pack/02")},
+                 {1, QStringLiteral("Pack/02"), QStringLiteral("Pack/03")},
+                 {2, QStringLiteral("Pack/03"), QStringLiteral("Pack/04")}};
+    m_raw = {{r.id, bytes}};
+    const TorrentsBackup::Contents contents = write({r}, {});
+    QTemporaryDir local;
+    QVERIFY(QDir(local.path()).mkpath(QStringLiteral("Pack")));
+    for (const QString &name : std::as_const(onDisk))
+        QVERIFY(QFile(local.filePath(name)).open(QIODevice::WriteOnly));
+    Import::Options o = options();
+    o.localPathFor = [&](const QString &) { return seen ? local.path() : QString(); };
+    const Import::Outcome outcome = run(contents, Import::plan(contents, {}), o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(outcome.refused, sent.isEmpty() ? QStringList{r.name} : QStringList());
+    QCOMPARE(outcome.started, sent.isEmpty() ? 0 : 1);
+    QList<int> order;
+    for (const Call &call : m_daemon->calls) {
+        if (call.method != QLatin1String("core.rename_files"))
+            continue;
+        for (const QJsonValue &pair : call.params.at(1).toArray())
+            order.append(pair.toArray().at(0).toInt());
+    }
+    QCOMPARE(order, sent);
 }
 
 void TestDelugeTorrentsImport::aRenameThatNeverShowsLeavesItStopped()

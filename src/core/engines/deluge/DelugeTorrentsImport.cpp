@@ -928,7 +928,7 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
         }
         const std::optional<QStringList> wanted =
             TorrentsImportPlan::namesWanted(r, item->link ? nullptr : &parsed, current);
-        const std::optional<Renames> renames = wanted ? renamesFor(current, *wanted) : std::nullopt;
+        std::optional<Renames> renames = wanted ? renamesFor(current, *wanted) : std::nullopt;
         if (!renames) {
             // Names that can't be (a link under another layout, one name twice): left as
             // they are, stopped.
@@ -937,13 +937,38 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
         }
         if (renames->isEmpty())
             return then(); // an earlier run did them
+        const auto refuse = [this, item, then] {
+            item->keepStopped = true;
+            if (!m_outcome.refused.contains(item->record.name))
+                m_outcome.refused.append(item->record.name);
+            then();
+        };
         // DECISIONS C9: both names on disk. Deluge would take the rename and the check
         // would then read the other file, so none of its renames is sent.
         // #409: nor any of a link's that may have put a file there, where nobody here sees it.
         const QString local =
             m_options.localPathFor ? m_options.localPathFor(item->savePath) : QString();
         const bool blind = item->link && local.isEmpty();
+        // #410, DECISIONS C93 CN4: names that chase each other, only where the files are seen to
+        // have their first ones, and in the order that frees each name first: Deluge does the
+        // renames as they are listed (research/410-names-already-there, deluge.py).
+        bool chased = false;
+        QList<TorrentRecord::Rename> names;
+        for (const auto &[index, to] : std::as_const(renames->files))
+            names.append({index, renames->afterFolder.at(index), to});
+        if (TorrentsImportPlan::chained(names)) {
+            const TorrentsImportPlan::NamesToSend send = TorrentsImportPlan::namesToSend(
+                names, renames->afterFolder, local, !renames->folderFrom.isEmpty());
+            chased = true;
+            if (send.refused)
+                return refuse();
+            renames->files.clear();
+            for (const RenameRun::Move &move : send.moves)
+                renames->files.append({int(renames->afterFolder.indexOf(move.first)), move.second});
+        }
         const auto replaces = [=] {
+            if (chased)
+                return false; // looked at above, each after those before it
             if (blind && !item->untouched)
                 return true;
             for (qsizetype i = 0; i < current.size(); ++i) {
@@ -952,12 +977,6 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
                     return true;
             }
             return false;
-        };
-        const auto refuse = [this, item, then] {
-            item->keepStopped = true;
-            if (!m_outcome.refused.contains(item->record.name))
-                m_outcome.refused.append(item->record.name);
-            then();
         };
         // Each rename is answered at once and done in the background: the next step waits
         // until the daemon's files say it.

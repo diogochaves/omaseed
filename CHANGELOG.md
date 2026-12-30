@@ -156,6 +156,9 @@ before it will tag a release.
   from an import with some of the names refused, and stayed stopped. All its names now go back. Where
   omaseed can't see the server's disks it leaves those names alone and says so: the renames could have
   put one file over another.
+- The same torrent imported into a Deluge could lose a file, or have one under another's name. Its names now go
+  back only where omaseed sees that they can. Otherwise they are left alone, the torrent stays stopped, and the
+  result says so.
 - Adding a torrent again, to free the space of its skipped files or to clear an error, could move a file to
   another's name when its files had been renamed in a chain, and then downloaded what was missing. The names
   now go back with no file moved, or the torrent isn't removed at all. If qBittorrent refuses a name, the
