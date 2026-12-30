@@ -174,6 +174,8 @@ before it will tag a release.
 - With "keep incomplete torrents in" on, a finished torrent whose files had all been renamed came into
   qBittorrent from an import at 0 %, looked for in the incomplete folder, and stayed stopped. It is now found where
   its files are.
+- On a busy machine, the sheet that moves a folder could say for a minute that the folder "couldn't be read
+  whole", and offer to carry none of its loose files, though nothing was wrong. It now looks again at once.
 
 ## v0.30.2 — 2026-12-23
 

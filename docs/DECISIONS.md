@@ -5204,3 +5204,9 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
   - The recheck is safe on a hybrid and a v2-only torrent whose skipped files were freed by the add again: both read
     100 % after it (libtorrent 2.1, research/182-v2-free, `then recheck`). The error and the short count that C17
     D3 and C29 avoid come from a recheck of the torrent as it was downloaded.
+
+## C94 — A list that comes in while a folder is walked (#355; assumed 2026-12-29)
+
+- **LW1** (completes C15 M9, #376). The walk for loose files compares with the file lists omaseed had as it
+  began. When a list it lacked comes in before it ends, the folder is walked again with it: "couldn't be read
+  whole" is said only of a list the server didn't give. Until then the sheet says it is looking.

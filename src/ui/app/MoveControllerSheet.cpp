@@ -711,13 +711,22 @@ void MoveController::scanLoose(const QString &root)
                 found->running = false;
                 found->places = answer.places;
                 QStringList need;
-                for (const QString &hash : answer.unlisted)
+                bool cameIn = false; // while this walk ran, which began without it
+                for (const QString &hash : answer.unlisted) {
                     if (!self->m_files.contains(hash) || self->m_filesAt.value(hash) < since)
                         need << hash;
+                    else if (!self->m_filesUnread.contains(hash))
+                        cameIn = true;
+                }
                 if (!need.isEmpty() && self->canAsk()) {
                     // Walked again once they are in (planChanged asks for the plan again).
                     found->at = QDateTime();
                     self->fetchFiles(need, since);
+                    return;
+                }
+                if (cameIn) {
+                    found->at = QDateTime();
+                    self->scanLoose(root);
                     return;
                 }
                 found->at = at;

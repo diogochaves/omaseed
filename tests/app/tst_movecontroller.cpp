@@ -21,16 +21,19 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSemaphore>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUrlQuery>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 
 using omaseed::app::MoveController;
@@ -149,8 +152,9 @@ class FilesServer : public QTcpServer
 {
 public:
     QHash<QString, QList<QPair<QString, qint64>>> files;
-    QSet<QString> refused; ///< the hashes whose list is an error (409: not asked again)
-    QStringList asked;     ///< the hashes whose list was asked for
+    QSet<QString> refused;         ///< the hashes whose list is an error (409: not asked again)
+    QStringList asked;             ///< the hashes whose list was asked for
+    std::function<void()> onAsked; ///< runs once a list was asked for, before it is answered
 
     FilesServer()
     {
@@ -165,6 +169,8 @@ public:
                     if (url.path().endsWith(QLatin1String("torrents/files"))) {
                         const QString hash = QUrlQuery(url).queryItemValue(QStringLiteral("hash"));
                         asked << hash;
+                        if (onAsked)
+                            onAsked();
                         QJsonArray list;
                         int index = 0;
                         for (const auto &file : files.value(hash))
@@ -240,6 +246,24 @@ public:
     }
 
     QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(serverPort())); }
+};
+
+/// While it lives, nothing new runs in the global thread pool: a machine too busy for a walk.
+class BusyPool
+{
+public:
+    BusyPool()
+    {
+        for (int i = 0; i < m_threads; ++i)
+            QThreadPool::globalInstance()->start([free = m_free]() { free->acquire(); });
+    }
+    ~BusyPool() { m_free->release(m_threads); }
+    BusyPool(const BusyPool &) = delete;
+    BusyPool &operator=(const BusyPool &) = delete;
+
+private:
+    const int m_threads = QThreadPool::globalInstance()->maxThreadCount();
+    std::shared_ptr<QSemaphore> m_free = std::make_shared<QSemaphore>();
 };
 
 QStringList checkTexts(const QVariantMap &plan)
@@ -1390,6 +1414,62 @@ private slots:
         QCOMPARE(known.value(QStringLiteral("count")).toInt(), 1); // manual.pdf
         server.refused.insert(QStringLiteral("f1"));
         QCOMPARE(loose().value(QStringLiteral("state")).toString(), QStringLiteral("incomplete"));
+        m_probe = nullptr;
+        m_engine->setClient(nullptr);
+    }
+
+    // #355: a walk that began before a torrent's list was in, and ended after it: the folder was
+    // called "couldn't be read whole" for the next minute. It is walked again with the list; a
+    // list the server refused ends it.
+    void aListThatComesInDuringTheWalkCounts_data()
+    {
+        QTest::addColumn<bool>("refused");
+        QTest::addColumn<QString>("state");
+        QTest::newRow("given") << false << QStringLiteral("done");
+        QTest::newRow("refused") << true << QStringLiteral("incomplete");
+    }
+    void aListThatComesInDuringTheWalkCounts()
+    {
+        QFETCH(bool, refused);
+        QFETCH(QString, state);
+        FlatGames at;
+        lay(at);
+        // Both saved by another path: only the walk finds that Flat's files are in games, and asks.
+        const QString alias = at.disks.filePath(QStringLiteral("alias"));
+        QVERIFY(QFile::link(at.games, alias));
+        qbtfeed::partial(*m_engine->torrents(),
+                         QJsonObject{{QStringLiteral("f1"),
+                                      QJsonObject{{QStringLiteral("save_path"), alias},
+                                                  {QStringLiteral("content_path"), alias}}},
+                                     {QStringLiteral("a1"),
+                                      QJsonObject{{QStringLiteral("save_path"), alias},
+                                                  {QStringLiteral("content_path"),
+                                                   alias + QStringLiteral("/Arcade")}}}},
+                         {});
+        if (refused)
+            at.server.refused.insert(QStringLiteral("f1"));
+        // The sheet is read again while the list is on its way: another walk, without it.
+        std::unique_ptr<BusyPool> busy;
+        QSignalSpy listed(m_move, &MoveController::planChanged);
+        at.server.onAsked = [&]() {
+            if (busy)
+                return;
+            busy = std::make_unique<BusyPool>();
+            looseOf(at);
+            listed.clear();
+        };
+        looseOf(at);
+        QTRY_VERIFY(busy != nullptr);
+        QTRY_VERIFY(!listed.isEmpty());
+        QCOMPARE(looseOf(at).value(QStringLiteral("state")).toString(), QStringLiteral("reading"));
+        busy.reset();
+        QVariantMap loose;
+        QTRY_VERIFY((loose = looseOf(at)).value(QStringLiteral("state")) !=
+                    QStringLiteral("reading"));
+        QCOMPARE(loose.value(QStringLiteral("state")).toString(), state);
+        if (!refused)
+            QCOMPARE(loose.value(QStringLiteral("count")).toInt(), 1); // manual.pdf
+        QCOMPARE(at.server.asked, QStringList{QStringLiteral("f1")});
         m_probe = nullptr;
         m_engine->setClient(nullptr);
     }
