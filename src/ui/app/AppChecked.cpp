@@ -51,6 +51,11 @@ void App::setupCheckedStart()
     m_pauseHold->setStopped([this](const QString &hash) {
         return m_engine->torrents()->stoppedUnder(hash).value_or(false);
     });
+    m_pauseHold->setAddedOn([this](const QString &hash) -> qint64 {
+        const QDateTime at = m_engine->torrents()->torrent(hash).addedOn;
+        return at.isValid() ? at.toSecsSinceEpoch() : 0;
+    });
+    connect(m_engine, &SyncEngine::synced, m_pauseHold, &PauseHold::onSynced);
     connect(m_checkedStart, &CheckedStart::storeChanged, this, [this]() {
         writeStateSection(QStringLiteral("checkedStart"), m_checkedStart->store());
     });
@@ -323,7 +328,7 @@ bool App::locate(const QStringList &hashes, const QString &path, const AgentAct 
 
 void App::staysStopped(const QStringList &hashes)
 {
-    m_checkedStart->drop(hashes);
+    m_checkedStart->leave(hashes); // out of a pause's hold too (C96 PT1)
     for (const QString &hash : hashes)
         m_addingAgain.removeAll(hash);
     m_checkedStart->leave(m_move->noteStopped(hashes));

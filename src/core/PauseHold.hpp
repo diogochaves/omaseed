@@ -29,11 +29,18 @@
 // known to be stopped under what it reads (setStopped: qBittorrent lists a stopped torrent as
 // running while it is checked) isn't held.
 //
-// Per server: the store keeps `{ "<server id>": { "hashes": [...], "forced": [...] } }`; App
+// One a person stops leaves the hold (release()). So does one that was removed and added again
+// (DECISIONS C96 PT2): the hold keeps when each was added to the server, and the same hash with
+// another time is another torrent, unless whoever owns it did that. One missing from a list isn't
+// taken as removed: a server that starts lists its torrents a few at a time.
+//
+// Per server: the store keeps `{ "<server id>": { "hashes": [...], "forced": [...],
+// "added": { "<hash>": <seconds> } } }`; App
 // writes it to state.json, so a hold outlives a restart. A reply is booked to the server the
 // call was made on, whatever server omaseed is on when it comes.
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -82,7 +89,15 @@ public:
     {
         m_stopped = std::move(stopped);
     }
-    /// They are to stay stopped: the current server's hold forgets them.
+    /// When a torrent of the current server was added to it, in seconds; 0 when not known.
+    void setAddedOn(std::function<qint64(const QString &)> addedOn)
+    {
+        m_addedOn = std::move(addedOn);
+    }
+    /// The current server's list came in: a held torrent added again since is let go.
+    void onSynced();
+    /// They are to stay stopped: the current server's hold forgets them, and a pause on its way
+    /// doesn't take them.
     void release(const QStringList &hashes);
 
     bool held() const { return count() > 0; }
@@ -123,9 +138,11 @@ private:
     {
         QSet<QString> hashes;
         QSet<QString> forced;
+        QHash<QString, qint64> added; ///< those it is known for
     };
 
     QSet<QString> owned() const;
+    qint64 addedOn(const QString &hash) const { return m_addedOn ? m_addedOn(hash) : 0; }
     Entry entry(const QString &server) const;
     void setEntry(const QString &server, const Entry &entry);
     void finish();
@@ -140,6 +157,8 @@ private:
     QString m_server;
     std::function<QStringList()> m_owned;
     std::function<bool(const QString &)> m_stopped;
+    std::function<qint64(const QString &)> m_addedOn;
+    QSet<QString> m_released; ///< since the pause on its way began
     bool m_busy = false;
     int m_settleMs = 0;
     /// Since this hold's last stop was answered, and on which server.

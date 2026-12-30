@@ -13,6 +13,7 @@ namespace {
 
 const QString kHashes = QStringLiteral("hashes");
 const QString kForced = QStringLiteral("forced");
+const QString kAdded = QStringLiteral("added");
 
 QSet<QString> setOf(const QJsonValue &value)
 {
@@ -110,6 +111,9 @@ PauseHold::Entry PauseHold::entry(const QString &server) const
     Entry out;
     out.hashes = setOf(object.value(kHashes));
     out.forced = setOf(object.value(kForced)) & out.hashes;
+    const QJsonObject added = object.value(kAdded).toObject();
+    for (auto it = added.begin(); it != added.end(); ++it)
+        out.added.insert(it.key(), it.value().toInteger());
     return out;
 }
 
@@ -122,6 +126,13 @@ void PauseHold::setEntry(const QString &server, const Entry &entry)
         object.insert(kHashes, QJsonArray::fromStringList(sorted(entry.hashes)));
         if (!entry.forced.isEmpty())
             object.insert(kForced, QJsonArray::fromStringList(sorted(entry.forced & entry.hashes)));
+        QJsonObject added;
+        for (auto it = entry.added.cbegin(); it != entry.added.cend(); ++it) {
+            if (entry.hashes.contains(it.key()))
+                added.insert(it.key(), it.value());
+        }
+        if (!added.isEmpty())
+            object.insert(kAdded, added);
         m_store.insert(server, object);
     }
     Q_EMIT storeChanged();
@@ -141,10 +152,35 @@ void PauseHold::release(const QStringList &hashes)
 {
     Entry left = entry(m_server);
     const qsizetype before = left.hashes.size();
-    for (const QString &hash : hashes)
+    for (const QString &hash : hashes) {
         left.hashes.remove(hash.toLower());
+        if (m_busy)
+            m_released.insert(hash.toLower());
+    }
     if (left.hashes.size() != before)
         setEntry(m_server, left);
+}
+
+void PauseHold::onSynced()
+{
+    Entry holding = entry(m_server);
+    if (holding.hashes.isEmpty())
+        return;
+    const QSet<QString> owned = this->owned();
+    bool moved = false;
+    for (const QString &hash : hashes()) {
+        const qint64 now = addedOn(hash);
+        const qint64 then = holding.added.value(hash);
+        if (now <= 0 || now == then)
+            continue;
+        moved = true;
+        if (then > 0 && !owned.contains(hash))
+            holding.hashes.remove(hash);
+        else // held before this was kept, or added again by omaseed
+            holding.added.insert(hash, now);
+    }
+    if (moved)
+        setEntry(m_server, holding);
 }
 
 void PauseHold::finish()
@@ -158,6 +194,7 @@ bool PauseHold::pause()
     if (!m_client || m_server.isEmpty() || m_busy)
         return false;
     m_busy = true;
+    m_released.clear();
     Q_EMIT changed();
     const QString server = m_server;
     m_client->running()->then(this, [this, server](const Result<QList<RunningTorrent>> &result) {
@@ -181,7 +218,8 @@ void PauseHold::pauseListed(const QString &server, const QList<RunningTorrent> &
     after.hashes += owned;
     for (const RunningTorrent &torrent : running) {
         const QString hash = torrent.hash.toLower();
-        if (hash.isEmpty() || owned.contains(hash) || (m_stopped && m_stopped(hash)))
+        if (hash.isEmpty() || owned.contains(hash) || m_released.contains(hash) ||
+            (m_stopped && m_stopped(hash)))
             continue;
         stopping.insert(hash);
         if (!after.hashes.contains(hash))
@@ -191,6 +229,12 @@ void PauseHold::pauseListed(const QString &server, const QList<RunningTorrent> &
             after.forced.insert(hash);
         else
             after.forced.remove(hash);
+    }
+    for (const QString &hash : stopping + owned) {
+        if (const qint64 at = addedOn(hash); at > 0)
+            after.added.insert(hash, at);
+        else
+            after.added.remove(hash);
     }
     // Held before the stop is sent, so a crash between the two can't lose them.
     if (!stopping.isEmpty() || !added.isEmpty())

@@ -15,6 +15,8 @@ before it will tag a release.
   the result names it. (#422)
 - Picking burst again after the alternative limits were changed somewhere else (qBittorrent's Web UI, another app)
   lost those limits. omaseed now reads them first, and puts them back when the burst ends. (#422)
+- Resume Torrents started a torrent you had stopped yourself during the pause, and one you had removed and
+  added again stopped. Both now stay stopped. (#420)
 
 ## v0.31.0 — 2026-12-30
 

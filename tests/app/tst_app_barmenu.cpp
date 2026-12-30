@@ -347,6 +347,17 @@ void TestAppBarMenu::pauseHoldsWhatRanAndResumeStartsOnlyThat()
     QCOMPARE(server.forced, QStringList{QStringLiteral("b")});
     QCOMPARE(server.state.value(QStringLiteral("c")), QStringLiteral("stoppedDL"));
     QVERIFY(omaseed::core::StateFile::readSection(QStringLiteral("pauseHold")).isEmpty());
+
+    // DECISIONS C96 PT1 (#420): one a person stops while it is held isn't the resume's to start.
+    server.holdStopAnswer = false;
+    app.pauseTorrents();
+    QTRY_VERIFY_WITH_TIMEOUT(!app.pauseHold()->busy(), 5000);
+    QCOMPARE(app.pauseHold()->count(), 2);
+    app.stopTorrents({PauseServer::hash(QStringLiteral("a"))});
+    QCOMPARE(app.pauseHold()->hashes(), QStringList{PauseServer::hash(QStringLiteral("b"))});
+    app.resumeTorrents();
+    QTRY_VERIFY_WITH_TIMEOUT(!app.pauseHold()->busy(), 5000);
+    QCOMPARE(server.starts, QStringList{QStringLiteral("a")});
 }
 
 // docs/33 §11 change 6: SwitchServer and Invoke, through the handler StatusBus calls.

@@ -129,7 +129,80 @@ private Q_SLOTS:
     void whatCantBeSent();
     void whatOmaseedStoppedIsHeldButLeftToItsOwner();
     void oneKnownToBeStoppedIsNotHeld();
+    void oneAPersonStopsLeavesAPauseOnItsWay();
+    void oneAddedAgainIsLetGo();
 };
+
+// DECISIONS C96 PT1 (#420): stopped by a person after the pause asked what runs.
+void TestPauseHold::oneAPersonStopsLeavesAPauseOnItsWay()
+{
+    FakeServer server;
+    FakeQbt qbt(server);
+    qbt.torrents.insert(QStringLiteral("aa"), {});
+    qbt.torrents.insert(QStringLiteral("bb"), {});
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    PauseHold hold;
+    hold.setClient(&client);
+    hold.setServer(QStringLiteral("public"));
+    QSignalSpy paused(&hold, &PauseHold::paused);
+    QVERIFY(hold.pause());
+    hold.release(list({"BB"}));
+    QTRY_COMPARE(paused.count(), 1);
+    QCOMPARE(hold.hashes(), list({"aa"}));
+    QCOMPARE(qbt.stops, QList<QStringList>{list({"aa"})});
+    // The next pause takes it as any other.
+    QVERIFY(hold.pause());
+    QTRY_COMPARE(paused.count(), 2);
+    QCOMPARE(hold.hashes(), list({"aa", "bb"}));
+}
+
+// DECISIONS C96 PT2 (#420): the same hash with another time is another torrent.
+void TestPauseHold::oneAddedAgainIsLetGo()
+{
+    FakeServer server;
+    FakeQbt qbt(server);
+    for (const char *hash : {"aa", "bb", "cc"})
+        qbt.torrents.insert(QString::fromLatin1(hash), {});
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    PauseHold hold;
+    hold.setClient(&client);
+    hold.setServer(QStringLiteral("public"));
+    QHash<QString, qint64> added{{QStringLiteral("aa"), 100}, {QStringLiteral("bb"), 200}};
+    QStringList owned;
+    hold.setAddedOn([&added](const QString &hash) { return added.value(hash); });
+    hold.setOwned([&owned]() { return owned; });
+    QSignalSpy paused(&hold, &PauseHold::paused);
+    QVERIFY(hold.pause());
+    QTRY_COMPARE(paused.count(), 1);
+
+    // A list still loading has none of them, or no time for one: all stay held.
+    const QHash<QString, qint64> all = added;
+    added.clear();
+    hold.onSynced();
+    QCOMPARE(hold.count(), 3);
+    added = all;
+    added.insert(QStringLiteral("cc"), 300); // learnt now
+    hold.onSynced();
+    QCOMPARE(hold.count(), 3);
+
+    // After a restart too: bb was added again by someone, cc by omaseed, which starts it.
+    PauseHold after;
+    after.setClient(&client);
+    after.setStore(hold.store());
+    after.setServer(QStringLiteral("public"));
+    after.setAddedOn([&added](const QString &hash) { return added.value(hash); });
+    after.setOwned([&owned]() { return owned; });
+    owned = list({"cc"});
+    added.insert(QStringLiteral("bb"), 201);
+    added.insert(QStringLiteral("cc"), 301);
+    after.onSynced();
+    QCOMPARE(after.hashes(), list({"aa", "cc"}));
+    owned.clear();
+    after.onSynced();
+    QCOMPARE(after.hashes(), list({"aa", "cc"}));
+}
 
 // DECISIONS C88 PE1: a torrent under a check of omaseed's (qBittorrent lists it as running) is
 // held, without the stop that would cut its check, and the resume leaves its start to the check.

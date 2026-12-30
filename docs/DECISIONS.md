@@ -5274,7 +5274,7 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     disks unseen for that moment made the check forget what it had found, or left the files of a torrent already
     removed. A torrent whose folder has no name here by then has its files in "omaseed couldn't delete these files".
 
-## C96 — v0.31.1: what v0.31.0 left (#422; the fixes ruled 2026-12-30, their details assumed)
+## C96 — v0.31.1: what v0.31.0 left (#422, #420; the fixes ruled 2026-12-30, their details assumed)
 
 - **TR1** (completes C93 CN4, for Transmission). Names that chase each other (2 to 1, 3 to 2) are sent to a Transmission
   by an import only where this machine sees the files under their first ones. Files that already have the new
@@ -5291,3 +5291,9 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   footer says so, and the burst and its end are as they were.
   - More minutes for a burst in force still move only its end (C67 WT2 a) and read nothing.
   - An end still on its way when burst is picked again never takes the new burst's record with it.
+- **PT1** (#420; completes C36 M10, C88 RU 3). A torrent a person or an agent stops by name leaves the pause that
+  holds it, and one still on its way: the resume doesn't start it.
+- **PT2** (#420; completes C36 M10). A held torrent that was removed and added again isn't the one that was
+  held: the resume leaves it as it is. Told by when the server says it was added, kept with the hold,
+  after a restart too. One missing from a list is still held, since a server that starts lists its
+  torrents a few at a time. One omaseed itself adds again keeps its hold (C88 RU 4).
