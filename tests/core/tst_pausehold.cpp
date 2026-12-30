@@ -130,6 +130,7 @@ private Q_SLOTS:
     void whatOmaseedStoppedIsHeldButLeftToItsOwner();
     void oneKnownToBeStoppedIsNotHeld();
     void oneAPersonStopsLeavesAPauseOnItsWay();
+    void oneAPersonStopsLeavesAResumeOnItsWay();
     void oneAddedAgainIsLetGo();
 };
 
@@ -155,6 +156,36 @@ void TestPauseHold::oneAPersonStopsLeavesAPauseOnItsWay()
     QVERIFY(hold.pause());
     QTRY_COMPARE(paused.count(), 2);
     QCOMPARE(hold.hashes(), list({"aa", "bb"}));
+}
+
+// The same, once the resume has sent the others' start.
+void TestPauseHold::oneAPersonStopsLeavesAResumeOnItsWay()
+{
+    FakeServer server;
+    FakeQbt qbt(server);
+    qbt.torrents.insert(QStringLiteral("aa"), {});
+    qbt.torrents.insert(QStringLiteral("bb"), {false, true});
+    qbt.torrents.insert(QStringLiteral("cc"), {false, true});
+    QbtEngine client;
+    client.setBaseUrl(server.url());
+    PauseHold hold;
+    hold.setClient(&client);
+    hold.setServer(QStringLiteral("public"));
+    QSignalSpy paused(&hold, &PauseHold::paused);
+    QSignalSpy resumed(&hold, &PauseHold::resumed);
+    QVERIFY(hold.pause());
+    QTRY_COMPARE(paused.count(), 1);
+    connect(&hold, &PauseHold::starting, this, [&hold](const QStringList &hashes) {
+        if (hashes == list({"aa"}))
+            hold.release(list({"BB"}));
+    });
+    QVERIFY(hold.resume());
+    QTRY_COMPARE(resumed.count(), 1);
+    QCOMPARE(resumed.at(0).at(0).toInt(), 2);
+    QCOMPARE(qbt.starts, QList<QStringList>{list({"aa"})});
+    QCOMPARE(qbt.forceStarts, QList<QStringList>{list({"cc"})});
+    QVERIFY(qbt.torrents.value(QStringLiteral("bb")).stopped);
+    QVERIFY(!hold.held());
 }
 
 // DECISIONS C96 PT2 (#420): the same hash with another time is another torrent.

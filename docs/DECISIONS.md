@@ -5296,7 +5296,8 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   - More minutes for a burst in force still move only its end (C67 WT2 a) and read nothing.
   - An end still on its way when burst is picked again never takes the new burst's record with it.
 - **PT1** (#420; completes C36 M10, C88 RU 3). A torrent a person or an agent stops by name leaves the pause that
-  holds it, and one still on its way: the resume doesn't start it.
+  holds it, and one still on its way: the resume doesn't start it. Nor does a resume already on its way, for the
+  force-started ones, which it sends after the others' start is answered.
 - **PT2** (#420; completes C36 M10). A held torrent that was removed and added again isn't the one that was
   held: the resume leaves it as it is. Told by when the server says it was added, kept with the hold,
   after a restart too. One missing from a list is still held, since a server that starts lists its

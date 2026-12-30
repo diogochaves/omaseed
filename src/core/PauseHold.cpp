@@ -271,6 +271,7 @@ bool PauseHold::resume()
     if (!m_client || m_server.isEmpty() || m_busy || !held())
         return false;
     m_busy = true;
+    m_released.clear();
     Q_EMIT changed();
     askStopped(m_server);
     return true;
@@ -334,10 +335,13 @@ void PauseHold::resumeListed(const QString &server, const QStringList &stopped)
 }
 
 void PauseHold::startForced(const QString &server,
-                            const QStringList &forced,
+                            const QStringList &listed,
                             int started,
                             int skipped)
 {
+    // Stopped by a person while the others' start was on its way.
+    QStringList forced = listed;
+    forced.removeIf([this](const QString &hash) { return m_released.contains(hash); });
     const auto done = [this, server, started, skipped, count = int(forced.size())]() {
         setEntry(server, Entry());
         finish();

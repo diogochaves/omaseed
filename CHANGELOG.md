@@ -17,7 +17,7 @@ before it will tag a release.
 - Picking burst again after the alternative limits were changed somewhere else (qBittorrent's Web UI, another app)
   lost those limits. omaseed now reads them first, and puts them back when the burst ends. (#422)
 - Resume Torrents started a torrent you had stopped yourself during the pause, and one you had removed and
-  added again stopped. Both now stay stopped. (#420)
+  added again stopped. Both now stay stopped, also when you stop one while the resume is on its way. (#420)
 - "Free the space…" started its torrent again even when you pressed Pause Torrents or stopped it meanwhile. It now
   waits for the resume, or stays stopped. (#420)
 - On Transmission, a move could start a torrent for a moment during Pause Torrents. It now waits for the resume. (#420)

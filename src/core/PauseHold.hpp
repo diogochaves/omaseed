@@ -29,10 +29,10 @@
 // known to be stopped under what it reads (setStopped: qBittorrent lists a stopped torrent as
 // running while it is checked) isn't held.
 //
-// One a person stops leaves the hold (release()). So does one that was removed and added again
-// (DECISIONS C96 PT2): the hold keeps when each was added to the server, and the same hash with
-// another time is another torrent, unless whoever owns it did that. One missing from a list isn't
-// taken as removed: a server that starts lists its torrents a few at a time.
+// One a person stops, or starts by name, leaves the hold (release()). So does one that was removed
+// and added again (DECISIONS C96 PT2): the hold keeps when each was added to the server, and the
+// same hash with another time is another torrent, unless whoever owns it did that. One missing from
+// a list isn't taken as removed: a server that starts lists its torrents a few at a time.
 //
 // Per server: the store keeps `{ "<server id>": { "hashes": [...], "forced": [...],
 // "added": { "<hash>": <seconds> } } }`; App
@@ -96,8 +96,8 @@ public:
     }
     /// The current server's list came in: a held torrent added again since is let go.
     void onSynced();
-    /// They are to stay stopped: the current server's hold forgets them, and a pause on its way
-    /// doesn't take them.
+    /// They are to stay stopped, or were started by name: the current server's hold forgets them,
+    /// a pause on its way doesn't take them, and a resume doesn't start those it has yet to send.
     void release(const QStringList &hashes);
 
     bool held() const { return count() > 0; }
@@ -149,7 +149,7 @@ private:
     void pauseListed(const QString &server, const QList<RunningTorrent> &running);
     void askStopped(const QString &server);
     void resumeListed(const QString &server, const QStringList &stopped);
-    void startForced(const QString &server, const QStringList &forced, int started, int skipped);
+    void startForced(const QString &server, const QStringList &listed, int started, int skipped);
     void resumeFailed(const ApiError &error);
 
     QPointer<EngineClient> m_client;
@@ -158,7 +158,7 @@ private:
     std::function<QStringList()> m_owned;
     std::function<bool(const QString &)> m_stopped;
     std::function<qint64(const QString &)> m_addedOn;
-    QSet<QString> m_released; ///< since the pause on its way began
+    QSet<QString> m_released; ///< since the pause or resume on its way began
     bool m_busy = false;
     int m_settleMs = 0;
     /// Since this hold's last stop was answered, and on which server.
