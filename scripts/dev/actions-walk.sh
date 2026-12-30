@@ -568,7 +568,7 @@ disk_walk() {
     expect_text "the ? sheet's F (F13)" "In the files tab: free the space, or add it again"
     keys Escape
 
-    step "shift+f goes straight to the confirm" "shift+f: no sheet, the add-again confirm at once (F13): Add b44-hybrid again?, 2 skipped files are deleted (16.0 MB), what it loses, and one dim line: Nothing else frees them: this torrent is hybrid, and pieces of them were downloaded. why? opens the longer words. l, enter: with no sheet's plan in hand it plans first (F16), then removes it keeping its files, deletes c.bin and d.bin, adds it back with the same selection, category and tag, and starts it."
+    step "shift+f goes straight to the confirm" "shift+f: no sheet, the add-again confirm at once (F13): Add b44-hybrid again?, 2 skipped files are deleted (16.0 MB), what it loses, and one dim line: Nothing else frees them: this torrent is hybrid, and pieces of them were downloaded. why? opens the longer words. l, enter: with no sheet's plan in hand it plans first (F16), then removes it keeping its files, deletes c.bin and d.bin, adds it back stopped with the same selection, category and tag, rechecks it, and starts it once that reads 100 % (C93 CN7)."
     keys shift+f
     expect_text "the confirm asks first" "Add b44-hybrid again?"
     expect_read "the confirm names the size" "It is removed from qBittorrent keeping its files, 2 skipped" "files are deleted (16"
@@ -628,7 +628,7 @@ disk_walk() {
     expect_disk "c.bin is still there" -f "$TORRENTS_DIR/b44-v2/c.bin"
     expect "nothing rechecked: it seeds, 100 %" "$D_V2" "t['state'] in $SEEDING and t['progress'] == 1"
 
-    step "Add it again, v2-only" "The band's Add it again…: the same confirm; l, enter: it plans first (F16), removes it keeping its files, deletes c.bin, adds it back from its own .torrent with the same selection, and starts it. Checked from scratch with c.bin gone, it reads 100 % (C29: adding it again is sound on v2)."
+    step "Add it again, v2-only" "The band's Add it again…: the same confirm; l, enter: it plans first (F16), removes it keeping its files, deletes c.bin, adds it back stopped from its own .torrent with the same selection, rechecks it, and starts it once that reads 100 % (C93 CN7). Checked from scratch with c.bin gone, it does (C29: adding it again is sound on v2)."
     click_text "Add it again…"
     expect_text "the confirm asks first" "Add b44-v2 again?"
     keys l Return

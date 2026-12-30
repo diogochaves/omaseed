@@ -19,7 +19,8 @@
 # added back from the Agents row's sheet; --plan dry runs (a refused line: 5, its text indented;
 # both lines would ask) and a real plan, one ask with a torrent unticked (Done: 2 of 3 · 1
 # rechecking; the journal's plan line and a line per torrent, #304); a copy already there
-# (C61, #330): do move's dry run lists it in copies[] with what it deletes, the ask says so,
+# (C61, #330): while omaseed hasn't seen the playground's torrents its source would stay (C85 RC1);
+# seen once, do move's dry run lists it in copies[] with what it deletes, the ask says so,
 # allowed it is pointed there and 100 % on the daemon, and --keep-source keeps its source; a
 # plan's move line on a copy there: one ask, its group "Use the copies in TO · 1", run as the
 # dry run said (#330's C2); help
@@ -338,6 +339,11 @@ allow_ask() {
 said() { grep -qF "$2" "$ANSWERS/$1.err" || { echo "  ($1.err: $(head -c 300 "$ANSWERS/$1.err"))" >&2; return 1; }; }
 # cursor_on NAME: the jump palette puts the cursor on NAME (its story in the details pane).
 cursor_on() { omabox keys -b "$BOX" --window "$MAIN" ctrl+k -t "$1" Return >/dev/null; sleep 1.5; }
+# switch_to ID: the Status interface's switch to the server ID.
+switch_to() {
+    omabox run -b "$BOX" -- busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed \
+        io.github.diogochaves.omaseed.Status SwitchServer s "$1" | grep true >/dev/null
+}
 # logged TEXT: omaseed's own output in the box has TEXT (the journal line, C45 V18).
 logged() { omabox log -b "$BOX" run 2>/dev/null | grep -F "$1" >/dev/null || { echo "  (no \"$1\" in omaseed's log)" >&2; return 1; }; }
 # main_has TEXT [SECONDS [SHOT]]: until the main window's tree has TEXT (the ask's window has
@@ -708,13 +714,34 @@ both_complete() {
     tr_until 30 "$TD" 't and t["percent_done"] == 1' && tr_until 30 "$TE" 't and t["percent_done"] == 1'
 }
 check "$TD_NAME and $TE_NAME complete where they are" both_complete
-word copy-dry "do" move "${TD:0:8}" --to "$TW/there" --dry-run --json
+# C85 RC1 (#400): the playground is saved too, on this machine, and wasn't opened yet: it may use
+# the source's files, so they would stay. Its list kept, nothing there has them.
+word copy-dry-unsure "do" move "${TD:0:8}" --to "$TW/there" --dry-run --json
+check "do move --dry-run, the playground never opened: $TD_NAME's source would stay, and why" \
+    answered 0 copy-dry-unsure.json \
+    ".keepSource == true and .copies[0].hash == \"$TD\" and .copies[0].deletes == {\"files\": 0, \"bytes\": 0}
+     and (.outcome | contains(\"playground may use these files too: open it once, and omaseed knows\"))"
+check "Status.SwitchServer playground" switch_to playground
+# playground_listed: its list is kept, the file lists of torrents with no folder of their own too.
+playground_listed() {
+    for _ in $(seq 1 120); do
+        jq -e '(.there + .here | length) > 0 and ([.rootless[] | has("files")] | all)' \
+            "$home/.config/omaseed/libraries/playground.json" >/dev/null 2>&1 && return 0
+        sleep 0.5
+    done
+    echo "  (waited 60s: no whole libraries/playground.json)" >&2
+    return 1
+}
+check "opened once, omaseed keeps where its torrents have their files" playground_listed
+check "Status.SwitchServer transmission" switch_to transmission
+check "back on Transmission, its $DAEMON_COUNT torrents in" until_answer 60 status-back \
+    ".server.id == \"transmission\" and .server.reachable == true and .questions.all == $DAEMON_COUNT" status --json
 check "do move --dry-run: copies[] names $TD_NAME, its 1 file deleted from $TW/in once it checks" \
-    answered 0 copy-dry.json \
+    until_answer 30 copy-dry \
     ".would == \"ask\" and .keepSource == false and (.copies | length) == 1
      and .copies[0].hash == \"$TD\" and .copies[0].from == \"$TW/in\" and .copies[0].files == 1
      and .copies[0].deletes == {\"files\": 1, \"bytes\": 51200} and .copies[0].keeps == []
-     and (.skipped | length) == 0"
+     and (.skipped | length) == 0" "do" move "${TD:0:8}" --to "$TW/there" --dry-run --json
 asking copy "do" move "${TD:0:8}" --to "$TW/there" --json
 check "do move: the ask opens" ask_open
 # ask_has TEXT: until the ask's tree has TEXT (--find matches a text whole; the tree's text view
@@ -815,11 +842,7 @@ check "help agents --for gemini: the policy file's rules with the address" gemin
 
 # ---- 2. onto the playground, and a torrent in error ---------------------------------------
 echo "2. switched to the playground; $BROKEN breaks"
-switched() {
-    omabox run -b "$BOX" -- busctl --user call io.github.diogochaves.omaseed /io/github/diogochaves/omaseed \
-        io.github.diogochaves.omaseed.Status SwitchServer s playground | grep true >/dev/null
-}
-check "Status.SwitchServer playground" switched
+check "Status.SwitchServer playground" switch_to playground
 check "status: on the playground, reachable" until_answer 60 status2 \
     '.server.id == "playground" and .server.reachable == true and .server.engine == "qbittorrent"' status --json
 check "errors answers past first-sync" until_answer 60 errors0 '.error == null' errors --json

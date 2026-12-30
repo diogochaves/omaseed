@@ -392,7 +392,7 @@ saved_agent() {
 check "Reads on by default" "$(saved_agent reads on)" on
 check "Fixes off by default" "$(saved_agent fixes off)" off
 show_setting "Agents · Fixes" "agents fixes"
-step "Agents, Fixes under the cursor" "General: the Agents row's sentence 'Agents can read your library through omaseed's commands. They can't change anything.'; under the Skill line, a hairline and four lines: Reads (on lit), Fixes (off lit, the line outlined), Moves and Remove (off lit, allow struck and faint)."
+step "Agents, Fixes under the cursor" "General: the Agents row's sentence 'Agents can read your library through omaseed's commands. They can't change anything.'; under the Skill line, a hairline and six lines: Reads (on lit), Fixes (off lit, the line outlined; under it 'retry, start-here, recheck, reannounce, pause, resume, dismiss, locate, stop, start, the queue's order'), Moves, Remove, Delete and Queueing (off lit, allow struck and faint)."
 keys Return Return
 check "Fixes allow saved" "$(saved_agent fixes off)" allow
 step "Agents, Fixes allow" "Fixes: allow lit; the sentence now 'Agents can read your library and do what the lines below allow. Deleting files, renaming and settings stay yours.'"
