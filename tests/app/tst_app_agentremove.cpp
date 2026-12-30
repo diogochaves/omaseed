@@ -8,6 +8,7 @@
 
 #include "core/GlobalState.hpp"
 #include "core/LocateCheck.hpp"
+#include "core/PauseHold.hpp"
 #include "core/RemovedKeep.hpp"
 #include "core/Server.hpp"
 #include "core/ServerStore.hpp"
@@ -36,6 +37,7 @@
 #include <QUrlQuery>
 
 #include <chrono>
+#include <functional>
 #include <memory>
 
 using fakehttp::FakeServer;
@@ -83,6 +85,15 @@ struct Qbt
     QHash<QString, Item> removed; ///< what torrents/delete took, for an add to bring back
     QStringList deleteFiles;      ///< each torrents/delete's deleteFiles
     QByteArray lastAdd;
+    /// The list whole once and then in part, and torrents/info by its filter: what a check and a
+    /// start afterwards go by (CheckedStart).
+    bool asQbittorrent = false;
+    QSet<QString> told;
+
+    static bool isStopped(const Item &item)
+    {
+        return item.state.startsWith(QLatin1String("stopped"));
+    }
 
     QJsonObject info(const QString &hash, const Item &item) const
     {
@@ -123,7 +134,7 @@ struct Qbt
             QJsonObject torrents;
             for (auto it = items.cbegin(); it != items.cend(); ++it)
                 torrents.insert(it.key(), info(it.key(), it.value()));
-            const QJsonObject body{
+            QJsonObject body{
                 {QStringLiteral("rid"), 1},
                 {QStringLiteral("full_update"), true},
                 {QStringLiteral("server_state"),
@@ -131,6 +142,18 @@ struct Qbt
                              {QStringLiteral("free_space_on_disk"),
                               QStorageInfo(localSavePath).bytesAvailable()}}},
                 {QStringLiteral("torrents"), torrents}};
+            if (asQbittorrent) {
+                const QStringList now = items.keys();
+                QJsonArray gone;
+                for (const QString &hash : std::as_const(told))
+                    if (!now.contains(hash))
+                        gone.append(hash);
+                told = QSet<QString>(now.cbegin(), now.cend());
+                if (!target.contains("rid=0")) {
+                    body.insert(QStringLiteral("full_update"), false);
+                    body.insert(QStringLiteral("torrents_removed"), gone);
+                }
+            }
             return httpResponse(200, "OK", QJsonDocument(body).toJson(QJsonDocument::Compact));
         }
         if (target.startsWith("/api/v2/torrents/info")) {
@@ -138,7 +161,9 @@ struct Qbt
                                          .split(QLatin1Char('|'), Qt::SkipEmptyParts);
             QJsonArray out;
             for (auto it = items.cbegin(); it != items.cend(); ++it)
-                if (only.isEmpty() || only.contains(it.key()))
+                if ((only.isEmpty() || only.contains(it.key())) &&
+                    !(asQbittorrent && target.contains("filter=stopped") && !isStopped(*it)) &&
+                    !(asQbittorrent && target.contains("filter=running") && isStopped(*it)))
                     out.append(info(it.key(), it.value()));
             return httpResponse(200, "OK", QJsonDocument(out).toJson(QJsonDocument::Compact));
         }
@@ -314,6 +339,8 @@ private slots:
     void addBackAddsItStoppedWhereItWas();
     void addAgainThatFailsIsAddedBack();
     void addedAgainItStartsOnceItsFilesAreRead();
+    void addedAgainItRunsOnlyIfItRan_data();
+    void addedAgainItRunsOnlyIfItRan();
     void crossSeededPairRemovesOne();
     void aFileOfItsOwnBesideASharerIsRefused();
     void unseenCrossSeedGoesByThePaths();
@@ -817,26 +844,10 @@ void TestAppAgentRemove::addedAgainItStartsOnceItsFilesAreRead()
     m_qbt.items[kSingle].state = QStringLiteral("stalledUP");
     m_qbt.items[kSingle].files = {{renamed, 50000}};
     QList<double> startedAt;
-    QSet<QString> told;
+    m_qbt.asQbittorrent = true;
     m_server->setHandler([&](const Recorded &request, int) {
         const QUrlQuery form(QString::fromUtf8(request.body));
-        QByteArray answer = m_qbt.answer(request);
-        if (request.target.startsWith("/api/v2/sync/maindata")) {
-            const QStringList now = m_qbt.items.keys();
-            QJsonArray gone;
-            for (const QString &hash : std::as_const(told)) {
-                if (!now.contains(hash))
-                    gone.append(hash);
-            }
-            told = QSet<QString>(now.cbegin(), now.cend());
-            if (!request.target.contains("rid=0")) {
-                QJsonObject body =
-                    QJsonDocument::fromJson(answer.mid(answer.indexOf("\r\n\r\n") + 4)).object();
-                body.insert(QStringLiteral("full_update"), false);
-                body.insert(QStringLiteral("torrents_removed"), gone);
-                answer = httpResponse(200, "OK", QJsonDocument(body).toJson());
-            }
-        }
+        const QByteArray answer = m_qbt.answer(request);
         if (!m_qbt.items.contains(kSingle))
             return answer;
         Item &item = m_qbt.items[kSingle];
@@ -868,6 +879,96 @@ void TestAppAgentRemove::addedAgainItStartsOnceItsFilesAreRead()
     QTRY_COMPARE_WITH_TIMEOUT(startedAt.size(), 1, 8000);
     QCOMPARE(startedAt, QList<double>{1});
     QCOMPARE(sent("/api/v2/torrents/recheck"), 1);
+    m_app->engine()->stop();
+}
+
+void TestAppAgentRemove::addedAgainItRunsOnlyIfItRan_data()
+{
+    QTest::addColumn<QString>("before");
+    QTest::addColumn<QString>("hold"); // Pause Torrents: "" none, else when it is resumed
+    QTest::addColumn<bool>("runs");
+    QTest::newRow("in error, stopped by a person before") << "stopped" << "" << false;
+    QTest::newRow("in error, running before") << "running" << "" << true;
+    QTest::newRow("held by a pause") << "running" << "after" << true;
+    QTest::newRow("held by a pause, resumed while it is away") << "running" << "away" << true;
+    QTest::newRow("stopped by a person, a pause held") << "stopped" << "after" << false;
+}
+
+// C88 RU: a recheck or an error hides from qBittorrent that a person stopped it, and a pause's stop
+// isn't a person's. It runs again only if it ran, once its files are read and no pause holds it.
+void TestAppAgentRemove::addedAgainItRunsOnlyIfItRan()
+{
+    QFETCH(const QString, before);
+    QFETCH(const QString, hold);
+    QFETCH(const bool, runs);
+    m_qbt.items.remove(kPack);
+    m_qbt.items[kSingle].files = {{QStringLiteral("Single.bin"), 50000}};
+    m_qbt.items[kSingle].state =
+        before == u"stopped" ? QStringLiteral("stoppedUP") : QStringLiteral("stalledUP");
+    m_qbt.asQbittorrent = true;
+    QList<double> startedAt;
+    std::function<void()> onAway;
+    m_server->setHandler([&](const Recorded &request, int) {
+        const QByteArray answer = m_qbt.answer(request);
+        if (request.target.startsWith("/api/v2/torrents/delete") && onAway)
+            onAway();
+        if (!m_qbt.items.contains(kSingle))
+            return answer;
+        Item &item = m_qbt.items[kSingle];
+        if (request.target.startsWith("/api/v2/torrents/add")) {
+            item.progress = 0;
+        } else if (request.target.startsWith("/api/v2/torrents/stop")) {
+            item.state = QStringLiteral("stoppedUP");
+        } else if (request.target.startsWith("/api/v2/torrents/recheck")) {
+            item.state = QStringLiteral("checkingDL");
+            QTimer::singleShot(400, m_server.get(), [&] {
+                m_qbt.items[kSingle].progress = 1;
+                m_qbt.items[kSingle].state = QStringLiteral("stoppedUP");
+            });
+        } else if (request.target.startsWith("/api/v2/torrents/start")) {
+            startedAt << item.progress;
+            item.state = QStringLiteral("stalledUP");
+        }
+        return answer;
+    });
+    start();
+    omaseed::core::PauseHold *pause = m_app->pauseHold();
+    const auto phase = [this] {
+        return m_app->engine()->torrents()->torrent(kSingle).status.phase;
+    };
+    using omaseed::core::TorrentPhase;
+    QTRY_VERIFY_WITH_TIMEOUT((before == u"stopped") == (phase() == TorrentPhase::Stopped), 5000);
+    if (!hold.isEmpty()) {
+        QSignalSpy paused(pause, &omaseed::core::PauseHold::paused);
+        QVERIFY(pause->pause());
+        QTRY_COMPARE_WITH_TIMEOUT(paused.count(), 1, 5000);
+        QCOMPARE(pause->held(), runs);
+        QTRY_VERIFY_WITH_TIMEOUT(phase() == TorrentPhase::Stopped, 5000);
+    } else {
+        m_qbt.items[kSingle].state = QStringLiteral("error"); // as a recheck left it
+        QTRY_VERIFY_WITH_TIMEOUT(phase() == TorrentPhase::Errored, 5000);
+    }
+    if (hold == QLatin1String("away"))
+        onAway = [pause] { QTimer::singleShot(0, pause, [pause] { pause->resume(); }); };
+    QSignalSpy again(m_app.get(), &App::torrentAddedAgain);
+    m_app->addTorrentAgain(kSingle, false);
+    QTRY_COMPARE_WITH_TIMEOUT(again.count(), 1, 8000);
+    const QVariantMap outcome = again.constFirst().constFirst().toMap();
+    QVERIFY2(outcome.value(QStringLiteral("ok")).toBool(),
+             qPrintable(outcome.value(QStringLiteral("error")).toString()));
+    if (hold == QLatin1String("after") && runs) {
+        QTRY_COMPARE_WITH_TIMEOUT(m_qbt.items.value(kSingle).progress, 1.0, 8000);
+        QTest::qWait(500);
+        QCOMPARE(startedAt, QList<double>()); // the pause holds it
+        QVERIFY(pause->resume());
+    }
+    if (runs) {
+        QTRY_COMPARE_WITH_TIMEOUT(startedAt.size(), 1, 8000);
+        QCOMPARE(startedAt, QList<double>{1});
+    } else {
+        QTest::qWait(1500);
+        QCOMPARE(startedAt, QList<double>());
+    }
     m_app->engine()->stop();
 }
 

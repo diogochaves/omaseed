@@ -2996,6 +2996,15 @@ private:
                        const QString &hash,
                        const QString &name,
                        const QMap<int, QString> &leftovers);
+    /// The same once it is known whether it ran (C88 RU 1).
+    void runAddAgain(omaseed::core::QbtEngine *engine,
+                     const QString &hash,
+                     const QString &name,
+                     const QMap<int, QString> &leftovers,
+                     const omaseed::core::SyncEngine::Ran &ran);
+    void addAgainFailed(const QString &hash, const QString &name, const QString &error);
+    /// The torrent startAddAgain() has in hand, if it ran: a Pause and a resume leave it alone.
+    QStringList m_addingAgain;
     /// #180: the file list just came in; while the Files tab shows, reads the disk again if
     /// m_skippedAfterRefresh asks, or if its priorities are not m_skippedPriorities.
     void readSkippedIfDue();

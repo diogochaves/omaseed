@@ -5194,7 +5194,11 @@ A pack whose files were renamed 01 to 02 and 02 to 03 comes back with them on di
   with renamed files that was whole is added without one, by an import and by an add again, and doesn't get
   it back after: it matters only for a file ticked later, which is then downloaded in the save path. Setting it
   again would move the files of one whose check reads short. One not whole keeps it only if its files are there.
-- **CN7** (completes CN5, C88 RU). An add again never starts a torrent itself. Once the server lists its files
+- **CN7** (completes CN5, C88 RU). An add again never starts a torrent itself. Whether it ran is asked before it is
+  removed (`askWhichRan`, RU 1), as qBittorrent hides a stop under an error or a check: stopped by a person, it
+  stays so; held by Pause Torrents, it ran, and neither that pause's end nor a new one touches it until it is
+  back. Not known, it is checked, stays stopped, and that is said. One taken for its check's progress
+  never fills in what it lacks. Once the server lists its files
   under their names, `CheckedStart` rechecks it and starts it, renamed or not: whole before, at 100 %, else
   "Checked 93 % in FOLDER · stays stopped"; downloading before, whatever the check reads. So a Pause Torrents
   holds it, and a quit or a switch leaves it to be taken up there. The kept way back goes once that is written

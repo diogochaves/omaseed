@@ -86,6 +86,8 @@ before it will tag a release.
   - Quitting omaseed, or switching servers, during a recheck after a move left the torrent stopped.
   - A torrent removed during its check, and added again stopped, could be started.
   - When the server refused to start one again, nothing was said.
+  - "Add it again" started a torrent you had stopped, if an error or a check hid that it was. One held by Pause
+    Torrents stayed stopped for good, or a Resume Torrents in the middle started it before its files were read.
 - On qBittorrent, "download the rest there" on a torrent in error stayed at "checking" for good. It is now
   checked there and runs again. A move that uses a copy already there checks such a torrent too, and leaves
   it stopped. One that had passed its check and was in error when omaseed came back is checked too, and runs

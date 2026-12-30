@@ -355,7 +355,8 @@ void AddAgainJob::restore()
                 });
         });
     }
-    if (r.started()) {
+    const bool stoppedSince = !m_input.stopped && !r.started();
+    if (m_input.ran.value_or(true) && !stoppedSince) {
         steps->append([this, hash](std::function<void()> go) {
             // Misnamed, it would download that file again.
             if (!m_misnamed && m_input.startOnceRead) {

@@ -44,7 +44,9 @@ void App::setupCheckedStart()
     m_checkedStart->setStore(StateFile::readSection(QStringLiteral("checkedStart")));
     m_checkedStart->setPauseHold(m_pauseHold);
     m_pauseHold->setOwned([this]() {
-        return m_checkedStart->starting() + (m_move ? m_move->stoppedToRun() : QStringList());
+        // One being added again is started once it is back and read, never by a resume.
+        return m_checkedStart->starting() + (m_move ? m_move->stoppedToRun() : QStringList()) +
+               m_addingAgain;
     });
     m_pauseHold->setStopped([this](const QString &hash) {
         return m_engine->torrents()->stoppedUnder(hash).value_or(false);
@@ -322,6 +324,8 @@ bool App::locate(const QStringList &hashes, const QString &path, const AgentAct 
 void App::staysStopped(const QStringList &hashes)
 {
     m_checkedStart->drop(hashes);
+    for (const QString &hash : hashes)
+        m_addingAgain.removeAll(hash);
     m_checkedStart->leave(m_move->noteStopped(hashes));
     // #409: a link stopped for its names, by the look under way or one that was cut off.
     if (m_delugeLinksFinisher)

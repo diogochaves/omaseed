@@ -627,6 +627,7 @@ bool App::configureFromEnvironment()
 void App::beginServerSession()
 {
     leaveLibrary(); // while its list and its moves are still the ones on show
+    m_addingAgain.clear();
     m_sessions.next();
     m_agentAsk->withdraw();
     // An import sheet's plan is for that server (#385). A run, or a read for the sheet, still on

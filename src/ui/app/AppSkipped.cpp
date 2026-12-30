@@ -4,6 +4,7 @@
 // the end of App.hpp.
 #include "ui/app/App.hpp"
 
+#include "core/CheckReading.hpp"
 #include "core/CheckedStart.hpp"
 #include "core/Format.hpp"
 #include "core/LandingFiles.hpp"
@@ -453,20 +454,46 @@ void App::addTorrentAgain(const QString &hash, bool freeLeftovers)
                          startAddAgain(engine, hash, name, plan.leftovers());
                          return;
                      }
-                     m_skippedStep.clear();
-                     Q_EMIT skippedOnDiskChanged();
-                     Q_EMIT torrentAddedAgain({{QStringLiteral("hash"), hash},
-                                               {QStringLiteral("ok"), false},
-                                               {QStringLiteral("error"), error},
-                                               {QStringLiteral("name"), name},
-                                               {QStringLiteral("deleted"), 0}});
+                     addAgainFailed(hash, name, error);
                  });
+}
+
+void App::addAgainFailed(const QString &hash, const QString &name, const QString &error)
+{
+    m_skippedStep.clear();
+    Q_EMIT skippedOnDiskChanged();
+    Q_EMIT torrentAddedAgain({{QStringLiteral("hash"), hash},
+                              {QStringLiteral("ok"), false},
+                              {QStringLiteral("error"), error},
+                              {QStringLiteral("name"), name},
+                              {QStringLiteral("deleted"), 0}});
 }
 
 void App::startAddAgain(QbtEngine *engine,
                         const QString &hash,
                         const QString &name,
                         const QMap<int, QString> &leftovers)
+{
+    m_skippedStep = QStringLiteral("reading");
+    Q_EMIT skippedOnDiskChanged();
+    askWhichRan({hash},
+                [this, engine, hash, name, leftovers, session = m_sessions.current()](
+                    const Result<SyncEngine::Ran> &ran) {
+                    if (session.over())
+                        addAgainFailed(
+                            hash, name, tr("the server was switched, so nothing was removed"));
+                    else if (ran.isError())
+                        addAgainFailed(hash, name, actionFailureText(ran.error()));
+                    else
+                        runAddAgain(engine, hash, name, leftovers, ran.value());
+                });
+}
+
+void App::runAddAgain(QbtEngine *engine,
+                      const QString &hash,
+                      const QString &name,
+                      const QMap<int, QString> &leftovers,
+                      const SyncEngine::Ran &ran)
 {
     AddAgainJob::Input input;
     input.hash = hash;
@@ -478,9 +505,25 @@ void App::startAddAgain(QbtEngine *engine,
     input.localPathFor = [this](const QString &path) { return m_freeSpace.localPathFor(path); };
     // C88 RU: whole before, it isn't to download over files that read short now.
     const Torrent was = m_engine->torrents()->torrent(hash);
-    const bool fills = was.progress < 1 && CheckedStart::wasDownloading(was);
-    input.startOnceRead = [this, fills](const QString &added) {
-        m_checkedStart->add({added}, QString(), true, fills);
+    // A check's own progress says nothing of what it had.
+    const bool runs = ran.ran.contains(hash);
+    const bool fills = runs && (CheckReading::checking(was.status.phase)
+                                    ? !was.completionOn.isValid()
+                                    : was.progress < 1 && CheckedStart::wasDownloading(was));
+    input.ran = ran.of(hash);
+    input.stopped = ran.stopped.contains(hash);
+    if (runs)
+        m_addingAgain = QStringList{hash};
+    const bool ours = m_checkedStart->stoppedRunning(hash);
+    input.startOnceRead = [this, hash, runs, fills](const QString &added) {
+        // Stopped by the person meanwhile (staysStopped), it is only checked.
+        const bool stopped = runs && !m_addingAgain.contains(hash);
+        m_checkedStart->add({added},
+                            QString(),
+                            stopped ? std::optional(false)
+                            : runs  ? std::optional(true)
+                                    : std::nullopt,
+                            fills && !stopped);
         m_checkedStart->go({added});
     };
     // What a program opened since the plan stays (C17 D3).
@@ -490,15 +533,30 @@ void App::startAddAgain(QbtEngine *engine,
         return QFile::remove(path);
     };
     auto *job = new AddAgainJob(engine, this);
-    connect(job, &AddAgainJob::step, this, [this](const QString &what) {
+    connect(job, &AddAgainJob::step, this, [this, hash](const QString &what) {
+        if (what == QLatin1String("removing"))
+            m_checkedStart->forget({hash});
         m_skippedStep = what;
         Q_EMIT skippedOnDiskChanged();
     });
     connect(job,
             &AddAgainJob::finished,
             this,
-            [this, job, hash, name](const AddAgainJob::Outcome &outcome) {
+            [this, job, hash, name, ours, fills, session = m_sessions.current()](
+                const AddAgainJob::Outcome &outcome) {
                 job->deleteLater();
+                m_addingAgain.clear();
+                if (!session.over() && !outcome.ok) {
+                    if (!outcome.hash.isEmpty()) {
+                        // Back with a name refused: a resume isn't to start it either.
+                        m_checkedStart->leave({outcome.hash});
+                    } else if (outcome.keptId.isEmpty() && ours &&
+                               !m_checkedStart->stoppedRunning(hash)) {
+                        // Never removed, and what was to start it has let go of it meanwhile.
+                        m_checkedStart->add({hash}, QString(), true, fills);
+                        m_checkedStart->go({hash});
+                    }
+                }
                 m_skippedStep.clear();
                 Q_EMIT torrentAddedAgain(
                     {{QStringLiteral("hash"), outcome.hash.isEmpty() ? hash : outcome.hash},
@@ -523,8 +581,6 @@ void App::startAddAgain(QbtEngine *engine,
                 m_skippedAfterRefresh = m_filesTabActive;
                 m_details->refreshNow();
             });
-    m_skippedStep = QStringLiteral("reading");
-    Q_EMIT skippedOnDiskChanged();
     job->start(input);
 }
 

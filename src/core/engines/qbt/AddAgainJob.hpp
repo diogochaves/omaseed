@@ -5,7 +5,7 @@
 // torrent_inconsistent_hashes on a hybrid already in it (board 28; docs/44 §2 F2, DECISIONS
 // C17 D3, #118): remove the torrent keeping its files, delete the leftovers, add the same
 // .torrent (torrents/export) stopped with its save path, layout, category, tags, limits, file
-// names and priorities, then start it if it was started. Its ratio, seeding time and added date
+// names and priorities, then start it if it ran. Its ratio, seeding time and added date
 // are lost; the sheet says so before it runs.
 //
 // The start is App's CheckedStart's (`startOnceRead`; DECISIONS C88 RU, C93 CN6): qBittorrent looks
@@ -42,6 +42,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace omaseed::core {
 
@@ -66,8 +67,14 @@ public:
         };
         /// A server path as this machine sees it, "" when it doesn't (#410).
         std::function<QString(const QString &)> localPathFor;
-        /// Rechecks the torrent and starts it once its files are read. Without one it is left
-        /// stopped.
+        /// Whether it ran before all this (SyncEngine::askRan, C88 RU 1), asked before it goes: an
+        /// error or a check hides a person's stop from the server. Nothing when that isn't known.
+        std::optional<bool> ran = true;
+        /// The server listed it as stopped by then, by omaseed's own stop if it ran (a Pause). One
+        /// it lists so only as it is removed was stopped since, by a person.
+        bool stopped = false;
+        /// Rechecks the torrent and starts it once its files are read, if it ran. Without one, or
+        /// for one a person had stopped, it is left stopped.
         std::function<void(const QString &hash)> startOnceRead;
         int pollMs = 500;
         int waitMs = 30000;

@@ -98,6 +98,9 @@ public:
     void drop(const QStringList &hashes);
     /// A move's job stopped them and they may run again: they start now, or once the hold is gone.
     void startAgain(const QStringList &hashes);
+    /// "Add it again" takes them off the server: what waited here was the torrent there. A Pause
+    /// that holds them still does.
+    void forget(const QStringList &hashes) { remove(hashes); }
     /// They aren't to be started, waiting here or not: a resume doesn't start them either.
     void leave(const QStringList &hashes);
     /// A move's job stopped `hash`, which stays so: ended() says it, its check having read
