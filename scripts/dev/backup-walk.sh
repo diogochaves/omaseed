@@ -666,7 +666,7 @@ PY
     omabox wait -b "$BOX" --timeout 10s window --gone "Import torrents into transmission" >/dev/null 2>&1 || true
     expect_text "the sheet is for the Transmission" "Import 6 torrents into transmission"
     expect_text "the red line counts 2 (XC1)" "2 can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a name"
-    expect_text "the padding line, with its size (XC2 b)" "2 are hybrids of several files: Transmission counts their padding, which qBittorrent never writes. omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes"
+    expect_text "the padding line, with its size (XC2 b)" "2 have padding between their files: Transmission counts it, and qBittorrent never writes it. omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes"
     expect_text "the no-top-folder line (XC4)" "1 is saved without its top folder: Transmission keeps one, so it stays stopped"
     expect_text "the .part line counts Half Done (C64 PN1)" "1 will stay short of 100 %: Transmission names its unfinished files .part, and qBittorrent would then no longer find them"
     if omabox tree -b "$BOX" --window omaseed --find 'keep their names [checked]' >/dev/null 2>&1; then
@@ -676,7 +676,7 @@ PY
     fi
     expect_text "the plan leaves the two out" "left out, see below"
     expect_text "the import count is down by 2" "import 4"
-    shot "Import 6 torrents into transmission, From box's export … · qBittorrent 5.x: new 4, left out 2; can't be kept on Transmission: × 2 can't be added (red), ! 2 are hybrids of several files … omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes, ! 1 is saved without its top folder (yellow), ! 1 will stay short of 100 %: Transmission names their unfinished files .part … with the switch keep their names, on (yellow); import 4." sheet
+    shot "Import 6 torrents into transmission, From box's export … · qBittorrent 5.x: new 4, left out 2; can't be kept on Transmission: × 2 can't be added (red), ! 2 have padding between their files … omaseed writes it beside their files (zeros, $(hy_kb "$total"), sparse) so their check passes, ! 1 is saved without its top folder (yellow), ! 1 will stay short of 100 %: Transmission names their unfinished files .part … with the switch keep their names, on (yellow); import 4." sheet
     keys Return
     # shellcheck disable=SC2329 # wait_for calls it
     tr_settled() {
@@ -690,12 +690,12 @@ sys.exit(0 if len(ours) == 4 and not busy and len(seeding) == 1 else 1)' "$three
     wait_for "the daemon has the four, checked, the padded one seeding" 120 tr_settled
     expect_text "the result: 4 imported" "Imported into transmission: 4 torrents." 60
     expect_text "the result names the two not sent" "2 weren't sent: Transmission can't add them (v2-only or a hybrid whose padding repeats a name):"
-    expect_text "the padded one, with its padding's size" "1 hybrid got its padding written (zeros, $(hy_kb "$size"), sparse): Hybrid Three."
-    expect_text "the held one, stopped short" "1 hybrid stays stopped short of 100 %: its padding isn't on disk. Start it to fetch it from peers: Hybrid Held."
+    expect_text "the padded one, with its padding's size" "1 torrent got its padding written (zeros, $(hy_kb "$size"), sparse): Hybrid Three."
+    expect_text "the held one, stopped short" "1 torrent stays stopped short of 100 %: its padding isn't on disk. Start it to fetch it from peers: Hybrid Held."
     expect_text "the flat one" "1 is saved without its top folder: Transmission keeps one, so it stays stopped: Flat Pack."
     expect_text "the .part setting was off and is on again (C64 PN3)" "Add .part to unfinished files was off during the import and is on again: 2 short of 100 % keep their files' names."
     not_shown "nothing reads as Not done" "Not done"
-    shot "The note under the rows: Imported into transmission: 4 torrents. After the check: 1 started, 3 left stopped. 2 weren't sent … 1 hybrid got its padding written … 1 hybrid stays stopped short of 100 % … 1 is saved without its top folder … Add .part to unfinished files was off during the import and is on again …" note
+    shot "The note under the rows: Imported into transmission: 4 torrents. After the check: 1 started, 3 left stopped. 2 weren't sent … 1 torrent got its padding written … 1 torrent stays stopped short of 100 % … 1 is saved without its top folder … Add .part to unfinished files was off during the import and is on again …" note
 
     step "Check on the daemon and on disk" "Every torrent as Transmission lists it; Add .part to unfinished files on again; the pad files written sparse; no file named .part; the data unchanged."
     trpc torrent_get '{"fields":["hash_string","name","percent_done","left_until_done","status"]}' >"$work/daemon.json"
@@ -775,7 +775,7 @@ PY
     expect_text "the sheet is for the Deluge" "Import 6 torrents into deluge"
     expect_text "all six go" "import 6"
     not_shown "no can't-be-added line on a Deluge" "can't be added"
-    not_shown "no padding line on a Deluge" "hybrids of several files"
+    not_shown "no padding line on a Deluge" "padding between"
     not_shown "no top-folder line on a Deluge" "top folder: "
     not_shown "no .part line on a Deluge" "will stay short of 100 %"
     shot "Import 6 torrents into deluge, From box's export … · qBittorrent 5.x: new 6; none of board 73's lines; import 6." sheet

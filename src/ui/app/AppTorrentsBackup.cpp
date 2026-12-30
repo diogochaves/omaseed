@@ -158,9 +158,9 @@ QVariantList lossLines(EngineKind from, EngineKind to, const QList<LibraryCrossi
             // C62 XC2 b: said before the import, with what is written.
             add(QCoreApplication::translate(
                     "App",
-                    "%n are hybrids of several files: %1 counts their padding, which %2 never "
-                    "writes. omaseed writes it beside their files (zeros, %3, sparse) so their "
-                    "check passes",
+                    "%n have padding between their files: %1 counts it, and %2 never writes it. "
+                    "omaseed writes it beside their files (zeros, %3, sparse) so their check "
+                    "passes",
                     nullptr,
                     n)
                     .arg(engine, source, Format::size(loss.bytes)));
@@ -168,8 +168,8 @@ QVariantList lossLines(EngineKind from, EngineKind to, const QList<LibraryCrossi
         case LibraryCrossing::LossKind::HybridShort:
             add(QCoreApplication::translate(
                     "App",
-                    "%n are hybrids of several files: %1 counts their padding, which %2 never "
-                    "writes. They stay stopped short of 100 %; started, they fetch it from peers",
+                    "%n have padding between their files: %1 counts it, and %2 never writes it. "
+                    "They stay stopped short of 100 %; started, they fetch it from peers",
                     nullptr,
                     n)
                     .arg(engine, source));
@@ -1114,6 +1114,15 @@ QVariantMap App::torrentsImportInfo()
             {QStringLiteral("title"), tr("Import %n torrents into %1", nullptr, n).arg(name)},
             {QStringLiteral("sub"), fromText},
             {QStringLiteral("plan"), rows},
+            // #422: the damaged ones the export couldn't put in the file.
+            {QStringLiteral("leftOut"),
+             file.manifest.leftOut > 0
+                 ? QCoreApplication::translate("App",
+                                               "%n torrents aren't in this file: their .torrent "
+                                               "files were damaged when it was made",
+                                               nullptr,
+                                               file.manifest.leftOut)
+                 : QString()},
             {QStringLiteral("paths"), paths},
             {QStringLiteral("created"), created},
             {QStringLiteral("importCount"), plan.count()},
@@ -1247,14 +1256,14 @@ QString App::torrentsImportResult(const TorrentsImport::Outcome &o,
     if (!o.padded.isEmpty())
         say(QCoreApplication::translate(
                 "App",
-                "%n hybrids got their padding written (zeros, %1, sparse): %2.",
+                "%n torrents got their padding written (zeros, %1, sparse): %2.",
                 nullptr,
                 int(o.padded.size()))
                 .arg(Format::size(padBytes), firstNames(o.padded)));
     if (!o.shortHybrids.isEmpty())
         say(QCoreApplication::translate(
                 "App",
-                "%n hybrids stay stopped short of 100 %: their padding isn't on disk. Start them "
+                "%n torrents stay stopped short of 100 %: their padding isn't on disk. Start them "
                 "to fetch it from peers: %1.",
                 nullptr,
                 int(o.shortHybrids.size()))

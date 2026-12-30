@@ -204,6 +204,7 @@ private Q_SLOTS:
     void aTransmissionsOwnFileIsNoCrossing();
     void linksAreFinishedCalmlyAndAfterAConnect();
     void sheetCountsHybrids();
+    void sheetSaysWhatTheFileLeftOut();
     void sheetRecountsOnRows();
     void resultNamesCantAdd();
     void firstRowSkipsUnusedDefault();
@@ -256,6 +257,7 @@ private:
     QHash<QString, Held> m_held;
     QStringList m_order;
     QString m_freeLocal;   ///< free_space answered from this folder's drive; "" the fixture's
+    int m_leftOut = 0;     ///< the file's manifest's
     QString m_defaultSave; ///< the file's default save path; "" the first record's
     int m_checks = 1;      ///< polls a torrent shows as checking after its add or torrent_verify
     bool m_refusePartial = false; ///< session_set of rename_partial_files answers an error
@@ -409,6 +411,7 @@ QString TestAppTransmissionImport::writeBytes(const QList<TorrentRecord> &record
                             ? QStringLiteral("/data")
                             : records.constFirst().savePath;
     manifest.count = int(records.size());
+    manifest.leftOut = m_leftOut;
     const QString path = m_home->filePath(QStringLiteral("attic.omaseed-torrents"));
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly))
@@ -713,8 +716,8 @@ void TestAppTransmissionImport::sheetCountsHybrids()
     QCOMPARE(texts(info.value(QStringLiteral("losses"))),
              QStringList({QStringLiteral("2 can't be added: Transmission reads no v2-only "
                                          "torrent, nor a hybrid whose padding repeats a name"),
-                          QStringLiteral("1 is a hybrid of several files: Transmission counts "
-                                         "its padding, which qBittorrent never writes. omaseed "
+                          QStringLiteral("1 has padding between its files: Transmission counts "
+                                         "it, and qBittorrent never writes it. omaseed "
                                          "writes it beside its files (zeros, %1, sparse) so its "
                                          "check passes")
                               .arg(pads),
@@ -730,7 +733,29 @@ void TestAppTransmissionImport::sheetCountsHybrids()
     }
     QCOMPARE(left.value(QStringLiteral("label")).toString(), QStringLiteral("left out, see below"));
     QCOMPARE(left.value(QStringLiteral("count")).toInt(), 2);
+    QCOMPARE(info.value(QStringLiteral("leftOut")).toString(), QString());
     app.engine()->stop();
+}
+
+// #422: how many damaged torrents the file left out, as its manifest counts them.
+void TestAppTransmissionImport::sheetSaysWhatTheFileLeftOut()
+{
+    const auto said = [this](int count) {
+        App app;
+        m_leftOut = count;
+        const QString path = hybridsFile(app, m_home->filePath(QStringLiteral("srv")));
+        m_leftOut = 0;
+        const QString line = read(app, path).value(QStringLiteral("leftOut")).toString();
+        app.engine()->stop();
+        return line;
+    };
+    QCOMPARE(said(1),
+             QStringLiteral("1 torrent isn't in this file: its .torrent file was damaged when it "
+                            "was made"));
+    QCOMPARE(
+        said(3),
+        QStringLiteral("3 torrents aren't in this file: their .torrent files were damaged when "
+                       "it was made"));
 }
 
 // #349: the padding is written only where omaseed sees the folder, so a row sending the
@@ -747,8 +772,8 @@ void TestAppTransmissionImport::sheetRecountsOnRows()
                                         {QStringLiteral("to"), to}}};
     };
     const QString shortLine =
-        QStringLiteral("1 is a hybrid of several files: Transmission counts its padding, which "
-                       "qBittorrent never writes. It stays stopped short of 100 %; started, it "
+        QStringLiteral("1 has padding between its files: Transmission counts it, and "
+                       "qBittorrent never writes it. It stays stopped short of 100 %; started, it "
                        "fetches it from peers");
     QStringList lines = texts(app.torrentsImportLosses(row(QStringLiteral("/elsewhere"))));
     QCOMPARE(lines.size(), 4);
@@ -780,7 +805,7 @@ void TestAppTransmissionImport::resultNamesCantAdd()
                  "2 weren't sent: Transmission can't add them (v2-only or a hybrid whose "
                  "padding repeats a name): dup, v2.")),
              qPrintable(text));
-    QVERIFY2(text.contains(QStringLiteral("1 hybrid got its padding written (zeros, %1, sparse): "
+    QVERIFY2(text.contains(QStringLiteral("1 torrent got its padding written (zeros, %1, sparse): "
                                           "hy.")
                                .arg(Format::size(12768 + 15536 + 11920))),
              qPrintable(text));

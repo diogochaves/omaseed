@@ -74,6 +74,17 @@ TestCase {
 
     // D7 a: the prefilled row says where it came from; an edit is the sheet's at once, and the
     // "!" line follows it.
+    // #422: the damaged torrents the file left out; nothing when there were none.
+    function test_what_the_file_left_out_is_said() {
+        const sheet = createTemporaryObject(sheetComponent, testCase);
+        sheet.openFor(info());
+        verify(!findChild(sheet, "importLeftOut").visible);
+        const line = "2 torrents aren't in this file: their .torrent files were damaged when it was made";
+        sheet.openFor(Object.assign(info(), { "leftOut": line }));
+        verify(findChild(sheet, "importLeftOut").visible);
+        compare(findChild(sheet, "importLeftOut").text, line);
+    }
+
     function test_path_rows_follow_edits() {
         const sheet = createTemporaryObject(sheetComponent, testCase);
         sheet.openFor(info());
@@ -395,7 +406,7 @@ TestCase {
             "lossesFor": list => {
                 const seen = list.some(r => r.to.startsWith("/srv"));
                 return [{ "text": "2 can't be added: Transmission reads no v2-only torrent, nor a hybrid whose padding repeats a name", "mark": "red" },
-                        { "text": seen ? "1 is a hybrid of several files: … omaseed writes it beside its files" : "1 is a hybrid of several files: … It stays stopped short of 100 %", "mark": "yellow" }];
+                        { "text": seen ? "1 has padding between its files: … omaseed writes it beside its files" : "1 has padding between its files: … It stays stopped short of 100 %", "mark": "yellow" }];
             }
         });
         const map = crossingInfo();
@@ -473,7 +484,7 @@ TestCase {
         const sheet = createTemporaryObject(sheetComponent, testCase);
         const map = crossingInfo();
         map.kept = "";
-        map.losses = [{ "text": "1 is a hybrid of several files: It stays stopped short of 100 %", "mark": "yellow" }, "9 have an idle limit"];
+        map.losses = [{ "text": "1 has padding between its files: It stays stopped short of 100 %", "mark": "yellow" }, "9 have an idle limit"];
         sheet.openFor(map);
         tryVerify(() => findChild(sheet, "lossRow-1") !== null);
         verify(!findChild(findChild(sheet, "lossRow-0"), "keepNamesSwitch").visible);

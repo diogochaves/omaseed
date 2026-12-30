@@ -116,18 +116,18 @@
     </message>
     <message numerus="yes">
         <location line="+11"/>
-        <source>%n are hybrids of several files: %1 counts their padding, which %2 never writes. omaseed writes it beside their files (zeros, %3, sparse) so their check passes</source>
+        <source>%n have padding between their files: %1 counts it, and %2 never writes it. omaseed writes it beside their files (zeros, %3, sparse) so their check passes</source>
         <translation>
-            <numerusform>%n is a hybrid of several files: %1 counts its padding, which %2 never writes. omaseed writes it beside its files (zeros, %3, sparse) so its check passes</numerusform>
-            <numerusform>%n are hybrids of several files: %1 counts their padding, which %2 never writes. omaseed writes it beside their files (zeros, %3, sparse) so their check passes</numerusform>
+            <numerusform>%n has padding between its files: %1 counts it, and %2 never writes it. omaseed writes it beside its files (zeros, %3, sparse) so its check passes</numerusform>
+            <numerusform>%n have padding between their files: %1 counts it, and %2 never writes it. omaseed writes it beside their files (zeros, %3, sparse) so their check passes</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+10"/>
-        <source>%n are hybrids of several files: %1 counts their padding, which %2 never writes. They stay stopped short of 100 %; started, they fetch it from peers</source>
+        <source>%n have padding between their files: %1 counts it, and %2 never writes it. They stay stopped short of 100 %; started, they fetch it from peers</source>
         <translation>
-            <numerusform>%n is a hybrid of several files: %1 counts its padding, which %2 never writes. It stays stopped short of 100 %; started, it fetches it from peers</numerusform>
-            <numerusform>%n are hybrids of several files: %1 counts their padding, which %2 never writes. They stay stopped short of 100 %; started, they fetch it from peers</numerusform>
+            <numerusform>%n has padding between its files: %1 counts it, and %2 never writes it. It stays stopped short of 100 %; started, it fetches it from peers</numerusform>
+            <numerusform>%n have padding between their files: %1 counts it, and %2 never writes it. They stay stopped short of 100 %; started, they fetch it from peers</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -187,6 +187,14 @@
         </translation>
     </message>
     <message numerus="yes">
+        <location line="+515"/>
+        <source>%n torrents aren&apos;t in this file: their .torrent files were damaged when it was made</source>
+        <translation>
+            <numerusform>%n torrent isn&apos;t in this file: its .torrent file was damaged when it was made</numerusform>
+            <numerusform>%n torrents aren&apos;t in this file: their .torrent files were damaged when it was made</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <location line="+129"/>
         <source>%n weren&apos;t sent: Transmission can&apos;t add them (v2-only or a hybrid whose padding repeats a name): %1.</source>
         <translation>
@@ -196,18 +204,18 @@
     </message>
     <message numerus="yes">
         <location line="+8"/>
-        <source>%n hybrids got their padding written (zeros, %1, sparse): %2.</source>
+        <source>%n torrents got their padding written (zeros, %1, sparse): %2.</source>
         <translation>
-            <numerusform>%n hybrid got its padding written (zeros, %1, sparse): %2.</numerusform>
-            <numerusform>%n hybrids got their padding written (zeros, %1, sparse): %2.</numerusform>
+            <numerusform>%n torrent got its padding written (zeros, %1, sparse): %2.</numerusform>
+            <numerusform>%n torrents got their padding written (zeros, %1, sparse): %2.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+7"/>
-        <source>%n hybrids stay stopped short of 100 %: their padding isn&apos;t on disk. Start them to fetch it from peers: %1.</source>
+        <source>%n torrents stay stopped short of 100 %: their padding isn&apos;t on disk. Start them to fetch it from peers: %1.</source>
         <translation>
-            <numerusform>%n hybrid stays stopped short of 100 %: its padding isn&apos;t on disk. Start it to fetch it from peers: %1.</numerusform>
-            <numerusform>%n hybrids stay stopped short of 100 %: their padding isn&apos;t on disk. Start them to fetch it from peers: %1.</numerusform>
+            <numerusform>%n torrent stays stopped short of 100 %: its padding isn&apos;t on disk. Start it to fetch it from peers: %1.</numerusform>
+            <numerusform>%n torrents stay stopped short of 100 %: their padding isn&apos;t on disk. Start them to fetch it from peers: %1.</numerusform>
         </translation>
     </message>
     <message numerus="yes">

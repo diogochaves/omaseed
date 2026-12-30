@@ -12,7 +12,8 @@ import Omaseed.Kit
 // The plan: new (added), already here by the same hash (skipped, D8 a), magnets without
 // metadata (added as links), and those an earlier run left unfinished. Under "save paths" the
 // "from → to" rows (D7 a), prefilled from the path maps omaseed has, "+ another" for more, and
-// a "!" line counting the paths no row covers. Under "then", D6 a's choice: check the files and
+// a "!" line counting the paths no row covers. A "!" line under the plan says how many damaged
+// torrents the file left out (`info.leftOut`, #422). Under "then", D6 a's choice: check the files and
 // start the complete ones, or leave them stopped. A "+" line says which categories and tags are
 // created first.
 //
@@ -230,6 +231,31 @@ Sheet {
                 objectName: "planSize"
                 text: planRow.modelData.sizeText
             }
+        }
+    }
+
+    // #422: the torrents the export left out, damaged.
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: Theme.space(8)
+        visible: (sheet.info.leftOut ?? "").length > 0
+
+        Label {
+            Layout.alignment: Qt.AlignTop
+            color: Theme.yellow
+            size: "small"
+            text: "!"
+        }
+
+        Label {
+            Accessible.name: text
+            Accessible.role: Accessible.StaticText
+            Layout.fillWidth: true
+            dim: true
+            objectName: "importLeftOut"
+            size: "small"
+            text: sheet.info.leftOut ?? ""
+            wrapMode: Text.WordWrap
         }
     }
 

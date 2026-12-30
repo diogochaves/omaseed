@@ -5322,6 +5322,8 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     of the plan, before or after it, points a torrent at its files.
   - Assumed: one whose whole copy is still in its old folder is pointed there, and the copy the other uses stays (C61 FT6).
   - Still not refused: two moves back of a plan that would land on one file (C88 LM1).
+- **LO1** (#422; ruled 2026-12-30; completes C85 RC6). The import sheet says how many damaged torrents the export left out,
+  as the file's manifest counts them: a "!" line under the plan, none when there were none.
 - **RT1** (#425; assumed; completes docs/32 F2). For up to one refresh after a rename (1.5 s as it comes) qBittorrent still
   has the file's old place, and a change of file priorities then has it rename the file again. That one fails, "File
   exists", and the log names the file by its new name (`scripts/dev/research/425-renamed-twice`). A failed rename
@@ -5336,3 +5338,5 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     than the torrent has, takes nothing off.
   - The job's own look at the room does the same once those before it went. Its "N of M" still counts each torrent's
     own size, and so do a folder's figures in the rail.
+- **WD1** (#427; assumed; amends C62 XC2's words). The padding lines of an import into Transmission say "have padding between their
+  files", since a v1 torrent can have it too.

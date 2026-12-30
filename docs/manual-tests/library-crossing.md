@@ -75,19 +75,19 @@ Each: what to do, then what you should see. Note OK, or what you saw instead.
    Settings › Transmission › Backup › **import…**, the file from step 1. The plan's "to import"
    count leaves out two, with a dim "left out, see below" row. Under "can't be kept on
    Transmission", in this order: a red line "2 can't be added: Transmission reads no v2-only
-   torrent, nor a hybrid whose padding repeats a name"; a yellow "1 is a hybrid of several files:
-   Transmission counts its padding, which qBittorrent never writes. omaseed writes it beside its
+   torrent, nor a hybrid whose padding repeats a name"; a yellow "1 has padding between its
+   files: Transmission counts it, and qBittorrent never writes it. omaseed writes it beside its
    files (zeros, N KB, sparse) so its check passes"; a yellow "1 is saved without its top folder:
    Transmission keeps one, so it stays stopped"; then the names and settings left behind (the
    category and tag become labels). Judge: does the order read by weight, and is the red one
    plainly the worst?
 3. **The short line, without importing.** On the same sheet, change the save-path row's "to" to
-   a folder the box can't see (`/nowhere`). The padding line becomes "1 is a hybrid of several
+   a folder the box can't see (`/nowhere`). The padding line becomes "1 has padding between its
    files: … It stays stopped short of 100 %; started, it fetches it from peers" (the wording may
    differ in number). Put the row back as it was: the padding line returns. Judge: is the
    difference between the two lines clear?
 4. **Import, and the result.** Import. The note under the rows names, by name and never as "Not
-   done": the 2 that weren't sent (Hybrid Twins, V2 Only), "1 hybrid got its padding written
+   done": the 2 that weren't sent (Hybrid Twins, V2 Only), "1 torrent got its padding written
    (zeros, N KB, sparse): Hybrid Three.", and Flat Pack as saved without its top folder. In the
    table: Plain One and Hybrid Three at 100 % and seeding, with labels films (and kept), Flat
    Pack stopped, the other two absent. `ls -a ~/Torrents/"Hybrid Three"/.pad` shows the padding
