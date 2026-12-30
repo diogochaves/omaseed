@@ -18,6 +18,8 @@ before it will tag a release.
   torrent as soon as its details arrive, renames its files only if nothing was downloaded yet, and
   starts it again after its check. Otherwise the files keep their names, and the strip says so. If another
   file already had the new name, which omaseed can see, the torrent stays stopped instead of downloading over it.
+- An imported link found whole on a Deluge started even while everything was paused with "Pause Torrents". It now
+  waits for the pause to end.
 - On Transmission, when omaseed can't see the server's disks, an agent's question to move torrents
   now says that a file already at the destination may be replaced, as the window's sheet does.
 - A server whose default drive is full no longer holds back a move that waits its turn, the loose

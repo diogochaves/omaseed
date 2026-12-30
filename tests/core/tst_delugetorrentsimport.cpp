@@ -196,6 +196,8 @@ private Q_SLOTS:
     void aLinkStoppedForItsNamesStartsAfterAQuit();
     void aLinkThePersonStopsMeanwhileStaysStopped_data();
     void aLinkThePersonStopsMeanwhileStaysStopped();
+    void aLinkIsStartedByWhoeverHoldsAPause_data();
+    void aLinkIsStartedByWhoeverHoldsAPause();
     void aLinkOverAnothersFileStaysStopped_data();
     void aLinkOverAnothersFileStaysStopped();
     void aFinishedLinkNeverWantsASkippedFileAgain();
@@ -1393,6 +1395,30 @@ void TestDelugeTorrentsImport::aLinkThePersonStopsMeanwhileStaysStopped()
     }
     QVERIFY(!methodsFor(kLinkHash).contains(QLatin1String("core.resume_torrents")));
     QVERIFY(m_held.value(kLinkHash).paused);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestDelugeTorrentsImport::aLinkIsStartedByWhoeverHoldsAPause_data()
+{
+    QTest::addColumn<bool>("ran");
+    QTest::newRow("stopped for its names") << true;
+    QTest::newRow("found stopped, and whole") << false;
+}
+
+// A Pause Torrents may hold: the start is CheckedStart's, never this run's own (C88 RU 4).
+void TestDelugeTorrentsImport::aLinkIsStartedByWhoeverHoldsAPause()
+{
+    QFETCH(bool, ran);
+    Import::Options o = runningLink();
+    m_held[kLinkHash].paused = !ran;
+    m_held[kLinkHash].complete = true;
+    QStringList again;
+    o.startAgain = [&](const QString &hash) { again.append(hash); };
+    const Import::Outcome outcome = finishLinks(o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(again, QStringList{kLinkHash});
+    QVERIFY(!methodsFor(kLinkHash).contains(QLatin1String("core.resume_torrents")));
+    QCOMPARE(outcome.started, 1);
     QVERIFY(!QFile::exists(o.journalPath));
 }
 

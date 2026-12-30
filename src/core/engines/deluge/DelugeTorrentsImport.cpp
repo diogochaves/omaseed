@@ -1377,7 +1377,8 @@ void DelugeTorrentsImport::poll()
                 // "Complete ones start", if they were started (DECISIONS C9, C40 X6).
                 if (complete && tracked.started && !tracked.keepStopped &&
                     !m_stops.contains(hash)) {
-                    toStart.append(hash); // the journal has it until its start is answered
+                    // The journal has it until its start is answered.
+                    (tracked.link && m_options.startAgain ? again : toStart).append(hash);
                 } else if (m_resumed.contains(hash) &&
                            text(t, "state") != QLatin1String("Paused")) {
                     // #393: Deluge runs a torrent to check it, and one restarted meanwhile no
