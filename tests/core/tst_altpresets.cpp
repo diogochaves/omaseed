@@ -797,7 +797,8 @@ void TestAltPresets::eachLimitChosenElsewhereStaysByItself()
         QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
         QCOMPARE(at.dl(), 300 * 1024);
         QCOMPARE(at.up(), 90 * 1024);
-        QCOMPARE(at.presets.turtleUp(), 90 * 1024);
+        // Read again after the end, as in the test above.
+        QTRY_COMPARE(at.presets.turtleUp(), 90 * 1024);
     }
     Stand at;
     at.burst(1);
