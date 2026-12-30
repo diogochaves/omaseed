@@ -4884,6 +4884,9 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
     would read as a person's.
   - A person's limits are the turtle from then on: an end sent again (BU1) and a pick's notice go by them. One typed in
     omaseed once the end is on its way still wins (BU1); one typed earlier in the burst doesn't.
+  - Each of the two limits is judged by itself (after a review, 2026-12-29): one still burst's goes back to the
+    turtle's, the other stays and is the turtle's from then on. Taken as a pair, a new download limit
+    left burst's upload one as the person's turtle.
   - A set that can't be read keeps the end owed, nothing written. A pick of off or turtle then fails and says so.
   - The start, visit and edit checks (BU5) are as they were: there the mode isn't touched.
 - **RC5** (#414; amends C70 SS2). A new name alone doesn't end a server's session. An address, login, engine or

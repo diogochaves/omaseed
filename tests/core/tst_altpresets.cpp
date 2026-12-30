@@ -51,6 +51,7 @@ private slots:
     void anEditedServersSetIsLookedAtAgain();
     void aSetChosenElsewhereDuringABurstStays_data();
     void aSetChosenElsewhereDuringABurstStays();
+    void eachLimitChosenElsewhereStaysByItself();
     void aChosenSetStaysWhileItsEndIsOwed();
     void theBurstsOwnSetIsKnownHoweverItGotThere();
     void anEndThatCantReadTheSetIsOwed();
@@ -727,7 +728,7 @@ void TestAltPresets::aSetChosenElsewhereDuringABurstStays_data()
 }
 
 // #411, C85 RC4: the alternative limits changed elsewhere (qBittorrent's Web UI) while a burst
-// ran are a person's choice: its end leaves them and only sets the mode.
+// ran are a person's choice: its end leaves them. The one nobody changed goes back to the turtle's.
 void TestAltPresets::aSetChosenElsewhereDuringABurstStays()
 {
     QFETCH(const QString, end);
@@ -743,16 +744,40 @@ void TestAltPresets::aSetChosenElsewhereDuringABurstStays()
     else
         at.now = at.now.addSecs(61 * 60);
     QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
-    QCOMPARE(at.posts, QStringList{QStringLiteral("transfer/setSpeedLimitsMode")});
     QCOMPARE(at.dl(), 900 * 1024);
-    QCOMPARE(at.up(), AltPresets::kDefaultBurstUp);
+    QCOMPARE(at.up(), 50 * 1024);
     QCOMPARE(at.on, on);
     // The turtle is theirs from now on, and a pick's notice says so.
     QTRY_COMPARE(at.presets.turtleDl(), 900 * 1024);
     if (end == QLatin1String("turtle")) {
         QCOMPARE(landed.count(), 1);
         QCOMPARE(landed.at(0).at(1).toLongLong(), 900 * 1024);
+        QCOMPARE(landed.at(0).at(2).toLongLong(), 50 * 1024);
     }
+}
+
+void TestAltPresets::eachLimitChosenElsewhereStaysByItself()
+{
+    {
+        Stand at;
+        at.burst(1);
+        at.set.insert(QStringLiteral("alt_up_limit"), 90 * 1024);
+        at.now = at.now.addSecs(61);
+        QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+        QCOMPARE(at.dl(), 300 * 1024);
+        QCOMPARE(at.up(), 90 * 1024);
+        QCOMPARE(at.presets.turtleUp(), 90 * 1024);
+    }
+    Stand at;
+    at.burst(1);
+    at.set.insert(QStringLiteral("alt_dl_limit"), 900 * 1024);
+    at.set.insert(QStringLiteral("alt_up_limit"), 90 * 1024);
+    at.now = at.now.addSecs(61);
+    QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
+    // Both are theirs: nothing to write but the mode.
+    QCOMPARE(at.posts, QStringList{QStringLiteral("transfer/setSpeedLimitsMode")});
+    QCOMPARE(at.dl(), 900 * 1024);
+    QCOMPARE(at.up(), 90 * 1024);
 }
 
 // The mode refused then: the end is owed (C76 BU1), and what is sent again is never the old
@@ -773,7 +798,7 @@ void TestAltPresets::aChosenSetStaysWhileItsEndIsOwed()
         at.refused.clear();
         QTRY_VERIFY_WITH_TIMEOUT(!at.presets.burstOn(), 3000);
         QCOMPARE(at.dl(), (typed ? 700 : 900) * 1024);
-        QCOMPARE(at.up(), AltPresets::kDefaultBurstUp);
+        QCOMPARE(at.up(), 50 * 1024);
         QVERIFY(!at.on);
     }
 }

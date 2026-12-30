@@ -392,19 +392,20 @@ void AltPresets::setMode(bool on, std::function<void(const ApiError &)> done)
     });
 }
 
-bool AltPresets::isOurs(qint64 dl, qint64 up) const
+std::pair<bool, bool> AltPresets::areOurs(qint64 dl, qint64 up) const
 {
-    const auto same = [dl, up](qint64 ourDl, qint64 ourUp) {
-        return sameLimit(dl, ourDl) && sameLimit(up, ourUp);
-    };
     const QJsonObject run = running();
-    return same(run.value(QStringLiteral("dl")).toInteger(),
-                run.value(QStringLiteral("up")).toInteger()) ||
-           same(run.value(QStringLiteral("turtleDl")).toInteger(),
-                run.value(QStringLiteral("turtleUp")).toInteger()) ||
-           std::any_of(m_ours.cbegin(), m_ours.cend(), [same](const auto &set) {
-               return same(set.first, set.second);
-           });
+    auto sets = m_ours;
+    sets.append(
+        {run.value(QStringLiteral("dl")).toInteger(), run.value(QStringLiteral("up")).toInteger()});
+    sets.append({run.value(QStringLiteral("turtleDl")).toInteger(),
+                 run.value(QStringLiteral("turtleUp")).toInteger()});
+    std::pair<bool, bool> ours;
+    for (const auto &[ourDl, ourUp] : std::as_const(sets)) {
+        ours.first = ours.first || sameLimit(dl, ourDl);
+        ours.second = ours.second || sameLimit(up, ourUp);
+    }
+    return ours;
 }
 
 void AltPresets::write(const GlobalLimits &set, bool on, std::function<void(const ApiError &)> done)
@@ -655,17 +656,23 @@ void AltPresets::finishBurst(bool mode, std::function<void(const ApiError &, qin
             const qint64 dl = limitOf(result.value().altDownload.value_or(0));
             const qint64 up = limitOf(result.value().altUpload.value_or(0));
             GlobalLimits set;
-            // C85 RC4: limits this burst didn't write are someone's choice: they stay, the turtle
-            // from here on. Not over one typed here since the end began (C76 BU1).
-            if (!isOurs(dl, up) && running() == before) {
+            // C85 RC4: a limit this burst didn't write is someone's choice: it stays, the turtle's
+            // from here on, and the other goes back. Not over one typed here since the end began
+            // (C76 BU1).
+            const auto [oursDl, oursUp] = areOurs(dl, up);
+            const bool chosen = !(oursDl && oursUp) && running() == before;
+            if (chosen) {
                 QJsonObject e = entry();
                 QJsonObject run = before;
-                run.insert(QStringLiteral("turtleDl"), dl);
-                run.insert(QStringLiteral("turtleUp"), up);
+                if (!oursDl)
+                    run.insert(QStringLiteral("turtleDl"), dl);
+                if (!oursUp)
+                    run.insert(QStringLiteral("turtleUp"), up);
                 e.insert(kRunning, run);
                 m_ours.append({dl, up});
                 setEntry(e);
-            } else {
+            }
+            if (!chosen || oursDl || oursUp) {
                 set.altDownload = turtleDl();
                 set.altUpload = turtleUp();
             }

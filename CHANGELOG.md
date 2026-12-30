@@ -143,8 +143,8 @@ before it will tag a release.
 - Copying the hash of a v2-only torrent on qBittorrent copied it cut short. It now copies the whole v2 hash,
   as the Hash column shows.
 - The alternative speed limits changed somewhere else (qBittorrent's Web UI, another app) while a burst ran were
-  overwritten with the old ones when it ended. omaseed now looks first: limits someone chose meanwhile stay,
-  and only burst's own are put back.
+  overwritten with the old ones when it ended. omaseed now looks first: a limit someone chose meanwhile stays,
+  and one that is still burst's goes back to what it was.
 - One torrent whose `.torrent` came damaged no longer stops a whole torrents export: it is left out and named
   in the result, and the rest is written. On Transmission and Deluge its magnet link goes in, and the result
   names it too.

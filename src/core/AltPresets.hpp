@@ -10,14 +10,13 @@
 // it; the pick fails when it can't be read), writes burst's
 // limits over the set and turns the alternative limits on. When burst ends (picked off or
 // turtle, its time up, omaseed quitting) the set is read first: still burst's, the turtle is
-// written back; anything else someone chose meanwhile, and it stays, the turtle from then on
-// (C85 RC4). The alternative limits then stay on for turtle, go off for off, and follow the
-// schedule otherwise. A burst found
-// running when omaseed starts (it crashed, or quit before the write landed) is ended at its
-// time: at once if that has passed or it had none, else when it comes. A set someone else
-// changed meanwhile (the limits are no longer burst's) is left as it is and forgotten.
-// An end the server didn't take is owed: it is sent again until it lands, every kTickMs while
-// the server answers and as soon as it does again (#395).
+// written back; a limit that is anything else someone chose meanwhile, and it stays, the turtle's
+// from then on (C85 RC4). The alternative limits then stay on for turtle, go off for off, and
+// follow the schedule otherwise. A burst found running when omaseed starts (it crashed, or quit
+// before the write landed) is ended at its time: at once if that has passed or it had none, else
+// when it comes. A set someone else changed meanwhile (the limits are no longer burst's) is left as
+// it is and forgotten. An end the server didn't take is owed: it is sent again until it lands,
+// every kTickMs while the server answers and as soon as it does again (#395).
 //
 // Per server: the presets, the burst's length and the last pick live in `store()` under the
 // server's id; App keeps it in state.json. While a burst runs on a server omaseed has left,
@@ -184,9 +183,9 @@ private:
     /// Writes the set (an empty one: the mode alone) and the mode, then reads the preferences
     /// again; `done` after both, with the first error of the two.
     void write(const GlobalLimits &set, bool on, std::function<void(const ApiError &)> done);
-    /// Whether these limits on the server are this burst's doing: burst's, the turtle, or any it
-    /// wrote on the way (C85 RC4), as an engine rounds them.
-    bool isOurs(qint64 dl, qint64 up) const;
+    /// Whether each of these limits on the server is this burst's doing: burst's, the turtle's, or
+    /// any it wrote on the way (C85 RC4), as an engine rounds them.
+    std::pair<bool, bool> areOurs(qint64 dl, qint64 up) const;
     /// pickFailed(), unless the request was dropped with its server.
     void fail(const QString &kind, const ApiError &error);
     /// Reads the set, writes the turtle over burst's (C85 RC4) and the mode. `done` with the
@@ -215,7 +214,7 @@ private:
     bool m_endSent = false; ///< an end of this burst went out, landed whole or not
     bool m_endOwed = false; ///< endBurst() was asked for this burst
     quint64 m_picks = 0;    ///< picks made: what a write that lands looks at for a newer one
-    /// The sets this burst found, wrote or left as someone else's: what isOurs() knows.
+    /// The sets this burst found, wrote or left as someone else's: what areOurs() knows.
     QList<std::pair<qint64, qint64>> m_ours;
     int m_writes = 0; ///< writes on their way, and an end's read
     int m_tickMs = kTickMs;
