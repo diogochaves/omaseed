@@ -51,7 +51,8 @@ TestCase {
         const row = findChild(sheet, "removedRow-20261121-9c40e7a2");
         verify(row !== null);
         compare(findChild(row, "name").text, "Night Market Field Recordings");
-        compare(findChild(row, "line").text, "was in /data/archive/field · removed today 15:20 · kept until 21 Dec");
+        compare(findChild(row, "where").text, "was in /data/archive/field");
+        compare(findChild(row, "when").text, "removed today 15:20 · kept until 21 Dec");
         verify(!findChild(row, "elsewhere").visible);
         const button = findChild(row, "addBack");
         verify(button.enabled);
@@ -59,6 +60,23 @@ TestCase {
         button.clicked();
         compare(addBackSpy.count, 1);
         compare(addBackSpy.signalArguments[0][0], "20261121-9c40e7a2");
+    }
+
+    // #427: a long path is cut, never when it went.
+    function test_a_long_path_leaves_the_dates_whole() {
+        const kept = entries().slice(0, 1);
+        kept[0].savePath = "/data/archive/" + "a-folder-with-a-long-name/".repeat(5) + "field";
+        const sheet = createTemporaryObject(sheetComponent, testCase, { "entries": kept });
+        sheet.open();
+        const row = findChild(sheet, "removedRow-20261121-9c40e7a2");
+        const where = findChild(row, "where");
+        const when = findChild(row, "when");
+        tryVerify(() => where.truncated);
+        verify(!when.truncated);
+        verify(when.width >= when.implicitWidth);
+        const button = findChild(row, "addBack");
+        verify(when.mapToItem(row, when.width, 0).x <= button.mapToItem(row, 0, 0).x);
+        verify(where.width > where.font.pixelSize * 8);
     }
 
     function test_another_servers_waits_for_it() {

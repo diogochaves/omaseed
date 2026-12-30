@@ -384,7 +384,7 @@ TestCase {
         compare(palette.items.length, 66);
         compare(testCase._headings(palette), []);
         compare(testCase._hints(palette), ["↑↓ move", "enter run", "shift+tab kind", "esc close"]);
-        compare(palette.footerRight, "type to find torrents, servers");
+        compare(palette.footerRight, "type for torrents, servers");
         palette.close();
     }
 
@@ -721,7 +721,13 @@ TestCase {
         const palette = testCase._openWith(testCase._ownTable(), "");
         compare(palette.items.length, 66);
         verify(palette.items.every(row => row.kind === "commands"));
-        compare(palette.footerRight, "type to find settings, servers, torrents");
+        compare(palette.footerRight, "type for settings, servers, torrents");
+        // #427: inside the footer's margin, and `esc` still said.
+        const hints = findChild(palette, "paletteHints");
+        const pinned = findChild(hints, "keyHintPinned");
+        tryVerify(() => pinned.width > 0);
+        verify(pinned.x + pinned.width <= hints.width + 0.5, `${pinned.x + pinned.width} of ${hints.width}`);
+        compare(hints.shownCount, palette.hints.length);
         palette.close();
     }
 

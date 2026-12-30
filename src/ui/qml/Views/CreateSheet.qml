@@ -720,7 +720,7 @@ Sheet {
                     lead = qsTr("last time's trackers");
                 else if (top.length > 0)
                     lead = top.length === 1
-                           ? qsTr("the public tracker most used in your library (%1 torrents)").arg(top[0].count)
+                           ? qsTr("the public tracker most used in your library (%n torrents)", "", top[0].count)
                            : qsTr("the %1 public trackers most used in your library (%2 torrents)").arg(top.length)
                              .arg(top.map(row => row.count).join(qsTr(" and ")));
                 return qsTr("%1 · DHT and peer exchange find peers too · none is fine").arg(lead);

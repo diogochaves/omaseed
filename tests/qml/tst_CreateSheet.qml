@@ -87,6 +87,16 @@ TestCase {
         verify(findChild(sheet, "createTrackersLine").text.indexOf("none is fine") > 0);
     }
 
+    // #427: one torrent is "1 torrent".
+    function test_the_tracker_line_counts_one() {
+        openOn("/mnt/media/share/photo-walks");
+        const line = findChild(sheet, "createTrackersLine");
+        sheet.sheetData = Object.assign({}, sheet.sheetData, { "lastTrackers": [], "publicTrackers": [{ "count": 1 }] });
+        verify(line.text.indexOf("(1 torrent)") > 0, line.text);
+        sheet.sheetData = Object.assign({}, sheet.sheetData, { "publicTrackers": [{ "count": 5 }] });
+        verify(line.text.indexOf("(5 torrents)") > 0, line.text);
+    }
+
     function test_format_and_pieces() {
         openOn("/mnt/media/share/photo-walks");
         sheet._openList("pieces");

@@ -31,6 +31,9 @@ before it will tag a release.
 - Moving torrents that share files counted those files once for each torrent, so a move that fits could be refused for
   no room. They now count once, and the line about the other torrents says they move too when you pick "move
   both". (#426)
+- Four small ones: "(1 torrents)" in the create sheet, "hybrids" for torrents that aren't in the import into
+  Transmission, the commands palette's footer over its right margin, and a long path hiding when a torrent was
+  removed in "Add back". (#427)
 
 ## v0.31.0 — 2026-12-30
 

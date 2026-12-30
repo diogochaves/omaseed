@@ -89,7 +89,7 @@ Sheet {
 
             ColumnLayout {
                 // One line for a screen reader: the name, where it was, when, and until when.
-                Accessible.name: qsTr("%1, %2").arg(keptRow.modelData.name).arg(lineText.text)
+                Accessible.name: qsTr("%1, %2").arg(keptRow.modelData.name).arg([whereText.text, whenText.text].join(" · "))
                 Accessible.role: Accessible.StaticText
                 Layout.fillWidth: true
                 spacing: Theme.space(2)
@@ -102,17 +102,42 @@ Sheet {
                     text: keptRow.modelData.name
                 }
 
-                Label {
-                    id: lineText
-
+                // The path alone is cut when it is long (#427): when it went stays whole.
+                RowLayout {
                     Layout.fillWidth: true
-                    dim: true
-                    elide: Text.ElideMiddle
-                    objectName: "line"
-                    size: "small"
-                    text: [qsTr("was in %1").arg(keptRow.modelData.savePath), qsTr("removed %1").arg(
-                            keptRow.modelData.removed), qsTr("kept until %1").arg(
-                            keptRow.modelData.until)].join(" · ")
+                    spacing: 0
+
+                    Label {
+                        id: whereText
+
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
+                        dim: true
+                        elide: Text.ElideMiddle
+                        objectName: "where"
+                        size: "small"
+                        text: qsTr("was in %1").arg(keptRow.modelData.savePath)
+                    }
+
+                    Label {
+                        dim: true
+                        size: "small"
+                        text: " · "
+                    }
+
+                    Label {
+                        id: whenText
+
+                        dim: true
+                        objectName: "when"
+                        size: "small"
+                        text: [qsTr("removed %1").arg(keptRow.modelData.removed), qsTr("kept until %1").arg(
+                                keptRow.modelData.until)].join(" · ")
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
                 }
 
                 // Q12: back only to the server it came from.

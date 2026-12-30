@@ -63,6 +63,9 @@ RowLayout {
             shown.push(false);
         let room = root.width - (root.hasPinned ? pinnedRow.implicitWidth + root.spacing : 0)
                 - (root.hasPinnedLead ? pinnedLeadRow.implicitWidth + root.spacing : 0);
+        // The space that pushes the pinned ones to the edge has a gap of its own.
+        if (root.hasPinned || root.hasPinnedLead)
+            room -= root.spacing;
         // Each shown hint takes its width and one gap; the first gap is given back.
         room += hintsRow.spacing;
         const need = i => {

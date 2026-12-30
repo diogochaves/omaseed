@@ -594,8 +594,8 @@ Palette {
             return qsTr("+ hash, tracker");
         // C42 Z6: what typing adds to the commands.
         if (root.scope.length === 0 && root.typed.length === 0)
-            return root.settings !== null ? qsTr("type to find settings, servers, torrents")
-                                          : qsTr("type to find torrents, servers");
+            return root.settings !== null ? qsTr("type for settings, servers, torrents")
+                                          : qsTr("type for torrents, servers");
         // A setting's hints are the longest ("show in Settings"): they keep the whole
         // footer, or `esc` would be pushed out of it.
         return root.cursorKind === "settings" ? "" : qsTr("? lists every key");

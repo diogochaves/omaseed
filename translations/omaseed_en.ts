@@ -327,6 +327,14 @@
         </translation>
     </message>
     <message numerus="yes">
+        <location line="+358"/>
+        <source>the public tracker most used in your library (%n torrents)</source>
+        <translation>
+            <numerusform>the public tracker most used in your library (%n torrent)</numerusform>
+            <numerusform>the public tracker most used in your library (%n torrents)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <location line="+24"/>
         <source>%1 · %n torrents in your library ▾</source>
         <translation>

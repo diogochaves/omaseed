@@ -5340,3 +5340,5 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     own size, and so do a folder's figures in the rail.
 - **WD1** (#427; assumed; amends C62 XC2's words). The padding lines of an import into Transmission say "have padding between their
   files", since a v1 torrent can have it too.
+- **WD2** (#427; assumed; amends C42 Z6's words). The commands palette's footer says "type for settings, servers, torrents": with
+  "to find" it left no room for `esc close` once kept inside its margin.
