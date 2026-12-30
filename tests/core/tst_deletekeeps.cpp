@@ -115,18 +115,31 @@ public:
         mount(1000000);
     }
     ~Share() { FilePlaces::setMounts({}); }
-    void mount(int id, const QString &type = QStringLiteral("nfs4"))
-    {
-        set({{id,
-              QStringLiteral("/"),
-              QStringLiteral("0:9999"),
-              m_point,
-              type,
-              QStringLiteral("nas:/films")}});
-    }
+    void mount(int id) { set({entry(id, QStringLiteral("nfs4"))}); }
     void unmount() { set({}); }
+    /// The automount at `point`, `indirect` one of many names, with the share over it once `id`
+    /// says so.
+    void automount(bool indirect, int id = 0)
+    {
+        QList<omaseed::core::MountInfo::Entry> mounts{entry(999999, QStringLiteral("autofs"))};
+        mounts.first().indirect = indirect;
+        if (id > 0)
+            mounts << entry(id, QStringLiteral("nfs4"));
+        set(mounts);
+    }
 
 private:
+    omaseed::core::MountInfo::Entry entry(int id, const QString &type) const
+    {
+        omaseed::core::MountInfo::Entry out;
+        out.id = id;
+        out.root = QStringLiteral("/");
+        out.majMin = QStringLiteral("0:%1").arg(id);
+        out.mountPoint = m_point;
+        out.fsType = type;
+        out.source = QStringLiteral("nas:/films");
+        return out;
+    }
     static void set(const QList<omaseed::core::MountInfo::Entry> &shares)
     {
         FilePlaces::setMounts([shares]() { return omaseed::core::MountInfo::read() + shares; });
@@ -192,6 +205,8 @@ private slots:
     void aShareMountedAgainIsAsked();
     void allOfAnUnmountedShareIsUnknown();
     void anAutomountHoldsOnlyWhatWasAsked();
+    void anAutomountOfOneShareIsThatShare_data();
+    void anAutomountOfOneShareIsThatShare();
     void nothingUnansweredIsLooseOrFree();
 };
 
@@ -1285,11 +1300,45 @@ void TestDeleteKeeps::anAutomountHoldsOnlyWhatWasAsked()
     write(off + QStringLiteral("/readme"), 1);
     write(on + QStringLiteral("/readme"), 1);
     Share share(map);
-    share.mount(1000000, QStringLiteral("autofs"));
+    share.automount(true);
     DeadFolders folders({off});
     QCOMPARE(FilePlaces::read({off, on}).unanswered(), QSet<QString>{off});
     folders.answerTheNext();
     QCOMPARE(FilePlaces::read({off, on}).unanswered(), QSet<QString>{off});
+}
+
+// C96 DM5: an fstab line with x-systemd.automount. Its server off, or its dead share unmounted,
+// every link into it is unknown after one wait.
+void TestDeleteKeeps::anAutomountOfOneShareIsThatShare_data()
+{
+    QTest::addColumn<int>("mounted");
+    QTest::newRow("not mounted yet") << 0;
+    QTest::newRow("mounted, then unmounted") << 1000000;
+}
+
+void TestDeleteKeeps::anAutomountOfOneShareIsThatShare()
+{
+    QFETCH(int, mounted);
+    QTemporaryDir dir;
+    const QString root = QFileInfo(dir.path()).canonicalFilePath();
+    const QString nas = root + QStringLiteral("/nas");
+    const QString one = root + QStringLiteral("/one");
+    const QString two = root + QStringLiteral("/two");
+    write(nas + QStringLiteral("/1/readme"), 1);
+    write(nas + QStringLiteral("/2/readme"), 1);
+    QVERIFY(QFile::link(nas + QStringLiteral("/1"), one));
+    QVERIFY(QFile::link(nas + QStringLiteral("/2"), two));
+    const QSet<QString> all{one, two, nas};
+    Share share(nas);
+    share.automount(false, mounted);
+    DeadFolders folders({one, two});
+    QCOMPARE(FilePlaces::read({one, two, nas}).unanswered(), all);
+    QCOMPARE(folders.asked(), 1);
+    folders.answerTheNext();
+    share.automount(false);
+    QCOMPARE(FilePlaces::read({one, two, nas}).unanswered(), all);
+    share.automount(false, 1000001);
+    QCOMPARE(FilePlaces::read({one, two, nas}).unanswered(), QSet<QString>());
 }
 
 // The other two that take files: a folder move's loose files, and "Free the space…".

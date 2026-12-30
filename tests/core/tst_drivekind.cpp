@@ -248,11 +248,13 @@ private slots:
     {
         const QList<MountInfo::Entry> entries =
             MountInfo::read(fixture(QStringLiteral("mountinfo")));
-        QCOMPARE(entries.size(), 7);
+        QCOMPARE(entries.size(), 9);
         QCOMPARE(entries.at(1).majMin, QStringLiteral("254:0"));
         QCOMPARE(entries.at(1).source, QStringLiteral("/dev/mapper/archive"));
         QCOMPARE(entries.at(2).mountPoint, QStringLiteral("/mnt/media library"));
         QCOMPARE(entries.at(3).fsType, QStringLiteral("nfs4"));
+        for (int i = 0; i < entries.size(); ++i)
+            QCOMPARE(entries.at(i).indirect, i == 8); // not /mnt/nas, an automount of one share
         QVERIFY(MountInfo::read(fixture(QStringLiteral("no-such-file"))).isEmpty());
     }
 };

@@ -43,6 +43,10 @@ QList<Entry> read(const QString &path)
             entry.fsType = fields.at(dash + 1);
         if (dash > 0 && dash + 2 < fields.size())
             entry.source = unescape(fields.at(dash + 2));
+        if (dash > 0 && dash + 3 < fields.size())
+            entry.indirect =
+                entry.fsType == QLatin1String("autofs") &&
+                fields.at(dash + 3).split(QLatin1Char(',')).contains(QLatin1String("indirect"));
         out << entry;
     }
     return out;

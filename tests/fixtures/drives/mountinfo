@@ -5,3 +5,5 @@
 43 22 7:0 / /mnt/loop rw,relatime shared:23 - ext4 /dev/loop0 rw
 44 22 0:60 / /mnt/remote rw,relatime shared:24 - fuse.sshfs user@host:/ rw
 45 22 0:70 / /mnt/ram rw,relatime shared:25 - tmpfs tmpfs rw
+46 22 0:80 / /mnt/nas rw,relatime shared:26 - autofs systemd-1 rw,fd=42,timeout=0,minproto=5,maxproto=5,direct,pipe_ino=14028
+47 22 0:81 / /net rw,relatime shared:27 - autofs /etc/auto.net rw,fd=6,timeout=300,minproto=5,maxproto=5,indirect,pipe_ino=14029

@@ -5362,6 +5362,10 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   where that share was.
   - Where a path leads is followed a link at a time before the disk there is asked, so every link into a network or FUSE
     mount already waited in is unanswered at once: 30 s and one thread for each such mount, not for each link.
-  - An autofs map isn't such a mount: each name in it is a share of its own, so only the folder asked is unanswered.
+  - The automount of one share (`x-systemd.automount`, a direct autofs map) is such a mount too. With only it left
+    where the share was, nothing is mounted there: it stays unanswered until something else opens the folder and the
+    share is mounted.
+  - An autofs map of many names (an indirect one) isn't: each name in it is a share of its own, so only the folder
+    asked is unanswered.
   - No limit on the whole read: several dead mounts still cost 30 s each. A drive of this machine that says nothing is
     still waited for folder by folder, as in DM1.

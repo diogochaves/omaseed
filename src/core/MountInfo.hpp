@@ -19,6 +19,7 @@ struct Entry
     QString mountPoint; ///< unescaped
     QString fsType;     ///< "ext4", "nfs4", "fuse.sshfs"; empty if the line has no " - "
     QString source;     ///< "/dev/sda1", "/dev/mapper/NAME", "server:/share"; unescaped
+    bool indirect = false; ///< an autofs map: each name in it is mounted on its own
 };
 
 /// Every line with at least a mount point, in the file's order (a later mount over the same

@@ -67,12 +67,11 @@ bool showsOthers(const MountInfo::Entry &mount)
     return mount.majMin.startsWith(QLatin1String("0:")) && !own.contains(mount.fsType);
 }
 
-/// One that stops answering as a whole: a network or FUSE share. An autofs map isn't: each name
-/// in it is a share of its own.
+/// One that stops answering as a whole: a network or FUSE share, or the automount of one. An
+/// autofs map of many names isn't: each is a share of its own.
 bool isShare(const MountInfo::Entry &mount)
 {
-    return showsOthers(mount) && mount.mountPoint != QLatin1String("/") &&
-           mount.fsType != QLatin1String("autofs");
+    return showsOthers(mount) && mount.mountPoint != QLatin1String("/") && !mount.indirect;
 }
 
 /// The top of what `mount` shows, as keys write it: "8:1:", "8:1:/films" for a bind of a folder.
@@ -222,9 +221,9 @@ struct Waiting
     }
 
     /// Whether a thread waits in `folder`, or in the share `at`, a place on the way there, is on
-    /// (`mount`), or was on: with nothing mounted there now, what is in it is still not known. One
-    /// in a mount another has since taken the place of says nothing of the new one. The kernel
-    /// gives no other mount its id while the thread is in it.
+    /// (`mount`), or was on: with nothing mounted there now, or only its automount, what is in it
+    /// is still not known. One in a mount another has since taken the place of says nothing of the
+    /// new one. The kernel gives no other mount its id while the thread is in it.
     bool holds(const QString &folder,
                const QString &at,
                const MountInfo::Entry *mount,
@@ -234,7 +233,8 @@ struct Waiting
         return std::any_of(stuck.cbegin(), stuck.cend(), [&](const Stuck &one) {
             const MountInfo::Entry *now =
                 one.mount < 0 ? nullptr : mountByText(one.mountPoint, mounts);
-            const bool gone = now == nullptr || now->mountPoint != one.mountPoint;
+            const bool gone = now == nullptr || now->mountPoint != one.mountPoint ||
+                              (now->id != one.mount && now->fsType == QLatin1String("autofs"));
             if (one.folder == folder)
                 return gone || now->id == one.mount;
             if (!one.share)
