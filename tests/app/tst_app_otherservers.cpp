@@ -15,6 +15,7 @@
 #include "ui/app/App.hpp"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -141,6 +142,7 @@ private slots:
     void aMomentUnseenDeletesNothingShared();
     void aDeadMountOfTheOtherServersHoldsUpNothingElse();
     void oneAddedJustBeforeLeavingHasItsList();
+    void aLargeDeleteLooksOnce();
 
 private:
     QString add(App &app, const char *name, const Qbt &qbt, const QVariantMap &more = {});
@@ -488,6 +490,54 @@ void TestAppOtherServers::oneAddedJustBeforeLeavingHasItsList()
     QTRY_COMPARE_WITH_TIMEOUT(m_first->deletes.size(), 1, 5000);
     QVERIFY(m_first->deletes.first().contains("deleteFiles=true"));
     app.engine()->stop();
+}
+
+// The delete's confirm looks again at each sharedFilesLoaded, as DeleteConfirm.qml does. With the
+// same 300 torrents on the other server that was one look for each file list that came in.
+void TestAppOtherServers::aLargeDeleteLooksOnce()
+{
+    constexpr int kTorrents = 300;
+    QStringList hashes;
+    m_first->items.clear();
+    for (int i = 0; i < kTorrents; ++i) {
+        const QString hash = QStringLiteral("%1").arg(i, 40, 16, QLatin1Char('0'));
+        const QString name = QStringLiteral("Film %1").arg(i);
+        hashes << hash;
+        for (Qbt *one : {m_first.get(), m_second.get()})
+            one->items.insert(hash, {name, {name + QStringLiteral("/film.mkv")}});
+    }
+    using namespace std::chrono_literals;
+    App app;
+    app.engine()->setIntervals(100ms, 100ms, 100ms, 100ms);
+    app.start();
+    const QString second = add(app, "second", *m_second);
+    const QString first = add(app, "first", *m_first);
+    QVERIFY(switchTo(app, second));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(listPath(second)), 5000);
+    QVERIFY(switchTo(app, first));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        app.freeSpaceProbe().seesServerDisks() && app.torrents()->count() == kTorrents, 5000);
+    app.engine()->stop();
+    int looks = 0;
+    qint64 spent = 0;
+    bool pending = true;
+    const auto look = [&](bool fresh) {
+        QElapsedTimer timer;
+        timer.start();
+        ++looks;
+        const QVariantMap shared = app.sharedData(hashes, fresh);
+        const QVariantMap elsewhere = app.sharedElsewhere(hashes);
+        pending = shared.value(QStringLiteral("pending")).toBool() ||
+                  elsewhere.value(QStringLiteral("pending")).toBool();
+        if (!pending)
+            QCOMPARE(elsewhere.value(QStringLiteral("size")).toInt(), kTorrents * kBytes);
+        spent += timer.elapsed();
+    };
+    connect(&app, &App::sharedFilesLoaded, this, [&look] { look(false); });
+    look(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!pending, 30000);
+    qInfo("%d looks, %lld ms", looks, spent);
+    QVERIFY2(looks <= 4, qPrintable(QString::number(looks)));
 }
 
 QTEST_MAIN(TestAppOtherServers)

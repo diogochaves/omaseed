@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QUrl>
 
@@ -253,7 +254,8 @@ bool App::fetchSharedFiles(const QStringList &hashes)
                 m_sharedFilesInFlight.remove(hash);
                 ++m_sharedListsIn;
                 m_sharedFiles.insert(hash, m_demoSharedFiles.value(hash));
-                Q_EMIT sharedFilesLoaded();
+                if (m_sharedFilesInFlight.isEmpty())
+                    Q_EMIT sharedFilesLoaded();
             });
             continue;
         }
@@ -264,13 +266,18 @@ bool App::fetchSharedFiles(const QStringList &hashes)
         m_client->files(hash)->then(this, [this, hash](const Result<QList<ContentFile>> &result) {
             m_sharedFilesInFlight.remove(hash);
             ++m_sharedListsIn;
+            // Said once all that were asked are in: each look at them goes through the whole
+            // library, and 500 torrents were 500 looks.
+            const auto said = qScopeGuard([this]() {
+                if (m_sharedFilesInFlight.isEmpty())
+                    Q_EMIT sharedFilesLoaded();
+            });
             // Gone meanwhile: it shares nothing, and asking again would only be refused again.
             // Any other error says nothing about its files (#376): it stays unread, and
             // whoever asked says so instead of going ahead.
             if (result.isError() && result.error().kind() != ApiError::Kind::NotFound &&
                 m_engine->torrents()->indexOfHash(hash) >= 0) {
                 m_sharedUnread.insert(hash);
-                Q_EMIT sharedFilesLoaded();
                 return;
             }
             QStringList names;
@@ -283,7 +290,6 @@ bool App::fetchSharedFiles(const QStringList &hashes)
             }
             m_sharedFiles.insert(hash, names);
             m_sharedFileSizes.insert(hash, sizes);
-            Q_EMIT sharedFilesLoaded();
         });
     }
     return pending;
