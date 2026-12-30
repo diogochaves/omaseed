@@ -539,10 +539,18 @@ public:
 Q_SIGNALS:
     void authStateChanged(omaseed::core::QbtClient::AuthState state);
     void serverInfoChanged(const QString &version, const QString &apiVersion);
+    /// renameFile or renameFolder was answered with OK; the rename itself comes after.
+    void renameTaken(const QString &hash, const QString &from, const QString &to);
 
 private:
     struct Job;
     using JobPtr = std::shared_ptr<Job>;
+
+    /// `reply`, a rename's, sending renameTaken() when it is answered with OK.
+    Reply<QByteArray> *tellTaken(Reply<QByteArray> *reply,
+                                 const QString &hash,
+                                 const QString &from,
+                                 const QString &to);
 
     /// What to send. `retryOnTransient` is false for anything that may change server state.
     struct RequestSpec

@@ -1686,6 +1686,17 @@ else
     fail "the files in ~/Moved changed"
 fi
 compare "$SOURCE_DIR" "$MOVED_DIR"
+# #425: qBittorrent does the album's rename twice (its skipped file) and logs the second as failed.
+# Watched as `omaseed errors` lists it, long enough for the log to be read.
+told=""
+for _ in $(seq 1 10); do
+    answer="$(omabox run -b "$BOX" -- ./build/omaseed errors --json 2>/dev/null || true)"
+    [[ "$answer" == *'"torrents"'* ]] || told="errors didn't answer: ${answer:0:80}"
+    [[ "$answer" == *"old name"* ]] && told="errors says a file kept its old name"
+    [ -z "$told" ] || break
+    sleep 1
+done
+if [ -z "$told" ]; then pass "the album's rename isn't told as failed (#425)"; else fail "$told"; fi
 
 step "The same file again" "Import torrents once more (the cursor is still on it): everything is already there (D8 a), the button says nothing to import; esc."
 keys Return

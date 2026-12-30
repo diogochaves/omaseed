@@ -146,6 +146,7 @@ private slots:
     void aFailedMoveShowsOnItsTorrent();
     void aMoveFailureGoesWhenTheSavePathChanges();
     void aRenameFailureGoesWhenTheFileIsRenamed();
+    void aRenameDoneTwiceIsNoFailure();
     void twinsOfOneNameAreToldApartByTheRenameAsked();
     void theNewestFailureIsShown();
     void anErrorKeepsItsProblemAndTheFailureComesToo();
@@ -374,6 +375,52 @@ void TestProblemLogFailures::aRenameFailureGoesWhenTheFileIsRenamed()
                        QStringLiteral("renamed/b.txt"),
                        QStringLiteral("renamed/c.txt")});
     QVERIFY(failureOf(*m_model, kRenameHash).isEmpty());
+}
+
+// #425: qBittorrent does a rename twice when file priorities change right after it, and logs the
+// second as failed, under the name the first one gave.
+void TestProblemLogFailures::aRenameDoneTwiceIsNoFailure()
+{
+    const QString twice = renameLine(QStringLiteral("log55-rename/new.txt"));
+    QSignalSpy kept(m_log, &ProblemLog::dismissedChanged);
+    QSignalSpy told(m_log, &ProblemLog::watchedFailure);
+    m_log->watchRename(kRenameHash, 1);
+    m_log->noteRenameTaken(
+        kRenameHash, QStringLiteral("log55-rename/b.txt"), QStringLiteral("log55-rename/new.txt"));
+    qbtfeed::entries(*m_log, {entry(221, twice)});
+    QVERIFY(failureOf(*m_model, kRenameHash).isEmpty());
+    QVERIFY(m_log->dismissedTorrents().isEmpty());
+    QCOMPARE(told.count(), 0);
+    QCOMPARE(kept.count(), 1);
+
+    // One that did fail names the file by the name it had.
+    qbtfeed::entries(*m_log, {entry(222, renameLine(QStringLiteral("log55-rename/a.txt")))});
+    QCOMPARE(failureOf(*m_model, kRenameHash).value(QStringLiteral("torrentFile")).toString(),
+             QStringLiteral("log55-rename/a.txt"));
+
+    // Asked for another name since, a line about it is that rename's.
+    m_log->noteRenameTaken(kRenameHash,
+                           QStringLiteral("log55-rename/new.txt"),
+                           QStringLiteral("log55-rename/newer.txt"));
+    qbtfeed::entries(*m_log, {entry(223, twice, kLoggedAt + 5)});
+    QCOMPARE(failureOf(*m_model, kRenameHash).value(QStringLiteral("torrentFile")).toString(),
+             QStringLiteral("log55-rename/a.txt"));
+    QCOMPARE(failureOf(*m_model, kRenameHash).value(QStringLiteral("headline")).toString(),
+             QStringLiteral("2 files kept their old names"));
+
+    // The next start reads the log again and still knows the first, by what it kept.
+    const QStringList saved = m_log->dismissed();
+    QCOMPARE(saved.size(), 1);
+    TorrentModel library;
+    ProblemLog next;
+    next.setTorrents(&library);
+    qbtfeed::full(
+        library,
+        {{kRenameHash, torrent(QStringLiteral("log55-rename"), kRoot + QStringLiteral("/src"))}});
+    next.setDismissed(saved);
+    qbtfeed::entries(next, {entry(221, twice)});
+    QVERIFY(failureOf(library, kRenameHash).isEmpty());
+    QCOMPARE(next.dismissed(), saved);
 }
 
 void TestProblemLogFailures::twinsOfOneNameAreToldApartByTheRenameAsked()

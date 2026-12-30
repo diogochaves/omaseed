@@ -5275,7 +5275,7 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     disks unseen for that moment made the check forget what it had found, or left the files of a torrent already
     removed. A torrent whose folder has no name here by then has its files in "omaseed couldn't delete these files".
 
-## C96 — v0.31.1: what v0.31.0 left (#422, #420, #403, #417; the fixes ruled 2026-12-30, their details assumed)
+## C96 — v0.31.1: what v0.31.0 left (#422, #420, #403, #417, #425, #426, #427; the fixes ruled 2026-12-30, their details assumed)
 
 - **TR1** (completes C93 CN4, for Transmission). Names that chase each other (2 to 1, 3 to 2) are sent to a Transmission
   by an import only where this machine sees the files under their first ones. Files that already have the new
@@ -5322,3 +5322,10 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     of the plan, before or after it, points a torrent at its files.
   - Assumed: one whose whole copy is still in its old folder is pointed there, and the copy the other uses stays (C61 FT6).
   - Still not refused: two moves back of a plan that would land on one file (C88 LM1).
+- **RT1** (#425; assumed; completes docs/32 F2). For up to one refresh after a rename (1.5 s as it comes) qBittorrent still
+  has the file's old place, and a change of file priorities then has it rename the file again. That one fails, "File
+  exists", and the log names the file by its new name (`scripts/dev/research/425-renamed-twice`). A failed rename
+  whose file has a name omaseed's own rename gave it isn't told. One that did fail names the file by its old name.
+  - The names are those qBittorrent took from omaseed in this session. The lines so told apart are kept with the
+    dismissed ones, for the next start. A rename made in another app can still be told as failed.
+  - Waiting before the priorities was the other way: 1.5 s or more for each such torrent of an import.

@@ -160,6 +160,7 @@ QbtEngine::QbtEngine(QObject *parent)
             &QbtClient::serverInfoChanged,
             this,
             [this](const QString &, const QString &apiVersion) { m_apiVersion = apiVersion; });
+    connect(m_client, &QbtClient::renameTaken, this, &EngineClient::renameTaken);
 }
 
 QbtEngine::~QbtEngine() = default;

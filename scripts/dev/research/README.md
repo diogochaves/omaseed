@@ -33,6 +33,7 @@ issue, with a README saying what it reproduces, how to run it and what it printe
 | [409-link-names](409-link-names/) | An imported link on a Deluge, its details just in: does a pause land before any byte, what says that nothing was downloaded, and what does a rename do to a file already there? | #409 |
 | [410-names-already-there](410-names-already-there/) | What does a chained rename do to files that already have the new names, and how can the names go back with no file moved? | #410 |
 | [415-point-in-error](415-point-in-error/) | A torrent in error is pointed at its files and rechecked at once: in what order does the check end, and does it run after? | #415 |
+| [425-renamed-twice](425-renamed-twice/) | When does qBittorrent log a rename that worked as failed ("File exists")? | #425 |
 
 They talk only to throwaway qBittorrents (the playground on `:8081`, or a profile made with
 `scripts/dev/test-server.sh`), the other engines' test servers (`--transmission` on `:8085`,

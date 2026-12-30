@@ -25,6 +25,8 @@ before it will tag a release.
 - An agent could move torrents back out of a folder where another torrent uses the same files, and leave that one
   without them. omaseed now refuses, naming that torrent, as it already did for an agent's move. Your own move
   back in the window is as before. (#417)
+- After a clean import into qBittorrent, a pack with a renamed file and a skipped one said "A file kept its old name". It no
+  longer does. One logged before this version goes with "dismiss" or when qBittorrent restarts. (#425)
 
 ## v0.31.0 — 2026-12-30
 

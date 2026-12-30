@@ -1387,6 +1387,19 @@ Reply<QByteArray> *QbtClient::torrentsRename(const QString &hash, const QString 
     return post(QStringLiteral("torrents/rename"), form);
 }
 
+Reply<QByteArray> *QbtClient::tellTaken(Reply<QByteArray> *reply,
+                                        const QString &hash,
+                                        const QString &from,
+                                        const QString &to)
+{
+    // Before whoever asked hears the answer and sends the next request.
+    reply->then(this, [this, hash, from, to](const Result<QByteArray> &answer) {
+        if (!answer.isError())
+            Q_EMIT renameTaken(hash, from, to);
+    });
+    return reply;
+}
+
 Reply<QByteArray> *
 QbtClient::torrentsRenameFile(const QString &hash, const QString &oldPath, const QString &newPath)
 {
@@ -1394,7 +1407,7 @@ QbtClient::torrentsRenameFile(const QString &hash, const QString &oldPath, const
     addItem(form, QStringLiteral("hash"), hash);
     addItem(form, QStringLiteral("oldPath"), oldPath);
     addItem(form, QStringLiteral("newPath"), newPath);
-    return post(QStringLiteral("torrents/renameFile"), form);
+    return tellTaken(post(QStringLiteral("torrents/renameFile"), form), hash, oldPath, newPath);
 }
 
 Reply<QByteArray> *
@@ -1404,7 +1417,7 @@ QbtClient::torrentsRenameFolder(const QString &hash, const QString &oldPath, con
     addItem(form, QStringLiteral("hash"), hash);
     addItem(form, QStringLiteral("oldPath"), oldPath);
     addItem(form, QStringLiteral("newPath"), newPath);
-    return post(QStringLiteral("torrents/renameFolder"), form);
+    return tellTaken(post(QStringLiteral("torrents/renameFolder"), form), hash, oldPath, newPath);
 }
 
 Reply<QByteArray> *QbtClient::torrentsIncreasePrio(const QStringList &hashes)

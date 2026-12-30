@@ -103,7 +103,8 @@ public:
     /// torrentErrored(). One not in error keeps nothing, and forgets what an earlier start
     /// kept. Call it as the start is sent. In memory only: a restart forgets it.
     void noteStarted(const QStringList &hashes);
-    /// D4: the dismissed lines, as lineKey()s, for the caller to keep per server.
+    /// D4: the dismissed lines, as lineKey()s, for the caller to keep per server. With them, each
+    /// behind kDoubled, those of renames done twice (#425): never shown, and no dismissals.
     QStringList dismissed() const;
     /// What dismissed() said last time, for this server. Applies at once.
     void setDismissed(const QStringList &keys);
@@ -123,6 +124,11 @@ public:
     /// D2: omaseed asked qBittorrent to rename `files` files of `hash`. Returns the watch's
     /// id (from 1; 0 when nothing is watched), which renameWatchFailed() names.
     int watchRename(const QString &hash, int files);
+    /// #425: qBittorrent took a rename of a file or folder of `hash`. For a second or so after, a
+    /// change of file priorities makes it ask for the same rename again, and its log then says
+    /// that one failed, naming the file by its new name (research/425-renamed-twice). A failure
+    /// line that names a file so is no failure. The engine's renameTaken() calls it.
+    void noteRenameTaken(const QString &hash, const QString &from, const QString &to);
     /// D2: omaseed asked qBittorrent to delete `hashes` with their files. Call it before the
     /// request: the torrents' names are taken from the model now, while they are still there.
     void watchDelete(const QStringList &hashes);
@@ -252,6 +258,8 @@ private:
     void callBackReadNow(bool queued);
     void checkFiles();
     bool failureTouched() const;
+    /// #425: the failed rename `line` tells of had been done: omaseed gave that file this name.
+    bool isDoubled(const Line &line, const QStringList &hashes) const;
 
     QPointer<EngineClient> m_client;
     QPointer<TorrentModel> m_torrents;
@@ -311,6 +319,8 @@ private:
     QList<ReadNow> m_readNow;         ///< waiting for the next read to start
     QList<ReadNow> m_readNowInFlight; ///< waiting for the read on its way
     QSet<QString> m_settled;          ///< lineKey()s of failures seen fixed, this session
+    QSet<QString> m_doubled; ///< lineKey()s of renames done twice (#425), kept as dismissals
+    QHash<QString, QSet<QString>> m_given; ///< by hash, the names omaseed's renames gave (#425)
     QSet<QString> m_candidates;       ///< hashes some failure line is about: their changes matter
     QSet<QString> m_renameStanding;   ///< hashes with a rename failure not yet seen fixed
     QHash<QString, QStringList> m_files; ///< torrents/files paths, by hash

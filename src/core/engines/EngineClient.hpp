@@ -267,6 +267,9 @@ public:
 Q_SIGNALS:
     /// busyMoving() changed.
     void busyMovingChanged();
+    /// qBittorrent took a rename omaseed asked for, of a file or a folder of `hash`: ProblemLog
+    /// tells a rename it then does twice from one that failed (#425).
+    void renameTaken(const QString &hash, const QString &from, const QString &to);
 
 protected:
     /// A reply that settles, on the next turn of the event loop, as "not supported".

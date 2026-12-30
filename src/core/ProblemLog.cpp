@@ -72,6 +72,9 @@ QString folderOf(const QString &path)
     return slash > 0 ? p.left(slash) : QString();
 }
 
+/// What dismissed() puts before the key of a rename done twice.
+const QLatin1String kDoubled("renamed ");
+
 bool isStanding(ProblemLine::Kind kind)
 {
     return kind == ProblemLine::Kind::MoveFailed || kind == ProblemLine::Kind::RenameFailed ||
@@ -88,7 +91,11 @@ void ProblemLog::setClient(EngineClient *client)
 {
     if (m_client == client)
         return;
+    if (!m_client.isNull())
+        disconnect(m_client, &EngineClient::renameTaken, this, &ProblemLog::noteRenameTaken);
     m_client = client;
+    if (client != nullptr)
+        connect(client, &EngineClient::renameTaken, this, &ProblemLog::noteRenameTaken);
     m_seenFirstSync = false;
     m_errored.clear();
     m_erroredSince.clear();
@@ -103,6 +110,8 @@ void ProblemLog::setClient(EngineClient *client)
     m_dismissed.clear();
     m_dismissedTorrents.clear();
     m_settled.clear();
+    m_doubled.clear();
+    m_given.clear();
     m_candidates.clear();
     m_renameStanding.clear();
     m_files.clear();
@@ -392,8 +401,11 @@ void ProblemLog::applyRead(const QList<LogEntry> &entries, quint64 serial, bool 
         // before qBittorrent restarted, or has left its 20 000 lines. Either way it is gone.
         QSet<QString> kept = m_dismissed;
         kept.intersect(failureKeys);
-        if (kept.size() != m_dismissed.size()) {
+        QSet<QString> doubled = m_doubled;
+        doubled.intersect(failureKeys);
+        if (kept.size() != m_dismissed.size() || doubled.size() != m_doubled.size()) {
             m_dismissed = kept;
+            m_doubled = doubled;
             Q_EMIT dismissedChanged();
         }
     }
@@ -620,6 +632,30 @@ QStringList ProblemLog::failureMatch(const Line &line, const Index &index, bool 
     return hashes;
 }
 
+bool ProblemLog::isDoubled(const Line &line, const QStringList &hashes) const
+{
+    if (line.parsed.kind != ProblemLine::Kind::RenameFailed)
+        return false;
+    if (m_doubled.contains(line.key))
+        return true;
+    return std::any_of(hashes.cbegin(), hashes.cend(), [&](const QString &hash) {
+        const QSet<QString> given = m_given.value(hash.toLower());
+        return std::any_of(given.cbegin(), given.cend(), [&line](const QString &name) {
+            return SharedData::isUnder(line.parsed.torrentFile, name); // a folder's, its files
+        });
+    });
+}
+
+void ProblemLog::noteRenameTaken(const QString &hash, const QString &from, const QString &to)
+{
+    QSet<QString> &given = m_given[hash.toLower()];
+    // Asked for another name: a failure that names it by this one is that rename's.
+    given.removeIf([&from](const QString &name) {
+        return SharedData::isUnder(name, from) || SharedData::isUnder(from, name);
+    });
+    given.insert(to);
+}
+
 bool ProblemLog::failureTouched() const
 {
     const TorrentModel::Change &change = m_torrents->lastChange();
@@ -650,6 +686,7 @@ void ProblemLog::updateFailures()
     QSet<QString> dismissedHashes; ///< C45 V9: what a dismissal alone keeps from showing
 
     bool any = false;
+    bool newlyDoubled = false;
     for (const Line &line : std::as_const(m_lines)) {
         if (isStanding(line.parsed.kind) && !m_settled.contains(line.key)) {
             any = true;
@@ -665,6 +702,12 @@ void ProblemLog::updateFailures()
         const bool dismissedLine = m_dismissed.contains(line.key);
         bool ambiguous = false;
         const QStringList hashes = failureMatch(line, index, &ambiguous);
+        if (isDoubled(line, hashes)) {
+            newlyDoubled = newlyDoubled || !m_doubled.contains(line.key);
+            m_doubled.insert(line.key);
+            m_settled.insert(line.key);
+            continue;
+        }
         for (const QString &hash : hashes) {
             // docs/44 D13: a stuck move's failure is its red problem, not the yellow block.
             if (kind == ProblemLine::Kind::MoveFailed && m_stuck.contains(hash))
@@ -790,6 +833,8 @@ void ProblemLog::updateFailures()
         m_failures.insert(it.key(), it.value());
         m_torrents->setFailure(it.key(), it.value().toMap());
     }
+    if (newlyDoubled)
+        Q_EMIT dismissedChanged();
 }
 
 void ProblemLog::updateLogLines()
@@ -848,13 +893,22 @@ void ProblemLog::dismiss(const QString &hash)
 QStringList ProblemLog::dismissed() const
 {
     QStringList keys(m_dismissed.cbegin(), m_dismissed.cend());
+    for (const QString &key : m_doubled)
+        keys << kDoubled + key;
     keys.sort();
     return keys;
 }
 
 void ProblemLog::setDismissed(const QStringList &keys)
 {
-    m_dismissed = QSet<QString>(keys.cbegin(), keys.cend());
+    m_dismissed.clear();
+    m_doubled.clear();
+    for (const QString &key : keys) {
+        if (key.startsWith(kDoubled))
+            m_doubled.insert(key.mid(kDoubled.size()));
+        else
+            m_dismissed.insert(key);
+    }
     updateFailures();
 }
 
@@ -992,7 +1046,8 @@ void ProblemLog::tellWatches(quint64 serial)
             const ProblemLine::Kind kind = line.parsed.kind;
             QStringList failed;
             if (watch.action == Action::Rename && kind == ProblemLine::Kind::RenameFailed) {
-                if (!ProblemMatch::match(line.parsed, torrents, nullptr).isEmpty()) {
+                const QStringList about = ProblemMatch::match(line.parsed, torrents, nullptr);
+                if (!about.isEmpty() && !isDoubled(line, about)) {
                     failed = {line.parsed.torrentFile};
                     file = line.parsed.torrentFile;
                 }
