@@ -1453,10 +1453,12 @@ fi
 if [ "$FROM" = games ] || [ "$FROM" = selection ] || [ "$FROM" = sheet ] || [ "$FROM" = history ] ||
     [ "$FROM" = big ]; then
 BIG="$LIB/big"
-FULL=$((2048 * 1024 * 1024))
+# 1 GiB: it is in RAM twice while it moves, so 2 GiB with the box around it went past 4 GiB
+# (a run capped there crawled for 15 minutes on reclaim).
+FULL=$((1024 * 1024 * 1024))
 
-# throttle on|off: stop and continue the box's qBittorrent (SIGSTOP 0.8 s, SIGCONT 0.02 s),
-# so a 2 GiB copy to the tmpfs lasts about 15 s instead of a fraction of one. Its file at the
+# throttle on|off: stop and continue the box's qBittorrent (SIGSTOP 0.8 s, SIGCONT 0.01 s),
+# so a 1 GiB copy to the tmpfs lasts about 15 s instead of a fraction of one. Its file at the
 # destination is at full length from the start meanwhile, as on any drive
 # (scripts/dev/research/162-preallocated-move).
 throttle() {
@@ -1464,7 +1466,7 @@ throttle() {
         local pid
         pid="$(omabox run -b "$BOX" -- pgrep -x qbittorrent-nox)"
         omabox run -b "$BOX" -d -- sh -c \
-            "while kill -STOP $pid; do sleep 0.8; kill -CONT $pid; sleep 0.02; done" >/dev/null 2>&1
+            "while kill -STOP $pid; do sleep 0.8; kill -CONT $pid; sleep 0.01; done" >/dev/null 2>&1
     else
         in_box pkill -f "while kill -STOP" || true
         in_box pkill -CONT -x qbittorrent-nox || true
@@ -1508,7 +1510,7 @@ expect_read() {
 }
 OUT_READ="$(mktemp --suffix=.png)"
 
-# The big one (2 GiB, one file), three small neighbours in its save path, one more to add
+# The big one (1 GiB, one file), three small neighbours in its save path, one more to add
 # while it moves, and a twin saved below them whose one file has Big Neighbour 3's name. Each
 # torrent's info hash comes back as SEED=HASH, into H.
 declare -A H=()
@@ -1540,7 +1542,7 @@ def single(name, folder, blocks, piece, seed, ram=False):
     with open(os.path.join(out, seed + ".torrent"), "wb") as f:
         f.write(bencode({"created by": "move-walk", "info": info}))
     print("%s=%s" % (seed, hashlib.sha1(bencode(info)).hexdigest()))
-single("Big Feature.bin", lib, 2048, 1 << 20, "big", ram=True)
+single("Big Feature.bin", lib, 1024, 1 << 20, "big", ram=True)
 for i in (1, 2, 3):
     single("Big Neighbour %d.bin" % i, lib, i, 16384, "nb%d" % i)
 single("Big Late.bin", lib, 1, 16384, "late")
@@ -1548,7 +1550,7 @@ single("Big Neighbour 3.bin", os.path.join(lib, "twin"), 5, 16384, "twin")
 PY
 )
 # The big folder lives in the box's RAM (DECISIONS C63): its files go to a folder on the box's
-# /dev tmpfs, Big Feature.bin's 2 GiB of zeros are written there, and the folder's path becomes
+# /dev tmpfs, Big Feature.bin's 1 GiB of zeros are written there, and the folder's path becomes
 # a link to it, so nothing of it touches a drive. A sparse file would not do: qBittorrent copies
 # only a file's data, so a hole moves at once and no band is seen; a link to the file alone
 # fails the move. /tmp/fast is another tmpfs, so qBittorrent still copies, for real.
@@ -1573,7 +1575,7 @@ for _ in $(seq 1 30); do
 done
 if [ "$(save_of "Twin of Neighbour 3" 2>/dev/null)" = "$BIG/twin" ]; then pass "the twin has its name"; else fail "the twin was not renamed"; fi
 
-step "One big torrent's move" "Big Feature.bin (2 GiB, one file) shares its save path with three neighbours. The cursor on it, m, /tmp/fast/big, enter; the box's qBittorrent is slowed so the copy lasts. Its file at /tmp/fast/big is at full length from the first second, so the band says how long it has been moving and that qBittorrent doesn't report a single move's progress, never 100 % measured at the destination (#162). Big Late.bin is added to the same folder meanwhile. The summary counts that one, not the three that were there before (#164)."
+step "One big torrent's move" "Big Feature.bin (1 GiB, one file) shares its save path with three neighbours. The cursor on it, m, /tmp/fast/big, enter; the box's qBittorrent is slowed so the copy lasts. Its file at /tmp/fast/big is at full length from the first second, so the band says how long it has been moving and that qBittorrent doesn't report a single move's progress, never 100 % measured at the destination (#162). Big Late.bin is added to the same folder meanwhile. The summary counts that one, not the three that were there before (#164)."
 table_on "Big Feature.bin"
 keys m
 expect_text "the Move… sheet is open" "Move Big Feature.bin" 10
@@ -1670,7 +1672,7 @@ keys asciitilde
 
 rm -f "$OUT_READ"
 # Gone again, files and all, so the rail's folders are as the later steps expect (a click on
-# fast/games needs it on screen) and the tmpfs has its 2 GiB back.
+# fast/games needs it on screen) and the tmpfs has its 1 GiB back.
 api torrents/delete -d "hashes=$(IFS='|'; echo "${H[*]}")" -d deleteFiles=true >/dev/null
 in_box rm -rf /tmp/fast/big "$BIG"
 expect_count "the big step's torrents are gone" count_under "$BIG" -eq 0 30
