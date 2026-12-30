@@ -5252,7 +5252,7 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
     none says otherwise. One says otherwise when the newer list has it from before the older was read and the older
     lacks it, or the older has it and the newer lacks it and never had it.
   - The newest, since a copy differs from its source by what came after: among 3,000 torrents, the first 32 by hash
-    seldom held one of its 20. 256 so that two lists read some time apart still meet; under 15 KB in a file.
+    seldom held one of its 20. 256 so that two lists read some time apart still meet; 14 KB in a file, twice that with those gone.
   - A list is as old as the server's last answer, not as the moment it was left or last changed: one left while lost
     would lack what was added since at the other address, and one unchanged would excuse a copy's own torrents.
   - The cost, files that stay: one server at two addresses with few torrents reads as two. So does one with more than
