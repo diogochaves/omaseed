@@ -278,11 +278,17 @@ down_plain() { ! down_marked; }
 # busy", so the button's own name picks it whether the card is open or not); then the pointer
 # away, so a hover doesn't hold the card open.
 click_word() {
-    local name
-    name="$(sed -nE 's/.*button "([^"]* % busy)".*/\1/p' \
-        <<<"$(omabox tree -b "$BOX" --window "$APP_ID" --find "% busy" 2>/dev/null)" | head -n 1)"
+    local name="" clicked=0
+    # The figure is in the name and each read (5 s) may change it, also between these two calls:
+    # a click that finds no such name sent nothing, so it is asked again with the new one.
+    for _ in 1 2 3; do
+        name="$(sed -nE 's/.*button "([^"]* % busy)".*/\1/p' \
+            <<<"$(omabox tree -b "$BOX" --window "$APP_ID" --find "% busy" 2>/dev/null)" | head -n 1)"
+        [ -n "$name" ] || continue
+        if omabox click -b "$BOX" --window "$APP_ID" --find "$name" >/dev/null; then clicked=1; break; fi
+    done
     [ -n "$name" ] || { echo "  (no drive word to click)" >&2; return 1; }
-    omabox click -b "$BOX" --window "$APP_ID" --find "$name" >/dev/null
+    [ "$clicked" = 1 ] || { echo "  (the drive word was never clicked: \"$name\")" >&2; return 1; }
     pointer_away
 }
 pointer_away() { omabox pointer -b "$BOX" --window "$APP_ID" -- move 900 400 >/dev/null 2>&1 || true; }
