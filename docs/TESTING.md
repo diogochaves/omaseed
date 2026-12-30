@@ -80,10 +80,14 @@ follows. The commands themselves are listed in `CLAUDE.md`; `README.md` says how
 4. **Visual check** (`omabox check run … -- scripts/dev/visual-check.sh`). The screens the walks
    reach (library, details, menus, palette, help, the add sheet, the rows display and space,
    every Settings page, the bar widget, and last a torrent that needs you, the pieces, the
-   trackers, picked rows, a refused action's strip and two servers) compared with a baseline:
-   "same", or which region changed and which elements moved.
+   trackers, picked rows, a refused action's strip, two servers, and a Transmission's and a
+   Deluge's Backup with the import sheet's crossing blocks) compared with a baseline:
+   "same", or which region changed and which elements moved. The two engines are the box's own,
+   so Arch's `transmission-cli` and `deluge` must be installed.
    The baseline is per machine and GPU, in `.local/visual` (not committed): make it once with
-   `--approve` (three runs, about 8 minutes); a check takes about 3 minutes. Each skin has its
+   `--approve` (three runs, 12 to 15 minutes); a check takes about 4 minutes. To see only what a branch
+   changed, make one from the installed release into a scratch folder
+   (`OMASEED_BUILD=/usr/bin … --approve --base DIR`) and compare the branch's build with it. Each skin has its
    own pass and baseline: `OMASEED_SKIN=console … --keep fonts --base .local/visual-console`
    (DECISIONS C31).
 5. **A person's pass** (`docs/manual-tests/*.md`). What tests can't judge: whether it reads well,

@@ -20,8 +20,9 @@
 #       own; `--keep fonts` brings this machine's fonts, so Console's own families draw where
 #       they are installed (without them it draws its stand-ins, also a fair check).
 #
-# OMASEED_BUILD: the build to check (default build/; it must be inside this checkout, which the
-# box mounts read-only). The swarm's .torrent files must exist (scripts/dev/swarm.sh start).
+# OMASEED_BUILD: the folder of the omaseed to check (default build/; inside this checkout, which
+# the box mounts read-only, or under /usr, which it has: /usr/bin is the installed release, for a
+# baseline that shows only what a branch changed). The swarm's .torrent files must exist (scripts/dev/swarm.sh start).
 # OMASEED_SKIN: the skin the app draws (omarchy when unset), passed to it as is. The script
 # itself never asks which skin it is: both skins walk the same steps.
 set -euo pipefail
@@ -47,7 +48,7 @@ QBT_PORT=8090
 die() { echo "visual-check.sh: $*" >&2; exit 1; }
 [ -n "${OMABOX:-}" ] || die "run it through omabox check run (see the top of this file)"
 [ -x "$BUILD/omaseed" ] || die "no omaseed in $BUILD: build it, or set OMASEED_BUILD"
-case "$(realpath "$BUILD")/" in "$repo"/*) ;; *) die "$BUILD is outside $repo: the box would not have it" ;; esac
+case "$(realpath "$BUILD")/" in "$repo"/* | /usr/*) ;; *) die "$BUILD is outside $repo and /usr: the box would not have it" ;; esac
 compgen -G "$TORRENTS/*.torrent" >/dev/null || die "no .torrent files in $TORRENTS: scripts/dev/swarm.sh start"
 
 # ---- the box's qBittorrent and omaseed's servers.json -------------------------------------------
@@ -491,3 +492,68 @@ sparklines servers-two
 omabox pointer --window "$APP" -- move 900 600 >/dev/null
 omabox wait --timeout 10s still --window "$APP" >/dev/null || true
 moving_point servers-two --ignore "$ADDED" --ignore "$CREATED" --ignore "$FREE"
+
+# ---- a library crossing engines (#259: DECISIONS C40, C62, C64) ---------------------------------
+# The two other engines' Backup panes and the import sheet's crossing blocks, on a Transmission
+# and a Deluge of the box's own (scripts/dev/test-engine.sh run inside it, its profile in the
+# box's HOME: never the playgrounds), each with that script's three generic torrents. The file
+# imported is crossing-file.py's, the same bytes every run; the sheet is read, never applied.
+# shellcheck source=scripts/dev/chooser.sh
+. "$repo/scripts/dev/chooser.sh"
+engines="$home/.local/share/omaseed-test"
+python3 -I "$repo/scripts/dev/crossing-file.py" "$home/crossing.omaseed-torrents" --torrents "$TORRENTS" >/dev/null
+
+# A point inside either sheet: sheet_region grows it to the sheet itself, with nothing of the
+# library behind it (its rows follow the engine's own figures).
+INSIDE="940,500 10x10"
+
+# engine_app NAME PORT AUTH: omaseed again, on this engine alone.
+engine_app() {
+    omabox run -- "$BUILD/omaseed" --quit >/dev/null 2>&1 || true
+    omabox wait --timeout 15s window "$APP" --gone >/dev/null
+    printf '{"version":2,"defaultId":"%s","servers":[{"id":"%s","name":"%s","url":"http://127.0.0.1:%s","engine":"%s","authMode":"%s","username":"","pathMap":[],"isDefault":true,"addedAt":"2026-09-23T00:00:00Z"}]}' \
+        "$1" "$1" "$1" "$2" "$1" "$3" >"$home/.config/omaseed/servers.json"
+    omabox run "${pass[@]}" -d --wait -- "$BUILD/omaseed"
+    omabox wait --timeout 20s window "$APP"
+    sparklines "$1-backup"
+}
+
+# engine_shots NAME DIGIT TEXT: Settings › NAME › Backup (its section's digit), once TEXT is in
+# the pane, then its import row's sheet for the crossing file.
+engine_shots() {
+    local name="$1" title="Import 8 torrents into $1"
+    key ctrl+shift+comma
+    key "$2"
+    omabox wait --timeout 15s tree "$3" --window "$APP" >/dev/null || die "$name-backup: no \"$3\" in the pane"
+    omabox pointer --window "$APP" -- move 300 900 >/dev/null
+    omabox wait --timeout 10s still --window "$APP" >/dev/null || true
+    omabox check point "$name-backup" --window "$APP" -g "$(sheet_region settings "$INSIDE")" \
+        --expect "$name's Backup: export and import rows, both ready"
+    click_text "Import torrents into $name"
+    omabox wait --timeout 15s window "Import torrents into $name" >/dev/null || die "$name-crossing: no open dialog"
+    choose_file "$OMABOX" /home/sbx/crossing.omaseed-torrents
+    chooser_keys "$OMABOX" Return
+    omabox wait --timeout 15s tree "$title" --window "$APP" >/dev/null || die "$name-crossing: no import sheet"
+    omabox pointer --window "$APP" -- move 300 900 >/dev/null
+    omabox wait --timeout 10s still --window "$APP" >/dev/null || true
+    omabox check point "$name-crossing" --window "$APP" -g "$(sheet_region "$title" "$INSIDE")" \
+        --expect "the import sheet: the names block and what $name can't keep"
+}
+
+command -v transmission-daemon >/dev/null || die "transmission-backup: no transmission-daemon (transmission-cli)"
+command -v deluge-web >/dev/null || die "deluge-backup: no deluge-web (deluge)"
+omabox run -- "$repo/scripts/dev/test-engine.sh" transmission seed >/dev/null
+# A fourth, unfinished, its file named .part: the pane's line and switch (C66 PB1).
+truncate -s 50000 "$engines/transmission/downloads/Single.bin.part"
+omabox run -- transmission-remote 127.0.0.1:8085 --start-paused --add "$repo/tests/fixtures/single_file_v1.torrent" >/dev/null
+engine_app transmission 8085 none
+engine_shots transmission 7 "unfinished files named .part"
+
+omabox run -- "$repo/scripts/dev/test-engine.sh" deluge seed >/dev/null
+# deluge-web's password, made with the profile, from its file to the box's keyring (app-box.sh).
+sed -n 's/^DELUGE_TEST_PASS=//p' "$home/.config/omaseed/dev.env" | tr -d '\n' |
+    omabox run -- secret-tool store --label="omaseed deluge" \
+        user "deluge/password" server io.github.diogochaves.omaseed type plaintext ||
+    die "the box's keyring did not take deluge-web's password"
+engine_app deluge 8086 password
+engine_shots deluge 8 "Export deluge's torrents"
