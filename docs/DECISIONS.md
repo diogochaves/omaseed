@@ -4857,6 +4857,10 @@ Assumed while the maintainer was away; confirmed 2026-12-29.
   - It starts again after its check, whatever that found: the person had it running. The import's journal
     says so before the pause is sent, over a quit or a switch; the start goes through `CheckedStart` (C88
     RU), so a stop made in omaseed holds and a Pause Torrents is waited for.
+  - A file that had the new name before the rename, where this machine sees the disk (after a review, 2026-12-29):
+    the check says whether it is the torrent's. Short of 100 %, the torrent stays stopped, "Checked 40 % in
+    FOLDER · stays stopped", as running it would download over that file. Where the disk isn't seen it starts
+    again as above: the person had it running, and nobody can tell.
   - Not covered: a file under the old name with nothing of the torrent in it reads as nothing downloaded.
     libtorrent 2.0.12 and later never renames over a file; an older one would.
 - **RC3** (#412; amends C75 ME6). On Transmission with its default folder missing, the names are checked at the

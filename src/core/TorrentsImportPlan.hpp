@@ -249,6 +249,9 @@ public:
         /// Deluge's link, #409): App's CheckedStart, which waits for a Pause Torrents to end.
         /// None: the run starts it.
         std::function<void(const QString &hash)> startAgain;
+        /// One the run stopped, and a person had running, stays stopped: its check read `percent`.
+        /// App's CheckedStart, which says so.
+        std::function<void(const QString &hash, int percent)> staysStopped;
     };
     /// What became of a Transmission's "Add .part to unfinished files" (DECISIONS C64).
     enum class PartialNames {

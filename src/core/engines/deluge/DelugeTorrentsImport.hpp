@@ -183,7 +183,8 @@ public:
     /// stopped for its names. Those still
     /// without details stay in the journal (`Outcome::linksWaiting`); those no longer on the
     /// daemon leave it. `finished` is emitted as for a run, `Outcome::finished` counting the
-    /// links done. Uses `options`' journalPath, localPathFor, check, pollMs and startAgain.
+    /// links done. Uses `options`' journalPath, localPathFor, check, pollMs, startAgain
+    /// and staysStopped.
     void finishLinks(const Options &options);
     /// Stops after the request on its way. What was added stays; the journal keeps the rest.
     void cancel();
@@ -209,6 +210,9 @@ private:
         bool link = false;        ///< added by its link: its journal entry is in `links`
         bool namesAsked = false;  ///< the record renames something, or has another layout
         bool keepStopped = false; ///< a rename refused or not applied: never started
+        /// A link's: a file was there under a new name before its rename, seen on this machine. The
+        /// torrent's own, or another one, which its check says (#409).
+        bool overFile = false;
     };
     /// What the check needs of a torrent once its steps are done.
     struct Tracked
@@ -217,6 +221,7 @@ private:
         bool started = false;
         bool keepStopped = false;
         bool link = false;
+        bool overFile = false;
     };
 
     using Step = std::function<void(std::function<void()>)>;

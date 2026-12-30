@@ -1551,6 +1551,9 @@ void App::finishLinksIn(const QString &journal)
         return m_freeSpace.localPathFor(serverPath);
     };
     options.startAgain = [this](const QString &hash) { m_checkedStart->startAgain({hash}); };
+    options.staysStopped = [this](const QString &hash, int percent) {
+        m_checkedStart->staysStopped(hash, percent);
+    };
     // One finisher, whichever engine's; `held` is the member that keeps it.
     const auto run = [this, options](auto *finisher, auto *held) {
         using Importer = std::remove_pointer_t<decltype(finisher)>;

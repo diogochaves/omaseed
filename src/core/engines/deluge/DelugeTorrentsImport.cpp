@@ -1,6 +1,7 @@
 #include "core/engines/deluge/DelugeTorrentsImport.hpp"
 
 #include "core/ApiError.hpp"
+#include "core/RenameDisk.hpp"
 #include "core/TorrentFile.hpp"
 #include "core/engines/deluge/DelugeEngine.hpp"
 #include "core/engines/deluge/DelugeRpc.hpp"
@@ -26,6 +27,7 @@ const QString kStageAdded = QStringLiteral("added");
 const QString kStageCheck = QStringLiteral("check");
 const QString kStageHold = QStringLiteral("hold");
 const QString kRan = QStringLiteral("ran"); ///< a link stopped for its names; false: stays so
+const QString kOverFile = QStringLiteral("overFile"); ///< a link's Item::overFile
 
 QString text(const QJsonObject &json, const char *name)
 {
@@ -493,6 +495,8 @@ QJsonObject DelugeTorrentsImport::linkEntry(const Item &item, const QString &sta
                       {QStringLiteral("record"), record}};
     if (m_ran.contains(item.hash) || m_stops.contains(item.hash))
         entry.insert(kRan, m_ran.contains(item.hash));
+    if (item.overFile)
+        entry.insert(kOverFile, true);
     return entry;
 }
 
@@ -1028,6 +1032,10 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
             return refuse();
         if (!item->link)
             return runSteps(steps, then);
+        const RenameDisk disk(local, {});
+        for (qsizetype i = 0; i < current.size(); ++i)
+            item->overFile =
+                item->overFile || (current.at(i) != wanted->at(i) && disk.fileTaken(wanted->at(i)));
         stopForNames(item, [this, steps, then, replaces, refuse] {
             if (replaces())
                 return refuse();
@@ -1081,8 +1089,9 @@ void DelugeTorrentsImport::awaitNames(const std::shared_ptr<Item> &item,
 
 void DelugeTorrentsImport::track(const Item &item)
 {
-    m_byHash.insert(item.hash,
-                    Tracked{item.record.id, item.record.started(), item.keepStopped, item.link});
+    m_byHash.insert(
+        item.hash,
+        Tracked{item.record.id, item.record.started(), item.keepStopped, item.link, item.overFile});
 }
 
 void DelugeTorrentsImport::settleFollowUp(const Item &item)
@@ -1156,6 +1165,7 @@ void DelugeTorrentsImport::readLinks()
                 item.hash = hash;
                 item.savePath = text(entry, "savePath");
                 item.link = true;
+                item.overFile = entry.value(kOverFile).toBool();
                 item.namesAsked = !record->renamed.isEmpty() || record->layout != kOriginal;
                 if (stage == kStageCheck || stage == kStageHold) {
                     // An earlier finishLinks got as far as its check.
@@ -1302,7 +1312,8 @@ void DelugeTorrentsImport::poll()
     if (m_rpc.isNull())
         return fail(QStringLiteral("no server"));
     const int generation = m_generation;
-    const QStringList keys{QStringLiteral("state"), QStringLiteral("is_finished")};
+    const QStringList keys{
+        QStringLiteral("state"), QStringLiteral("is_finished"), QStringLiteral("progress")};
     m_rpc
         ->call(QStringLiteral("core.get_torrents_status"),
                statusOf(m_checking, keys),
@@ -1351,6 +1362,15 @@ void DelugeTorrentsImport::poll()
                 const Tracked tracked = m_byHash.value(hash);
                 // #409: stopped here for its names. In error it wouldn't run.
                 if (m_ran.contains(hash) && text(t, "state") != QLatin1String("Error")) {
+                    // Short over a file that was there: another one, which it would download over.
+                    if (tracked.overFile && !complete) {
+                        ++m_outcome.leftStopped;
+                        forget(hash);
+                        if (m_options.staysStopped)
+                            m_options.staysStopped(
+                                hash, int(t.value(QLatin1String("progress")).toDouble()));
+                        continue;
+                    }
                     (m_options.startAgain ? again : toStart).append(hash);
                     continue;
                 }

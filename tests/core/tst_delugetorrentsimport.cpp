@@ -196,6 +196,8 @@ private Q_SLOTS:
     void aLinkStoppedForItsNamesStartsAfterAQuit();
     void aLinkThePersonStopsMeanwhileStaysStopped_data();
     void aLinkThePersonStopsMeanwhileStaysStopped();
+    void aLinkOverAnothersFileStaysStopped_data();
+    void aLinkOverAnothersFileStaysStopped();
     void aFinishedLinkNeverWantsASkippedFileAgain();
     void stopAndResumeThroughTheJournal();
     void aDaemonGoneKeepsTheJournal();
@@ -410,6 +412,8 @@ QJsonValue TestDelugeTorrentsImport::answer(const QString &method, const QJsonAr
                         row.insert(it.key(), it.value());
                 }
             }
+            if (keys.contains(QStringLiteral("progress")))
+                row.insert(QStringLiteral("progress"), finished ? 100.0 : 40.0);
             if (keys.contains(QStringLiteral("is_finished")))
                 row.insert(QStringLiteral("is_finished"), finished);
             out.insert(hash, row);
@@ -1389,6 +1393,57 @@ void TestDelugeTorrentsImport::aLinkThePersonStopsMeanwhileStaysStopped()
     }
     QVERIFY(!methodsFor(kLinkHash).contains(QLatin1String("core.resume_torrents")));
     QVERIFY(m_held.value(kLinkHash).paused);
+    QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestDelugeTorrentsImport::aLinkOverAnothersFileStaysStopped_data()
+{
+    QTest::addColumn<bool>("there"); // a file has the new name before the rename
+    QTest::addColumn<bool>("seen");
+    QTest::addColumn<bool>("whole"); // what the check finds
+    QTest::addColumn<bool>("cut");   // omaseed quits between the rename and the check
+    QTest::addColumn<bool>("runs");
+    QTest::newRow("another file") << true << true << false << false << false;
+    QTest::newRow("another file, over a quit") << true << true << false << true << false;
+    QTest::newRow("its own file") << true << true << true << false << true;
+    QTest::newRow("no file") << false << true << false << false << true;
+    QTest::newRow("a disk nobody sees") << true << false << false << false << true;
+}
+
+// #409: a file was there under the new name before the rename. Whole after its check, it is the
+// torrent's; short, it is another one, and the torrent running would download over it.
+void TestDelugeTorrentsImport::aLinkOverAnothersFileStaysStopped()
+{
+    QFETCH(bool, there);
+    QFETCH(bool, seen);
+    QFETCH(bool, whole);
+    QFETCH(bool, cut);
+    QFETCH(bool, runs);
+    Import::Options o = runningLink();
+    m_held[kLinkHash].complete = whole;
+    QTemporaryDir local;
+    QVERIFY(QDir(local.path()).mkpath(QStringLiteral("it")));
+    if (there)
+        QVERIFY(
+            QFile(local.filePath(QStringLiteral("it/A renamed.bin"))).open(QIODevice::WriteOnly));
+    o.localPathFor = [&](const QString &) { return seen ? local.path() : QString(); };
+    QStringList said;
+    o.staysStopped = [&](const QString &hash, int percent) {
+        said.append(hash + QLatin1Char(' ') + QString::number(percent));
+    };
+    if (cut) {
+        Import import(m_engine.get());
+        QSignalSpy finished(&import, &Import::finished);
+        m_asked[QStringLiteral("core.force_recheck")] = [&import] { import.cancel(); };
+        import.finishLinks(o);
+        QVERIFY(finished.count() == 1 || finished.wait(20000));
+        QVERIFY(QFile::exists(o.journalPath));
+    }
+    const Import::Outcome outcome = finishLinks(o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(m_held.value(kLinkHash).files.at(0), QStringLiteral("it/A renamed.bin"));
+    QCOMPARE(m_held.value(kLinkHash).paused, !runs);
+    QCOMPARE(said, runs ? QStringList() : QStringList{kLinkHash + QStringLiteral(" 40")});
     QVERIFY(!QFile::exists(o.journalPath));
 }
 
