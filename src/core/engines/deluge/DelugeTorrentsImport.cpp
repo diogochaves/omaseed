@@ -943,6 +943,7 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
             return then(); // an earlier run did them
         const auto refuse = [this, item, then] {
             item->keepStopped = true;
+            item->overFile = false; // nothing was renamed over it
             if (!m_outcome.refused.contains(item->record.name))
                 m_outcome.refused.append(item->record.name);
             then();
@@ -1033,9 +1034,11 @@ void DelugeTorrentsImport::applyNames(const std::shared_ptr<Item> &item, std::fu
         if (!item->link)
             return runSteps(steps, then);
         const RenameDisk disk(local, {});
+        // One of its own that lets go of that name (names that chase each other) isn't another's.
         for (qsizetype i = 0; i < current.size(); ++i)
-            item->overFile =
-                item->overFile || (current.at(i) != wanted->at(i) && disk.fileTaken(wanted->at(i)));
+            item->overFile = item->overFile ||
+                             (current.at(i) != wanted->at(i) && !current.contains(wanted->at(i)) &&
+                              disk.fileTaken(wanted->at(i)));
         stopForNames(item, [this, steps, then, replaces, refuse] {
             if (replaces())
                 return refuse();

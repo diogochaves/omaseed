@@ -200,6 +200,8 @@ private Q_SLOTS:
     void aLinkIsStartedByWhoeverHoldsAPause();
     void aLinkOverAnothersFileStaysStopped_data();
     void aLinkOverAnothersFileStaysStopped();
+    void aLinksChainedNamesAreItsOwnFiles_data();
+    void aLinksChainedNamesAreItsOwnFiles();
     void aFinishedLinkNeverWantsASkippedFileAgain();
     void stopAndResumeThroughTheJournal();
     void aDaemonGoneKeepsTheJournal();
@@ -236,7 +238,11 @@ private:
                         const std::function<void(Import &, const QString &, int)> &onProgress = {});
     Import::Outcome finishLinks(const Import::Options &options);
     /// The link, its details in, running, its first file to be renamed: nothing asked yet.
-    Import::Options runningLink();
+    Import::Options runningLink(
+        const QList<TorrentRecord::Rename> &renamed = {{0,
+                                                        QStringLiteral("it/a.bin"),
+                                                        QStringLiteral("it/A renamed.bin")}},
+        const QStringList &files = {QStringLiteral("it/a.bin"), QStringLiteral("it/b.bin")});
     /// The calls about `hash`, reads aside.
     QStringList methodsFor(const QString &hash) const;
 
@@ -1248,10 +1254,11 @@ void TestDelugeTorrentsImport::aLinkWaitsInTheJournalAndIsFinishedLater()
     QVERIFY(!QFile::exists(o.journalPath));
 }
 
-Import::Options TestDelugeTorrentsImport::runningLink()
+Import::Options TestDelugeTorrentsImport::runningLink(const QList<TorrentRecord::Rename> &renamed,
+                                                      const QStringList &files)
 {
     TorrentRecord link = linkRecord();
-    link.renamed = {{0, QStringLiteral("it/a.bin"), QStringLiteral("it/A renamed.bin")}};
+    link.renamed = renamed;
     TorrentsBackup::Contents contents = write({link}, {});
     contents.records[0] = link;            // its renames only a record made in memory has
     m_incomplete = QStringList{kLinkHash}; // so only the person's start starts it again
@@ -1259,7 +1266,7 @@ Import::Options TestDelugeTorrentsImport::runningLink()
     if (run(contents, Import::plan(contents, {}), o).linksWaiting != 1)
         qFatal("the link was not added");
     Held &held = m_held[kLinkHash];
-    held.files = QStringList{"it/a.bin", "it/b.bin"};
+    held.files = files;
     held.priorities = QJsonArray{4, 4};
     held.paused = false;
     m_daemon->calls.clear();
@@ -1471,6 +1478,39 @@ void TestDelugeTorrentsImport::aLinkOverAnothersFileStaysStopped()
     QCOMPARE(m_held.value(kLinkHash).paused, !runs);
     QCOMPARE(said, runs ? QStringList() : QStringList{kLinkHash + QStringLiteral(" 40")});
     QVERIFY(!QFile::exists(o.journalPath));
+}
+
+void TestDelugeTorrentsImport::aLinksChainedNamesAreItsOwnFiles_data()
+{
+    QTest::addColumn<QStringList>("onDisk");
+    QTest::addColumn<bool>("runs");
+    QTest::newRow("its files, under their first names") << QStringList{"it/01", "it/02"} << true;
+    QTest::newRow("another's under the last name") << QStringList{"it/01", "it/03"} << false;
+}
+
+// #410 with #409: 01 to 02 and 02 to 03. The "02" there is the torrent's own, about to be 03: no
+// other file was in the way, so half done it runs on, as it did.
+void TestDelugeTorrentsImport::aLinksChainedNamesAreItsOwnFiles()
+{
+    QFETCH(const QStringList, onDisk);
+    QFETCH(const bool, runs);
+    const QStringList wanted{"it/02", "it/03"};
+    Import::Options o = runningLink(
+        {{0, QStringLiteral("it/01"), wanted.at(0)}, {1, QStringLiteral("it/02"), wanted.at(1)}},
+        {"it/01", "it/02"});
+    m_held[kLinkHash].complete = false;
+    QTemporaryDir local;
+    QVERIFY(QDir(local.path()).mkpath(QStringLiteral("it")));
+    for (const QString &name : onDisk)
+        QVERIFY(QFile(local.filePath(name)).open(QIODevice::WriteOnly));
+    o.localPathFor = [&](const QString &) { return local.path(); };
+    QStringList said;
+    o.staysStopped = [&](const QString &hash, int) { said << hash; };
+    const Import::Outcome outcome = finishLinks(o);
+    QVERIFY2(outcome.complete && outcome.errors.isEmpty(), qPrintable(outcome.errors.join(u"; ")));
+    QCOMPARE(m_held.value(kLinkHash).files, wanted);
+    QCOMPARE(m_held.value(kLinkHash).paused, !runs);
+    QCOMPARE(said.size(), runs ? 0 : 1);
 }
 
 void TestDelugeTorrentsImport::aFinishedLinkNeverWantsASkippedFileAgain()
