@@ -358,6 +358,13 @@ void TestAppBarMenu::pauseHoldsWhatRanAndResumeStartsOnlyThat()
     app.resumeTorrents();
     QTRY_VERIFY_WITH_TIMEOUT(!app.pauseHold()->busy(), 5000);
     QCOMPARE(server.starts, QStringList{QStringLiteral("a")});
+
+    // PT3: one started by name during the pause isn't held by it any more.
+    app.pauseTorrents();
+    QTRY_VERIFY_WITH_TIMEOUT(!app.pauseHold()->busy(), 5000);
+    QCOMPARE(app.pauseHold()->hashes(), QStringList{PauseServer::hash(QStringLiteral("b"))});
+    app.startTorrents({PauseServer::hash(QStringLiteral("b"))});
+    QTRY_VERIFY_WITH_TIMEOUT(!app.pauseHold()->held(), 5000);
 }
 
 // docs/33 §11 change 6: SwitchServer and Invoke, through the handler StatusBus calls.

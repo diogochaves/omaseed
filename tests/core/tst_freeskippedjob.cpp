@@ -219,6 +219,8 @@ private Q_SLOTS:
     void aServerSwitchEndsItAtAnyStep();
     void aPauseOrAStopInBetweenHolds_data();
     void aPauseOrAStopInBetweenHolds();
+    void aSwitchBeforeItsCheckKeepsIt_data();
+    void aSwitchBeforeItsCheckKeepsIt();
     void nothingIsStartedToLetGoDuringAPause();
     void anotherRecheckTakesTheClientsPlace();
     void aFileAnotherPathReachesStays_data();
@@ -454,6 +456,9 @@ void TestFreeSkippedJob::aPauseOrAStopInBetweenHolds_data()
     QTest::newRow("nothing") << QString() << false << none + QStringList{QStringLiteral("start")}
                              << false;
     QTest::newRow("a pause") << QStringLiteral("pause") << false << none << true;
+    QTest::newRow("others' pause, from before")
+        << QStringLiteral("others") << false << none + QStringList{QStringLiteral("start")}
+        << false;
     QTest::newRow("a pause, pieces gone") << QStringLiteral("pause") << true << none << true;
     QTest::newRow("a person's stop") << QStringLiteral("stop") << false << none << false;
 }
@@ -471,6 +476,8 @@ void TestFreeSkippedJob::aPauseOrAStopInBetweenHolds()
     CheckedStart checks;
     checks.setServer(home);
     checks.setPauseHold(&hold);
+    if (what == QLatin1String("others"))
+        hold.setStore({{home, QJsonObject{{QStringLiteral("hashes"), QJsonArray{"bb"}}}}});
     FakeEngine engine;
     if (pieces)
         engine.pieces = QByteArray(64, char(2));
@@ -497,6 +504,57 @@ void TestFreeSkippedJob::aPauseOrAStopInBetweenHolds()
     QCOMPARE(engine.calls, calls);
     QCOMPARE(checks.waits(kHash), waits);
     QCOMPARE(checks.reads(kHash), waits && pieces);
+}
+
+// C96 PT5: it lost pieces, and its server is left before its recheck is answered.
+void TestFreeSkippedJob::aSwitchBeforeItsCheckKeepsIt_data()
+{
+    QTest::addColumn<bool>("atStart");
+    QTest::addColumn<bool>("switches");
+    QTest::newRow("its start unanswered") << true << true;
+    QTest::newRow("its recheck unanswered") << false << true;
+    QTest::newRow("no switch") << false << false;
+}
+
+void TestFreeSkippedJob::aSwitchBeforeItsCheckKeepsIt()
+{
+    QFETCH(bool, atStart);
+    QFETCH(bool, switches);
+    letGo();
+    const QString home = QStringLiteral("home");
+    ServerSessions sessions;
+    CheckedStart checks;
+    checks.setServer(home);
+    const auto leave = [&] {
+        sessions.next();
+        checks.leaveServer();
+        checks.setServer(QStringLiteral("other"));
+    };
+    FakeEngine engine;
+    engine.pieces = QByteArray(64, char(2));
+    engine.onCall = [&](const QString &call) {
+        if (atStart && call == QLatin1String("start"))
+            leave();
+    };
+    FreeSkippedJob job(&engine);
+    QSignalSpy finished(&job, &FreeSkippedJob::finished);
+    FreeSkippedJob::Input in = input();
+    in.running = true;
+    in.session = sessions.current();
+    in.checks = &checks;
+    in.recheck = [&](const std::function<void(const Result<Done> &)> &answer) {
+        if (switches)
+            leave();
+        answer(Done{});
+    };
+    job.start(in);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(m_removed.size(), 3);
+    QCOMPARE(finished.first().first().value<FreeSkippedJob::Outcome>().ok, !switches);
+    QCOMPARE(checks.startsBackOn(home, kHash), switches);
+    QCOMPARE(checks.store().value(home).toObject().value(kHash).toObject().contains(
+                 QStringLiteral("fills")),
+             switches);
 }
 
 // A pause isn't broken for files qBittorrent still has open: they stay, named.

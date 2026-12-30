@@ -339,11 +339,20 @@ void App::staysStopped(const QStringList &hashes)
         DelugeTorrentsImport::noteStopped(TorrentsImport::Journal::pathFor(m_server.id), hashes);
 }
 
-void App::runsAgain(const QStringList &hashes)
+std::function<void(const Result<Done> &)> App::runsAgain(const QStringList &hashes)
 {
     m_engine->problems()->noteStarted(hashes); // DECISIONS C39
     m_checkedStart->fill(hashes);
     m_move->noteStarted(hashes);
+    // C96 PT3: started by name, one leaves the pause that holds it, once the server took that. Not
+    // while a pause is on its way: that one was pressed after it.
+    const QStringList hold = m_pauseHold->hashes();
+    QStringList held = hashes;
+    held.removeIf([&hold](const QString &hash) { return !hold.contains(hash.toLower()); });
+    return [this, held, session = m_sessions.current()](const Result<Done> &result) {
+        if (!result.isError() && !held.isEmpty() && !session.over() && !m_pauseHold->busy())
+            m_pauseHold->release(held);
+    };
 }
 
 void App::sayLeftStopped(const QString &id, const QString &name)

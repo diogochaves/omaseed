@@ -2507,16 +2507,18 @@ void App::stopStart(const QStringList &hashes)
     const bool stopped =
         index >= 0 && startsOnToggle(m_engine->torrents()->torrent(hashes.constFirst()));
 
-    if (stopped) {
-        runsAgain(hashes);
-    } else {
+    std::function<void(const Result<Done> &)> taken;
+    if (stopped)
+        taken = runsAgain(hashes);
+    else
         staysStopped(hashes);
-    }
     auto *reply = stopped ? m_client->start(hashes) : m_client->stop(hashes);
     // C18 D2: the strip says which way it went.
     auto answer = tableAnswer(stopped ? QStringLiteral("start") : QStringLiteral("stop"), hashes);
-    reply->then(this, [this, answer, hashes, stopped](const Result<Done> &result) {
+    reply->then(this, [this, answer, taken, hashes, stopped](const Result<Done> &result) {
         answer(result);
+        if (taken)
+            taken(result);
         if (result.isError())
             return;
         if (!stopped)
@@ -2535,9 +2537,10 @@ bool App::startTorrents(const QStringList &hashes, const AgentAct &act)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("start"), hashes.size()) || !m_hasServer)
         return false;
     auto answer = tableAnswer(QStringLiteral("start"), hashes, QString(), 1, agentOrNone(act));
-    runsAgain(hashes);
-    m_client->start(hashes)->then(this, [this, answer](const Result<Done> &result) {
+    const auto taken = runsAgain(hashes);
+    m_client->start(hashes)->then(this, [this, answer, taken](const Result<Done> &result) {
         answer(result);
+        taken(result);
         if (!result.isError())
             m_engine->readErrorStops();
     });
@@ -2631,9 +2634,10 @@ bool App::retryTorrents(const QStringList &hashes, const AgentAct &act)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("retry"), hashes.size()) || !m_hasServer)
         return false;
     auto answer = tableAnswer(QStringLiteral("retry"), hashes, QString(), 1, agentOrNone(act));
-    runsAgain(hashes);
-    m_client->start(hashes)->then(this, [this, answer](const Result<Done> &result) {
+    const auto taken = runsAgain(hashes);
+    m_client->start(hashes)->then(this, [this, answer, taken](const Result<Done> &result) {
         answer(result);
+        taken(result);
         if (!result.isError())
             m_engine->readErrorStops();
     });
@@ -2645,12 +2649,14 @@ void App::forceStart(const QStringList &hashes)
     if (hashes.isEmpty() || demoGuard(QStringLiteral("forceStart"), hashes.size()) || !m_hasServer)
         return;
     auto answer = tableAnswer(QStringLiteral("forceStart"), hashes);
-    runsAgain(hashes);
-    m_client->setForceStart(hashes, true)->then(this, [this, answer](const Result<Done> &result) {
-        answer(result);
-        if (!result.isError())
-            m_engine->readErrorStops(); // a forced start starts a stopped torrent
-    });
+    const auto taken = runsAgain(hashes);
+    m_client->setForceStart(hashes, true)
+        ->then(this, [this, answer, taken](const Result<Done> &result) {
+            answer(result);
+            taken(result);
+            if (!result.isError())
+                m_engine->readErrorStops(); // a forced start starts a stopped torrent
+        });
 }
 
 bool App::removeForAgent(const QStringList &hashes, const AgentAct &act)

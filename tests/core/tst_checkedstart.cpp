@@ -327,6 +327,59 @@ private slots:
         QVERIFY(m_checks->store().isEmpty());
     }
 
+    // PT3: running while others are held, it isn't the pause's.
+    void aBorrowedOneIsntHeldByAPauseFromBefore()
+    {
+        m_pause->setStore(
+            {{QStringLiteral("home"),
+              QJsonObject{{QStringLiteral("hashes"), QJsonArray{QStringLiteral("bb")}}}}});
+        m_rows[kHash] = {QStringLiteral("stoppedUP")};
+        m_checks->borrow(kHash, true);
+        QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Now);
+        m_checks->onStartResult({kHash}, ApiError());
+        QVERIFY(m_checks->store().isEmpty());
+        // Left with its server, the same.
+        m_checks->borrow(kHash, true);
+        make(m_checks->store());
+        poll();
+        QCOMPARE(m_asked, QStringList{QStringLiteral("start")});
+    }
+
+    // PT5: started again, and its server left before its check was asked.
+    void aBorrowedOneIsCheckedThoughItRuns()
+    {
+        m_rows[kHash] = {QStringLiteral("stoppedUP")};
+        m_checks->borrow(kHash, true);
+        m_checks->borrowedLosesPieces(kHash);
+        QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Now);
+        m_checks->onStartResult({kHash}, ApiError());
+        QVERIFY(m_checks->starting().isEmpty()); // a pause stops it as any other
+        const QJsonObject left = m_checks->store();
+        QVERIFY(!left.isEmpty());
+        m_checks->borrowedIsChecked(kHash);
+        QVERIFY(m_checks->store().isEmpty());
+
+        make(left);
+        read(QStringLiteral("stalledUP"), 1);
+        QCOMPARE(m_asked, QStringList{QStringLiteral("stop")});
+        read(QStringLiteral("stoppedUP"), 1);
+        poll();
+        QCOMPARE(m_asked.last(), QStringLiteral("recheck"));
+        read(QStringLiteral("checkingUP"), 0.5);
+        read(QStringLiteral("stoppedDL"), 0.9);
+        QCOMPARE(m_asked, (QStringList{"stop", "recheck", "start"}));
+        m_checks->onStartResult({kHash}, ApiError());
+        QVERIFY(m_checks->store().isEmpty());
+
+        // Nothing went after all: no check.
+        m_checks->borrow(kHash, true);
+        m_checks->borrowedLosesPieces(kHash);
+        m_checks->borrowedLosesPieces(kHash, false);
+        QCOMPARE(m_checks->giveBack(kHash), CheckedStart::Start::Now);
+        m_checks->onStartResult({kHash}, ApiError());
+        QVERIFY(m_checks->store().isEmpty());
+    }
+
     // The stop cut a check of omaseed's own: that is asked again, and decides.
     void aBorrowedOneGoesBackToItsCheck()
     {

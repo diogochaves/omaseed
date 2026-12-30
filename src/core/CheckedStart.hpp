@@ -105,8 +105,12 @@ public:
     /// `hash` is about to be stopped for a moment. `ran`: it isn't stopped under what it reads.
     void borrow(const QString &hash, bool ran);
     /// Files with downloaded pieces are about to go from it: cut off now, it is checked, then
-    /// started whatever that reads (what it lacks is its to fill, as it ran).
-    void borrowedLosesPieces(const QString &hash);
+    /// started whatever that reads (what it lacks is its to fill, as it ran). `loses` false: they
+    /// stayed after all.
+    void borrowedLosesPieces(const QString &hash, bool loses = true);
+    /// Started again by who borrowed it, its check was asked, or refused. Until then it is kept:
+    /// left there, it is stopped and checked once its server is back.
+    void borrowedIsChecked(const QString &hash);
     /// The server refused that stop: it runs on.
     void borrowRefused(const QString &hash);
     /// It may run again.
@@ -140,7 +144,8 @@ public:
     int forgetServer(const QString &id);
     /// The server omaseed is on.
     QString server() const { return m_server; }
-    /// Pause Torrents holds there, or is on its way: nothing is started.
+    /// Pause Torrents holds there, or is on its way: nothing is started, but for one borrowed that
+    /// isn't in the hold.
     bool held() const;
 
     void onSynced(bool fullUpdate);
@@ -176,6 +181,7 @@ private:
         /// Over, in error: it doesn't wait, and only stoppedRunning() goes by it, for as long as
         /// the error is there and no person stops it.
         bool left = false;
+        bool lent = false; ///< borrow() began it: it ran, whatever pause was held by then
 
         Stage stage = Stage::Held;
         bool borrowed = false;    ///< borrow(), not given back yet
@@ -190,10 +196,12 @@ private:
         bool readNothing = false; ///< a check that read 0 % was asked again
     };
     /// What the store keeps of an Item beside `to`.
-    static const std::array<std::pair<const char *, bool Item::*>, 7> kSaved;
+    static const std::array<std::pair<const char *, bool Item::*>, 8> kSaved;
     enum class Next { Wait, Check, Cycle, Start, Stop, Drop };
 
     QDateTime now() const;
+    /// Its start waits for a pause to end.
+    bool waitsForPause(const QString &hash) const;
     void load();
     void save();
     void remove(const QStringList &hashes);

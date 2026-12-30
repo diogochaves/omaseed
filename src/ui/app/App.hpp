@@ -3534,8 +3534,10 @@ private:
         const std::function<void(const omaseed::core::Result<omaseed::core::Done> &)> &answer);
     /// A person stopped `hashes`: a check under way doesn't end in their start.
     void staysStopped(const QStringList &hashes);
-    /// A person started `hashes`: a check under way ends in their start.
-    void runsAgain(const QStringList &hashes);
+    /// A person started `hashes`: a check under way ends in their start. To be told what the server
+    /// answered: started, they leave the pause that holds them.
+    [[nodiscard]] std::function<void(const omaseed::core::Result<omaseed::core::Done> &)>
+    runsAgain(const QStringList &hashes);
     /// The server `id`, called `name`, was removed with torrents omaseed was to start: said.
     void sayLeftStopped(const QString &id, const QString &name);
     /// A check that didn't read `hash` whole, in its story and in the footer.

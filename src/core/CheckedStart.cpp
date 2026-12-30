@@ -40,7 +40,7 @@ int percentOf(double progress)
 
 } // namespace
 
-const std::array<std::pair<const char *, bool CheckedStart::Item::*>, 7> CheckedStart::kSaved{{
+const std::array<std::pair<const char *, bool CheckedStart::Item::*>, 8> CheckedStart::kSaved{{
     {"starts", &Item::starts},
     {"fills", &Item::fills},
     {"running", &Item::running},
@@ -48,6 +48,7 @@ const std::array<std::pair<const char *, bool CheckedStart::Item::*>, 7> Checked
     {"unknown", &Item::unknown},
     {"startsItself", &Item::startsItself},
     {"left", &Item::left},
+    {"lent", &Item::lent},
 }};
 
 CheckedStart::CheckedStart(QObject *parent)
@@ -132,6 +133,14 @@ bool CheckedStart::held() const
     return !m_hold.isNull() && (m_hold->held() || m_hold->busy());
 }
 
+bool CheckedStart::waitsForPause(const QString &hash) const
+{
+    if (m_hold.isNull() || !m_items.value(hash).lent)
+        return held();
+    // It ran, so a pause that was there before isn't about it: one pressed since has it.
+    return m_hold->busy() || m_hold->hashes().contains(hash.toLower());
+}
+
 bool CheckedStart::stoppedRunning(const QString &hash) const
 {
     return m_items.value(hash).starts ||
@@ -147,8 +156,9 @@ bool CheckedStart::waits(const QString &hash) const
 bool CheckedStart::reads(const QString &hash) const
 {
     const Item item = m_items.value(hash);
-    return waits(hash) && !item.whole && item.stage != Stage::Starting &&
-           !(item.startsItself && held()); // its start and its stop wait for the pause too
+    // Its start and its stop wait for the pause too.
+    const bool paused = item.startsItself && waitsForPause(hash);
+    return waits(hash) && !item.whole && item.stage != Stage::Starting && !paused;
 }
 
 int CheckedStart::forgetServer(const QString &id)
@@ -246,19 +256,26 @@ void CheckedStart::borrow(const QString &hash, bool ran)
     if (!ran)
         return;
     Item item;
-    item.starts = item.running = item.whole = item.borrowed = true;
+    item.starts = item.running = item.whole = item.borrowed = item.lent = true;
     m_items.insert(hash, item);
     save();
 }
 
-void CheckedStart::borrowedLosesPieces(const QString &hash)
+void CheckedStart::borrowedLosesPieces(const QString &hash, bool loses)
 {
     const auto it = m_items.find(hash);
-    if (it == m_items.end() || !it->borrowed || !it->whole)
+    if (it == m_items.end() || !it->borrowed || !it->lent || it->cut)
         return;
-    it->whole = false;
-    it->fills = true;
+    it->whole = !loses;
+    it->fills = loses;
     save();
+}
+
+void CheckedStart::borrowedIsChecked(const QString &hash)
+{
+    const auto it = m_items.constFind(hash);
+    if (it != m_items.cend() && it->lent && it->stage == Stage::Starting)
+        remove({hash});
 }
 
 void CheckedStart::borrowRefused(const QString &hash)
@@ -282,7 +299,7 @@ CheckedStart::Start CheckedStart::giveBack(const QString &hash)
     if (!std::exchange(it->borrowed, false))
         return Start::Later; // pointed elsewhere meanwhile: its check decides
     const bool cut = std::exchange(it->cut, false);
-    if (!cut && !held()) { // who asks checks it too, if it lost pieces
+    if (!cut && !waitsForPause(hash)) { // who asks checks it too, if it lost pieces
         it->stage = Stage::Starting;
         return Start::Now;
     }
@@ -352,11 +369,15 @@ void CheckedStart::startAgain(const QStringList &hashes)
 
 void CheckedStart::start(const QStringList &hashes)
 {
-    if (hashes.isEmpty() || held())
-        return;
-    for (const QString &hash : hashes)
+    QStringList now;
+    for (const QString &hash : hashes) {
+        if (waitsForPause(hash))
+            continue;
         m_items[hash].stage = Stage::Starting;
-    Q_EMIT startRequested(hashes);
+        now << hash;
+    }
+    if (!now.isEmpty())
+        Q_EMIT startRequested(now);
 }
 
 void CheckedStart::fill(const QStringList &hashes)
@@ -387,7 +408,8 @@ void CheckedStart::onStartResult(const QStringList &hashes, const ApiError &erro
         if (it == m_items.end() || it->stage != Stage::Starting)
             continue;
         if (!error.isError()) {
-            over << hash;
+            if (it->whole) // else it is kept until its check is asked: borrowedIsChecked()
+                over << hash;
         } else if (error.leavesUnknown() || ++it->refusals < kMaxStarts) {
             it->stage = it->whole ? Stage::Whole : Stage::Sent;
         } else {
@@ -434,15 +456,17 @@ CheckedStart::Next CheckedStart::begin(const QString &hash, Item &item, const To
         if (item.running && phase == TorrentPhase::Stopped) {
             item.whole = true;
             item.stage = Stage::Whole;
-            return held() ? Next::Wait : Next::Start;
+            return waitsForPause(hash) ? Next::Wait : Next::Start;
         }
         if (item.starts)
             Q_EMIT ended(hash, Why::Errored, -1);
         return Next::Drop;
     }
-    if (runs) {
-        if (item.restored)
-            return Next::Drop; // someone started it while omaseed was away
+    // Someone started it while omaseed was away. One that lost pieces has its check to come all
+    // the same: it is stopped for it (C96 PT5).
+    if (runs && item.restored && (!item.lent || item.whole))
+        return Next::Drop;
+    if (runs && !item.restored) {
         if (item.since.secsTo(at) < kStopSeconds * (item.stops + 1))
             return Next::Wait;
         return ++item.stops <= kStopsAgain ? Next::Stop : Next::Drop;
@@ -457,7 +481,7 @@ CheckedStart::Next CheckedStart::begin(const QString &hash, Item &item, const To
     if (checking && item.since.secsTo(at) < kPointSeconds)
         return Next::Wait; // qBittorrent reads a re-pointed torrent's record again first
     if (item.startsItself) {
-        if (held())
+        if (waitsForPause(hash))
             return Next::Wait;
         if (++item.cycles <= kMaxStarts)
             return Next::Cycle;
@@ -550,7 +574,7 @@ CheckedStart::follow(const QString &hash, Item &item, bool fullUpdate, double re
         Q_EMIT ended(hash, Why::Errored, -1);
         return Next::Drop;
     }
-    return held() ? Next::Wait : Next::Start;
+    return waitsForPause(hash) ? Next::Wait : Next::Start;
 }
 
 void CheckedStart::onSynced(bool fullUpdate)

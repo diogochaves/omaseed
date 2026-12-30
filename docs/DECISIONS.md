@@ -5305,6 +5305,9 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
 - **PT3** (#420; completes C17 D3, C88 RU). "Free the space…" keeps the torrent it stops with those `CheckedStart` is to
   start, written before the stop. A pause pressed meanwhile holds it, and it starts once that is over. When files with
   downloaded pieces went, it is checked before that start. Stopped by a person meanwhile, it stays stopped.
+  - Assumed: only a pause that has this torrent holds it. It ran, so one pressed before the free isn't about it. And a
+    torrent started by name in omaseed leaves the pause that holds it, once the server took the start. One
+    started in another app while it is held still counts as held: freed then, it waits for the resume.
   - Assumed: qBittorrent isn't made to let go of the files of a stopped torrent, by a short start and a stop, while a
     pause holds. Those files stay and are named; freed again after the resume, they go.
 - **PT4** (#420; amends C88 PE2 as C88 PE1 has it). On Transmission the short start and stop of a move's copy with "No
@@ -5313,6 +5316,8 @@ The rule: what can't be known is said and never deleted, and nothing waits witho
   omaseed is back on that server, if it was running and nobody stopped it in omaseed since. The free itself
   isn't taken up again. If files with downloaded pieces had gone, it is checked first, then started whatever that
   reads. After a quit it is the same. The footer says "it starts again when omaseed is back on that server".
+  - Assumed: that check is kept until the server answered it. Already started by then, the torrent is stopped, checked and
+    started, since the server still believes it has the pieces that went.
   - With that server removed nothing starts it: the strip says "1 torrent omaseed had stopped stays stopped", now the
     words for those stopped for a check too (C88 RU).
   - A stopped torrent that was started for a moment so that qBittorrent let go of its files, cut off then, "may have

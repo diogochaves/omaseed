@@ -214,7 +214,8 @@ void FreeSkippedJob::readAndDelete()
                     return;
                 }
                 Q_EMIT step(QStringLiteral("deleting"));
-                if (m_plan.recheck && m_input.running && !m_input.checks.isNull())
+                const bool noted = m_plan.recheck && m_input.running && !m_input.checks.isNull();
+                if (noted)
                     m_input.checks->borrowedLosesPieces(m_input.hash);
                 bool piecesWent = false;
                 for (const FreeItem &item : std::as_const(m_plan.items)) {
@@ -233,6 +234,8 @@ void FreeSkippedJob::readAndDelete()
                     }
                 }
                 m_plan.recheck = piecesWent && m_input.version == HashVersion::V1;
+                if (noted && !m_plan.recheck)
+                    m_input.checks->borrowedLosesPieces(m_input.hash, false);
                 log(QStringLiteral("deleted %1 skipped files of %2 (%3), %4 stay")
                         .arg(m_outcome.deleted)
                         .arg(m_input.name, Format::size(m_outcome.freed))
@@ -309,6 +312,8 @@ void FreeSkippedJob::recheck()
     const auto answer = [self](const Result<Done> &r) {
         if (self.isNull() || self->switched())
             return;
+        if (!self->m_input.checks.isNull())
+            self->m_input.checks->borrowedIsChecked(self->m_input.hash);
         if (r.isError()) {
             self->finish(tr("couldn't recheck it: %1").arg(r.error().toString()));
             return;
